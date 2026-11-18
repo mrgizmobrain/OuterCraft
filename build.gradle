@@ -1,0 +1,72 @@
+plugins {
+	id 'net.fabricmc.fabric-loom' version "${loom_version}"
+}
+
+repositories {
+	// Loom already adds the repositories needed for Minecraft, Fabric Loader and Fabric API.
+	// Only add entries here when depending on other mods.
+}
+
+loom {
+	splitEnvironmentSourceSets()
+
+	accessWidenerPath = file("src/main/resources/outercraft.classtweaker")
+
+	mods {
+		"outercraft" {
+			sourceSet sourceSets.main
+			sourceSet sourceSets.client
+		}
+	}
+}
+
+fabricApi {
+	// In-game tests live in src/gametest and load as a separate helper mod.
+	//   gradlew runClientGameTest  -> launches a real client, runs the tests, saves screenshots
+	//                                 to build/run/clientGameTest/screenshots
+	configureTests {
+		createSourceSet = true
+		modId = "outercraft-test"
+		enableClientGameTests = true
+		// Headless server tests (gradlew runGameTest) need the Minecraft server EULA accepted via
+		// "eula = true" here. Left off until the project owner opts in.
+		enableGameTests = false
+	}
+}
+
+dependencies {
+	// Versions live in gradle.properties.
+	minecraft "com.mojang:minecraft:${project.minecraft_version}"
+	implementation "net.fabricmc:fabric-loader:${project.loader_version}"
+	implementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
+
+	// Unit tests (src/test). The Fabric JUnit runner lets tests touch game classes when needed.
+	testImplementation "net.fabricmc:fabric-loader-junit:${project.loader_version}"
+}
+
+test {
+	useJUnitPlatform()
+}
+
+processResources {
+	def version = project.version
+	inputs.property "version", version
+
+	filesMatching("fabric.mod.json") {
+		expand "version": version
+	}
+}
+
+tasks.withType(JavaCompile).configureEach {
+	it.options.release = 25
+	it.options.encoding = 'UTF-8'
+	// Minecraft changes quickly; show exactly which deprecated game APIs we touch.
+	it.options.compilerArgs << '-Xlint:deprecation'
+}
+
+java {
+	withSourcesJar()
+
+	sourceCompatibility = JavaVersion.VERSION_25
+	targetCompatibility = JavaVersion.VERSION_25
+}

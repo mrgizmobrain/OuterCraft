@@ -1,0 +1,183 @@
+package dev.outercraft.client.mixin;
+
+import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
+import it.unimi.dsi.fastutil.longs.Long2ObjectMaps;
+import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
+import org.spongepowered.asm.mixin.Final;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.Unique;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
+
+import net.minecraft.client.multiplayer.ClientChunkCache;
+import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.core.SectionPos;
+import net.minecraft.network.protocol.game.ClientboundLevelChunkPacketData;
+import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.chunk.LevelChunk;
+import net.minecraft.world.level.chunk.status.ChunkStatus;
+
+import dev.outercraft.client.render.seam.SeamMeshing;
+import dev.outercraft.universe.UniverseDimension;
+
+/**
+ * Vanilla's client only has room for chunks in a square around the player and throws away anything
+ * else the server sends. In the universe dimension the server also sends chunks of neighbouring
+ * planet faces, which live in far-away plots; this keeps those in a side map so the rest of the
+ * client (block updates, lighting, entities, our renderer) can find them like any other chunk.
+ */
+@Mixin(ClientChunkCache.class)
+abstract class ClientChunkCacheMixin implements dev.outercraft.client.render.FarChunks {
+	@Override
+	public long[] outercraft$farChunkKeys() {
+		synchronized (outercraft$farChunks) {
+			return outercraft$farChunks.keySet().toLongArray();
+		}
+	}
+
+	@Shadow
+	@Final
+	private ClientLevel level;
+
+	/** Read from render worker threads as well as the main thread, hence synchronised. */
+	@Unique
+	private final Long2ObjectMap<LevelChunk> outercraft$farChunks = Long2ObjectMaps.synchronize(new Long2ObjectOpenHashMap<>());
+
+	/** Reached only when vanilla is about to ignore a chunk for being out of range. */
+	@Inject(
+			method = "replaceWithPacketData",
+			at = @At(value = "INVOKE", target = "Lorg/slf4j/Logger;warn(Ljava/lang/String;Ljava/lang/Object;Ljava/lang/Object;)V", remap = false),
+			cancellable = true)
+	private void outercraft$keepFarChunk(int chunkX, int chunkZ, ClientboundLevelChunkPacketData chunkData, CallbackInfoReturnable<LevelChunk> cir) {
+		if (!UniverseDimension.is(level)) {
+			return;
+		}
+
+		long key = ChunkPos.pack(chunkX, chunkZ);
+		LevelChunk chunk = outercraft$farChunks.get(key);
+		ChunkPos pos = new ChunkPos(chunkX, chunkZ);
+
+		if (chunk == null) {
+			chunk = new LevelChunk(level, pos);
+			outercraft$farChunks.put(key, chunk);
+		}
+
+		chunk.replaceWithPacketData(chunkX, chunkZ, chunkData);
+		level.onChunkLoaded(pos);
+		outercraft$revealIn(chunk);
+		cir.setReturnValue(chunk);
+	}
+
+	/**
+	 * A neighbouring face's chunk has arrived: sections of the player's own map that its blocks are
+	 * built into may have been noted as empty (and so skipped) until now.
+	 */
+	@Unique
+	private void outercraft$revealIn(LevelChunk farChunk) {
+		ClientChunkCache.Storage s = storage;
+		ChunkPos pos = farChunk.getPos();
+
+		for (int i = 0; i < farChunk.getSections().length; i++) {
+			if (farChunk.getSections()[i].hasOnlyAir()) {
+				continue;
+			}
+
+			for (long node : SeamMeshing.viewsOf(pos.x(), farChunk.getSectionYFromSectionIndex(i), pos.z())) {
+				int x = SectionPos.x(node), z = SectionPos.z(node);
+
+				if (s.inRange(x, z) && s.getChunk(s.getIndex(x, z)) != null) {
+					s.markSectionNotEmpty(node);
+				}
+			}
+		}
+	}
+
+	/** A chunk that vanilla has now stored normally no longer needs its side-map copy. */
+	@Inject(method = "replaceWithPacketData", at = @At("RETURN"))
+	private void outercraft$forgetSuperseded(int chunkX, int chunkZ, ClientboundLevelChunkPacketData chunkData, CallbackInfoReturnable<LevelChunk> cir) {
+		long key = ChunkPos.pack(chunkX, chunkZ);
+		LevelChunk far = outercraft$farChunks.get(key);
+
+		if (far != null && cir.getReturnValue() != null && cir.getReturnValue() != far) {
+			outercraft$farChunks.remove(key);
+		}
+	}
+
+	@Inject(
+			method = "getChunk(IILnet/minecraft/world/level/chunk/status/ChunkStatus;Z)Lnet/minecraft/world/level/chunk/LevelChunk;",
+			at = @At("HEAD"),
+			cancellable = true)
+	private void outercraft$findFarChunk(int x, int z, ChunkStatus targetStatus, boolean loadOrGenerate, CallbackInfoReturnable<LevelChunk> cir) {
+		if (!outercraft$farChunks.isEmpty()) {
+			LevelChunk far = outercraft$farChunks.get(ChunkPos.pack(x, z));
+
+			if (far != null) {
+				cir.setReturnValue(far);
+			}
+		}
+	}
+
+	@Shadow
+	private volatile ClientChunkCache.Storage storage;
+
+	/**
+	 * The view centre is about to jump (the player changed face). Vanilla would silently lose every
+	 * chunk that falls outside the new square; move those to the side map instead, since the server
+	 * still considers them sent.
+	 */
+	@Inject(method = "updateViewCenter", at = @At("HEAD"))
+	private void outercraft$keepChunksLeavingTheSquare(int x, int z, CallbackInfo ci) {
+		if (!UniverseDimension.is(level)) {
+			return;
+		}
+
+		ClientChunkCache.Storage s = storage;
+
+		for (int i = 0; i < s.chunks.length(); i++) {
+			LevelChunk chunk = s.chunks.get(i);
+
+			if (chunk != null && (Math.abs(chunk.getPos().x() - x) > s.chunkRadius || Math.abs(chunk.getPos().z() - z) > s.chunkRadius)) {
+				s.chunks.set(i, null);
+				s.chunkCount--;
+				s.onChunkRemoved(chunk);
+				outercraft$farChunks.put(chunk.getPos().pack(), chunk);
+			}
+		}
+	}
+
+	/** ...and chunks that were in the side map but are inside the new square go back to vanilla's store. */
+	@Inject(method = "updateViewCenter", at = @At("TAIL"))
+	private void outercraft$adoptChunksEnteringTheSquare(int x, int z, CallbackInfo ci) {
+		if (outercraft$farChunks.isEmpty()) {
+			return;
+		}
+
+		ClientChunkCache.Storage s = storage;
+
+		for (long key : outercraft$farChunkKeys()) {
+			ChunkPos pos = ChunkPos.unpack(key);
+
+			if (Math.abs(pos.x() - x) <= s.chunkRadius && Math.abs(pos.z() - z) <= s.chunkRadius) {
+				LevelChunk chunk = outercraft$farChunks.remove(key);
+
+				if (chunk != null) {
+					s.replace(s.getIndex(pos.x(), pos.z()), chunk);
+				}
+			}
+		}
+	}
+
+	@Inject(method = "drop", at = @At("HEAD"))
+	private void outercraft$dropFarChunk(ChunkPos pos, CallbackInfo ci) {
+		LevelChunk far = outercraft$farChunks.remove(pos.pack());
+
+		if (far != null) {
+			level.unload(far);
+			// Its blocks may be built into other faces' terrain; those sections must be rebuilt without them.
+			level.setSectionRangeDirty(pos.x(), level.getMinSectionY(), pos.z(), pos.x(), level.getMaxSectionY(), pos.z());
+		}
+	}
+}

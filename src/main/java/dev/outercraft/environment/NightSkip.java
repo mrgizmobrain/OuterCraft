@@ -1,0 +1,58 @@
+package dev.outercraft.environment;
+
+import org.joml.Vector3d;
+
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.phys.Vec3;
+
+import dev.outercraft.universe.Frame;
+import dev.outercraft.universe.SolarTime;
+import dev.outercraft.universe.Universe;
+import dev.outercraft.universe.UniverseClock;
+
+/**
+ * Sleeping through the night. Night on a face ends when its body has gone far enough round the star,
+ * so the whole solar system is fast-forwarded until the star rises over every sleeper's face. All
+ * sleepers were in the dark to fall asleep; nights on different faces overlap by at least half, so
+ * waiting for the last sunrise still wakes everyone in daylight.
+ */
+public final class NightSkip {
+	private NightSkip() {
+	}
+
+	/** Universe ticks until the star has risen over every sleeping player; 0 if nobody needs to wait. */
+	public static long ticksToMorning(ServerLevel level) {
+		Universe universe = Universe.layout();
+		long t = UniverseClock.time(level);
+		double wait = 0;
+
+		for (ServerPlayer player : level.players()) {
+			if (!player.isSleeping()) {
+				continue;
+			}
+
+			Vec3 at = player.getSleepingPos().map(Vec3::atCenterOf).orElse(player.position());
+			Frame frame = universe.frameAt(at.x, at.z);
+
+			if (frame == null || frame.isSpace() || !frame.body().hasSurface()) {
+				continue;
+			}
+
+			Vector3d p = frame.transform().plotToBody(new Vector3d(at.x, at.y, at.z), new Vector3d());
+			double until = SolarTime.ticksUntil(universe, frame.body(), frame.face(), p.x, p.y, p.z, t, SolarTime.SUNRISE);
+
+			if (Double.isFinite(until)) {
+				wait = Math.max(wait, until);
+			}
+		}
+
+		// One more tick, so that rounding never leaves anyone a moment before sunrise.
+		return wait > 0 ? (long) Math.ceil(wait) + 1 : 0;
+	}
+
+	/** Called instead of the game's own jump to morning, when enough players are asleep. */
+	public static void run(ServerLevel level) {
+		UniverseClock.skip(level.getServer(), ticksToMorning(level));
+	}
+}

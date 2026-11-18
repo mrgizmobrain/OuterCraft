@@ -1,0 +1,142 @@
+package dev.outercraft.physics;
+
+import org.joml.Vector3d;
+import org.jspecify.annotations.Nullable;
+
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.MoverType;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.phys.Vec3;
+
+import dev.outercraft.math.FaceTransform;
+import dev.outercraft.universe.BodySpec;
+import dev.outercraft.universe.Frame;
+import dev.outercraft.universe.Universe;
+import dev.outercraft.universe.UniverseDimension;
+
+/**
+ * Applies {@link GravityField} to real entities.
+ *
+ * <p>Near the ground nothing here does anything. In a body's space frame the game's own movement is
+ * replaced outright by free flight. In the band between, the entity gets a mix: the game's movement
+ * runs as usual and its resulting speed is then blended with what free flight would have given.
+ */
+public final class SpacePhysics {
+	/**
+	 * Speed an attached firework rocket adds each tick it burns, once clear of the atmosphere, in blocks
+	 * per tick². A basic rocket burns for 20 to 31 ticks, so it adds 10 to 15 blocks a second: two of
+	 * them are about enough to reach a low orbit of the home planet from a standing start.
+	 */
+	public static final double ROCKET_THRUST = 0.025;
+
+	/** Rockets stop adding speed beyond this (they can still steer). Blocks per tick. */
+	public static final double MAX_ROCKET_SPEED = 3.0;
+
+	private SpacePhysics() {
+	}
+
+	/**
+	 * @param blend 0 to 1, how orbital the physics is where the entity is
+	 * @param gravity orbital gravity there, in the directions of the entity's own plot, blocks per tick²
+	 */
+	private record Pull(double blend, Vec3 gravity) {
+	}
+
+	/** The orbital pull on an entity, or null where the game's own physics applies untouched. */
+	private static @Nullable Pull pullOn(Entity entity) {
+		if (!UniverseDimension.is(entity.level())) {
+			return null;
+		}
+
+		Frame frame = Universe.layout().frameAt(entity.getBlockX(), entity.getBlockZ());
+
+		// Anything standing on something is left to the game, however high up it is.
+		if (frame == null || (!frame.isSpace() && entity.onGround())) {
+			return null;
+		}
+
+		BodySpec body = frame.body();
+		FaceTransform transform = frame.transform();
+		Vector3d p = transform.plotToBody(new Vector3d(entity.getX(), entity.getY(), entity.getZ()), new Vector3d());
+		double blend = frame.isSpace() ? 1 : GravityField.blend(body, p.x, p.y, p.z);
+
+		if (blend <= 0) {
+			return null;
+		}
+
+		transform.directionToPlot(GravityField.acceleration(body, p, p), p);
+		return new Pull(blend, new Vec3(p.x, p.y, p.z));
+	}
+
+	/** 0 where the game's own physics applies to this entity untouched, up to 1 for pure free flight. */
+	public static double blendOf(Entity entity) {
+		Pull pull = pullOn(entity);
+		return pull == null ? 0 : pull.blend();
+	}
+
+	/** Things that are not falling freely: creative fliers, spectators, riders, swimmers, climbers. */
+	private static boolean exempt(LivingEntity entity) {
+		return entity.isNoGravity() || entity.isSpectator() || entity.isPassenger() || entity.isInWater() || entity.isInLava() || entity.onClimbable()
+				|| (entity instanceof Player player && player.getAbilities().flying);
+	}
+
+	/** One tick of movement for a mob or player; {@code vanilla} is the game's own version of it. */
+	public static void travel(LivingEntity entity, Runnable vanilla) {
+		Pull pull = exempt(entity) ? null : pullOn(entity);
+
+		if (pull == null) {
+			vanilla.run();
+			return;
+		}
+
+		Vec3 freeFlight = entity.getDeltaMovement().add(pull.gravity());
+
+		if (pull.blend() >= 1) {
+			entity.setDeltaMovement(freeFlight);
+			entity.move(MoverType.SELF, freeFlight);
+			entity.resetFallDistance();
+		} else {
+			vanilla.run();
+			entity.setDeltaMovement(entity.getDeltaMovement().lerp(freeFlight, pull.blend()));
+		}
+	}
+
+	/** The gravity step of items, arrows and other non-living things; {@code vanilla} is the game's own version. */
+	public static void applyGravity(Entity entity, Runnable vanilla) {
+		Pull pull = entity.getGravity() == 0 ? null : pullOn(entity);
+
+		if (pull == null) {
+			vanilla.run();
+			return;
+		}
+
+		Vec3 freeFlight = entity.getDeltaMovement().add(pull.gravity());
+		vanilla.run();
+		entity.setDeltaMovement(entity.getDeltaMovement().lerp(freeFlight, pull.blend()));
+	}
+
+	/**
+	 * The speed an elytra flier should have after one tick of an attached firework rocket's push.
+	 * In the atmosphere that is the game's own rule, which drags the flier's speed towards a fixed
+	 * value in the direction they look. In space it is plain thrust: a little more speed that way,
+	 * on top of whatever speed they already have, which is what makes orbital manoeuvres possible.
+	 */
+	public static Vec3 rocketBoost(LivingEntity flier, Vec3 vanillaResult) {
+		double blend = blendOf(flier);
+
+		if (blend <= 0) {
+			return vanillaResult;
+		}
+
+		Vec3 before = flier.getDeltaMovement();
+		Vec3 thrust = before.add(flier.getLookAngle().scale(ROCKET_THRUST));
+		double speed = thrust.length(), limit = Math.max(MAX_ROCKET_SPEED, before.length());
+
+		if (speed > limit) {
+			thrust = thrust.scale(limit / speed);
+		}
+
+		return vanillaResult.lerp(thrust, blend);
+	}
+}

@@ -1,0 +1,15 @@
+{
+	"schemaVersion": 1,
+	"id": "outercraft-test",
+	"version": "1.0.0",
+	"name": "OuterCraft in-game tests",
+	"environment": "*",
+	"entrypoints": {
+		"fabric-client-gametest": [
+			"dev.outercraft.test.OuterCraftClientGameTest"
+		]
+	},
+	"depends": {
+		"outercraft": "*"
+	}
+}

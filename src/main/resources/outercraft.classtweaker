@@ -1,0 +1,28 @@
+classTweaker	v1	official
+
+# The client chunk store is a private inner class; ClientChunkCacheMixin moves chunks in and out of it when the player changes face.
+accessible	class	net/minecraft/client/multiplayer/ClientChunkCache$Storage
+accessible	field	net/minecraft/client/multiplayer/ClientChunkCache$Storage	chunks	Ljava/util/concurrent/atomic/AtomicReferenceArray;
+accessible	field	net/minecraft/client/multiplayer/ClientChunkCache$Storage	chunkRadius	I
+accessible	field	net/minecraft/client/multiplayer/ClientChunkCache$Storage	chunkCount	I
+accessible	method	net/minecraft/client/multiplayer/ClientChunkCache$Storage	onChunkRemoved	(Lnet/minecraft/world/level/chunk/LevelChunk;)V
+accessible	method	net/minecraft/client/multiplayer/ClientChunkCache$Storage	replace	(ILnet/minecraft/world/level/chunk/LevelChunk;)V
+accessible	method	net/minecraft/client/multiplayer/ClientChunkCache$Storage	getIndex	(II)I
+
+# ParticleEngineMixin moves particles that start on another planet face next to the player.
+accessible	field	net/minecraft/client/particle/Particle	x	D
+accessible	field	net/minecraft/client/particle/Particle	y	D
+accessible	field	net/minecraft/client/particle/Particle	z	D
+accessible	field	net/minecraft/client/particle/Particle	xo	D
+accessible	field	net/minecraft/client/particle/Particle	yo	D
+accessible	field	net/minecraft/client/particle/Particle	zo	D
+accessible	field	net/minecraft/client/particle/Particle	xd	D
+accessible	field	net/minecraft/client/particle/Particle	yd	D
+accessible	field	net/minecraft/client/particle/Particle	zd	D
+
+# A neighbouring face's chunk arriving makes sections of the player's own map non-empty (blocks get built into them).
+accessible	method	net/minecraft/client/multiplayer/ClientChunkCache$Storage	markSectionNotEmpty	(J)V
+accessible	method	net/minecraft/client/multiplayer/ClientChunkCache$Storage	inRange	(II)Z
+
+# DayLayers reads the game's daily timelines at each place's own time of day.
+accessible	field	net/minecraft/world/timeline/Timeline	tracks	Ljava/util/Map;

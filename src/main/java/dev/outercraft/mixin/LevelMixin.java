@@ -1,0 +1,107 @@
+package dev.outercraft.mixin;
+
+import org.jspecify.annotations.Nullable;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.Unique;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
+
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.biome.Biome;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.Vec3;
+
+import dev.outercraft.environment.LocalSky;
+import dev.outercraft.environment.LocalWeather;
+import dev.outercraft.environment.SkyContext;
+import dev.outercraft.universe.Seams;
+import dev.outercraft.universe.UniverseDimension;
+
+/**
+ * In the universe:
+ * <ul>
+ *   <li>refuses any block placed in a cell that the face's map does not own (without this, a block put
+ *       just past a cube edge would exist in one map but be invisible and intangible from the face
+ *       that really owns that spot);</li>
+ *   <li>answers "how dark is the sky?" for a place rather than for the whole world, since each face
+ *       has its own time of day (see {@link LocalSky});</li>
+ *   <li>keeps rain and snow to the faces of planets (see {@link LocalWeather}).</li>
+ * </ul>
+ */
+@Mixin(Level.class)
+abstract class LevelMixin implements SkyContext {
+	@Shadow
+	private int skyDarken;
+
+	@Unique
+	private @Nullable Vec3 outercraft$skyContext;
+
+	@Override
+	public void outercraft$setSkyContext(@Nullable Vec3 pos) {
+		outercraft$skyContext = pos;
+	}
+
+	@Inject(method = "setBlock(Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/block/state/BlockState;II)Z", at = @At("HEAD"), cancellable = true)
+	private void outercraft$keepUnownedCellsEmpty(BlockPos pos, BlockState state, int flags, int limit, CallbackInfoReturnable<Boolean> cir) {
+		if (!state.isAir() && UniverseDimension.is((Level) (Object) this) && !Seams.ownsCell(pos.getX(), pos.getY(), pos.getZ())) {
+			cir.setReturnValue(false);
+		}
+	}
+
+	/** The world-wide figure, kept for code that asks without a place: measured where the camera is, or on the home planet. */
+	@Inject(method = "updateSkyBrightness", at = @At("HEAD"), cancellable = true)
+	private void outercraft$skyBrightnessOfAPlace(CallbackInfo ci) {
+		Level self = (Level) (Object) this;
+
+		if (UniverseDimension.is(self)) {
+			skyDarken = LocalSky.darkenAt(self, LocalSky.reference(self));
+			ci.cancel();
+		}
+	}
+
+	@Inject(method = "getSkyDarken", at = @At("HEAD"), cancellable = true)
+	private void outercraft$skyDarkenHere(CallbackInfoReturnable<Integer> cir) {
+		Vec3 here = outercraft$skyContext;
+
+		if (here != null && UniverseDimension.is((Level) (Object) this)) {
+			cir.setReturnValue(LocalSky.darkenAt((Level) (Object) this, here));
+		}
+	}
+
+	@Inject(method = "isBrightOutside", at = @At("HEAD"), cancellable = true)
+	private void outercraft$brightHere(CallbackInfoReturnable<Boolean> cir) {
+		Vec3 here = outercraft$skyContext;
+
+		if (here != null && UniverseDimension.is((Level) (Object) this)) {
+			cir.setReturnValue(LocalSky.darkenAt((Level) (Object) this, here) < 4);
+		}
+	}
+
+	/** Used for whether monsters may spawn on a block; the game passes the block, so use its own sky. */
+	public int getMaxLocalRawBrightness(BlockPos pos) {
+		Level self = (Level) (Object) this;
+		int darken = UniverseDimension.is(self) ? LocalSky.darkenAt(self, Vec3.atCenterOf(pos)) : self.getSkyDarken();
+		return self.getMaxLocalRawBrightness(pos, darken);
+	}
+
+	@Inject(method = "precipitationAt", at = @At("HEAD"), cancellable = true)
+	private void outercraft$onlyPlanetsHaveWeather(BlockPos pos, CallbackInfoReturnable<Biome.Precipitation> cir) {
+		if (UniverseDimension.is((Level) (Object) this) && !LocalWeather.hasWeather(pos.getX() + 0.5, pos.getZ() + 0.5)) {
+			cir.setReturnValue(Biome.Precipitation.NONE);
+		}
+	}
+
+	/** On a client, no rain is seen or heard while the camera is on a moon or in space. */
+	@Inject(method = "getRainLevel", at = @At("HEAD"), cancellable = true)
+	private void outercraft$noRainAroundTheViewer(float partialTicks, CallbackInfoReturnable<Float> cir) {
+		Level self = (Level) (Object) this;
+
+		if (self.isClientSide() && UniverseDimension.is(self) && !LocalWeather.viewerHasWeather.getAsBoolean()) {
+			cir.setReturnValue(0.0F);
+		}
+	}
+}

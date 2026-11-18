@@ -1,0 +1,130 @@
+package dev.outercraft.math;
+
+/**
+ * One of the six faces of a cube planet.
+ *
+ * <p>Two coordinate systems meet here:
+ * <ul>
+ *   <li><b>Body coordinates</b>: origin at the planet's centre, axes fixed to the planet.</li>
+ *   <li><b>Face-local coordinates</b>: also centred on the planet, but turned so that local +Y points
+ *       out of this face. Each face's blocks are stored in a normal "Y is up" Minecraft map laid out
+ *       in these coordinates (shifted to that face's plot).</li>
+ * </ul>
+ *
+ * <p>{@link #localToBody()} is the rotation between them. Every face uses a proper rotation, never a
+ * mirror, so blocks are never flipped.
+ */
+public enum CubeFace {
+	// Each rotation is written as "body x, body y, body z" in terms of the local axes.
+	// For example POS_X is: body x = +local y, body y = -local x, body z = +local z.
+	POS_Y("top", 1, +1, Rot90.IDENTITY),
+	NEG_Y("bottom", 1, -1, Rot90.of(0, +1, 1, -1, 2, -1)),
+	POS_X("east", 0, +1, Rot90.of(1, +1, 0, -1, 2, +1)),
+	NEG_X("west", 0, -1, Rot90.of(1, -1, 0, +1, 2, +1)),
+	POS_Z("south", 2, +1, Rot90.of(0, +1, 2, -1, 1, +1)),
+	NEG_Z("north", 2, -1, Rot90.of(0, +1, 2, +1, 1, -1));
+
+	private static final CubeFace[] VALUES = values();
+
+	private final String friendlyName;
+	private final int axis;
+	private final int sign;
+	private final Rot90 localToBody;
+	private final Rot90 bodyToLocal;
+
+	CubeFace(String friendlyName, int axis, int sign, Rot90 localToBody) {
+		this.friendlyName = friendlyName;
+		this.axis = axis;
+		this.sign = sign;
+		this.localToBody = localToBody;
+		this.bodyToLocal = localToBody.inverse();
+	}
+
+	/** Player-facing name: top, bottom, east, west, south or north. */
+	public String friendlyName() {
+		return friendlyName;
+	}
+
+	/** Short axis label such as {@code +y} or {@code -x}. */
+	public String axisLabel() {
+		return (sign > 0 ? "+" : "-") + "xyz".charAt(axis);
+	}
+
+	/** Finds a face by friendly name ({@code top}) or axis label ({@code +y}); {@code null} if unknown. */
+	public static CubeFace parse(String text) {
+		for (CubeFace face : VALUES) {
+			if (face.friendlyName.equalsIgnoreCase(text) || face.axisLabel().equalsIgnoreCase(text)) {
+				return face;
+			}
+		}
+
+		return null;
+	}
+
+	/** The body axis this face is perpendicular to: 0 = x, 1 = y, 2 = z. */
+	public int axis() {
+		return axis;
+	}
+
+	/** +1 if the face points along the positive body axis, -1 otherwise. */
+	public int sign() {
+		return sign;
+	}
+
+	public int normalX() {
+		return axis == 0 ? sign : 0;
+	}
+
+	public int normalY() {
+		return axis == 1 ? sign : 0;
+	}
+
+	public int normalZ() {
+		return axis == 2 ? sign : 0;
+	}
+
+	public Rot90 localToBody() {
+		return localToBody;
+	}
+
+	public Rot90 bodyToLocal() {
+		return bodyToLocal;
+	}
+
+	public CubeFace opposite() {
+		return VALUES[ordinal() ^ 1];
+	}
+
+	/**
+	 * Which face "owns" a point given in body coordinates: the face whose axis has the largest
+	 * absolute coordinate. This carves space into six pyramids meeting at the planet's centre, and it
+	 * is the single source of truth for which map a block lives in and which way gravity points.
+	 *
+	 * <p>Exact ties (points on a 45-degree boundary) go to Y first, then X, then Z, so that every block
+	 * cell has exactly one owner.
+	 */
+	public static CubeFace owner(double bx, double by, double bz) {
+		double ax = Math.abs(bx), ay = Math.abs(by), az = Math.abs(bz);
+
+		if (ay >= ax && ay >= az) {
+			return by >= 0 ? POS_Y : NEG_Y;
+		} else if (ax >= az) {
+			return bx >= 0 ? POS_X : NEG_X;
+		} else {
+			return bz >= 0 ? POS_Z : NEG_Z;
+		}
+	}
+
+	/** Owner of the block cell whose minimum corner is the given integer body position. */
+	public static CubeFace ownerOfCell(int bx, int by, int bz) {
+		return owner(bx + 0.5, by + 0.5, bz + 0.5);
+	}
+
+	/**
+	 * Distance from the planet's centre measured along the owning face's axis (the largest absolute
+	 * coordinate). Subtract the planet's half-width to get altitude above the nominal surface.
+	 */
+	public static double height(double bx, double by, double bz) {
+		return Math.max(Math.abs(bx), Math.max(Math.abs(by), Math.abs(bz)));
+	}
+}

@@ -1,0 +1,30 @@
+{
+	"required": true,
+	"package": "dev.outercraft.client.mixin",
+	"compatibilityLevel": "JAVA_25",
+	"client": [
+		"AtmosphericFogEnvironmentMixin",
+		"CameraMixin",
+		"ClientChunkCacheMixin",
+		"ClientChunkStorageMixin",
+		"EntityViewMixin",
+		"FogRendererMixin",
+		"LevelExtractorMixin",
+		"LevelRendererMixin",
+		"LocalPlayerMixin",
+		"ModelBlockRendererMixin",
+		"MultiPlayerGameModeMixin",
+		"ParticleEngineMixin",
+		"RenderRegionCacheMixin",
+		"RenderSectionRegionMixin",
+		"SectionCompilerMixin",
+		"SkyRendererMixin",
+		"SoundEngineMixin"
+	],
+	"injectors": {
+		"defaultRequire": 1
+	},
+	"overwrites": {
+		"requireAnnotations": true
+	}
+}

@@ -1,0 +1,104 @@
+package dev.outercraft.physics;
+
+import org.joml.Vector3d;
+import org.joml.Vector3dc;
+
+import dev.outercraft.math.CubeFace;
+import dev.outercraft.universe.BodySpec;
+
+/**
+ * Gravity around a body, in the body's own coordinates and in blocks and game ticks. Pure maths, so
+ * client and server agree and orbits can be unit-tested.
+ *
+ * <p>Close to the ground the game's normal physics is left completely alone: straight down the face,
+ * normal strength, normal air drag. High up, motion is purely orbital: gravity points at the body's
+ * centre, weakens with the square of the distance, and nothing slows you down. In between,
+ * {@link #blend} says how far the change-over has gone.
+ *
+ * <p>Orbital gravity is far weaker than the game's surface gravity on purpose. A cube 256 blocks
+ * wide with real-strength gravity would need about 60 blocks a second to stay in orbit; here a low
+ * orbit takes about 20, which firework rockets can reach.
+ */
+public final class GravityField {
+	/** Speed of a circular orbit at the ceiling of a body 128 blocks in half-width, in blocks per tick. */
+	private static final double REFERENCE_ORBIT_SPEED = 1.0;
+
+	private GravityField() {
+	}
+
+	/** How far the home planet is from the star, in blocks. */
+	public static final double HOME_ORBIT_RADIUS = 10000;
+
+	/**
+	 * Ticks the home planet takes to go once round the star: 20 minutes, the length of a normal
+	 * Minecraft day. Planets do not spin, so this is also how long one day on the home planet lasts.
+	 */
+	public static final double HOME_YEAR_TICKS = 24000;
+
+	/** The star's gravitational parameter, which follows from the two numbers above. */
+	public static final double STAR_MU = Math.pow(2 * Math.PI / HOME_YEAR_TICKS, 2) * Math.pow(HOME_ORBIT_RADIUS, 3);
+
+	/** Speed of a circular orbit skimming the ceiling, in blocks per tick. */
+	public static double lowOrbitSpeed(BodySpec body) {
+		if (body.isStar()) {
+			return Math.sqrt(STAR_MU / body.ceilingRadius());
+		}
+
+		return REFERENCE_ORBIT_SPEED * Math.clamp(Math.sqrt(body.halfWidth() / 128.0), 0.5, 1.5);
+	}
+
+	/** The body's gravitational parameter: acceleration times distance squared, in blocks³ per tick². */
+	public static double mu(BodySpec body) {
+		if (body.isStar()) {
+			return STAR_MU;
+		}
+
+		double v = lowOrbitSpeed(body);
+		return v * v * body.ceilingRadius();
+	}
+
+	/** Height above the nominal surface of the cube (not of a sphere): how far outside the cube a point is. */
+	public static double altitude(BodySpec body, double bx, double by, double bz) {
+		return CubeFace.height(bx, by, bz) - body.halfWidth();
+	}
+
+	/**
+	 * How orbital the physics is at a point: 0 within {@link BodySpec#blendStartRadius()} of the centre
+	 * (the game's own physics, untouched), 1 at and beyond the ceiling (pure orbital motion), smooth in
+	 * between.
+	 */
+	public static double blend(BodySpec body, double bx, double by, double bz) {
+		double start = body.blendStartRadius();
+		double distance = Math.sqrt(bx * bx + by * by + bz * bz);
+		double t = Math.clamp((distance - start) / (body.ceilingRadius() - start), 0, 1);
+		return t * t * (3 - 2 * t);
+	}
+
+	/** Orbital gravity at a point: towards the centre, inverse-square. Blocks per tick². Arguments may alias. */
+	public static Vector3d acceleration(BodySpec body, Vector3dc position, Vector3d out) {
+		double r2 = position.lengthSquared();
+		return position.mul(-mu(body) / (r2 * Math.sqrt(r2)), out);
+	}
+
+	/** Speed that keeps a circular orbit at the given distance from the centre, in blocks per tick. */
+	public static double circularSpeed(BodySpec body, double radius) {
+		return Math.sqrt(mu(body) / radius);
+	}
+
+	/** Ticks one lap of a circular orbit takes at the given distance from the centre. */
+	public static double period(BodySpec body, double radius) {
+		return 2 * Math.PI * radius / circularSpeed(body, radius);
+	}
+
+	/**
+	 * Advances free flight by one tick, updating both vectors in place: first the speed, then the
+	 * position using the new speed. Done in this order the small per-tick errors cancel out over a
+	 * lap, so an orbit keeps its shape instead of slowly spiralling.
+	 */
+	public static void step(BodySpec body, Vector3d position, Vector3d velocity) {
+		double r2 = position.lengthSquared();
+		double k = -mu(body) / (r2 * Math.sqrt(r2));
+		velocity.fma(k, position);
+		position.add(velocity);
+	}
+}

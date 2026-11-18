@@ -1,0 +1,356 @@
+package dev.outercraft.command;
+
+import java.util.Arrays;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.stream.Stream;
+
+import com.mojang.brigadier.CommandDispatcher;
+import com.mojang.brigadier.arguments.DoubleArgumentType;
+import com.mojang.brigadier.arguments.IntegerArgumentType;
+import com.mojang.brigadier.arguments.StringArgumentType;
+import com.mojang.brigadier.context.CommandContext;
+import com.mojang.brigadier.exceptions.CommandSyntaxException;
+import com.mojang.brigadier.suggestion.SuggestionProvider;
+import org.joml.Vector3d;
+
+import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.commands.Commands;
+import net.minecraft.commands.SharedSuggestionProvider;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.protocol.game.ClientboundSetEntityMotionPacket;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.phys.Vec3;
+
+import dev.outercraft.math.CubeFace;
+import dev.outercraft.math.FaceTransform;
+import dev.outercraft.physics.GravityField;
+import dev.outercraft.universe.BodySpec;
+import dev.outercraft.universe.Frame;
+import dev.outercraft.universe.PlotLayout;
+import dev.outercraft.universe.SolarTime;
+import dev.outercraft.universe.Universe;
+import dev.outercraft.universe.UniverseClock;
+import dev.outercraft.worldgen.PlanetTerrain;
+import dev.outercraft.worldgen.UniverseChunkGenerator;
+
+/**
+ * The {@code /oc} command family: tools for getting around and inspecting the universe while the
+ * mod is being built.
+ *
+ * <ul>
+ *   <li>{@code /oc where} — which body and frame you are in, your position relative to the body, and how orbital the physics is there</li>
+ *   <li>{@code /oc system} — every body: what it circles, how far out, how long a lap takes, how far it is from you</li>
+ *   <li>{@code /oc tp <body> [face|space]} — teleport to the middle of a face, or to just above the ceiling (operators only)</li>
+ *   <li>{@code /oc orbit <body> [height]} — put yourself in a circular orbit that many blocks above the ceiling (operators only)</li>
+ *   <li>{@code /oc time} — the time of day where you are; {@code /oc time skip <ticks>} and {@code /oc time until <sunrise|noon|sunset|midnight>} move the whole solar system forward (operators only)</li>
+ * </ul>
+ */
+public final class OuterCraftCommands {
+	private static final String SPACE = "space";
+
+	/** Default height above the ceiling for {@code /oc orbit}. */
+	private static final double DEFAULT_ORBIT_HEIGHT = 32;
+
+	private static final SuggestionProvider<CommandSourceStack> BODY_NAMES = (context, builder) ->
+			SharedSuggestionProvider.suggest(universe(context.getSource()).bodies().stream().map(b -> b.name().toLowerCase(Locale.ROOT)), builder);
+
+	private static final SuggestionProvider<CommandSourceStack> FACE_NAMES = (context, builder) ->
+			SharedSuggestionProvider.suggest(Stream.concat(Arrays.stream(CubeFace.values()).map(CubeFace::friendlyName), Stream.of(SPACE)), builder);
+
+	private OuterCraftCommands() {
+	}
+
+	public static void register(CommandDispatcher<CommandSourceStack> dispatcher) {
+		dispatcher.register(Commands.literal("oc")
+				.then(Commands.literal("where").executes(context -> where(context.getSource())))
+				.then(Commands.literal("system").executes(context -> system(context.getSource())))
+				.then(Commands.literal("tp")
+						.requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
+						.then(Commands.argument("body", StringArgumentType.word())
+								.suggests(BODY_NAMES)
+								.executes(context -> teleport(context, CubeFace.POS_Y.friendlyName()))
+								.then(Commands.argument("face", StringArgumentType.word())
+										.suggests(FACE_NAMES)
+										.executes(context -> teleport(context, StringArgumentType.getString(context, "face"))))))
+				.then(Commands.literal("orbit")
+						.requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
+						.then(Commands.argument("body", StringArgumentType.word())
+								.suggests(BODY_NAMES)
+								.executes(context -> orbit(context, DEFAULT_ORBIT_HEIGHT))
+								.then(Commands.argument("height", DoubleArgumentType.doubleArg(2, 50000))
+										.executes(context -> orbit(context, DoubleArgumentType.getDouble(context, "height"))))))
+				.then(Commands.literal("time")
+						.executes(context -> time(context.getSource()))
+						.then(Commands.literal("skip")
+								.requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
+								.then(Commands.argument("ticks", IntegerArgumentType.integer(1))
+										.executes(context -> skip(context.getSource(), IntegerArgumentType.getInteger(context, "ticks")))))
+						.then(Commands.literal("until")
+								.requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
+								.then(Commands.argument("moment", StringArgumentType.word())
+										.suggests((context, builder) -> SharedSuggestionProvider.suggest(MOMENTS.keySet(), builder))
+										.executes(context -> until(context.getSource(), StringArgumentType.getString(context, "moment")))))));
+	}
+
+	/** Times of day {@code /oc time until} knows, in the game's day ticks. */
+	private static final Map<String, Integer> MOMENTS = Map.of(
+			"sunrise", SolarTime.SUNRISE, "noon", SolarTime.NOON, "sunset", SolarTime.SUNSET, "midnight", SolarTime.MIDNIGHT);
+
+	/** The time of day where the command is run, and when it next changes between day and night. */
+	private static int time(CommandSourceStack source) {
+		ServerLevel level = universeLevel(source);
+
+		if (level == null) {
+			return 0;
+		}
+
+		Universe universe = universe(source);
+		long t = UniverseClock.time(level);
+		Vec3 at = source.getPosition();
+		Frame frame = universe.frameAt(at.x, at.z);
+		String clock = String.format(Locale.ROOT, " Universe time %d (%d of it skipped by sleeping or commands).", t, UniverseClock.skipped());
+
+		if (frame == null || frame.isSpace() || !frame.body().hasSurface()) {
+			source.sendSuccess(() -> Component.literal("In space it is always day: nothing stands between you and the star." + clock), false);
+			return 1;
+		}
+
+		BodySpec body = frame.body();
+		Vector3d p = frame.transform().plotToBody(new Vector3d(at.x, at.y, at.z), new Vector3d());
+		double now = SolarTime.dayTicks(universe, body, frame.face(), p.x, p.y, p.z, t);
+		boolean day = SolarTime.isDay(now);
+		double change = SolarTime.ticksUntil(universe, body, frame.face(), p.x, p.y, p.z, t, day ? SolarTime.SUNSET : SolarTime.SUNRISE);
+		String message = String.format(Locale.ROOT, "%s, %s face: %s, %s. The star %s in %.1f minutes; a whole day here lasts %.1f minutes.%s",
+				body.name(), frame.face().friendlyName(), SolarTime.clock(now), day ? "day" : "night", day ? "sets" : "rises", change / 20 / 60,
+				SolarTime.dayLength(universe, body) / 20 / 60, clock);
+		source.sendSuccess(() -> Component.literal(message), false);
+		return (int) now;
+	}
+
+	/** Moves the whole solar system forward in time. */
+	private static int skip(CommandSourceStack source, long ticks) {
+		if (universeLevel(source) == null) {
+			return 0;
+		}
+
+		UniverseClock.skip(source.getServer(), ticks);
+		source.sendSuccess(() -> Component.literal(String.format(Locale.ROOT, "Moved the solar system %d ticks (%.1f minutes) forward.", ticks, ticks / 20.0 / 60)), true);
+		time(source);
+		return 1;
+	}
+
+	/** Moves the whole solar system forward until it is the given time of day where the command is run. */
+	private static int until(CommandSourceStack source, String moment) {
+		ServerLevel level = universeLevel(source);
+		Integer target = MOMENTS.get(moment.toLowerCase(Locale.ROOT));
+
+		if (level == null) {
+			return 0;
+		}
+
+		if (target == null) {
+			source.sendFailure(Component.literal("Unknown time '" + moment + "'. Use sunrise, noon, sunset or midnight."));
+			return 0;
+		}
+
+		Universe universe = universe(source);
+		Vec3 at = source.getPosition();
+		Frame frame = universe.frameAt(at.x, at.z);
+
+		if (frame == null || frame.isSpace() || !frame.body().hasSurface()) {
+			source.sendFailure(Component.literal("The time of day only changes on the ground; in space it is always day."));
+			return 0;
+		}
+
+		Vector3d p = frame.transform().plotToBody(new Vector3d(at.x, at.y, at.z), new Vector3d());
+		double wait = SolarTime.ticksUntil(universe, frame.body(), frame.face(), p.x, p.y, p.z, UniverseClock.time(level), target);
+		return skip(source, (long) Math.ceil(wait) + 1);
+	}
+
+	private static Universe universe(CommandSourceStack source) {
+		return Universe.forSeed(source.getServer().overworld().getSeed());
+	}
+
+	/** The universe dimension, or {@code null} (after telling the player) if this world is not an OuterCraft one. */
+	private static ServerLevel universeLevel(CommandSourceStack source) {
+		ServerLevel overworld = source.getServer().overworld();
+
+		if (!(overworld.getChunkSource().getGenerator() instanceof UniverseChunkGenerator)) {
+			source.sendFailure(Component.literal("This world was not created with the OuterCraft Universe world type."));
+			return null;
+		}
+
+		return overworld;
+	}
+
+	/** The body named by the command's "body" argument, or {@code null} after telling the player it does not exist. */
+	private static BodySpec bodyArgument(CommandContext<CommandSourceStack> context) {
+		String name = StringArgumentType.getString(context, "body");
+		BodySpec body = universe(context.getSource()).byName(name).orElse(null);
+
+		if (body == null) {
+			context.getSource().sendFailure(Component.literal("Unknown body '" + name + "'."));
+		}
+
+		return body;
+	}
+
+	private static int teleport(CommandContext<CommandSourceStack> context, String faceName) throws CommandSyntaxException {
+		CommandSourceStack source = context.getSource();
+		ServerPlayer player = source.getPlayerOrException();
+		ServerLevel level = universeLevel(source);
+		BodySpec body = level == null ? null : bodyArgument(context);
+
+		if (body == null) {
+			return 0;
+		}
+
+		if (faceName.equalsIgnoreCase(SPACE) || body.isStar()) {
+			// Straight above the middle of the top face, a little outside the ceiling (or, for the star,
+			// well clear of its heat). From here you fall back slowly.
+			FaceTransform space = body.spaceTransform();
+			double height = body.isStar() ? body.scorchRadius() * 2 : body.ceilingRadius() + 16;
+			player.teleportTo(level, space.originX() + 0.5, space.originY() + height, space.originZ() + 0.5, Set.of(), player.getYRot(), player.getXRot(), true);
+			source.sendSuccess(() -> Component.literal("Teleported to space above " + body.name() + "."), true);
+			return 1;
+		}
+
+		CubeFace face = CubeFace.parse(faceName);
+
+		if (face == null) {
+			source.sendFailure(Component.literal("Unknown face '" + faceName + "'. Use top, bottom, east, west, south, north or space."));
+			return 0;
+		}
+
+		// The middle of the face is local column (0, 0); stand on the ground, or on the water if it is a lake.
+		FaceTransform transform = body.faceTransform(face);
+		int ground = PlanetTerrain.of(body).groundOffset(face, 0, 0);
+		int y = PlotLayout.SURFACE_Y + Math.max(ground, PlanetTerrain.SEA_LEVEL_OFFSET);
+		player.teleportTo(level, transform.originX() + 0.5, y, transform.originZ() + 0.5, Set.of(), player.getYRot(), player.getXRot(), true);
+
+		source.sendSuccess(() -> Component.literal("Teleported to " + body.name() + ", " + face.friendlyName() + " face."), true);
+		return 1;
+	}
+
+	/**
+	 * Puts the player on the body's east side, above the ceiling, moving south at exactly the speed
+	 * that keeps a circle: an orbit around the body's vertical axis, facing the way they are going.
+	 */
+	private static int orbit(CommandContext<CommandSourceStack> context, double height) throws CommandSyntaxException {
+		CommandSourceStack source = context.getSource();
+		ServerPlayer player = source.getPlayerOrException();
+		ServerLevel level = universeLevel(source);
+		BodySpec body = level == null ? null : bodyArgument(context);
+
+		if (body == null) {
+			return 0;
+		}
+
+		// Round the star, the height counts from where its heat stops, not from its (meaningless) ceiling.
+		double radius = (body.isStar() ? body.scorchRadius() : body.ceilingRadius()) + height;
+
+		if (radius > Universe.influenceRadius(body) - 16) {
+			source.sendFailure(Component.literal("That is outside " + body.name() + "'s reach (" + Math.round(Universe.influenceRadius(body)) + " blocks from its centre)."));
+			return 0;
+		}
+		double speed = GravityField.circularSpeed(body, radius);
+		FaceTransform space = body.spaceTransform();
+
+		// Creative flight ignores gravity, so an orbit needs it switched off.
+		if (player.getAbilities().flying) {
+			player.getAbilities().flying = false;
+			player.onUpdateAbilities();
+		}
+
+		player.teleportTo(level, space.originX() + radius, space.originY(), space.originZ(), Set.of(), 0, 0, true);
+		player.setDeltaMovement(0, 0, speed);
+		// Players move themselves; the speed has to be sent to the client to take effect.
+		player.connection.send(new ClientboundSetEntityMotionPacket(player));
+
+		String message = String.format(Locale.ROOT, "Orbiting %s %.0f blocks from its centre at %.1f blocks a second; one lap takes %.0f seconds.",
+				body.name(), radius, speed * 20, GravityField.period(body, radius) / 20);
+		source.sendSuccess(() -> Component.literal(message), true);
+		return 1;
+	}
+
+	/** One line per body: what it is, what it circles, how far out, how long a lap takes, and where it is now relative to you. */
+	private static int system(CommandSourceStack source) {
+		ServerLevel level = universeLevel(source);
+
+		if (level == null) {
+			return 0;
+		}
+
+		Universe universe = universe(source);
+		double t = UniverseClock.time(level);
+		Frame here = universe.frameAt(source.getPosition().x, source.getPosition().z);
+		Vector3d you = new Vector3d();
+
+		if (here != null) {
+			Vector3d p = here.transform().plotToBody(new Vector3d(source.getPosition().x, source.getPosition().y, source.getPosition().z), new Vector3d());
+			universe.stateOf(here.body(), t, you, null);
+			you.add(here.transform().directionToBody(p, p));
+		}
+
+		for (BodySpec body : universe.bodies()) {
+			Vector3d where = new Vector3d();
+			universe.stateOf(body, t, where, null);
+			String distance = here == null ? "" : String.format(Locale.ROOT, ", %.0f blocks from you", where.distance(you));
+			String line;
+
+			if (body.isStar()) {
+				line = String.format(Locale.ROOT, "%s: star, %d blocks across%s", body.name(), 2 * body.halfWidth(), distance);
+			} else {
+				BodySpec parent = universe.parent(body);
+				double period = body.orbit().period(GravityField.mu(parent)) / 20 / 60;
+				line = String.format(Locale.ROOT, "%s: %s of %s, %d blocks across, %.0f blocks out, a lap every %.1f minutes, reach %.0f%s",
+						body.name(), body.kind().name().toLowerCase(Locale.ROOT), parent.name(), 2 * body.halfWidth(), body.orbit().semiMajorAxis(), period,
+						Universe.influenceRadius(body), distance);
+			}
+
+			source.sendSuccess(() -> Component.literal(line), false);
+		}
+
+		return universe.bodies().size();
+	}
+
+	private static int where(CommandSourceStack source) {
+		if (universeLevel(source) == null) {
+			return 0;
+		}
+
+		Vector3d plot = new Vector3d(source.getPosition().x, source.getPosition().y, source.getPosition().z);
+		Frame frame = universe(source).frameAt(plot.x, plot.z);
+
+		if (frame == null) {
+			source.sendSuccess(() -> Component.literal("You are in empty space (no body's plot here)."), false);
+			return 1;
+		}
+
+		BodySpec body = frame.body();
+		Vector3d inBody = frame.transform().plotToBody(plot, new Vector3d());
+		double distance = inBody.length();
+		String physics = String.format(Locale.ROOT, " %.0f blocks from the centre (ceiling at %.0f); physics %.0f%% orbital.",
+				distance, body.ceilingRadius(), 100 * GravityField.blend(body, inBody.x, inBody.y, inBody.z));
+
+		if (frame.isSpace()) {
+			String reach = body.isStar() ? "" : String.format(Locale.ROOT, " %s's reach ends %.0f blocks out.", body.name(), Universe.influenceRadius(body));
+			String message = String.format(Locale.ROOT, "%s, in space. Position %.1f %.1f %.1f,%s A circular orbit here needs %.1f blocks a second.%s",
+					body.name(), inBody.x, inBody.y, inBody.z, physics, GravityField.circularSpeed(body, distance) * 20, reach);
+			source.sendSuccess(() -> Component.literal(message), false);
+			return 1;
+		}
+
+		CubeFace face = frame.face();
+		CubeFace owner = CubeFace.owner(inBody.x, inBody.y, inBody.z);
+		String message = String.format(Locale.ROOT,
+				"%s, %s face (%s). Planet position %.1f %.1f %.1f, altitude %.1f,%s%s",
+				body.name(), face.friendlyName(), face.axisLabel(), inBody.x, inBody.y, inBody.z, GravityField.altitude(body, inBody.x, inBody.y, inBody.z), physics,
+				owner == face ? "" : " You are past this face's edge: this spot belongs to the " + owner.friendlyName() + " face.");
+		source.sendSuccess(() -> Component.literal(message), false);
+		return 1;
+	}
+}

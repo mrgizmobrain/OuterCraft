@@ -1,0 +1,57 @@
+package dev.outercraft.client;
+
+import net.fabricmc.api.ClientModInitializer;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
+import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderEvents;
+
+import net.minecraft.client.Minecraft;
+import net.minecraft.world.phys.Vec3;
+
+import dev.outercraft.OuterCraft;
+import dev.outercraft.client.debug.FrameProbe;
+import dev.outercraft.client.handoff.ClientHandoff;
+import dev.outercraft.client.render.DistantBodies;
+import dev.outercraft.client.render.ForeignFaceRenderer;
+import dev.outercraft.client.view.PlayerOrientation;
+import dev.outercraft.environment.LocalSky;
+import dev.outercraft.environment.LocalWeather;
+import dev.outercraft.universe.UniverseClock;
+import dev.outercraft.universe.UniverseClockPayload;
+import dev.outercraft.universe.UniversePayload;
+
+/** Client-only entry point: rendering, camera and input hooks are registered from here. */
+public final class OuterCraftClient implements ClientModInitializer {
+	private static final ForeignFaceRenderer FOREIGN_FACES = new ForeignFaceRenderer();
+
+	@Override
+	public void onInitializeClient() {
+		ClientTickEvents.END_CLIENT_TICK.register(ClientHandoff::tick);
+		ClientTickEvents.END_CLIENT_TICK.register(PlayerOrientation::tick);
+		LevelRenderEvents.COLLECT_SUBMITS.register(FOREIGN_FACES::submit);
+		LevelRenderEvents.COLLECT_SUBMITS.register(context -> FrameProbe.frame(System.nanoTime()));
+
+		DistantBodies.init();
+		ClientPlayNetworking.registerGlobalReceiver(UniversePayload.TYPE, (payload, context) -> context.client().execute(() -> DistantBodies.onUniverse(payload.bodies())));
+		ClientPlayNetworking.registerGlobalReceiver(UniverseClockPayload.TYPE, (payload, context) -> context.client().execute(() -> UniverseClock.setSkipped(payload.skipped())));
+		ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> client.execute(() -> {
+			DistantBodies.reset();
+			UniverseClock.setSkipped(0);
+		}));
+
+		// The sky over the camera decides how dark the world looks and whether it rains, for this client.
+		LocalSky.clientViewer = OuterCraftClient::camera;
+		LocalWeather.viewerHasWeather = () -> {
+			Vec3 at = camera();
+			return at == null || LocalWeather.hasWeather(at.x, at.z);
+		};
+
+		OuterCraft.LOGGER.info("OuterCraft client initialised");
+	}
+
+	private static Vec3 camera() {
+		Minecraft minecraft = Minecraft.getInstance();
+		return minecraft.gameRenderer == null ? null : minecraft.gameRenderer.mainCamera().position();
+	}
+}

@@ -1,0 +1,32 @@
+{
+	"schemaVersion": 1,
+	"id": "outercraft",
+	"version": "${version}",
+	"name": "OuterCraft",
+	"description": "A procedurally generated solar system of cube planets you can walk around, orbit and fly between.",
+	"authors": [],
+	"license": "All-Rights-Reserved",
+	"environment": "*",
+	"accessWidener": "outercraft.classtweaker",
+	"entrypoints": {
+		"main": [
+			"dev.outercraft.OuterCraft"
+		],
+		"client": [
+			"dev.outercraft.client.OuterCraftClient"
+		]
+	},
+	"mixins": [
+		"outercraft.mixins.json",
+		{
+			"config": "outercraft.client.mixins.json",
+			"environment": "client"
+		}
+	],
+	"depends": {
+		"fabricloader": ">=0.20.1",
+		"minecraft": "~26.3",
+		"java": ">=25",
+		"fabric-api": "*"
+	}
+}

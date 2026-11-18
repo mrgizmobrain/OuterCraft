@@ -1,0 +1,172 @@
+# OuterCraft — feasibility verdict and build plan
+
+## Progress
+
+| Phase | Status |
+|---|---|
+| 0 — Bootstrap | Done (2026-11-13) |
+| 1 — Universe dimension, one planet as six maps | Done (2026-11-13). A second body (the moon "Pebble") was added early to exercise multi-body plots. |
+| 2 — Seams: see across, walk across | Done except block entities (2026-11-16). 2a: neighbouring faces' chunks are sent, kept and updated; on small moons the whole body is kept, so a face change needs no new chunks. 2b (rebuilt for performance): neighbouring faces' blocks are built into the game's own terrain, turned into place, so the game draws and culls them like any terrain; seam faces pressed against another face's ground underground are no longer drawn, and light near seams comes from the owning face. Blocks lying exactly on an edge show their top on both faces. 2c: collision with neighbouring faces' blocks, client-predicted player handoff with camera roll, server check, server-side handoff of mobs and items. 2d: the sections around the player are built at once just after a crossing; entities on neighbouring faces are sent and drawn. Measured at render distance 12: near an edge about 3000 frames a second (was 175); a face change on Pebble still costs about two frames of 50 to 120 ms, the game's own rebuild after the camera moves to the next face's map (was 13 such frames). Still open: block entities (chests, signs) on other faces are not drawn; Sodium (which replaces the game's terrain building, so this approach needs a Sodium-specific version) and multiplayer are untested. |
+| 3 — Seam polish | Done for the basic cases (2026-11-15), tested on the top/east edge only. The crosshair lands on blocks of neighbouring faces (outline drawn in place); breaking, using and placing work across an edge with proper reach checks; a block placed into a spot another face owns is redirected to that face's map, so a bridge can turn the corner; no block can be written to a cell its map does not own (also during world generation); water and lava stop at edges; sounds and particles from a neighbouring face are sent to nearby players and played where they physically are. Chunks up to 32 blocks past a face's edge are now sent, for overhanging builds. Not done: the cracking overlay while mining a block on another face, hitting mobs across an edge, buckets across an edge, the placed-inside-yourself check across an edge, pistons or falling blocks pushed over an edge (the block is lost or dropped), particles keep the player's "down" after being moved. |
+| 4 — Space, gravity, orbit | In progress (2026-11-16). **4a done:** every body has a block-free space frame above a spherical "ceiling" (a sphere, not the bigger cube first planned, so a circular orbit just above it clears the body all the way round); the player and other entities are handed between face maps and space both ways; gravity is the game's own near the ground, inverse-square towards the centre in space, blended in between; attached firework rockets act as plain thrust in space; elytra do not wear out there; `/oc orbit <body>`, `/oc tp <body> space`. **4b done (first version):** each body is drawn as part of the sky from a simplified model built from its description (sent to clients on join), so the planet is visible from any distance; the sky and haze fade to black with stars on the way up; clouds and the fog wall at the edge of loaded chunks are off in the universe. **4c done (first person only, 2026-11-16):** the player has a tilt that keeps their "up" pointing away from the body in space and turns gradually back to the map up on the way down; the camera, the position of the eyes, the crosshair target and rocket thrust all use it, and it is carried across the ceiling so the view does not snap there. Crossing an edge near the ground still uses the short camera roll, and the eyes now ease across instead of jumping. **Not done:** the tilt exists only on the client, so the player model (third person, other players) is not turned and anything the server aims for you (arrows, thrown items) ignores it; walking forward off an edge still leaves you looking straight up; the simplified model ignores anything players build or dig, is unlit and unshaded, and only the body you are at is drawn (bodies have no positions relative to each other until Phase 5); items and arrows in space still feel air drag; riders and vehicles do not cross the ceiling; nothing here has been played by hand. |
+| 5 — The solar system | Done except the hand-flown trip (2026-11-17). **5a done:** each world has a seeded system: the home planet Cradle (fixed), its moon Pebble (fixed, now actually orbiting Cradle, 1250 blocks out, a lap every 12 minutes), the star Lantern (fixed) and two to four generated planets, some with moons, with generated names, sizes and slightly tilted, slightly oval orbits. Bodies move on fixed Kepler paths worked out from game time, so nothing is simulated or sent per tick; clients are sent the system on joining (never the world seed). Bodies do not spin (a decision, see notes): every body's axes stay lined up, so passing from one body's region to another only adds a position and a velocity, and the home planet's 20-minute orbit is its day. Each body has a region of influence (six ceilings across for a planet, three for a moon); crossing its edge hands players and entities between the bodies' space frames, with client prediction and server checks as before. Every body is drawn in the sky where it really is, each face lit by how squarely it faces the star; the game's own sun and moon are hidden. The star burns things that come close. `/oc system`; `/oc tp`, `/oc orbit` work for every body. Worked out in unit tests: Pebble is reachable from low orbit with less than one rocket's push; another planet is reachable from the edge of Cradle's region. **5b done (2026-11-17):** each face has its own time of day, set by where the star really is. The whole system is tilted against the bodies' axes (see notes), so the star rises and sets over all six faces of every body alike, climbing to about 55 degrees at noon; each face's noon comes a sixth of a year after the last, and a body's day is its planet's year (20 minutes on Cradle and Pebble, roughly 6 to 100 minutes on the generated planets). The game's own day (sky colour, sunrise and sunset colours, stars, light level, mob spawning in the dark, zombies burning, villagers' routine, bees, phantoms, daylight sensors) follows the local time; the sunrise glow sits under the real star and the stars stay put against the bodies' axes. Other bodies are seen through the daylight sky's haze: a moon's dark side fades into a blue sky and its lit side looks pale, as the real Moon does by day; at night and in space they show as they are. You can only sleep when it is night on your face, and sleeping fast-forwards the whole system until the star rises over every sleeper. Rain and snow fall only on planets, not on moons or in space. In space it is always day. `/oc time` tells the local time; `/oc time skip <ticks>` and `/oc time until <sunrise\|noon\|sunset\|midnight>` move the system forward. Checked in the in-game test: noon and midnight lighting on the top face while the bottom face has noon, no sleeping at noon, sleeping at midnight skips about 6000 ticks to sunrise, rain on Cradle and not on Pebble or in space. **Not done:** `/time` and the `advance_time` game rule no longer set the time of day in the universe (the system cannot be paused); all planets share one weather cycle; moon phases still follow the world clock rather than where Pebble really is; entities in another body's region are not sent to players; the trip between bodies has not been flown by hand, and a trip to another planet takes roughly 6 to 27 minutes of coasting (worked out for the most economical route), since rockets are the only engine. |
+
+Where the real 26.3 code differed from this plan, the corrections are in
+[minecraft-26.3-notes.md](minecraft-26.3-notes.md). The rest of this document is the plan as approved.
+
+## Context
+
+OuterCraft is a new Minecraft mod (empty project folder, nothing built yet) aiming for "Outer Wilds in Minecraft": a procedurally generated solar system of **cube** planets, moons and a sun; you can walk on all six faces with gravity changing per face; bodies are visible from anywhere; gravity extends into space so you can orbit; the universe extends in every direction.
+
+The first question was whether this is possible at all. **It is.** No existing mod does the whole thing, but each ingredient has been proven separately, and the design below needs only techniques that shipping mods already use (in harder forms).
+
+Decisions made with the user:
+
+| Decision | Choice |
+|---|---|
+| Platform | **Fabric, Minecraft 26.3** (Java 25, unobfuscated game code, new render API that works on OpenGL and Vulkan) |
+| Planet faces | **All six faces are fully working Minecraft** (water, farms, redstone, mobs, villages) |
+| "Infinite Y" | **Universe in every direction via reference frames** — no cubic-chunks engine |
+| Space travel (for now) | **Vanilla elytra + firework rockets** — no new items needed |
+
+## Feasibility verdict
+
+| Wish | Verdict | How |
+|---|---|---|
+| Cube planets, walk on all six sides | Possible | Six normal "Y-up" maps per planet, stitched at the cube edges |
+| Gravity changes per side | Possible | You are moved into the next face's map at the edge; the camera rolls 90° |
+| Strict gravity on the ground, spherical gravity in space, orbits | Possible | One gravity field: face-aligned near ground, blending to radial inverse-square above; drag-free motion in space |
+| See planets/moons/sun from anywhere | Possible | Custom LOD renderer: each face is a heightmap, so a whole planet is cheap to draw |
+| Bodies orbiting each other | Possible | Blocks never move. Each body has its own coordinate frame; frames move on fixed (Kepler) orbits and everything else is drawn relative to the frame you are in — the same trick Outer Wilds uses |
+| Procedural solar system, and beyond | Possible | Generated from the world seed; extra star systems allocated lazily |
+| Infinite Y block grid | Not needed, deliberately skipped | A planet 128–512 blocks wide fits inside vanilla's height range; "infinite in all directions" comes from frames |
+
+Honest limits of this design:
+- At a cube edge near the ground, the view rolls 90° (animated) rather than curving smoothly — inherent to cube planets.
+- Water, redstone and pistons will **not** cross a cube edge at first (stretch goal).
+- No building in open space at first (space stations are a stretch goal).
+- Distant Horizons and shader packs (Iris) will not work in the universe dimension at first; Sodium should, and is tested from Phase 2.
+- It is a large project: roughly 3–5 months of steady work to reach a flyable solar system (end of Phase 5). Phase 2 is the high-risk part.
+
+Prior art to study (not depend on): Sable / Create Aeronautics and Valkyrien Skies 2 (block regions stored far away and drawn with a transform; extra chunk tracking), Immersive Portals (archived April 2026; seamless teleport, cross-boundary collision), Gravity Changer forks (camera rotation), Star Miner Reborn, Robin's Outer Wilds (MIT prototype, 1.20.2), WarpDrive Celestials (cube planets in the sky).
+
+## Core architecture
+
+**One dimension, many plots.** A world preset replaces the overworld with the *universe* dimension (custom dimension type, roughly Y −448…384). Every coordinate frame gets its own far-apart **plot** in that dimension, like Sable's sub-level plots. One dimension means one client world: moving between frames is a same-dimension position change, never a loading screen.
+
+**Frame tree.**
+```
+Star system (space frame, star-centred, no blocks)
+ ├─ Sun (render-only + hazard)
+ └─ Planet (space frame, planet-centred, non-rotating, no blocks, radius = sphere of influence)
+     ├─ 6 face frames (block plots, Y-up, fixed to the spinning planet)
+     └─ Moon → same structure
+```
+- `FramePose(t)` = rigid transform + velocity relative to the parent, a pure function of universe time (Kepler orbit + spin). Server and client compute identical poses; nothing is simulated or synced per tick.
+- **Face frame**: a plot whose local Y is "up" for that face. Sea-level datum is Y 63 on every face of every body; planet centre sits at Y = 64 − R (R = half-width). Vanilla logic runs unmodified inside it.
+- **Ownership rule**: in planet coordinates, a block cell belongs to the face whose axis has the largest absolute coordinate (fixed tie-break). So each face owns a pyramid: narrowing to the core below ground, flaring above. Cells a face does not own are permanently air in its map. An indestructible core hides the pyramid tips.
+- **Shell**: face frames cover a cube of half-size R + C (C ≈ 256, the "ceiling"). Outside it you are in the planet's space frame. Build limit sits below C, so space frames never need block collision.
+
+**Handoff.** When an entity's position leaves its frame's region (crosses a 45° face boundary, the ceiling, or a sphere of influence), it is moved to the matching position in the new frame with position, velocity and facing transformed. For the local player this is client-predicted (client applies it instantly, tells the server, server validates) so there is no rubber-band. Hysteresis prevents flapping.
+
+**Seeing other frames.** Server: each player's chunk tracking becomes vanilla view ∪ chunk sets of nearby foreign frames (adjacent faces near an edge; the face below when low in space). Client: map-backed chunk storage so those chunks are kept. A `FrameRenderer` meshes them with vanilla's own section compiler and draws them with the frame-to-frame transform; vanilla/Sodium keeps drawing the frame you are in. Farther away, LOD takes over.
+
+**LOD.** Per face, a height + colour atlas (2R × 2R texels) generated client-side from the synced system spec, later patched with server diffs for player edits. Drawn as heightfield meshes at distance-based resolution in the sky pass with its own far plane; a distant body collapses to a 6-quad textured cube.
+
+**Gravity field** (one function of position in planet coordinates):
+- altitude below A1: straight down the face, vanilla strength → pure vanilla physics, nothing patched;
+- A1…C: direction blends from face-normal to radial, strength blends to the orbital value, air drag fades out, camera "up" blends the same way (so high-altitude face crossings have no visible roll);
+- space frame: radial inverse-square, no drag. Strength is tuned so low-orbit speed is ~20 blocks/s — reachable with firework rockets (~34 blocks/s).
+
+**Per-position environment.** Day/night comes from the real sun direction against each face's normal, so sky-darkness, time-of-day, weather and sleep checks get per-plot overrides (26.x environment attributes where positional, mixins otherwise).
+
+## Project layout
+
+```
+build.gradle, gradle.properties, settings.gradle      Loom 1.17, MC 26.3, Fabric API, Java 25 toolchain
+src/main/java/dev/outercraft/
+  math/        CubeFace, FaceTransform, RigidTransform, Kepler            (pure, unit-tested)
+  universe/    Frame, FrameId, FrameTree, FramePose, Ephemeris,
+               PlotAllocator, PlotMap, SolarSystemSpec, SystemGenerator, UniverseState (SavedData)
+  worldgen/    UniverseChunkGenerator, PlanetTerrain, RegionMask, UniverseBiomeSource
+  handoff/     RegionRules, HandoffService, Depenetration
+  tracking/    CompositeTrackingView, ForeignViewManager
+  physics/     GravityField, SpaceMovement, CrossFrameCollision
+  net/         payloads: system spec sync, handoff, LOD diffs
+  command/     /oc tp | where | frames | orbit
+  mixin/       thin hooks only; logic lives in the packages above
+src/client/java/dev/outercraft/client/
+  render/      FrameRenderer, ForeignSectionMesher, LodAtlas, LodRenderer, SkyRenderer, pipelines
+  view/        PlayerOrientation (camera up, roll animation, input mapping)
+  handoff/     ClientHandoff (prediction, render handover)
+src/main/resources/data/outercraft/      dimension_type, world_preset, worldgen
+src/client/resources/assets/outercraft/shaders/
+src/test/, src/gametest/                 JUnit math tests; server + client (screenshot) GameTests
+```
+
+Expected mixin targets (Mojang names as of 1.21.x–26.2; **confirm each against 26.3 sources in Phase 0**): `ChunkMap` (tracking view, `isChunkTracked`, view distance), `ClientChunkCache` (storage), `ServerGamePacketListenerImpl` (move/reach checks), `Entity` / `LivingEntity` (`applyGravity`, `travel`, `checkBelowWorld`, `collide`), `Camera` / `GameRenderer` (orientation, pick), `LevelRenderer` (sky and terrain passes), `WorldGenRegion` / `Level.setBlock` (ownership guard), `FlowingFluid` (edge barrier), sky-darken / time lookups.
+
+## Roadmap
+
+Each phase ends in something playable. Minecraft stays pinned to 26.3 until Phase 5 is done.
+
+### Phase 0 — Bootstrap (1–2 days)
+- `git init`; Fabric skeleton with split client/main source sets; Gradle toolchain pointed at the JDK 25 already in `~/.jdks/ms-25.0.4.1` (PATH has Java 21, which is too old).
+- JUnit, server GameTest, client GameTest that saves a screenshot.
+- Generate game sources; write a short notes file confirming the classes named above and the 26.3 render hooks (frame-graph passes, `RenderPipeline`, section compiler output).
+- **Done when:** `gradlew build` passes, `runClient` loads the mod, the client GameTest writes a screenshot.
+
+### Phase 1 — Universe dimension and one planet as six maps (1–2 weeks)
+- `math/` and `universe/` core with a hard-coded one-planet spec; plot allocation persisted in `UniverseState`.
+- World preset, dimension type, `UniverseChunkGenerator` with simple heightmap terrain sampled in planet space (so faces agree at edges), terrain fading to flat at edges, region mask, core.
+- `/oc tp <body> <face>`, `/oc where`, F3 lines showing body / face / local coordinates.
+- **Done when:** you can teleport to all six faces; each is a square island with a pyramid underside; unit tests prove every cell near an edge is owned by exactly one face and edge heights match.
+
+### Phase 2 — Seams: see across, walk across (3–5 weeks, highest risk)
+- 2a. Server composite tracking + chunk tickets for foreign frames; client map-backed chunk storage.
+- 2b. `FrameRenderer`: mesh foreign sections via vanilla's compiler, draw with transform, frustum cull. Spike this first; fallback is a simple own mesher.
+- 2c. Handoff: client-predicted for the player with camera-roll animation and depenetration; server-side for mobs, items and other entities.
+- 2d. Render handover (keep drawing the new frame until vanilla has built it), entities and block entities in foreign frames, entity tracking across frames. Test with Sodium installed.
+- **Done when:** you can walk off an edge, the world rolls, and you can lap the whole cube; mobs and items cross edges; two players on different faces see each other.
+
+### Phase 3 — Seam polish (2–3 weeks)
+- Cross-frame collision (90° rotations keep boxes axis-aligned); raycast, break and place across a seam with reach checks; ownership guard on all block writes; fluid barrier at edges; sound and particle positions transformed.
+- **Done when:** you can build a bridge around an edge, never get stuck in a block on handoff, and edit the adjacent face from across the seam.
+
+### Phase 4 — Space, gravity, orbit (2–4 weeks)
+- Planet space plots; ceiling handoff; void-damage and movement-speed guards; minimal view distance while in space.
+- `GravityField`, drag fade, `PlayerOrientation` (blended camera up, input mapping, player model).
+- Elytra in space: ballistic (no lift or drag), rockets thrust along look direction, tunable speed cap.
+- LOD v1 (client-generated atlases, heightfield renderer), custom starfield sky, vanilla sky/fog/clouds off.
+- **Done when:** you rocket off the surface, see the whole cube, hold a stable orbit, and land on another face. Automated test: a scripted orbit keeps its radius within tolerance for 20 laps.
+
+### Phase 5 — The solar system (3–4 weeks)
+- Seeded `SystemGenerator` (star, planets, moons, sizes, orbits, spin); `Ephemeris`; sphere-of-influence handoffs with velocity transforms.
+- All bodies drawn at all ranges (textured cube → heightfield → real chunks); sun with glow; sunlight direction drives per-face day/night; per-plot time, weather and sleep.
+- **Done when:** you fly from the home planet to its moon and to another planet using only elytra and rockets, bodies visibly move in the sky, and each face's day/night follows the actual sun.
+
+### Phase 6 — Rich planets and survival (ongoing)
+- Planet archetypes through vanilla's noise pipeline with planet-space density functions: real biomes, caves, ores, structures and villages on every face.
+- Per-body gravity strength (vanilla gravity attribute), airless moons, LOD diffs for player-built terrain, disk caching, performance pass, multiplayer hardening.
+
+### Phase 7 — Stretch
+More star systems and warp travel; space stations (block frames in orbit); a pilotable ship; block-built ships; Iris support; water/redstone across edges; Outer Wilds-style set pieces and hazards.
+
+## Main risks
+
+| Risk | Mitigation |
+|---|---|
+| 26.3 render API details differ from what I know (my knowledge predates 26.3; Vulkan transition ongoing) | Phase 0 notes + Phase 2b spike before committing; all drawing goes through the game's render abstraction, never raw OpenGL |
+| Client-predicted handoff desyncs | Server validation with tolerance; fall back to a server-driven teleport (small hitch) |
+| Quarterly Minecraft releases break mixins | Stay on 26.3 until Phase 5; keep mixins thin |
+| Mesh cost near corners (three faces in view) | Cap the foreign real-chunk radius; LOD beyond |
+| Per-position time/weather inside one dimension | Explicit, tested override list |
+| Other mods assume one continuous world (minimaps, Distant Horizons) | Document as unsupported in the universe dimension |
+
+## Verification
+
+- **Unit tests (JUnit):** face transforms round-trip; ownership partitions space exactly; Kepler positions; frame-to-frame transforms compose to identity around a loop.
+- **Server GameTests:** an entity pushed over an edge arrives in the right frame with rotated velocity; a scripted orbit stays stable; block writes outside a face's region are rejected.
+- **Client GameTests:** scripted teleports and screenshots at an edge, in low orbit, and from deep space, reviewed after each phase.
+- **Manual playtest per phase** against that phase's "Done when" line, once in vanilla Fabric and once with Sodium.
+- `/oc frames` debug overlay (frame boundaries, current frame, gravity vector) for diagnosing anything that looks wrong.
