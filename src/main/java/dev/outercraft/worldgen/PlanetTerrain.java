@@ -9,18 +9,18 @@ import dev.outercraft.math.Rot90;
 import dev.outercraft.universe.BodySpec;
 
 /**
- * The shape of one planet's ground, as pure maths (no Minecraft types).
+ * The shape of one planet's ground, as pure math (no Minecraft types).
  *
  * <p>Each face is a heightfield: for every block column of the face there is one ground height. The
  * heights come from 3D noise sampled at the column's point on the cube's surface, so the pattern
  * flows continuously over the cube's edges.
  *
- * <p>Near an edge the terrain is faded to perfectly flat. That guarantees two things: neighbouring
+ * <p>Near an edge the terrain is faded to perfectly flat. That guarantees two things: neighboring
  * faces meet at exactly the same level, and no valley ever digs down to the 45-degree boundary
- * where the block underneath belongs to the neighbouring face.
+ * where the block underneath belongs to the neighboring face.
  */
 public final class PlanetTerrain {
-	/** Column is outside the face (in the flared region above a neighbouring face): no ground at all. */
+	/** Column is outside the face (in the flared region above a neighboring face): no ground at all. */
 	public static final int NO_GROUND = Integer.MIN_VALUE;
 
 	/** Water fills empty space below this many blocks relative to the nominal surface. */
@@ -58,7 +58,7 @@ public final class PlanetTerrain {
 	 * Ground height for one block column of a face, in blocks relative to the nominal surface
 	 * (0 = flat cube, positive = hill, negative = valley), or {@link #NO_GROUND}.
 	 *
-	 * @param lx face-local block x of the column (the planet's centre is at 0)
+	 * @param lx face-local block x of the column (the planet's center is at 0)
 	 * @param lz face-local block z of the column
 	 */
 	public int groundOffset(CubeFace face, int lx, int lz) {
@@ -91,13 +91,13 @@ public final class PlanetTerrain {
 	 * What fills the block cell at the given face-local position. The caller must already know the
 	 * face owns this cell.
 	 *
-	 * @param ly face-local block y: height above the planet's centre (the nominal surface is at {@code halfWidth})
+	 * @param ly face-local block y: height above the planet's center (the nominal surface is at {@code halfWidth})
 	 * @param groundOffset result of {@link #groundOffset} for this column
 	 */
 	public Material materialAt(int lx, int ly, int lz, int groundOffset) {
 		int core = body.coreHalfWidth();
 
-		// The core is a cube around the centre. This face only ever sees the slice of it that it owns.
+		// The core is a cube around the center. This face only ever sees the slice of it that it owns.
 		if (ly < core) {
 			return Material.CORE;
 		}
@@ -139,7 +139,7 @@ public final class PlanetTerrain {
 		SHORE,
 		/** Everything deeper (stone). */
 		ROCK,
-		/** The indestructible centre (bedrock). */
+		/** The indestructible center (bedrock). */
 		CORE
 	}
 }

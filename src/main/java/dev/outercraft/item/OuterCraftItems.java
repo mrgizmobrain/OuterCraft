@@ -1,0 +1,52 @@
+package dev.outercraft.item;
+
+import com.mojang.serialization.Codec;
+
+import net.fabricmc.fabric.api.creativetab.v1.CreativeModeTabEvents;
+
+import net.minecraft.core.Registry;
+import net.minecraft.core.component.DataComponentType;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.network.codec.ByteBufCodecs;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.world.item.CreativeModeTabs;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.item.component.UseEffects;
+
+import dev.outercraft.OuterCraft;
+
+/** OuterCraft's items, the data they carry, and their recipes. */
+public final class OuterCraftItems {
+	/** Ticks of burn left in a thruster's tank. */
+	public static final DataComponentType<Integer> FUEL = Registry.register(BuiltInRegistries.DATA_COMPONENT_TYPE, OuterCraft.id("fuel"),
+			DataComponentType.<Integer>builder().persistent(Codec.intRange(0, ThrusterItem.CAPACITY)).networkSynchronized(ByteBufCodecs.VAR_INT).build());
+
+	/** A thruster's strength, 1 to 3. */
+	public static final DataComponentType<Integer> THRUST = Registry.register(BuiltInRegistries.DATA_COMPONENT_TYPE, OuterCraft.id("thrust"),
+			DataComponentType.<Integer>builder().persistent(Codec.intRange(1, 3)).networkSynchronized(ByteBufCodecs.VAR_INT).build());
+
+	public static final Item THRUSTER = register("thruster", new ThrusterItem(properties("thruster").stacksTo(1).component(FUEL, 0).component(THRUST, 1)
+			// No slowing down while it fires, unlike drawing a bow or eating.
+			.component(DataComponents.USE_EFFECTS, new UseEffects(true, true, 1.0F))));
+
+	private OuterCraftItems() {
+	}
+
+	private static Item.Properties properties(String name) {
+		return new Item.Properties().setId(ResourceKey.create(Registries.ITEM, OuterCraft.id(name)));
+	}
+
+	private static Item register(String name, Item item) {
+		return Registry.register(BuiltInRegistries.ITEM, OuterCraft.id(name), item);
+	}
+
+	/** Called once when the mod starts: makes sure everything above is registered, and adds the recipes and creative-menu entries. */
+	public static void init() {
+		Registry.register(BuiltInRegistries.RECIPE_SERIALIZER, OuterCraft.id("thruster_refuel"), ThrusterRecipes.Refuel.SERIALIZER);
+		CreativeModeTabEvents.modifyOutputEvent(CreativeModeTabs.TOOLS_AND_UTILITIES)
+				.register(output -> output.insertAfter(Items.FIREWORK_ROCKET, ThrusterItem.full(1), ThrusterItem.full(2), ThrusterItem.full(3)));
+	}
+}

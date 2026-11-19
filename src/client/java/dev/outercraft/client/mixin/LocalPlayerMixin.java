@@ -11,7 +11,7 @@ import net.minecraft.world.phys.Vec3;
 
 import dev.outercraft.interact.SeamInteraction;
 
-/** Lets the crosshair land on blocks of a neighbouring planet face. */
+/** Lets the crosshair land on blocks of a neighboring planet face. */
 @Mixin(LocalPlayer.class)
 abstract class LocalPlayerMixin {
 	@ModifyReturnValue(method = "raycastHitResult", at = @At("RETURN"))

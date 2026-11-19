@@ -53,7 +53,7 @@ public record Orbit(int parent, double semiMajorAxis, double eccentricity, doubl
 		double cos = Math.cos(anomaly), sin = Math.sin(anomaly);
 		double root = Math.sqrt(1 - e * e);
 
-		// In the orbit's own plane: p towards the closest point, q a quarter turn on in the direction of travel.
+		// In the orbit's own plane: p toward the closest point, q a quarter turn on in the direction of travel.
 		double p = a * (cos - e), q = a * root * sin;
 		double rate = n / (1 - e * cos);
 		double vp = -a * sin * rate, vq = a * root * cos * rate;

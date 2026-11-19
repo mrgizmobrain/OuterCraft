@@ -72,7 +72,7 @@ public final class CameraRoll {
 	}
 
 	/**
-	 * Moves {@code direction} (which way the eyes are from the feet) part of the way back towards where
+	 * Moves {@code direction} (which way the eyes are from the feet) part of the way back toward where
 	 * "up" was before the handoff. Returns false, leaving it alone, when no roll is playing.
 	 */
 	public static boolean blendEyeDirection(Vector3f direction) {

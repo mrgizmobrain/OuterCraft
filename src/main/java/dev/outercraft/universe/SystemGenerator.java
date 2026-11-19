@@ -25,7 +25,7 @@ import dev.outercraft.physics.GravityField;
 public final class SystemGenerator {
 	public static final int HOME = 0, HOME_MOON = 1, STAR = 2;
 
-	/** Room left between neighbouring regions of influence, in blocks. */
+	/** Room left between neighboring regions of influence, in blocks. */
 	static final double CLEARANCE = 100;
 
 	/** Distances from the star that extra planets may be placed at (the home planet is at 10000). Each

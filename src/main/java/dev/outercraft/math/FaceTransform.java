@@ -9,7 +9,7 @@ import org.joml.Vector3i;
  * coordinates where that face's blocks live) and the planet's body coordinates.
  *
  * <p>{@code body = localToBody * (plot - origin)}, where {@code origin} is where the planet's
- * centre sits inside this face's plot. Because the rotation is a multiple of 90 degrees, whole
+ * center sits inside this face's plot. Because the rotation is a multiple of 90 degrees, whole
  * block cells map to whole block cells.
  */
 public final class FaceTransform {
@@ -18,7 +18,7 @@ public final class FaceTransform {
 
 	/**
 	 * @param face which face of the planet this map holds
-	 * @param originX plot coordinates of the planet's centre (a block corner, so integers)
+	 * @param originX plot coordinates of the planet's center (a block corner, so integers)
 	 */
 	public FaceTransform(CubeFace face, int originX, int originY, int originZ) {
 		this.face = face;
@@ -78,11 +78,11 @@ public final class FaceTransform {
 
 	/**
 	 * Whether this face owns the given block cell of its own plot. Cells it does not own belong to a
-	 * neighbouring face (or to nobody) and must stay air in this map.
+	 * neighboring face (or to nobody) and must stay air in this map.
 	 */
 	public boolean ownsPlotCell(int x, int y, int z) {
 		Rot90 r = face.localToBody();
-		// Rotate the cell centre; no allocation because this runs for every block during world generation.
+		// Rotate the cell center; no allocation because this runs for every block during world generation.
 		double lx = x - originX + 0.5, ly = y - originY + 0.5, lz = z - originZ + 0.5;
 		return CubeFace.owner(r.applyX(lx, ly, lz), r.applyY(lx, ly, lz), r.applyZ(lx, ly, lz)) == face;
 	}

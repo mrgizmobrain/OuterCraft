@@ -29,7 +29,7 @@ import dev.outercraft.universe.UniverseDimension;
 /**
  * In the universe:
  * <ul>
- *   <li>particles made by the server reach players who are close by on a neighbouring planet face;</li>
+ *   <li>particles made by the server reach players who are close by on a neighboring planet face;</li>
  *   <li>while an entity is ticked, "is it bright outside?" is answered for where it is;</li>
  *   <li>sleeping through the night fast-forwards the solar system to sunrise on the sleepers' faces;</li>
  *   <li>snow only settles on planets.</li>

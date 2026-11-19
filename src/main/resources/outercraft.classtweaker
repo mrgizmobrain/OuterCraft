@@ -20,7 +20,7 @@ accessible	field	net/minecraft/client/particle/Particle	xd	D
 accessible	field	net/minecraft/client/particle/Particle	yd	D
 accessible	field	net/minecraft/client/particle/Particle	zd	D
 
-# A neighbouring face's chunk arriving makes sections of the player's own map non-empty (blocks get built into them).
+# A neighboring face's chunk arriving makes sections of the player's own map non-empty (blocks get built into them).
 accessible	method	net/minecraft/client/multiplayer/ClientChunkCache$Storage	markSectionNotEmpty	(J)V
 accessible	method	net/minecraft/client/multiplayer/ClientChunkCache$Storage	inRange	(II)Z
 

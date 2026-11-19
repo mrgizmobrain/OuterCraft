@@ -27,7 +27,7 @@ import dev.outercraft.client.render.DistantBodies;
 
 /**
  * Adds far-away bodies to the sky, fades the sky to black with stars on the way up to space, keeps
- * the stars fixed against the bodies' axes, and turns the sunrise glow towards the real star.
+ * the stars fixed against the bodies' axes, and turns the sunrise glow toward the real star.
  */
 @Mixin(SkyRenderer.class)
 abstract class SkyRendererMixin {
@@ -63,11 +63,11 @@ abstract class SkyRendererMixin {
 	/** The game draws the glow due east at sunrise and due west at sunset; here it goes under the real star. */
 	@WrapOperation(method = "render", at = @At(value = "INVOKE",
 			target = "Lnet/minecraft/client/renderer/SkyRenderer;renderSunriseAndSunset(Lcom/mojang/renderpearl/api/commands/RenderPass;Lcom/mojang/blaze3d/vertex/PoseStack;FLorg/joml/Vector4fc;)V"))
-	private void outercraft$glowUnderTheStar(SkyRenderer self, RenderPass pass, PoseStack pose, float sunAngle, Vector4fc colour, Operation<Void> original) {
+	private void outercraft$glowUnderTheStar(SkyRenderer self, RenderPass pass, PoseStack pose, float sunAngle, Vector4fc color, Operation<Void> original) {
 		Vector3f star = ClientSky.starDirection();
 
 		if (star == null) {
-			original.call(self, pass, pose, sunAngle, colour);
+			original.call(self, pass, pose, sunAngle, color);
 			return;
 		}
 
@@ -75,9 +75,9 @@ abstract class SkyRendererMixin {
 			return;
 		}
 
-		// With a sun angle whose sine is positive, the game's glow faces -x; turn -x towards the star.
+		// With a sun angle whose sine is positive, the game's glow faces -x; turn -x toward the star.
 		PoseStack glow = new PoseStack();
 		glow.rotate(Axis.YP, (float) Math.atan2(star.z, -star.x));
-		original.call(self, pass, glow, (float) (Math.PI / 2), colour);
+		original.call(self, pass, glow, (float) (Math.PI / 2), color);
 	}
 }

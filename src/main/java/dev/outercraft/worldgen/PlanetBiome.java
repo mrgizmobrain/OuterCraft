@@ -2,7 +2,7 @@ package dev.outercraft.worldgen;
 
 /**
  * The biomes planets are made of: the game's own (with their trees, plants, animals, weather and
- * colours), plus a barren one of OuterCraft's for moons. Pure data, so clients can colour distant
+ * colors), plus a barren one of OuterCraft's for moons. Pure data, so clients can color distant
  * planets by biome without the game's biome registry.
  */
 public enum PlanetBiome {
@@ -48,12 +48,12 @@ public enum PlanetBiome {
 
 	private final String key;
 	private final Surface surface;
-	private final int colour;
+	private final int color;
 
-	PlanetBiome(String key, Surface surface, int colour) {
+	PlanetBiome(String key, Surface surface, int color) {
 		this.key = key;
 		this.surface = surface;
-		this.colour = colour;
+		this.color = color;
 	}
 
 	/** The biome's registry name. */
@@ -66,8 +66,8 @@ public enum PlanetBiome {
 	}
 
 	/** Roughly what the biome looks like from far away (RGB), for the simplified model of a planet. */
-	public int colour() {
-		return colour;
+	public int color() {
+		return color;
 	}
 
 	public boolean isOcean() {

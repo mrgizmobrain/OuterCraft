@@ -10,7 +10,7 @@ import net.minecraft.world.level.ChunkPos;
 
 /**
  * The set of chunks one player is sent: the normal circle around them plus the nearby chunks of
- * neighbouring faces. Vanilla code asks {@link #contains} to decide who receives block changes and
+ * neighboring faces. Vanilla code asks {@link #contains} to decide who receives block changes and
  * entities, so everything in the extra set stays live, not just a snapshot.
  */
 public record CompositeTrackingView(ChunkTrackingView.Positioned primary, LongSet extra) implements ChunkTrackingView {

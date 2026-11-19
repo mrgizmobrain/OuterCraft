@@ -3,18 +3,22 @@ package dev.outercraft.client.handoff;
 import org.joml.Matrix3f;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
+import org.jspecify.annotations.Nullable;
 
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.world.entity.Pose;
 import net.minecraft.world.phys.Vec3;
 
 import dev.outercraft.client.view.CameraRoll;
 import dev.outercraft.client.view.PlayerOrientation;
+import dev.outercraft.handoff.CrossingFit;
 import dev.outercraft.handoff.Handoff;
 import dev.outercraft.handoff.HandoffPayload;
+import dev.outercraft.math.CubeFace;
 import dev.outercraft.physics.Orientation;
 import dev.outercraft.universe.Frame;
 import dev.outercraft.universe.Universe;
@@ -41,7 +45,7 @@ public final class ClientHandoff {
 	private static final float RADIANS = (float) (Math.PI / 180.0);
 
 	/** For tests: how long re-sorting the client's chunks took at the last crossing. */
-	public static volatile long lastChunkReorganiseNanos, lastCrossingMillis;
+	public static volatile long lastChunkReorganizeNanos, lastCrossingMillis;
 
 	private ClientHandoff() {
 	}
@@ -72,6 +76,16 @@ public final class ClientHandoff {
 		Vec3 v = player.getDeltaMovement();
 		float oldYaw = player.getYRot(), oldPitch = player.getXRot();
 		Handoff.Result r = Handoff.compute(universe, from, to, player.getX(), player.getY(), player.getZ(), v.x, v.y, v.z, oldYaw, oldPitch, t);
+		CrossingFit.Placement placement = null;
+
+		if (!from.isSpace() && !to.isSpace() && from.body() == to.body() && !player.isSpectator()) {
+			placement = faceCrossing(player, to, r);
+
+			if (placement == null) {
+				return;
+			}
+		}
+
 		Quaternionf turn = new Quaternionf().setFromNormalized(new Matrix3f().set(from.transform().rotationTo(to.transform()).toColumnMajor3x3()));
 		Vector3f upThere = Orientation.targetUp(to, r.x(), r.y(), r.z(), player.onGround(), new Vector3f());
 		boolean upright = PlayerOrientation.isUpright() && upThere.y > 0.99999f;
@@ -90,21 +104,77 @@ public final class ClientHandoff {
 			PlayerOrientation.changeFrame(turn);
 		}
 
-		// The player's box has just pivoted about their feet; if that put them inside a block, lift them
-		// out along the new "up".
-		for (int i = 0; !to.isSpace() && i < 12 && !level.noCollision(player, player.getBoundingBox()); i++) {
-			player.setPos(player.getX(), player.getY() + 0.25, player.getZ());
-			player.setOldPosAndRot();
+		// The player's box has just pivoted about their feet; if that put it inside a block, crouch, crawl
+		// or nudge them as found above.
+		if (placement != null) {
+			CrossingFit.apply(player, placement);
+		} else if (!to.isSpace() && !player.isSpectator()) {
+			CrossingFit.Placement found = CrossingFit.find(player, player.position());
+
+			if (found != null) {
+				CrossingFit.apply(player, found);
+			}
 		}
 
 		// Same thing the server will tell us shortly; doing it now keeps the new surroundings loaded.
 		lastCrossingMillis = System.currentTimeMillis();
-		long reorganiseStart = System.nanoTime();
+		long reorganizeStart = System.nanoTime();
 		level.getChunkSource().updateViewCenter(player.chunkPosition().x(), player.chunkPosition().z());
-		lastChunkReorganiseNanos = System.nanoTime() - reorganiseStart;
+		lastChunkReorganizeNanos = System.nanoTime() - reorganizeStart;
 
 		dev.outercraft.client.render.seam.SeamMeshing.onCrossing();
 		ClientPlayNetworking.send(new HandoffPayload(to.body().index(), to.id(), player.getX(), player.getY(), player.getZ(), r.vx(), r.vy(), r.vz(), yaw, pitch));
+	}
+
+	/**
+	 * Where to put a player crossing from one face to the next, or null to keep them where they are for
+	 * now. Works out where they would fit on the far side (standing, crouching or crawling, nudged as
+	 * little as possible) and where its gravity would then let them come to rest. Usually that is on
+	 * the far side, and they cross. If it is back over the boundary, it looks one step further:
+	 * <ul>
+	 * <li>Crawling back out of a tunnel into the upright shaft it was dug from, you stand up in the
+	 * shaft, drop back down and lie in the tunnel again, and stay there. That is fine, so you cross.</li>
+	 * <li>At the bottom of a shaft dug just past an edge, lying down on the far side would put you back
+	 * on this side, and standing up here would put you back on the far side, over and over. That loop
+	 * is never entered: you keep standing where you are, on the far face's block, until it is dug out
+	 * and there is room to lie in the tunnel.</li>
+	 * </ul>
+	 * Also null if there is nowhere to be on the far side at all.
+	 */
+	private static CrossingFit.@Nullable Placement faceCrossing(LocalPlayer player, Frame to, Handoff.Result r) {
+		boolean falls = !player.getAbilities().flying && !player.isFallFlying() && !player.isInWater() && !player.onClimbable();
+		Rest there = rest(player, new Vec3(r.x(), r.y(), r.z()), player.getPose(), falls);
+
+		if (there == null) {
+			return null;
+		}
+
+		CubeFace back = Handoff.turnsBackTo(to, there.at().x, there.at().y, there.at().z);
+
+		if (back == null) {
+			return there.placement();
+		}
+
+		Frame next = to.body().frame(back);
+		Handoff.Result again = Handoff.compute(to, next, there.at().x, there.at().y, there.at().z, 0, 0, 0, 0, 0);
+		Rest thenThere = rest(player, new Vec3(again.x(), again.y(), again.z()), there.placement().pose(), falls);
+		boolean loops = thenThere != null && Handoff.turnsBackTo(next, thenThere.at().x, thenThere.at().y, thenThere.at().z) == to.face();
+		return loops ? null : there.placement();
+	}
+
+	/** Where a player would fit, and where they would then come to rest (their feet), in one frame's map. */
+	private record Rest(CrossingFit.Placement placement, Vec3 at) {
+	}
+
+	private static @Nullable Rest rest(LocalPlayer player, Vec3 at, Pose pose, boolean falls) {
+		CrossingFit.Placement placement = CrossingFit.find(player, at, pose);
+
+		if (placement == null) {
+			return null;
+		}
+
+		double drop = falls ? CrossingFit.drop(player, placement, 16) : 0;
+		return new Rest(placement, placement.position().subtract(0, drop, 0));
 	}
 
 	/** Mirrors vanilla's {@code Camera.setRotation}. */

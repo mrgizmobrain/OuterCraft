@@ -31,7 +31,7 @@ class BodyLodTest {
 		float[] p = model.positions();
 
 		// The top face comes first and its map uses the body's own axes, so its corners can be compared
-		// with the terrain directly: x and z are the block column, y is the height above the centre.
+		// with the terrain directly: x and z are the block column, y is the height above the center.
 		for (int corner = 0; corner < 128 * 128 * 4; corner += 97) {
 			int x = Math.round(p[corner * 3]), z = Math.round(p[corner * 3 + 2]);
 			int offset = terrain.groundOffset(CubeFace.POS_Y, x, z);
@@ -62,9 +62,9 @@ class BodyLodTest {
 		BodyLod model = BodyLod.build(HOME);
 		int green = 0, blue = 0;
 
-		for (int colour : model.colours()) {
-			assertEquals(0xFF, colour >>> 24, "tiles must be opaque");
-			int r = (colour >> 16) & 0xFF, g = (colour >> 8) & 0xFF, b = colour & 0xFF;
+		for (int color : model.colors()) {
+			assertEquals(0xFF, color >>> 24, "tiles must be opaque");
+			int r = (color >> 16) & 0xFF, g = (color >> 8) & 0xFF, b = color & 0xFF;
 
 			if (g > r && g > b) {
 				green++;

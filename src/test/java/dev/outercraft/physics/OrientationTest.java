@@ -35,14 +35,14 @@ class OrientationTest {
 	void nearTheGroundUpIsTheMapsOwnUp() {
 		assertEquals(new Vector3f(0, 1, 0), up(TOP, 30, R + 2, -50, false));
 		assertEquals(new Vector3f(0, 1, 0), up(EAST, R + 2, 10, 20, false));
-		// Even at an edge or a corner, where "away from the centre" is at 45 degrees.
+		// Even at an edge or a corner, where "away from the center" is at 45 degrees.
 		assertEquals(new Vector3f(0, 1, 0), up(TOP, R - 1, R + 5, R - 1, false));
 		// And standing on something tall keeps you upright however high it is.
 		assertEquals(new Vector3f(0, 1, 0), up(TOP, 150, R + 200, 0, true));
 	}
 
 	@Test
-	void inSpaceUpPointsAwayFromTheCentre() {
+	void inSpaceUpPointsAwayFromTheCenter() {
 		assertEquals(0, up(SPACE, 0, 600, 0, false).distance(0, 1, 0), 1e-6);
 		assertEquals(0, up(SPACE, -600, 0, 0, false).distance(-1, 0, 0), 1e-6);
 		assertEquals(0, up(SPACE, 300, -400, 0, false).distance(0.6f, -0.8f, 0), 1e-6);

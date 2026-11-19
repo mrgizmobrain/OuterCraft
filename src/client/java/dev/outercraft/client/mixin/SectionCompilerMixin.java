@@ -31,7 +31,7 @@ import dev.outercraft.client.render.seam.SeamView;
 
 /**
  * The game's section builder. For a section near a cube edge, every cell that belongs to a
- * neighbouring face is built from that face's block, turned into place ({@link SeamMeshing}), and
+ * neighboring face is built from that face's block, turned into place ({@link SeamMeshing}), and
  * the game is told the cell is empty so it does not also build it the usual way.
  */
 @Mixin(SectionCompiler.class)
@@ -53,7 +53,7 @@ abstract class SectionCompilerMixin {
 	@WrapOperation(
 			method = "compile",
 			at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/chunk/RenderSectionRegion;getBlockState(Lnet/minecraft/core/BlockPos;)Lnet/minecraft/world/level/block/state/BlockState;"))
-	private BlockState outercraft$buildNeighbouringFaces(RenderSectionRegion region, BlockPos pos, Operation<BlockState> original, @Local VisGraph visGraph,
+	private BlockState outercraft$buildNeighboringFaces(RenderSectionRegion region, BlockPos pos, Operation<BlockState> original, @Local VisGraph visGraph,
 			@Local ModelBlockRenderer blockRenderer, @Local FluidRenderer fluidRenderer, @Local(ordinal = 0) BlockQuadOutput quadOutput,
 			@Local(ordinal = 1) BlockQuadOutput opaqueQuadOutput, @Local FluidRenderer.Output fluidOutput) {
 		SeamView view = ((SeamRegion) region).outercraft$view();

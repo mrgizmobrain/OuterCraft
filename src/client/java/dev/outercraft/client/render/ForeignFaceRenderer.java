@@ -20,10 +20,10 @@ import dev.outercraft.universe.Universe;
 import dev.outercraft.universe.UniverseDimension;
 
 /**
- * Draws mobs, items and other players that are on neighbouring planet faces, where they physically
+ * Draws mobs, items and other players that are on neighboring planet faces, where they physically
  * are: turned by a quarter turn and attached to the edge of the face the player is on.
  *
- * <p>The neighbouring faces' blocks are not drawn here: they are built into the game's own terrain
+ * <p>The neighboring faces' blocks are not drawn here: they are built into the game's own terrain
  * (see {@link dev.outercraft.client.render.seam.SeamMeshing}).
  */
 public final class ForeignFaceRenderer {

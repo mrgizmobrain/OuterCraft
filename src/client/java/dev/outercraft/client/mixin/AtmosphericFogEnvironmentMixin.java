@@ -11,7 +11,7 @@ import net.minecraft.client.renderer.fog.environment.AtmosphericFogEnvironment;
 
 import dev.outercraft.client.render.ClientSky;
 
-/** At sunrise and sunset the haze is tinted when looking towards the real star, not due east or west. */
+/** At sunrise and sunset the haze is tinted when looking toward the real star, not due east or west. */
 @Mixin(AtmosphericFogEnvironment.class)
 abstract class AtmosphericFogEnvironmentMixin {
 	@WrapOperation(method = "getBaseColor", at = @At(value = "INVOKE", target = "Lorg/joml/Vector3fc;dot(FFF)F"))

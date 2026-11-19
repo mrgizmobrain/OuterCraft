@@ -19,7 +19,7 @@ import dev.outercraft.universe.PlotLayout;
 import dev.outercraft.universe.Universe;
 
 /**
- * Lets entities bump into the blocks of neighbouring planet faces.
+ * Lets entities bump into the blocks of neighboring planet faces.
  *
  * <p>Near a cube edge, some of the solid ground physically next to an entity is stored in another
  * face's map. This looks those blocks up, turns their collision boxes into the entity's own plot
@@ -41,12 +41,12 @@ public final class CrossFrameCollision {
 
 		CubeFace hereFace = PlotLayout.faceAt(blockX);
 		FaceTransform here = body.faceTransform(hereFace);
-		Vector3d centre = here.plotToBody(new Vector3d((box.minX + box.maxX) / 2, (box.minY + box.maxY) / 2, (box.minZ + box.maxZ) / 2), new Vector3d());
+		Vector3d center = here.plotToBody(new Vector3d((box.minX + box.maxX) / 2, (box.minY + box.maxY) / 2, (box.minZ + box.maxZ) / 2), new Vector3d());
 
 		// Deep inside this face's own pyramid nothing foreign can be near: the common case, kept cheap.
 		double reach = Math.max(box.getXsize(), Math.max(box.getYsize(), box.getZsize())) + 1.5;
-		double alongHere = Math.abs(centre.get(hereFace.axis()));
-		double alongOthers = Math.max(Math.abs(centre.get((hereFace.axis() + 1) % 3)), Math.abs(centre.get((hereFace.axis() + 2) % 3)));
+		double alongHere = Math.abs(center.get(hereFace.axis()));
+		double alongOthers = Math.max(Math.abs(center.get((hereFace.axis() + 1) % 3)), Math.abs(center.get((hereFace.axis() + 2) % 3)));
 
 		if (alongHere - alongOthers > reach) {
 			return;

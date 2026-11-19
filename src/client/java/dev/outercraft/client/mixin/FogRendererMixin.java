@@ -19,7 +19,7 @@ import dev.outercraft.client.render.DistantBodies;
 @Mixin(FogRenderer.class)
 abstract class FogRendererMixin {
 	/**
-	 * The fog colour is also what the screen is wiped with before each frame, which shows through below
+	 * The fog color is also what the screen is wiped with before each frame, which shows through below
 	 * the horizon. It fades to black on the way up to space along with the sky.
 	 */
 	@Inject(method = "computeFogColor", at = @At("TAIL"))

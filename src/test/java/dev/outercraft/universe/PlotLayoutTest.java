@@ -16,7 +16,7 @@ class PlotLayoutTest {
 	private static final int[] BODIES = {0, 1, 2, 17, 2047, 2048, 2049, 5000};
 
 	@Test
-	void everyPlotCentreMapsBackToItsBodyAndFace() {
+	void everyPlotCenterMapsBackToItsBodyAndFace() {
 		for (int body : BODIES) {
 			for (CubeFace face : CubeFace.values()) {
 				int x = PlotLayout.originX(body, face), z = PlotLayout.originZ(body);
@@ -33,20 +33,20 @@ class PlotLayoutTest {
 
 	@Test
 	void plotsNeverOverlapAndStayWellApart() {
-		Set<Long> centres = new HashSet<>();
+		Set<Long> centers = new HashSet<>();
 
 		for (int body : BODIES) {
 			for (CubeFace face : CubeFace.values()) {
 				int x = PlotLayout.originX(body, face), z = PlotLayout.originZ(body);
-				assertTrue(centres.add(((long) x << 32) | (z & 0xFFFFFFFFL)), "two faces share a plot");
-				assertEquals(0, x % 16, "planet centre must sit on a chunk corner");
-				assertEquals(0, z % 16, "planet centre must sit on a chunk corner");
+				assertTrue(centers.add(((long) x << 32) | (z & 0xFFFFFFFFL)), "two faces share a plot");
+				assertEquals(0, x % 16, "planet center must sit on a chunk corner");
+				assertEquals(0, z % 16, "planet center must sit on a chunk corner");
 				assertTrue(x < 8_000_000 && z < 8_400_000, "plots must stay well inside the world border");
 			}
 		}
 
 		// The biggest planet plus its 256-block shell of sky still leaves a gap far wider than any
-		// render distance (32 chunks = 512 blocks) between neighbouring plots.
+		// render distance (32 chunks = 512 blocks) between neighboring plots.
 		int used = 2 * (PlotLayout.MAX_HALF_WIDTH + 256);
 		assertTrue(PlotLayout.PLOT_SIZE - used >= 2048);
 	}
@@ -62,9 +62,9 @@ class PlotLayoutTest {
 	void groundLevelIsTheSameWorldHeightOnEveryPlanet() {
 		for (int halfWidth : new int[] {16, 64, 128, 512}) {
 			FaceTransform t = PlotLayout.faceTransform(3, CubeFace.NEG_Z, halfWidth);
-			// The nominal surface is halfWidth above the centre; that must always be world Y 64.
+			// The nominal surface is halfWidth above the center; that must always be world Y 64.
 			assertEquals(PlotLayout.SURFACE_Y, t.originY() + halfWidth);
-			assertTrue(t.originY() >= PlotLayout.MIN_Y, "planet centre below the bottom of the world");
+			assertTrue(t.originY() >= PlotLayout.MIN_Y, "planet center below the bottom of the world");
 		}
 	}
 

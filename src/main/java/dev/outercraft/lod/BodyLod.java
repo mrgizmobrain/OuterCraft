@@ -10,16 +10,16 @@ import dev.outercraft.worldgen.PlanetTerrain;
 
 /**
  * A simplified model of a whole body, worked out from its description alone (no chunks needed): each
- * face is a grid of flat-coloured tiles following the height of the terrain. This is what a planet
+ * face is a grid of flat-colored tiles following the height of the terrain. This is what a planet
  * looks like from far away. It knows nothing of what players have built or dug.
  *
  * <p>Plain arrays only, so it can be built off the render thread.
  *
  * @param positions x, y, z of every corner of every tile, in the body's own coordinates (four corners per tile)
- * @param colours one ARGB colour per tile
- * @param boundingRadius distance from the centre to the farthest corner
+ * @param colors one ARGB color per tile
+ * @param boundingRadius distance from the center to the farthest corner
  */
-public record BodyLod(BodySpec body, float[] positions, int[] colours, double boundingRadius) {
+public record BodyLod(BodySpec body, float[] positions, int[] colors, double boundingRadius) {
 	/** Most tiles along one side of a face for the detailed model; bigger bodies get bigger tiles rather than more of them. */
 	public static final int DETAILED = 128;
 
@@ -29,15 +29,15 @@ public record BodyLod(BodySpec body, float[] positions, int[] colours, double bo
 	/** What the star looks like: plain glowing light. */
 	private static final int STARLIGHT = 0xFFF4D6;
 
-	// Roughly what these look like from above. Land takes its biome's colour.
+	// Roughly what these look like from above. Land takes its biome's color.
 	private static final int SAND = 0xDBCFA3, RED_SAND = 0xBE6630, GRAVEL = 0x8A8580, ICE = 0xB8CCE6, SHALLOW_WATER = 0x4071D8, DEEP_WATER = 0x2A4BA6;
 
 	public int tileCount() {
-		return colours.length;
+		return colors.length;
 	}
 
 	public int tilesPerFace() {
-		return colours.length / CubeFace.values().length;
+		return colors.length / CubeFace.values().length;
 	}
 
 	public static BodyLod build(BodySpec body) {
@@ -59,7 +59,7 @@ public record BodyLod(BodySpec body, float[] positions, int[] colours, double bo
 		int n = 2 * r / tile;
 		CubeFace[] faces = CubeFace.values();
 		float[] positions = new float[faces.length * n * n * 4 * 3];
-		int[] colours = new int[faces.length * n * n];
+		int[] colors = new int[faces.length * n * n];
 		int[] heights = new int[(n + 1) * (n + 1)];
 		int p = 0, c = 0;
 		double farthest = 0;
@@ -67,7 +67,7 @@ public record BodyLod(BodySpec body, float[] positions, int[] colours, double bo
 		for (CubeFace face : faces) {
 			Rot90 toBody = face.localToBody();
 
-			// Height above the centre at every grid corner. Lakes are drawn at their water level.
+			// Height above the center at every grid corner. Lakes are drawn at their water level.
 			for (int i = 0; i <= n; i++) {
 				for (int j = 0; j <= n; j++) {
 					int offset = terrain.groundOffset(face, -r + i * tile, -r + j * tile);
@@ -79,7 +79,7 @@ public record BodyLod(BodySpec body, float[] positions, int[] colours, double bo
 				for (int j = 0; j < n; j++) {
 					int x0 = -r + i * tile, z0 = -r + j * tile;
 					int cx = x0 + tile / 2, cz = z0 + tile / 2;
-					colours[c++] = climate == null ? 0xFF000000 | STARLIGHT : colourOf(body, climate, face, cx, cz, terrain.groundOffset(face, cx, cz));
+					colors[c++] = climate == null ? 0xFF000000 | STARLIGHT : colorOf(body, climate, face, cx, cz, terrain.groundOffset(face, cx, cz));
 
 					// Counter-clockwise seen from outside the body.
 					for (int corner = 0; corner < 4; corner++) {
@@ -94,10 +94,10 @@ public record BodyLod(BodySpec body, float[] positions, int[] colours, double bo
 			}
 		}
 
-		return new BodyLod(body, positions, colours, Math.sqrt(farthest));
+		return new BodyLod(body, positions, colors, Math.sqrt(farthest));
 	}
 
-	private static int colourOf(BodySpec body, PlanetClimate climate, CubeFace face, int lx, int lz, int groundOffset) {
+	private static int colorOf(BodySpec body, PlanetClimate climate, CubeFace face, int lx, int lz, int groundOffset) {
 		double amplitude = Math.max(1, body.terrainAmplitude());
 
 		if (groundOffset == PlanetTerrain.NO_GROUND) {
@@ -124,7 +124,7 @@ public record BodyLod(BodySpec body, float[] positions, int[] colours, double bo
 		}
 
 		// Higher ground a little lighter, so hills read as hills from above.
-		return 0xFF000000 | scale(biome.colour(), 0.92 + 0.16 * Math.min(1, groundOffset / amplitude));
+		return 0xFF000000 | scale(biome.color(), 0.92 + 0.16 * Math.min(1, groundOffset / amplitude));
 	}
 
 	private static int mix(int a, int b, double t) {
@@ -134,10 +134,10 @@ public record BodyLod(BodySpec body, float[] positions, int[] colours, double bo
 		return red << 16 | green << 8 | blue;
 	}
 
-	private static int scale(int colour, double factor) {
-		int red = (int) Math.min(255, Math.round(((colour >> 16) & 0xFF) * factor));
-		int green = (int) Math.min(255, Math.round(((colour >> 8) & 0xFF) * factor));
-		int blue = (int) Math.min(255, Math.round((colour & 0xFF) * factor));
+	private static int scale(int color, double factor) {
+		int red = (int) Math.min(255, Math.round(((color >> 16) & 0xFF) * factor));
+		int green = (int) Math.min(255, Math.round(((color >> 8) & 0xFF) * factor));
+		int blue = (int) Math.min(255, Math.round((color & 0xFF) * factor));
 		return red << 16 | green << 8 | blue;
 	}
 }

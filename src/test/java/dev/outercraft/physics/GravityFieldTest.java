@@ -55,17 +55,44 @@ class GravityFieldTest {
 	}
 
 	@Test
-	void gravityIsTheGamesOwnWhereverABlockCanBe() {
+	void gravityIsNormalNearTheGroundAndOnlyHalfFadedAtTheBuildLimit() {
 		for (BodySpec body : Universe.layout().bodies()) {
-			double r = body.buildRadius() - 0.01;
-			assertEquals(0, GravityField.blend(body, 0, r, 0), body.name());
-			assertEquals(0, GravityField.blend(body, r / Math.sqrt(3), r / Math.sqrt(3), r / Math.sqrt(3)), 1e-9, body.name());
-			assertTrue(GravityField.blend(body, 0, body.buildRadius() + 1, 0) > 0, body.name() + ": the fade starts right above the build limit");
+			// Normal right up to a little above the cube's corners, so everywhere on the ground.
+			double corner = (Math.sqrt(3) * body.halfWidth() + 8) / Math.sqrt(3);
+			assertEquals(0, GravityField.blend(body, corner, corner, corner), 1e-9, body.name());
+			assertEquals(0, GravityField.blend(body, 0, body.halfWidth() + 32, 0), 1e-9, body.name());
+			// And all the way up to 24 blocks under the build limit.
+			assertEquals(0, GravityField.blend(body, 0, body.buildRadius() - 24, 0), 1e-9, body.name());
+
+			// Lighter at the top of the build height, but not so light that a jump leaves you floating.
+			double atLimit = GravityField.blend(body, 0, body.buildRadius(), 0);
+			assertTrue(atLimit > 0.2 && atLimit < 0.65, body.name() + ": fade at the build limit " + atLimit);
 		}
 	}
 
 	@Test
-	void gravityPointsAtTheCentreAndWeakensWithTheSquareOfDistance() {
+	void insideABodyGravityTapersToNothingAtItsCenter() {
+		BodySpec star = Universe.layout().star();
+		double surface = GravityField.acceleration(star, new Vector3d(star.halfWidth(), 0, 0), new Vector3d()).length();
+		double half = GravityField.acceleration(star, new Vector3d(star.halfWidth() / 2.0, 0, 0), new Vector3d()).length();
+		double center = GravityField.acceleration(star, new Vector3d(0.001, 0, 0), new Vector3d()).length();
+		assertEquals(surface / 2, half, surface * 1e-9);
+		assertTrue(center < surface * 1e-3, "gravity at the center should be near nothing, is " + center);
+
+		// Falling straight through the star from its edge comes out the other side no faster than it went in.
+		Vector3d p = new Vector3d(star.scorchRadius(), 0, 0), v = new Vector3d();
+		double fastest = 0;
+
+		for (int tick = 0; tick < 2000 && p.x > -star.scorchRadius(); tick++) {
+			GravityField.step(star, p, v);
+			fastest = Math.max(fastest, v.length());
+		}
+
+		assertTrue(fastest < 40, "falling through the star reached " + fastest + " blocks a tick");
+	}
+
+	@Test
+	void gravityPointsAtTheCenterAndWeakensWithTheSquareOfDistance() {
 		Vector3d near = GravityField.acceleration(HOME, new Vector3d(0, 500, 0), new Vector3d());
 		Vector3d far = GravityField.acceleration(HOME, new Vector3d(0, 1000, 0), new Vector3d());
 		assertEquals(0, near.x, 1e-12);
@@ -106,7 +133,7 @@ class GravityFieldTest {
 
 			assertTrue(min > radius * 0.995 && max < radius * 1.005, body.name() + " orbit wandered between " + min + " and " + max + " (wanted " + radius + ")");
 			assertEquals(0, position.y, 1e-9, "orbit left its plane");
-			// A pull straight at the centre can never change how much the orbit "swings round".
+			// A pull straight at the center can never change how much the orbit "swings round".
 			assertEquals(radius * GravityField.circularSpeed(body, radius), position.cross(velocity, new Vector3d()).length(), 1e-6);
 		}
 	}

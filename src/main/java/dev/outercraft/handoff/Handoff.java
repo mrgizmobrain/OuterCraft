@@ -1,6 +1,7 @@
 package dev.outercraft.handoff;
 
 import org.joml.Vector3d;
+import org.jspecify.annotations.Nullable;
 
 import dev.outercraft.math.CubeFace;
 import dev.outercraft.math.FaceTransform;
@@ -10,8 +11,8 @@ import dev.outercraft.universe.Frame;
 import dev.outercraft.universe.Universe;
 
 /**
- * The maths of moving something from one frame of a body to another: from one face's map to a
- * neighbouring face's map when it crosses a cube edge, or between a face's map and the body's space
+ * The math of moving something from one frame of a body to another: from one face's map to a
+ * neighboring face's map when it crosses a cube edge, or between a face's map and the body's space
  * frame when it crosses the ceiling. Pure functions, no Minecraft types, so the client and the
  * server compute the same answer and it can be unit-tested.
  *
@@ -111,6 +112,28 @@ public final class Handoff {
 		Vector3d position = from.transform().plotToBody(new Vector3d(x, y, z), new Vector3d()).add(offset);
 		to.transform().bodyToPlot(position, position);
 		return new Result(to, position.x, position.y, position.z, vx + drift.x, vy + drift.y, vz + drift.z, yaw, pitch);
+	}
+
+	/**
+	 * How far short of the switch to another face feet must come to rest to count as staying put (see
+	 * {@link #turnsBackTo}).
+	 */
+	public static final double SETTLE_MARGIN = 0.2;
+
+	/**
+	 * The face that feet resting at the given position in {@code here}'s plot would be switched to, or
+	 * come within {@link #SETTLE_MARGIN} of being switched to; null if they would stay. Asked of the spot
+	 * a crossing player would come to rest on, before letting them cross (see the client's handoff).
+	 */
+	public static @Nullable CubeFace turnsBackTo(Frame here, double x, double y, double z) {
+		if (here.isSpace()) {
+			return null;
+		}
+
+		Vector3d b = here.transform().plotToBody(new Vector3d(x, y, z), new Vector3d());
+		CubeFace owner = CubeFace.owner(b.x, b.y, b.z);
+		boolean leaves = owner != here.face() && Math.abs(b.get(owner.axis())) - Math.abs(b.get(here.face().axis())) > HYSTERESIS - SETTLE_MARGIN;
+		return leaves ? owner : null;
 	}
 
 	/** The face-to-face part of {@link #target}, ignoring the ceiling. */

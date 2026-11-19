@@ -10,10 +10,10 @@ import dev.outercraft.universe.Frame;
 
 /**
  * Which way is "up" for something high above a body, and how to keep a viewpoint upright as that
- * changes. Pure maths.
+ * changes. Pure math.
  *
  * <p>On and near the ground, up is the map's own up (+y), as in the normal game. In space it is the
- * direction away from the body's centre. In between it turns gradually from one to the other, by
+ * direction away from the body's center. In between it turns gradually from one to the other, by
  * the same measure that blends the physics ({@link GravityField#blend}). The result is that the
  * planet is always beneath your feet, and that nothing snaps when you pass between a face's map and
  * space.
@@ -52,7 +52,7 @@ public final class Orientation {
 	}
 
 	/**
-	 * Turns {@code tilt} so that its up moves towards {@code targetUp}, by the shortest route and
+	 * Turns {@code tilt} so that its up moves toward {@code targetUp}, by the shortest route and
 	 * without spinning it about its own up (so a view keeps facing the way it was). Small differences
 	 * are closed at once; large ones over several calls.
 	 *

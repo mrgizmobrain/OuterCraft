@@ -15,7 +15,7 @@ import dev.outercraft.universe.UniverseDimension;
 
 /**
  * The server only sends an entity to players within a certain distance of it. An entity in another
- * frame of the same body (a neighbouring planet face, or the space above) can be physically close
+ * frame of the same body (a neighboring planet face, or the space above) can be physically close
  * but thousands of blocks away in world coordinates, so this measures the distance from where the
  * player <em>would be</em> in the entity's own plot.
  */

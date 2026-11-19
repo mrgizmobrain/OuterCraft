@@ -8,7 +8,7 @@ package dev.outercraft.math;
  * needing server-side world generation data.
  *
  * <p>Because it is sampled in 3D at points on a planet's surface, the result is continuous across
- * cube edges, which is what makes neighbouring faces' terrain line up.
+ * cube edges, which is what makes neighboring faces' terrain line up.
  */
 public final class Noise3 {
 	private final int[] perm = new int[512];
@@ -63,7 +63,7 @@ public final class Noise3 {
 
 	/**
 	 * Several layers of noise added together ("fractal Brownian motion"): each layer has twice the
-	 * detail and half the strength of the one before. Result is normalised to roughly [-1, 1].
+	 * detail and half the strength of the one before. Result is normalized to roughly [-1, 1].
 	 */
 	public double fbm(double x, double y, double z, int octaves) {
 		double sum = 0, amplitude = 1, total = 0;

@@ -7,9 +7,9 @@ import dev.outercraft.math.Noise3;
 import dev.outercraft.universe.BodySpec;
 
 /**
- * What is inside a planet, as pure maths in the body's own coordinates: caves, ores and patches of
+ * What is inside a planet, as pure math in the body's own coordinates: caves, ores and patches of
  * other stone. Being worked out in body space, a cave or an ore vein that reaches a cube edge carries
- * on into the neighbouring face exactly where it should.
+ * on into the neighboring face exactly where it should.
  *
  * <p>Depth is measured as a share of the way from the surface down to the core, so every planet has
  * the same layers whatever its size: coal near the top, diamonds just above the core. (The game's own
@@ -90,7 +90,7 @@ public final class PlanetUnderground {
 		this.patchSeed = body.seed() ^ 0x9A7C_4E50L;
 	}
 
-	/** Share of the way from the nominal surface (0) down to the top of the core (1) of a cell {@code ly} above the centre. */
+	/** Share of the way from the nominal surface (0) down to the top of the core (1) of a cell {@code ly} above the center. */
 	public double depthShare(int ly) {
 		int r = body.halfWidth(), core = body.coreHalfWidth();
 		return Math.max(0, Math.min(1, (r - (ly + 0.5)) / (r - core)));
@@ -101,7 +101,7 @@ public final class PlanetUnderground {
 	 *
 	 * @param bx body cell coordinates
 	 * @param depth blocks below the top of the ground at this column (0 = the top block)
-	 * @param ly the cell's height above the centre on its own face
+	 * @param ly the cell's height above the center on its own face
 	 * @param underWater whether the column is covered by a lake, whose bed must stay sealed
 	 */
 	public boolean isCave(int bx, int by, int bz, int depth, int ly, boolean underWater) {
@@ -156,7 +156,7 @@ public final class PlanetUnderground {
 			return null;
 		}
 
-		// The blob's centre and size, kept wholly inside its cube so that cubes never need to look at each other.
+		// The blob's center and size, kept wholly inside its cube so that cubes never need to look at each other.
 		double radius = found.minRadius + (found.maxRadius - found.minRadius) * unit(h * 31 + 7);
 		double room = ORE_CELL - 2 * radius;
 		double ox = cx * ORE_CELL + radius + room * unit(h * 37 + 1);

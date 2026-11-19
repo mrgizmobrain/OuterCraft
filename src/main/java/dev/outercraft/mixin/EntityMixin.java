@@ -21,7 +21,7 @@ import dev.outercraft.universe.Universe;
 import dev.outercraft.universe.UniverseDimension;
 
 /**
- * Adds neighbouring planet faces' blocks to the things an entity collides with while moving, and
+ * Adds neighboring planet faces' blocks to the things an entity collides with while moving, and
  * swaps in orbital gravity for items, arrows and other non-living things high above a body.
  */
 @Mixin(Entity.class)
@@ -35,7 +35,7 @@ abstract class EntityMixin {
 			method = "collectCollidersIgnoringWorldBorder(Lnet/minecraft/world/entity/Entity;Lnet/minecraft/world/level/Level;Ljava/util/List;Lnet/minecraft/world/phys/AABB;)Ljava/util/List;",
 			at = @At("RETURN"),
 			cancellable = true)
-	private static void outercraft$addNeighbouringFaceBlocks(Entity source, Level level, List<VoxelShape> entityColliders, AABB boundingBox, CallbackInfoReturnable<List<VoxelShape>> cir) {
+	private static void outercraft$addNeighboringFaceBlocks(Entity source, Level level, List<VoxelShape> entityColliders, AABB boundingBox, CallbackInfoReturnable<List<VoxelShape>> cir) {
 		if (!UniverseDimension.is(level)) {
 			return;
 		}

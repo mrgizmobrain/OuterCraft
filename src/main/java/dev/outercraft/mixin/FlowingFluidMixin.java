@@ -18,7 +18,7 @@ import dev.outercraft.universe.UniverseDimension;
 
 /**
  * Water and lava treat the edge of a face's map as a wall. They could not be placed past it anyway
- * ({@link LevelMixin}), but without this they would keep leaning towards the drop they think is there.
+ * ({@link LevelMixin}), but without this they would keep leaning toward the drop they think is there.
  */
 @Mixin(FlowingFluid.class)
 abstract class FlowingFluidMixin {

@@ -13,7 +13,7 @@ import dev.outercraft.client.ClientSeams;
 import dev.outercraft.universe.Seams;
 
 /**
- * A particle that starts on a neighbouring planet face is moved to where that spot physically is
+ * A particle that starts on a neighboring planet face is moved to where that spot physically is
  * next to the player, with its motion turned to match. From then on it behaves as a particle of the
  * player's own face (so it falls the player's "down", a small inaccuracy).
  */

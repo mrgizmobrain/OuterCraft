@@ -24,7 +24,7 @@ import dev.outercraft.client.render.seam.SeamView;
 /**
  * The game's block snapshot for building one section. Near a cube edge it is given a
  * {@link SeamView}, and then answers every question about a cell (which block, which fluid, how much
- * light) from the face that really owns that cell, and also about cells in the neighbouring faces'
+ * light) from the face that really owns that cell, and also about cells in the neighboring faces'
  * own maps. Everywhere else it behaves exactly as before.
  */
 @Mixin(RenderSectionRegion.class)

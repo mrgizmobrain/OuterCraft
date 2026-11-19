@@ -25,7 +25,7 @@ import dev.outercraft.universe.Seams;
 abstract class LevelRendererMixin {
 	/**
 	 * Draws the black selection outline where the block physically is when the crosshair is on a
-	 * block of a neighbouring planet face, instead of thousands of blocks away in that face's own map.
+	 * block of a neighboring planet face, instead of thousands of blocks away in that face's own map.
 	 */
 	@WrapOperation(
 			method = "submitBlockOutline",
@@ -67,7 +67,7 @@ abstract class LevelRendererMixin {
 		}
 	}
 
-	/** How close (in blocks, from a section's centre) "right around the player" is. */
+	/** How close (in blocks, from a section's center) "right around the player" is. */
 	@Unique
 	private static final double NEARBY_AFTER_CROSSING = 28;
 }

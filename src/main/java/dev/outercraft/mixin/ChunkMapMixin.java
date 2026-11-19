@@ -24,7 +24,7 @@ import dev.outercraft.universe.UniverseDimension;
 
 /**
  * In the universe dimension, widens each player's set of tracked chunks to include nearby chunks of
- * neighbouring planet faces (see {@link ForeignViews}), and keeps those chunks loaded.
+ * neighboring planet faces (see {@link ForeignViews}), and keeps those chunks loaded.
  */
 @Mixin(ChunkMap.class)
 abstract class ChunkMapMixin {
@@ -52,7 +52,7 @@ abstract class ChunkMapMixin {
 	}
 
 	@Inject(method = "updateChunkTracking", at = @At("HEAD"), cancellable = true)
-	private void outercraft$trackNeighbouringFaces(ServerPlayer player, CallbackInfo ci) {
+	private void outercraft$trackNeighboringFaces(ServerPlayer player, CallbackInfo ci) {
 		if (!UniverseDimension.is(level)) {
 			return;
 		}

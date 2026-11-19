@@ -1,3 +1,12 @@
 {
-  "generator.outercraft.universe": "OuterCraft Universe"
+  "generator.outercraft.universe": "OuterCraft Universe",
+  "item.outercraft.thruster": "Thruster",
+  "item.outercraft.thruster.tiered": "Thruster %s",
+  "item.outercraft.thruster.fuel": "Fuel: %s of %s seconds",
+  "item.outercraft.thruster.hint": "Hold use to fire the way you look. Craft with gunpowder to refuel.",
+  "death.attack.outercraft.no_air": "%1$s ran out of air",
+  "death.attack.outercraft.no_air.player": "%1$s ran out of air while trying to escape %2$s",
+  "death.attack.outercraft.starfire": "%1$s flew too close to the star",
+  "death.attack.outercraft.starfire.player": "%1$s flew too close to the star while trying to escape %2$s",
+  "outercraft.heat": "Lantern's heat %s%% (your protection holds to %s%%)"
 }

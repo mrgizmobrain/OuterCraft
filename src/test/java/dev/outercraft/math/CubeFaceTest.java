@@ -65,7 +65,7 @@ class CubeFaceTest {
 	}
 
 	@Test
-	void rotatedCellContainsTheRotatedCellCentre() {
+	void rotatedCellContainsTheRotatedCellCenter() {
 		for (CubeFace face : CubeFace.values()) {
 			Rot90 r = face.localToBody();
 
@@ -73,10 +73,10 @@ class CubeFaceTest {
 				for (int y = -3; y <= 3; y++) {
 					for (int z = -3; z <= 3; z++) {
 						Vector3i cell = r.applyCell(x, y, z, new Vector3i());
-						Vector3d centre = r.apply(new Vector3d(x + 0.5, y + 0.5, z + 0.5), new Vector3d());
-						assertEquals(cell.x + 0.5, centre.x, EPS);
-						assertEquals(cell.y + 0.5, centre.y, EPS);
-						assertEquals(cell.z + 0.5, centre.z, EPS);
+						Vector3d center = r.apply(new Vector3d(x + 0.5, y + 0.5, z + 0.5), new Vector3d());
+						assertEquals(cell.x + 0.5, center.x, EPS);
+						assertEquals(cell.y + 0.5, center.y, EPS);
+						assertEquals(cell.z + 0.5, center.z, EPS);
 					}
 				}
 			}
@@ -154,7 +154,7 @@ class CubeFaceTest {
 	@Test
 	void walkingOffTheTopEdgeLandsOnTheSideFaceWithRotatedVelocity() {
 		int r = 16;
-		// Both maps put the planet centre at y = 64 - r so the surface is at y = 64, like the real layout.
+		// Both maps put the planet center at y = 64 - r so the surface is at y = 64, like the real layout.
 		FaceTransform top = new FaceTransform(CubeFace.POS_Y, 0, 64 - r, 0);
 		FaceTransform side = new FaceTransform(CubeFace.POS_X, 5000, 64 - r, 0);
 
@@ -170,7 +170,7 @@ class CubeFaceTest {
 		assertEquals(3, onSide.z, EPS);
 
 		// Walking "east" on the top face becomes moving "up" in the side face's map, so gravity there
-		// pulls the player straight back towards the side face.
+		// pulls the player straight back toward the side face.
 		Vector3d velocity = top.rotationTo(side).apply(new Vector3d(1, 0, 0), new Vector3d());
 		assertEquals(0, velocity.distance(0, 1, 0), EPS);
 		// And what was "down" on top is now "sideways, away from the edge".

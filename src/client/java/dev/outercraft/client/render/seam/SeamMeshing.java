@@ -36,18 +36,18 @@ import dev.outercraft.universe.Universe;
 import dev.outercraft.universe.UniverseDimension;
 
 /**
- * Builds neighbouring planet faces into the game's own terrain.
+ * Builds neighboring planet faces into the game's own terrain.
  *
  * <p>Each face is stored as its own map, but near an edge a face's map has, beside its own blocks,
- * empty space where the neighbouring face's blocks physically are. When the game builds the mesh of
- * such a section, the neighbouring face's blocks are built into it too, turned into place. From then
+ * empty space where the neighboring face's blocks physically are. When the game builds the mesh of
+ * such a section, the neighboring face's blocks are built into it too, turned into place. From then
  * on they are ordinary terrain to the game: uploaded to the graphics card once, culled with
  * everything else, and lit, shaded and hidden behind other blocks the normal way. Seam faces that can
  * never be seen (where one face's blocks press against another's underground) are left out, because
- * the game now sees the solid neighbour that is really there.
+ * the game now sees the solid neighbor that is really there.
  *
  * <p>The same place also makes blocks lying exactly on an edge look right from both faces: such a
- * block's side that faces the neighbouring face's sky is part of that face's ground, so it is drawn
+ * block's side that faces the neighboring face's sky is part of that face's ground, so it is drawn
  * with the block's top instead of its side.
  */
 public final class SeamMeshing {
@@ -56,8 +56,8 @@ public final class SeamMeshing {
 
 	private static volatile long lastCrossingNanos = Long.MIN_VALUE / 2;
 
-	// For tests and debugging: time spent copying neighbouring faces' blocks for section builds; sections
-	// built at once after a crossing and the time that took; neighbouring-face blocks and quads built so far.
+	// For tests and debugging: time spent copying neighboring faces' blocks for section builds; sections
+	// built at once after a crossing and the time that took; neighboring-face blocks and quads built so far.
 	public static final java.util.concurrent.atomic.AtomicLong viewNanos = new java.util.concurrent.atomic.AtomicLong();
 	public static final java.util.concurrent.atomic.AtomicLong buildAtOnceNanos = new java.util.concurrent.atomic.AtomicLong(), builtAtOnce = new java.util.concurrent.atomic.AtomicLong();
 	public static final java.util.concurrent.atomic.LongAdder foreignBlocksBuilt = new java.util.concurrent.atomic.LongAdder(), foreignQuadsBuilt = new java.util.concurrent.atomic.LongAdder();
@@ -92,7 +92,7 @@ public final class SeamMeshing {
 	}
 
 	/**
-	 * What the section at {@code node} needs from neighbouring faces, or null if it needs nothing (it
+	 * What the section at {@code node} needs from neighboring faces, or null if it needs nothing (it
 	 * is not near an edge, or neither it nor anything that could show in it has any blocks).
 	 * Render thread only.
 	 */
@@ -135,7 +135,7 @@ public final class SeamMeshing {
 			for (int dx = -1; dx <= 1; dx++) {
 				for (int dy = -1; dy <= 1; dy++) {
 					for (int dz = -1; dz <= 1; dz++) {
-						// Sections map onto whole sections (plot origins are multiples of 16), so the centre cell says which.
+						// Sections map onto whole sections (plot origins are multiples of 16), so the center cell says which.
 						here.plotCellToBody(((sx + dx) << 4) + 8, ((sy + dy) << 4) + 8, ((sz + dz) << 4) + 8, cell);
 						there.bodyCellToPlot(cell.x, cell.y, cell.z, cell);
 						int fx = cell.x >> 4, fy = cell.y >> 4, fz = cell.z >> 4;
@@ -196,7 +196,7 @@ public final class SeamMeshing {
 	}
 
 	/**
-	 * Whether a section of a face's map, empty in that map itself, has blocks of a neighbouring face
+	 * Whether a section of a face's map, empty in that map itself, has blocks of a neighboring face
 	 * in it (which get built into it). The game skips sections it believes empty entirely, so these
 	 * must not be reported as empty.
 	 */
@@ -311,7 +311,7 @@ public final class SeamMeshing {
 		return true;
 	}
 
-	/** Whether a cell of a face's map lies exactly on an edge with a neighbouring face. */
+	/** Whether a cell of a face's map lies exactly on an edge with a neighboring face. */
 	private static boolean isOnEdge(BlockPos pos) {
 		int x = pos.getX(), z = pos.getZ();
 		int index = PlotLayout.bodyIndexAt(x, z);
@@ -368,7 +368,7 @@ public final class SeamMeshing {
 
 	/**
 	 * If the block at {@code pos} lies exactly on a cube edge and {@code direction} points into the
-	 * neighbouring face's sky, the turn that brings that face's "up" onto {@code direction}: the side
+	 * neighboring face's sky, the turn that brings that face's "up" onto {@code direction}: the side
 	 * should then be drawn as the block's top, turned that way. Null otherwise.
 	 */
 	public static @Nullable Rot90 edgeTopTurn(BlockPos pos, Direction direction, BlockState state) {
@@ -401,7 +401,7 @@ public final class SeamMeshing {
 			return null;
 		}
 
-		// On the edge: exactly as far out along that face's axis as along this face's own (cell centres).
+		// On the edge: exactly as far out along that face's axis as along this face's own (cell centers).
 		if (here.sign() * (2 * cell.get(here.axis()) + 1) != sign * (2 * cell.get(axis) + 1)) {
 			return null;
 		}
@@ -459,7 +459,7 @@ public final class SeamMeshing {
 		}
 	}
 
-	/** A copy of a quad turned about its block's centre; cached, as the same few quads are turned over and over. */
+	/** A copy of a quad turned about its block's center; cached, as the same few quads are turned over and over. */
 	static BakedQuad turned(BakedQuad quad, Rot90 turn, boolean shadeAsTop) {
 		return TURNED.computeIfAbsent(new QuadKey(quad, turn, shadeAsTop), key -> {
 			Vector3f[] corners = new Vector3f[4];
@@ -502,7 +502,7 @@ public final class SeamMeshing {
 
 	/**
 	 * Vertices written by the fluid renderer, which places them relative to the corner of the
-	 * section it thinks it is building: turned about the source cell's centre and moved to the cell
+	 * section it thinks it is building: turned about the source cell's center and moved to the cell
 	 * they really occupy in this section.
 	 */
 	private static final class TurnedVertices implements VertexConsumer {

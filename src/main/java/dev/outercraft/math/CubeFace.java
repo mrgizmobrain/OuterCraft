@@ -5,8 +5,8 @@ package dev.outercraft.math;
  *
  * <p>Two coordinate systems meet here:
  * <ul>
- *   <li><b>Body coordinates</b>: origin at the planet's centre, axes fixed to the planet.</li>
- *   <li><b>Face-local coordinates</b>: also centred on the planet, but turned so that local +Y points
+ *   <li><b>Body coordinates</b>: origin at the planet's center, axes fixed to the planet.</li>
+ *   <li><b>Face-local coordinates</b>: also centered on the planet, but turned so that local +Y points
  *       out of this face. Each face's blocks are stored in a normal "Y is up" Minecraft map laid out
  *       in these coordinates (shifted to that face's plot).</li>
  * </ul>
@@ -97,7 +97,7 @@ public enum CubeFace {
 
 	/**
 	 * Which face "owns" a point given in body coordinates: the face whose axis has the largest
-	 * absolute coordinate. This carves space into six pyramids meeting at the planet's centre, and it
+	 * absolute coordinate. This carves space into six pyramids meeting at the planet's center, and it
 	 * is the single source of truth for which map a block lives in and which way gravity points.
 	 *
 	 * <p>Exact ties (points on a 45-degree boundary) go to Y first, then X, then Z, so that every block
@@ -121,7 +121,7 @@ public enum CubeFace {
 	}
 
 	/**
-	 * Distance from the planet's centre measured along the owning face's axis (the largest absolute
+	 * Distance from the planet's center measured along the owning face's axis (the largest absolute
 	 * coordinate). Subtract the planet's half-width to get altitude above the nominal surface.
 	 */
 	public static double height(double bx, double by, double bz) {

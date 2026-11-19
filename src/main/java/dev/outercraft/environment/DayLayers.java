@@ -24,7 +24,7 @@ import dev.outercraft.universe.UniverseClock;
 
 /**
  * Makes the game's day depend on where you are. Everything the game ties to the time of day is an
- * "environment attribute" (sky colour, sky light, star brightness, whether monsters burn, villagers'
+ * "environment attribute" (sky color, sky light, star brightness, whether monsters burn, villagers'
  * routine, ...), driven by timelines that follow one world clock. In the universe, every timeline
  * that repeats daily is instead read at the local time of day of the place asked about; the values,
  * curves and timings are the game's own. Weather likewise only applies where there is weather.

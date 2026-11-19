@@ -7,7 +7,7 @@ import net.minecraft.world.level.dimension.DimensionType;
 
 import dev.outercraft.OuterCraft;
 
-/** Recognises the universe dimension, on both the server and the client. */
+/** Recognizes the universe dimension, on both the server and the client. */
 public final class UniverseDimension {
 	public static final ResourceKey<DimensionType> TYPE = ResourceKey.create(Registries.DIMENSION_TYPE, OuterCraft.id("universe"));
 

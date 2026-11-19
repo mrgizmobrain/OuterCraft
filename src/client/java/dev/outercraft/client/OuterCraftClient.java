@@ -47,7 +47,7 @@ public final class OuterCraftClient implements ClientModInitializer {
 			return at == null || LocalWeather.hasWeather(at.x, at.z);
 		};
 
-		OuterCraft.LOGGER.info("OuterCraft client initialised");
+		OuterCraft.LOGGER.info("OuterCraft client initialized");
 	}
 
 	private static Vec3 camera() {

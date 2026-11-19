@@ -16,8 +16,8 @@ import dev.outercraft.universe.UniverseClock;
 import dev.outercraft.universe.UniverseDimension;
 
 /**
- * Where things in the game's own sky belong in the universe: the sunrise glow and the haze towards
- * the sun lean towards the real star, and the stars stay fixed against the bodies' axes (bodies do not
+ * Where things in the game's own sky belong in the universe: the sunrise glow and the haze toward
+ * the sun lean toward the real star, and the stars stay fixed against the bodies' axes (bodies do not
  * spin) instead of wheeling round with the world clock.
  */
 public final class ClientSky {

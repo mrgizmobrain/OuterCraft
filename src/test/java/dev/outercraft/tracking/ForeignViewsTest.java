@@ -34,7 +34,7 @@ class ForeignViewsTest {
 	}
 
 	@Test
-	void nearAnEdgeTheNeighbouringFaceIsIncludedAndOnlyThatOne() {
+	void nearAnEdgeTheNeighboringFaceIsIncludedAndOnlyThatOne() {
 		FaceTransform top = HOME.faceTransform(CubeFace.POS_Y);
 		FaceTransform east = HOME.faceTransform(CubeFace.POS_X);
 		// Ten blocks from the top face's +X edge.
@@ -53,7 +53,7 @@ class ForeignViewsTest {
 	}
 
 	@Test
-	void aCornerSeesBothNeighbours() {
+	void aCornerSeesBothNeighbors() {
 		FaceTransform top = HOME.faceTransform(CubeFace.POS_Y);
 		LongSet chunks = ForeignViews.compute(UNIVERSE, top.originX() + R - 8, PlotLayout.SURFACE_Y + 2, top.originZ() + R - 8, 6);
 		boolean east = false, south = false;

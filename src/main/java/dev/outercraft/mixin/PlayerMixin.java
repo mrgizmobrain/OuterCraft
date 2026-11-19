@@ -8,13 +8,18 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.Vec3;
 
+import dev.outercraft.environment.LocalAir;
 import dev.outercraft.universe.Seams;
 import dev.outercraft.universe.UniverseDimension;
 
 /**
- * "Is this block within reach?" for a block on a neighbouring planet face: measured from where the
- * player's eyes would be in that face's map, not across the thousands of blocks between the maps.
- * Covers breaking, placing, picking and keeping a chest open.
+ * <ul>
+ *   <li>"Is this block within reach?" for a block on a neighboring planet face: measured from where
+ *       the player's eyes would be in that face's map, not across the thousands of blocks between the
+ *       maps. Covers breaking, placing, picking and keeping a chest open.</li>
+ *   <li>A turtle shell keeps topping up Water Breathing while your head is out of water. Where there
+ *       is no air your head counts as under, so it gives its usual few seconds and no more.</li>
+ * </ul>
  */
 @Mixin(Player.class)
 abstract class PlayerMixin {
@@ -23,5 +28,10 @@ abstract class PlayerMixin {
 			at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/player/Player;getEyePosition()Lnet/minecraft/world/phys/Vec3;"))
 	private Vec3 outercraft$reachAcrossFaces(Vec3 eye, BlockPos pos, double buffer) {
 		return UniverseDimension.is(((Player) (Object) this).level()) ? Seams.mapInto(eye, pos.getX(), pos.getZ()) : eye;
+	}
+
+	@ModifyExpressionValue(method = "tick", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/player/Player;isEyeInFluid(Lnet/minecraft/tags/TagKey;)Z"))
+	private boolean outercraft$noTurtleAirInSpace(boolean underwater) {
+		return underwater || LocalAir.isAirless((Player) (Object) this);
 	}
 }

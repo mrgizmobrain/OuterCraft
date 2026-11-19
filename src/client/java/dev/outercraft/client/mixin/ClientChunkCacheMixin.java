@@ -25,7 +25,7 @@ import dev.outercraft.universe.UniverseDimension;
 
 /**
  * Vanilla's client only has room for chunks in a square around the player and throws away anything
- * else the server sends. In the universe dimension the server also sends chunks of neighbouring
+ * else the server sends. In the universe dimension the server also sends chunks of neighboring
  * planet faces, which live in far-away plots; this keeps those in a side map so the rest of the
  * client (block updates, lighting, entities, our renderer) can find them like any other chunk.
  */
@@ -42,7 +42,7 @@ abstract class ClientChunkCacheMixin implements dev.outercraft.client.render.Far
 	@Final
 	private ClientLevel level;
 
-	/** Read from render worker threads as well as the main thread, hence synchronised. */
+	/** Read from render worker threads as well as the main thread, hence synchronized. */
 	@Unique
 	private final Long2ObjectMap<LevelChunk> outercraft$farChunks = Long2ObjectMaps.synchronize(new Long2ObjectOpenHashMap<>());
 
@@ -72,7 +72,7 @@ abstract class ClientChunkCacheMixin implements dev.outercraft.client.render.Far
 	}
 
 	/**
-	 * A neighbouring face's chunk has arrived: sections of the player's own map that its blocks are
+	 * A neighboring face's chunk has arrived: sections of the player's own map that its blocks are
 	 * built into may have been noted as empty (and so skipped) until now.
 	 */
 	@Unique
@@ -124,7 +124,7 @@ abstract class ClientChunkCacheMixin implements dev.outercraft.client.render.Far
 	private volatile ClientChunkCache.Storage storage;
 
 	/**
-	 * The view centre is about to jump (the player changed face). Vanilla would silently lose every
+	 * The view center is about to jump (the player changed face). Vanilla would silently lose every
 	 * chunk that falls outside the new square; move those to the side map instead, since the server
 	 * still considers them sent.
 	 */

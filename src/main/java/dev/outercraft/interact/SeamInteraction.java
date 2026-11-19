@@ -35,7 +35,7 @@ public final class SeamInteraction {
 	}
 
 	/**
-	 * Extends a look-ray into the neighbouring faces' maps. Returns {@code nearest} unless a block on
+	 * Extends a look-ray into the neighboring faces' maps. Returns {@code nearest} unless a block on
 	 * another face is hit sooner, in which case the result is expressed in that face's coordinates.
 	 *
 	 * @param nearestDistanceSq how far away {@code nearest} is (the full range squared for a miss)

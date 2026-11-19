@@ -3,7 +3,6 @@ package dev.outercraft.handoff;
 import java.util.ArrayList;
 import java.util.List;
 
-import org.joml.Vector3d;
 
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -12,6 +11,7 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.Vec3;
 
 import dev.outercraft.OuterCraft;
+import dev.outercraft.environment.StarHeat;
 import dev.outercraft.universe.BodySpec;
 import dev.outercraft.universe.Frame;
 import dev.outercraft.universe.Universe;
@@ -56,6 +56,8 @@ public final class HandoffService {
 				player.setYHeadRot(payload.yaw());
 				player.setDeltaMovement(payload.vx(), payload.vy(), payload.vz());
 				player.resetFallDistance();
+				// Crouching or crawling, if that is what the client found fits there.
+				CrossingFit.fitPose(player);
 				// Movement packets are checked against the last accepted position; start again from here.
 				player.connection.resetPosition();
 				return;
@@ -67,7 +69,7 @@ public final class HandoffService {
 	}
 
 	/**
-	 * Neighbouring faces, a face and its own body's space, or a body's space and its parent's or
+	 * Neighboring faces, a face and its own body's space, or a body's space and its parent's or
 	 * child's space. Never a face and the one on the far side of the planet.
 	 */
 	private static boolean plausible(Universe universe, Frame from, Frame to) {
@@ -103,7 +105,7 @@ public final class HandoffService {
 			}
 
 			if (from.body().isStar()) {
-				scorch(level, from.body(), entity);
+				StarHeat.tick(level, from.body(), entity);
 			}
 
 			// Players move themselves (see onPlayerHandoff); riders follow whatever they ride.
@@ -135,19 +137,6 @@ public final class HandoffService {
 
 		if (moves != null) {
 			moves.forEach(Runnable::run);
-		}
-	}
-
-	/** Near the star things catch fire; very near, they are burnt up. */
-	private static void scorch(ServerLevel level, BodySpec star, Entity entity) {
-		double distance = star.spaceTransform().plotToBody(new Vector3d(entity.getX(), entity.getY(), entity.getZ()), new Vector3d()).length();
-
-		if (distance < star.scorchRadius() && !entity.fireImmune()) {
-			entity.igniteForTicks(100);
-
-			if (distance < star.burnRadius()) {
-				entity.hurtServer(level, level.damageSources().lava(), 20);
-			}
 		}
 	}
 }

@@ -16,7 +16,7 @@ import dev.outercraft.universe.PlotLayout;
 
 /**
  * What a section near a cube edge needs, besides its own blocks, to be built as one piece of a whole
- * planet: copies of the neighbouring faces' blocks that physically sit in and around it.
+ * planet: copies of the neighboring faces' blocks that physically sit in and around it.
  *
  * <p>Attached to the game's own block snapshot for the section ({@code RenderSectionRegion}), which
  * then answers every question (block, fluid, light) for a cell from the face that really owns it.

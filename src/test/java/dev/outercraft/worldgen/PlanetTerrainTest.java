@@ -34,7 +34,7 @@ class PlanetTerrainTest {
 	}
 
 	@Test
-	void everyFaceMeetsItsNeighboursAtExactlyGroundLevel() {
+	void everyFaceMeetsItsNeighborsAtExactlyGroundLevel() {
 		for (CubeFace face : CubeFace.values()) {
 			for (int i = -R; i < R; i++) {
 				// The outermost ring of columns on every face is perfectly flat.
@@ -79,7 +79,7 @@ class PlanetTerrainTest {
 
 	/**
 	 * A valley must never dig below the 45-degree boundary: the floor of every column has to be one
-	 * of that face's own blocks, otherwise the neighbouring face's sideways-oriented blocks would be
+	 * of that face's own blocks, otherwise the neighboring face's sideways-oriented blocks would be
 	 * exposed as the ground.
 	 */
 	@Test
@@ -93,7 +93,7 @@ class PlanetTerrainTest {
 
 					if (h < 0) {
 						int top = R + h - 1;
-						assertTrue(t.ownsPlotCell(x, top, z), face + " valley floor at " + x + "," + z + " belongs to a neighbour");
+						assertTrue(t.ownsPlotCell(x, top, z), face + " valley floor at " + x + "," + z + " belongs to a neighbor");
 					}
 				}
 			}

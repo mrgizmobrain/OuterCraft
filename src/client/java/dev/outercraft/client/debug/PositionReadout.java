@@ -57,7 +57,7 @@ public final class PositionReadout {
 
 		if (!frame.isSpace()) {
 			double x = entity.getX() - transform.originX(), z = entity.getZ() - transform.originZ();
-			lines.add(String.format(Locale.ROOT, "%s, %s face: X %.1f  Y %.1f  Z %.1f  (face centre is 0, 0; the face runs to ±%d)",
+			lines.add(String.format(Locale.ROOT, "%s, %s face: X %.1f  Y %.1f  Z %.1f  (face center is 0, 0; the face runs to ±%d)",
 					body.name(), frame.face().friendlyName(), x, entity.getY(), z, body.halfWidth()));
 			Vector3d p = transform.plotToBody(new Vector3d(entity.getX(), entity.getY(), entity.getZ()), new Vector3d());
 			double day = SolarTime.dayTicks(universe, body, frame.face(), p.x, p.y, p.z, t);
@@ -76,7 +76,7 @@ public final class PositionReadout {
 				fromStar.x, fromStar.y, fromStar.z, universe.star().name(), fromStar.length()));
 
 		if (!body.isStar()) {
-			lines.add(String.format(Locale.ROOT, "Near %s: %.0f blocks from its centre (ceiling %.0f, reach %.0f), moving %.1f blocks a second",
+			lines.add(String.format(Locale.ROOT, "Near %s: %.0f blocks from its center (ceiling %.0f, reach %.0f), moving %.1f blocks a second",
 					body.name(), fromBody.length(), body.ceilingRadius(), Universe.influenceRadius(body), speed));
 		} else {
 			lines.add(String.format(Locale.ROOT, "Moving %.1f blocks a second", speed));

@@ -14,7 +14,7 @@ import dev.outercraft.universe.Frame;
 import dev.outercraft.universe.Universe;
 
 /**
- * Flying between bodies, worked out with the same maths the game uses: gravity of whichever body's
+ * Flying between bodies, worked out with the same math the game uses: gravity of whichever body's
  * region you are in, and a change of frame at each region's edge.
  */
 class TravelTest {

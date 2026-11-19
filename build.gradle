@@ -18,6 +18,12 @@ loom {
 			sourceSet sourceSets.client
 		}
 	}
+
+	// gradlew runClientGameTest -Ptests=survival,fixes runs only those sections of the in-game test
+	// (see OuterCraftClientGameTest.SECTIONS); without -Ptests, all of them.
+	runs.matching { it.name == "clientGameTest" }.configureEach {
+		vmArg "-Doutercraft.tests=${project.findProperty('tests') ?: ''}"
+	}
 }
 
 fabricApi {

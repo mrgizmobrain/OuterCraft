@@ -7,12 +7,12 @@ import dev.outercraft.math.CubeFace;
 import dev.outercraft.universe.BodySpec;
 
 /**
- * Gravity around a body, in the body's own coordinates and in blocks and game ticks. Pure maths, so
+ * Gravity around a body, in the body's own coordinates and in blocks and game ticks. Pure math, so
  * client and server agree and orbits can be unit-tested.
  *
  * <p>Close to the ground the game's normal physics is left completely alone: straight down the face,
  * normal strength, normal air drag. High up, motion is purely orbital: gravity points at the body's
- * centre, weakens with the square of the distance, and nothing slows you down. In between,
+ * center, weakens with the square of the distance, and nothing slows you down. In between,
  * {@link #blend} says how far the change-over has gone.
  *
  * <p>Orbital gravity is far weaker than the game's surface gravity on purpose. A cube 256 blocks
@@ -63,7 +63,7 @@ public final class GravityField {
 	}
 
 	/**
-	 * How orbital the physics is at a point: 0 within {@link BodySpec#blendStartRadius()} of the centre
+	 * How orbital the physics is at a point: 0 within {@link BodySpec#blendStartRadius()} of the center
 	 * (the game's own physics, untouched), 1 at and beyond the ceiling (pure orbital motion), smooth in
 	 * between.
 	 */
@@ -74,18 +74,28 @@ public final class GravityField {
 		return t * t * (3 - 2 * t);
 	}
 
-	/** Orbital gravity at a point: towards the centre, inverse-square. Blocks per tick². Arguments may alias. */
+	/** Orbital gravity at a point: toward the center, inverse-square. Blocks per tick². Arguments may alias. */
 	public static Vector3d acceleration(BodySpec body, Vector3dc position, Vector3d out) {
-		double r2 = position.lengthSquared();
-		return position.mul(-mu(body) / (r2 * Math.sqrt(r2)), out);
+		return position.mul(pull(body, position.lengthSquared()), out);
 	}
 
-	/** Speed that keeps a circular orbit at the given distance from the centre, in blocks per tick. */
+	/**
+	 * Acceleration per block of distance from the center, toward it: inverse-square outside the body,
+	 * but inside it (closer than its half-width) falling off evenly to nothing at the center, as inside
+	 * a solid ball. Without that, anything that fell into the star would be flung out at absurd speed
+	 * on passing its center.
+	 */
+	private static double pull(BodySpec body, double r2) {
+		double r = Math.sqrt(r2), surface = body.halfWidth();
+		return r < surface ? -mu(body) / (surface * surface * surface) : -mu(body) / (r2 * r);
+	}
+
+	/** Speed that keeps a circular orbit at the given distance from the center, in blocks per tick. */
 	public static double circularSpeed(BodySpec body, double radius) {
 		return Math.sqrt(mu(body) / radius);
 	}
 
-	/** Ticks one lap of a circular orbit takes at the given distance from the centre. */
+	/** Ticks one lap of a circular orbit takes at the given distance from the center. */
 	public static double period(BodySpec body, double radius) {
 		return 2 * Math.PI * radius / circularSpeed(body, radius);
 	}
@@ -93,12 +103,10 @@ public final class GravityField {
 	/**
 	 * Advances free flight by one tick, updating both vectors in place: first the speed, then the
 	 * position using the new speed. Done in this order the small per-tick errors cancel out over a
-	 * lap, so an orbit keeps its shape instead of slowly spiralling.
+	 * lap, so an orbit keeps its shape instead of slowly spiraling.
 	 */
 	public static void step(BodySpec body, Vector3d position, Vector3d velocity) {
-		double r2 = position.lengthSquared();
-		double k = -mu(body) / (r2 * Math.sqrt(r2));
-		velocity.fma(k, position);
+		velocity.fma(pull(body, position.lengthSquared()), position);
 		position.add(velocity);
 	}
 }

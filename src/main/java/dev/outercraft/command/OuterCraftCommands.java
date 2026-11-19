@@ -273,7 +273,7 @@ public final class OuterCraftCommands {
 		double radius = (body.isStar() ? body.scorchRadius() : body.ceilingRadius()) + height;
 
 		if (radius > Universe.influenceRadius(body) - 16) {
-			source.sendFailure(Component.literal("That is outside " + body.name() + "'s reach (" + Math.round(Universe.influenceRadius(body)) + " blocks from its centre)."));
+			source.sendFailure(Component.literal("That is outside " + body.name() + "'s reach (" + Math.round(Universe.influenceRadius(body)) + " blocks from its center)."));
 			return 0;
 		}
 		double speed = GravityField.circularSpeed(body, radius);
@@ -290,7 +290,7 @@ public final class OuterCraftCommands {
 		// Players move themselves; the speed has to be sent to the client to take effect.
 		player.connection.send(new ClientboundSetEntityMotionPacket(player));
 
-		String message = String.format(Locale.ROOT, "Orbiting %s %.0f blocks from its centre at %.1f blocks a second; one lap takes %.0f seconds.",
+		String message = String.format(Locale.ROOT, "Orbiting %s %.0f blocks from its center at %.1f blocks a second; one lap takes %.0f seconds.",
 				body.name(), radius, speed * 20, GravityField.period(body, radius) / 20);
 		source.sendSuccess(() -> Component.literal(message), true);
 		return 1;
@@ -353,7 +353,7 @@ public final class OuterCraftCommands {
 		BodySpec body = frame.body();
 		Vector3d inBody = frame.transform().plotToBody(plot, new Vector3d());
 		double distance = inBody.length();
-		String physics = String.format(Locale.ROOT, " %.0f blocks from the centre (ceiling at %.0f); physics %.0f%% orbital.",
+		String physics = String.format(Locale.ROOT, " %.0f blocks from the center (ceiling at %.0f); physics %.0f%% orbital.",
 				distance, body.ceilingRadius(), 100 * GravityField.blend(body, inBody.x, inBody.y, inBody.z));
 
 		if (frame.isSpace()) {

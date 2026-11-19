@@ -358,11 +358,11 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 	/** Animals that come with new land (as the game's own generator does): whatever each biome lists. */
 	@Override
 	public void spawnOriginalMobs(WorldGenRegion region) {
-		ChunkPos centre = region.getCenter();
-		BlockPos source = centre.getWorldPosition().atY(region.getMaxY());
+		ChunkPos center = region.getCenter();
+		BlockPos source = center.getWorldPosition().atY(region.getMaxY());
 		WorldgenRandom random = new WorldgenRandom(new LegacyRandomSource(RandomSupport.generateUniqueSeed()));
-		random.setDecorationSeed(region.getSeed(), centre.getMinBlockX(), centre.getMinBlockZ());
-		NaturalSpawner.spawnMobsForChunkGeneration(region, source, centre, random);
+		random.setDecorationSeed(region.getSeed(), center.getMinBlockX(), center.getMinBlockZ());
+		NaturalSpawner.spawnMobsForChunkGeneration(region, source, center, random);
 	}
 
 	/**
@@ -404,7 +404,7 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 			} else {
 				FaceTransform space = orbited.spaceTransform();
 				double x = feetPos.getX() - space.originX(), y = feetPos.getY() - space.originY(), z = feetPos.getZ() - space.originZ();
-				result.add(String.format(java.util.Locale.ROOT, "OuterCraft: space around %s, at %.0f %.0f %.0f, %.0f from centre", orbited.name(), x, y, z, Math.sqrt(x * x + y * y + z * z)));
+				result.add(String.format(java.util.Locale.ROOT, "OuterCraft: space around %s, at %.0f %.0f %.0f, %.0f from center", orbited.name(), x, y, z, Math.sqrt(x * x + y * y + z * z)));
 			}
 
 			return;

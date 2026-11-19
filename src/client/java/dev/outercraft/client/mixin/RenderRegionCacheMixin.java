@@ -18,7 +18,7 @@ import dev.outercraft.client.render.seam.SeamView;
 
 /**
  * Where the game takes its block snapshot for building a section (on the render thread): near a cube
- * edge, also copy the neighbouring faces' blocks that physically sit in and around the section.
+ * edge, also copy the neighboring faces' blocks that physically sit in and around the section.
  */
 @Mixin(RenderRegionCache.class)
 abstract class RenderRegionCacheMixin {
@@ -28,7 +28,7 @@ abstract class RenderRegionCacheMixin {
 	}
 
 	@Inject(method = "createRegion", at = @At("RETURN"))
-	private void outercraft$addNeighbouringFaces(ClientLevel level, long sectionNode, CallbackInfoReturnable<RenderSectionRegion> cir) {
+	private void outercraft$addNeighboringFaces(ClientLevel level, long sectionNode, CallbackInfoReturnable<RenderSectionRegion> cir) {
 		long start = System.nanoTime();
 		SeamView view = SeamMeshing.viewFor(level, sectionNode, (x, y, z) -> getSectionDataCopy(level, x, y, z));
 		SeamMeshing.viewNanos.addAndGet(System.nanoTime() - start);

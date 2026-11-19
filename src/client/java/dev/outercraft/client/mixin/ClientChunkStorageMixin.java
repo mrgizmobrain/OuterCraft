@@ -13,7 +13,7 @@ import dev.outercraft.client.render.seam.SeamMeshing;
 
 /**
  * The client's chunk store notes which sections are all air, and the renderer then never builds or
- * draws them. A section that is empty in its own face's map can still have a neighbouring face's
+ * draws them. A section that is empty in its own face's map can still have a neighboring face's
  * blocks built into it; such a section is noted as not empty instead.
  */
 @Mixin(targets = "net.minecraft.client.multiplayer.ClientChunkCache$Storage")
@@ -24,7 +24,7 @@ abstract class ClientChunkStorageMixin {
 	}
 
 	@Inject(method = "markSectionEmpty", at = @At("HEAD"), cancellable = true)
-	private void outercraft$notEmptyIfNeighboursShowHere(long sectionNode, CallbackInfo ci) {
+	private void outercraft$notEmptyIfNeighborsShowHere(long sectionNode, CallbackInfo ci) {
 		ClientLevel level = Minecraft.getInstance().level;
 
 		if (level != null && SeamMeshing.hasForeignBlocks(level, sectionNode)) {

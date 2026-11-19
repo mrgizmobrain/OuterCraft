@@ -20,7 +20,7 @@ import dev.outercraft.math.Rot90;
 
 /**
  * A block lying exactly on a cube edge is part of both faces' ground. Its side that looks into the
- * neighbouring face's sky is drawn with the block's top (turned to face that way, and shaded like a
+ * neighboring face's sky is drawn with the block's top (turned to face that way, and shaded like a
  * top), so grass reads as grass from both faces instead of showing its dirt side on one of them.
  */
 @Mixin(ModelBlockRenderer.class)

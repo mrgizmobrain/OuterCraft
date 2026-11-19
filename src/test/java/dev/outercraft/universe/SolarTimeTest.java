@@ -172,7 +172,7 @@ class SolarTimeTest {
 	@Test
 	void spaceIsAlwaysNoon() {
 		assertEquals(SolarTime.NOON, SolarTime.dayTicks(UNIVERSE, CRADLE, null, 0, 1000, 0, 12345), 1e-9);
-		// Far above a face, in the thin outer air, the time leans towards noon.
+		// Far above a face, in the thin outer air, the time leans toward noon.
 		CubeFace face = CubeFace.POS_Y;
 		Vector3d sun = SolarTime.sunDirection(UNIVERSE, CRADLE, 0, new Vector3d());
 		Vector3d high = SolarTime.up(CRADLE, face, 0, CRADLE.ceilingRadius(), 0, sun, new Vector3d());

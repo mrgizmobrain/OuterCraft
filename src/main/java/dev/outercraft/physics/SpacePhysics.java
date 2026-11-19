@@ -118,9 +118,9 @@ public final class SpacePhysics {
 
 	/**
 	 * The speed an elytra flier should have after one tick of an attached firework rocket's push.
-	 * In the atmosphere that is the game's own rule, which drags the flier's speed towards a fixed
+	 * In the atmosphere that is the game's own rule, which drags the flier's speed toward a fixed
 	 * value in the direction they look. In space it is plain thrust: a little more speed that way,
-	 * on top of whatever speed they already have, which is what makes orbital manoeuvres possible.
+	 * on top of whatever speed they already have, which is what makes orbital maneuvers possible.
 	 */
 	public static Vec3 rocketBoost(LivingEntity flier, Vec3 vanillaResult) {
 		double blend = blendOf(flier);

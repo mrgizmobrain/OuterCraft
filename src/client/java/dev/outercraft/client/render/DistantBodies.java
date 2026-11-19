@@ -18,6 +18,7 @@ import com.mojang.blaze3d.vertex.MeshData;
 import com.mojang.renderpearl.api.buffers.GpuBuffer;
 import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
 import com.mojang.renderpearl.api.commands.RenderPass;
+import com.mojang.renderpearl.api.pipeline.BlendFunction;
 import com.mojang.renderpearl.api.pipeline.ColorTargetState;
 import com.mojang.renderpearl.api.pipeline.DepthStencilState;
 import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
@@ -37,6 +38,7 @@ import net.minecraft.client.renderer.state.level.SkyRenderState;
 import net.minecraft.world.phys.Vec3;
 
 import dev.outercraft.OuterCraft;
+import dev.outercraft.environment.LocalAir;
 import dev.outercraft.lod.BodyLod;
 import dev.outercraft.math.CubeFace;
 import dev.outercraft.math.FaceTransform;
@@ -55,14 +57,14 @@ import dev.outercraft.universe.UniverseDimension;
  * afar.
  *
  * <p>Being part of the sky, bodies are drawn before, and so always behind, everything real: nearby
- * terrain made of actual chunks simply paints over them. Each body is shrunk towards the camera
+ * terrain made of actual chunks simply paints over them. Each body is shrunk toward the camera
  * until it fits inside the game's drawing range; shrinking something about the eye does not change
  * how it looks, so this is invisible. Bodies are drawn farthest first, each wiping the depth buffer
  * after itself, so nearer ones always cover farther ones.
  */
 public final class DistantBodies {
 	/**
-	 * Opaque coloured quads that hide each other properly: all that a simplified body needs. The
+	 * Opaque colored quads that hide each other properly: all that a simplified body needs. The
 	 * shader also lays the daylight sky's haze over the body (see {@code distant_body.fsh}).
 	 */
 	private static final RenderPipeline PIPELINE = RenderPipelines.register(RenderPipeline.builder(RenderPipelines.GLOBALS_SNIPPET)
@@ -78,6 +80,24 @@ public final class DistantBodies {
 			.withCull(true)
 			.build());
 
+	/** Soft additive glows round bodies (see {@code halo.fsh}); drawn without depth, before the body they surround. */
+	private static final RenderPipeline HALO = RenderPipelines.register(RenderPipeline.builder(RenderPipelines.GLOBALS_SNIPPET)
+			.withBindGroupLayout(BindGroupLayouts.PROJECTION)
+			.withBindGroupLayout(BindGroupLayouts.DYNAMIC_TRANSFORMS)
+			.withLocation(OuterCraft.id("pipeline/body_glow"))
+			.withVertexShader(OuterCraft.id("core/halo"))
+			.withFragmentShader(OuterCraft.id("core/halo"))
+			.withColorTargetState(new ColorTargetState(BlendFunction.ADDITIVE))
+			.withVertexBinding(0, DefaultVertexFormat.POSITION_TEX)
+			.withPrimitiveTopology(PrimitiveTopology.QUADS)
+			.withCull(false)
+			.build());
+
+	/** How much brighter other bodies look against a fully dark sky, seen from the ground. */
+	private static final float EXPOSURE_BOOST = 1.2f;
+
+	private static @Nullable GpuBuffer haloQuad;
+
 	/** Bodies are shrunk to sit within this many blocks of the camera, the same distance the game draws its sun at. */
 	private static final double DRAW_DISTANCE = 100;
 
@@ -91,12 +111,12 @@ public final class DistantBodies {
 	private static final float NIGHT_SIDE = 0.1f;
 
 	/**
-	 * Above this height in the sky (sine of the elevation) a body is seen through the sky's own colour;
+	 * Above this height in the sky (sine of the elevation) a body is seen through the sky's own color;
 	 * lower down, through the paler haze of the horizon.
 	 */
 	private static final float HORIZON_HAZE_UP_TO = 0.3f;
 
-	/** This frame's sky colour overhead, and the haze colour at the horizon (the fog colour), both black in space and at night. */
+	/** This frame's sky color overhead, and the haze color at the horizon (the fog color), both black in space and at night. */
 	private static final Vector3f SKY = new Vector3f(), HORIZON = new Vector3f();
 
 	/** True once the server has described the universe. */
@@ -111,7 +131,7 @@ public final class DistantBodies {
 	private record Mesh(GpuBuffer vertices, int tilesPerFace, double boundingRadius) {
 	}
 
-	private record Draw(BodySpec body, Vector3d centre, double distance) {
+	private record Draw(BodySpec body, Vector3d center, double distance) {
 	}
 
 	private DistantBodies() {
@@ -175,13 +195,18 @@ public final class DistantBodies {
 		for (BodySpec body : universe.bodies()) {
 			Vector3d offset = new Vector3d();
 			universe.relativeState(body, frame.body(), t, offset, null);
-			Vector3d centre = bodyToMap.apply(offset, offset).add(map.originX() - camera.x, map.originY() - camera.y, map.originZ() - camera.z);
-			draws.add(new Draw(body, centre, centre.length()));
+			Vector3d center = bodyToMap.apply(offset, offset).add(map.originX() - camera.x, map.originY() - camera.y, map.originZ() - camera.z);
+			draws.add(new Draw(body, center, center.length()));
 		}
 
 		draws.sort(Comparator.comparingDouble(Draw::distance).reversed());
 		Vector3d sun = new Vector3d();
 		int drawn = 0;
+		// How dark the sky behind the bodies is (0 by day, 1 at night), and how far out of the air we are.
+		float night = 1 - Math.clamp(Math.max(SKY.x, Math.max(SKY.y, SKY.z)) / 0.6f, 0, 1);
+		float space = spaceness(level, minecraft.gameRenderer.mainCamera());
+		// Against a dark sky from the ground, the eye opens up and moons look bright; in space, things look as they are.
+		float exposure = 1 + EXPOSURE_BOOST * night * (1 - space);
 
 		for (Draw draw : draws) {
 			BodySpec body = draw.body();
@@ -199,8 +224,15 @@ public final class DistantBodies {
 			// Which way the star is from this body, in the body's (and every body's) axes.
 			universe.stateOf(body, t, sun, null);
 			sun.negate();
-			drawBody(target, mesh, draw.centre(), bodyToMap, body.isStar() ? null : sun.lengthSquared() > 0 ? sun.normalize() : null,
-					body == frame.body() ? new Vector3f() : haze(draw));
+			Vector3d lightFrom = body.isStar() || sun.lengthSquared() == 0 ? null : sun.normalize();
+			// Standing on a body, its model is the far-off ground: no glow round it, no haze over it.
+			boolean ground = body == frame.body() && !frame.isSpace();
+
+			if (!ground) {
+				drawHalo(target, draw.center(), mesh.boundingRadius(), body.isStar(), lightFrom == null ? null : bodyToMap.apply(lightFrom, new Vector3d()), Math.max(night, space));
+			}
+
+			drawBody(target, mesh, draw.center(), bodyToMap, lightFrom, ground ? new Vector3f() : haze(draw), ground || body.isStar() ? 1 : exposure);
 			drawn++;
 		}
 
@@ -209,24 +241,86 @@ public final class DistantBodies {
 
 	/**
 	 * The daylight the air scatters between the camera and a body, which is laid over it: the sky's
-	 * colour high up, the horizon's haze low down. The body the camera is at is the ground, which the
+	 * color high up, the horizon's haze low down. The body the camera is at is the ground, which the
 	 * game's own fog already deals with, so it gets none.
 	 */
 	private static Vector3f haze(Draw draw) {
-		float up = (float) Math.clamp(draw.centre().y / Math.max(draw.distance(), 1e-6) / HORIZON_HAZE_UP_TO, 0, 1);
+		float up = (float) Math.clamp(draw.center().y / Math.max(draw.distance(), 1e-6) / HORIZON_HAZE_UP_TO, 0, 1);
 		return new Vector3f(HORIZON).lerp(SKY, up);
 	}
 
-	/** The fog colour the game has just worked out for this frame: the haze at the horizon. Render thread only. */
+	/** The fog color the game has just worked out for this frame: the haze at the horizon. Render thread only. */
 	public static void setHorizonHaze(float r, float g, float b) {
 		HORIZON.set(r, g, b);
 	}
 
-	private static void drawBody(RenderTarget target, Mesh mesh, Vector3d centre, Rot90 bodyToMap, @Nullable Vector3d sun, Vector3f haze) {
-		float shrink = (float) Math.min(1, DRAW_DISTANCE / (centre.length() + mesh.boundingRadius()));
+	/**
+	 * A soft glow round a body, drawn just before it so that the body covers the middle: the star's
+	 * warm glare always (strongest against a black sky), and a faint glow round moons and planets in a
+	 * dark sky, as strong as the share of their lit side facing us.
+	 *
+	 * @param lightFrom which way the star is from the body, in the camera's map axes; null for the star itself
+	 * @param dark how dark the sky is behind it (0 day, 1 night or space)
+	 */
+	private static void drawHalo(RenderTarget target, Vector3d center, double boundingRadius, boolean star, @Nullable Vector3d lightFrom, float dark) {
+		float strength, size;
+		Vector3f color;
+		float shrink = (float) Math.min(1, DRAW_DISTANCE / (center.length() + boundingRadius));
+
+		if (star) {
+			strength = 0.55f + 0.45f * dark;
+			size = 4.0f;
+			color = new Vector3f(1.0f, 0.82f, 0.55f);
+		} else {
+			double lit = lightFrom == null ? 0 : (1 - lightFrom.dot(center) / Math.max(center.length(), 1e-9)) / 2;
+			strength = (float) (0.35 * lit * dark);
+			size = 2.0f;
+			color = new Vector3f(0.85f, 0.9f, 1.0f);
+		}
+
+		if (strength < 0.01f) {
+			return;
+		}
+
+		Vector3f inView = RenderSystem.getModelViewMatrixCopy().transformPosition(new Vector3f((float) center.x, (float) center.y, (float) center.z).mul(shrink));
+		Matrix4f modelView = new Matrix4f().translation(inView).scale((float) (boundingRadius * shrink * size));
+		RenderSystem.AutoStorageIndexBuffer quadIndices = RenderSystem.getSequentialBuffer(PrimitiveTopology.QUADS);
+
+		try (RenderPass pass = RenderSystem.getDevice().createCommandEncoder()
+				.createRenderPass(() -> "OuterCraft body glow", target.getColorTextureView(), Optional.empty(), target.getDepthTextureView(), OptionalDouble.empty())) {
+			pass.setPipeline(RenderSystem.getCompiledPipeline(HALO));
+			RenderSystem.bindDefaultUniforms(pass);
+			pass.setVertexBuffer(0, haloQuad().slice());
+			pass.setIndexBuffer(quadIndices.getBuffer(6), quadIndices.type());
+			pass.setUniform("DynamicTransforms", RenderSystem.getDynamicUniforms().writeTransform(modelView, new Vector4f(color.mul(strength), 1)));
+			pass.drawIndexed(6, 1, 0, 0, 0);
+		}
+	}
+
+	/** One square from -1 to 1 with texture coordinates 0 to 1, which the glow shader turns into a soft disk. */
+	private static GpuBuffer haloQuad() {
+		if (haloQuad == null) {
+			try (ByteBufferBuilder bytes = ByteBufferBuilder.exactlySized(4 * DefaultVertexFormat.POSITION_TEX.getVertexSize())) {
+				BufferBuilder builder = new BufferBuilder(bytes, PrimitiveTopology.QUADS, DefaultVertexFormat.POSITION_TEX);
+				builder.addVertex(-1, -1, 0).setUv(0, 0);
+				builder.addVertex(1, -1, 0).setUv(1, 0);
+				builder.addVertex(1, 1, 0).setUv(1, 1);
+				builder.addVertex(-1, 1, 0).setUv(0, 1);
+
+				try (MeshData data = builder.buildOrThrow()) {
+					haloQuad = RenderSystem.getDevice().createBuffer(() -> "OuterCraft glow", GpuBuffer.USAGE_VERTEX, data.vertexBuffer());
+				}
+			}
+		}
+
+		return haloQuad;
+	}
+
+	private static void drawBody(RenderTarget target, Mesh mesh, Vector3d center, Rot90 bodyToMap, @Nullable Vector3d sun, Vector3f haze, float exposure) {
+		float shrink = (float) Math.min(1, DRAW_DISTANCE / (center.length() + mesh.boundingRadius()));
 		float[] m = bodyToMap.toColumnMajor3x3();
 		Matrix4f modelView = RenderSystem.getModelViewMatrixCopy()
-				.translate((float) centre.x * shrink, (float) centre.y * shrink, (float) centre.z * shrink)
+				.translate((float) center.x * shrink, (float) center.y * shrink, (float) center.z * shrink)
 				.scale(shrink)
 				.mul(new Matrix4f(m[0], m[1], m[2], 0, m[3], m[4], m[5], 0, m[6], m[7], m[8], 0, 0, 0, 0, 1));
 		RenderSystem.AutoStorageIndexBuffer quadIndices = RenderSystem.getSequentialBuffer(PrimitiveTopology.QUADS);
@@ -247,7 +341,7 @@ public final class DistantBodies {
 
 				if (sun != null) {
 					double facing = faces[f].normalX() * sun.x + faces[f].normalY() * sun.y + faces[f].normalZ() * sun.z;
-					light = (float) (NIGHT_SIDE + (1 - NIGHT_SIDE) * Math.max(0, facing));
+					light = (float) (NIGHT_SIDE + (1 - NIGHT_SIDE) * Math.max(0, facing)) * exposure;
 				}
 
 				GpuBufferSlice transform = RenderSystem.getDynamicUniforms().writeTransform(modelView, new Vector4f(light, light, light, 1), haze, new Matrix4f());
@@ -285,7 +379,7 @@ public final class DistantBodies {
 			float[] positions = model.positions();
 
 			for (int v = 0; v < vertexCount; v++) {
-				builder.addVertex(positions[v * 3], positions[v * 3 + 1], positions[v * 3 + 2]).setColor(model.colours()[v / 4]);
+				builder.addVertex(positions[v * 3], positions[v * 3 + 1], positions[v * 3 + 2]).setColor(model.colors()[v / 4]);
 			}
 
 			try (MeshData data = builder.buildOrThrow()) {
@@ -324,7 +418,8 @@ public final class DistantBodies {
 			return 0;
 		}
 
-		if (frame.isSpace()) {
+		// Space has no air, and neither do moons: their sky is black with stars even by day.
+		if (frame.isSpace() || !LocalAir.hasAir(frame.body())) {
 			return 1;
 		}
 
@@ -334,7 +429,7 @@ public final class DistantBodies {
 
 	/**
 	 * Adjusts the sky the game is about to draw: the game's own sun and moon are hidden (the real star
-	 * and moons are drawn instead, where they really are), and the sky fades towards black with stars
+	 * and moons are drawn instead, where they really are), and the sky fades toward black with stars
 	 * by {@link #spaceness}.
 	 */
 	public static void adjustSky(ClientLevel level, Camera camera, SkyRenderState state) {
@@ -355,7 +450,7 @@ public final class DistantBodies {
 			}
 
 			if (s >= 1) {
-				// The black disc the game draws under the horizon when you are below sea level; space has no horizon.
+				// The black disk the game draws under the horizon when you are below sea level; space has no horizon.
 				state.shouldRenderDarkDisc = false;
 			}
 		}

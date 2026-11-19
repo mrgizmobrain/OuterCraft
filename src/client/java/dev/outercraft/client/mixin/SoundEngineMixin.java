@@ -11,7 +11,7 @@ import net.minecraft.world.phys.Vec3;
 import dev.outercraft.client.ClientSeams;
 import dev.outercraft.universe.Seams;
 
-/** A sound made on a neighbouring planet face is heard from where that spot physically is. */
+/** A sound made on a neighboring planet face is heard from where that spot physically is. */
 @Mixin(SoundEngine.class)
 abstract class SoundEngineMixin {
 	@ModifyExpressionValue(

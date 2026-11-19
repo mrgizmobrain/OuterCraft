@@ -1,0 +1,30 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "equipment",
+  "group": "outercraft:thruster",
+  "key": {
+    "B": "minecraft:stone_button",
+    "I": "minecraft:iron_ingot",
+    "R": {
+      "fabric:type": "fabric:components",
+      "base": "minecraft:firework_rocket",
+      "components": {
+        "minecraft:fireworks": {
+          "flight_duration": 2
+        }
+      }
+    }
+  },
+  "pattern": [
+    "I I",
+    "IRI",
+    "IBI"
+  ],
+  "result": {
+    "id": "outercraft:thruster",
+    "components": {
+      "outercraft:thrust": 2,
+      "outercraft:fuel": 600
+    }
+  }
+}

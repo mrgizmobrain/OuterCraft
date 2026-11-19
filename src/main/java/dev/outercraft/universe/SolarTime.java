@@ -10,7 +10,7 @@ import dev.outercraft.physics.GravityField;
  * The time of day at any place, worked out from where the star really is.
  *
  * <p>The result is in the game's own day ticks (0 to 24000: 0 sunrise, 6000 noon, 12000 sunset, 18000
- * midnight), so everything the game ties to its day (sky colour, light, burning zombies, villagers'
+ * midnight), so everything the game ties to its day (sky color, light, burning zombies, villagers'
  * routine, sleeping) can be read off at the right moment for each place. A face's day is the time
  * its body takes to go round the star once: bodies do not spin.
  *
@@ -37,8 +37,8 @@ public final class SolarTime {
 
 	/**
 	 * Which way is "up" for the time of day, in body axes, at body-relative position {@code (bx, by, bz)}.
-	 * On a face it is the face's own up, turning towards the star high above the ground in step with
-	 * gravity turning towards the centre. In space, where the sky is black and nothing shades you, it
+	 * On a face it is the face's own up, turning toward the star high above the ground in step with
+	 * gravity turning toward the center. In space, where the sky is black and nothing shades you, it
 	 * is always noon: up is straight at the star.
 	 */
 	public static Vector3d up(BodySpec body, CubeFace face, double bx, double by, double bz, Vector3dc sun, Vector3d out) {

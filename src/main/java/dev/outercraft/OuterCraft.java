@@ -19,6 +19,7 @@ import org.slf4j.LoggerFactory;
 import dev.outercraft.command.OuterCraftCommands;
 import dev.outercraft.handoff.HandoffPayload;
 import dev.outercraft.handoff.HandoffService;
+import dev.outercraft.item.OuterCraftItems;
 import dev.outercraft.universe.Universe;
 import dev.outercraft.universe.UniverseClock;
 import dev.outercraft.universe.UniverseClockPayload;
@@ -36,7 +37,7 @@ public final class OuterCraft implements ModInitializer {
 	public static final String MOD_ID = "outercraft";
 	public static final Logger LOGGER = LoggerFactory.getLogger(MOD_ID);
 
-	/** Keeps chunks of neighbouring planet faces loaded while a player can see them. They also tick, so mobs and water on the far side of an edge keep moving. */
+	/** Keeps chunks of neighboring planet faces loaded while a player can see them. They also tick, so mobs and water on the far side of an edge keep moving. */
 	public static final TicketType FOREIGN_VIEW_TICKET = new TicketType(0L, TicketType.FLAG_LOADING | TicketType.FLAG_SIMULATION);
 
 	@Override
@@ -44,6 +45,7 @@ public final class OuterCraft implements ModInitializer {
 		// Lets world presets and saved worlds refer to the generator as "outercraft:universe".
 		Registry.register(BuiltInRegistries.CHUNK_GENERATOR, id("universe"), UniverseChunkGenerator.CODEC);
 		Registry.register(BuiltInRegistries.BIOME_SOURCE, id("planets"), PlanetBiomeSource.CODEC);
+		OuterCraftItems.init();
 
 		Registry.register(BuiltInRegistries.TICKET_TYPE, id("foreign_view"), FOREIGN_VIEW_TICKET);
 
@@ -67,7 +69,7 @@ public final class OuterCraft implements ModInitializer {
 
 		CommandRegistrationCallback.EVENT.register((dispatcher, buildContext, selection) -> OuterCraftCommands.register(dispatcher));
 
-		LOGGER.info("OuterCraft initialised");
+		LOGGER.info("OuterCraft initialized");
 	}
 
 	/** Builds an {@code outercraft:<path>} identifier. */

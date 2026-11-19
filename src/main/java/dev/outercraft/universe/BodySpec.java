@@ -13,7 +13,7 @@ import dev.outercraft.math.FaceTransform;
  *
  * @param index stable number of this body; decides where its maps live (see {@link PlotLayout})
  * @param name display name
- * @param halfWidth distance in blocks from the centre to each face (the cube is twice this wide)
+ * @param halfWidth distance in blocks from the center to each face (the cube is twice this wide)
  * @param seed seed for this body's terrain
  * @param terrainAmplitude tallest hill / deepest valley in blocks relative to the nominal surface
  * @param kind star, planet or moon
@@ -62,17 +62,21 @@ public record BodySpec(int index, String name, int halfWidth, long seed, int ter
 		return Math.max(4, halfWidth / 8);
 	}
 
-	/** How far below the ceiling gravity starts fading from the game's own to orbital, and building stops. */
+	/** How far below the ceiling gravity starts fading from the game's own to orbital. */
 	public static final double FADE_DEPTH = 48;
 
+	/** How far below the ceiling building stops: halfway through the fade. */
+	public static final double BUILD_DEPTH = 24;
+
 	/**
-	 * Distance from the centre up to which the game's normal physics is left completely alone: the
-	 * same as the build limit, so gravity is normal everywhere a block can be. Beyond it, normal
-	 * physics gradually gives way to orbital physics, over the last {@value #FADE_DEPTH} blocks below
-	 * the ceiling.
+	 * Distance from the center up to which the game's normal physics is left completely alone. Beyond
+	 * it, normal physics gradually gives way to orbital physics, over the last {@value #FADE_DEPTH}
+	 * blocks below the ceiling (never starting below the cube's corners). The build limit sits halfway
+	 * through the fade, where gravity is about half the game's: the top of a tall tower feels light, a
+	 * jump still comes back down in a second, and a strong thruster can climb from there into space.
 	 */
 	public double blendStartRadius() {
-		return ceilingRadius() - FADE_DEPTH;
+		return Math.max(ceilingRadius() - FADE_DEPTH, Math.sqrt(3) * halfWidth + 16);
 	}
 
 	/**
@@ -86,12 +90,12 @@ public record BodySpec(int index, String name, int halfWidth, long seed, int ter
 	}
 
 	/**
-	 * Blocks may only exist closer to the centre than this. Kept well inside the ceiling, so that
-	 * nothing in the space frame can ever bump into a block, and where gravity is still the game's own,
-	 * so that jumping off the top of a tower does not leave you drifting in near-orbital gravity.
+	 * Blocks may only exist closer to the center than this. Kept well inside the ceiling, so that
+	 * nothing in the space frame can ever bump into a block, and low enough that gravity there is still
+	 * strong enough that jumping off the top of a tower does not leave you drifting.
 	 */
 	public double buildRadius() {
-		return blendStartRadius();
+		return ceilingRadius() - BUILD_DEPTH;
 	}
 
 	/** For the star: closer than this, things catch fire. */

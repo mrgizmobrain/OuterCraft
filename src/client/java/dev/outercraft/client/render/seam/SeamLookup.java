@@ -12,7 +12,7 @@ public final class SeamLookup {
 	}
 
 	/**
-	 * The block at a position given in the viewer's map or in a neighbouring face's map: whatever the
+	 * The block at a position given in the viewer's map or in a neighboring face's map: whatever the
 	 * owning face stores there.
 	 */
 	public static BlockState state(SeamView view, SeamRegion region, BlockPos pos) {

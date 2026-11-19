@@ -6,7 +6,7 @@ import dev.outercraft.math.FaceTransform;
 /**
  * Where each planet face's map lives inside the single "universe" dimension.
  *
- * <p>Every face of every body gets its own square <b>plot</b>, far enough from its neighbours that a
+ * <p>Every face of every body gets its own square <b>plot</b>, far enough from its neighbors that a
  * player standing in one can never have another inside normal render distance. The position of a
  * plot is pure arithmetic on the body's index, so nothing needs to be looked up or saved to find it.
  *
@@ -14,7 +14,7 @@ import dev.outercraft.math.FaceTransform;
  *   z
  *   ^   body 1:  [+Y][-Y][+X][-X][+Z][-Z]
  *   |   body 0:  [+Y][-Y][+X][-X][+Z][-Z]      each cell is PLOT_SIZE blocks square,
- *   +----------------------------------> x     with the planet's centre in the middle
+ *   +----------------------------------> x     with the planet's center in the middle
  * </pre>
  *
  * <p>All face plots sit at non-negative x and z. Negative z holds the block-free <b>space plots</b>,
@@ -45,18 +45,18 @@ public final class PlotLayout {
 	private PlotLayout() {
 	}
 
-	/** Plot (world) X of the planet's centre in the given face's map. */
+	/** Plot (world) X of the planet's center in the given face's map. */
 	public static int originX(int bodyIndex, CubeFace face) {
 		int column = bodyIndex / ROWS;
 		return (column * 6 + face.ordinal()) * PLOT_SIZE + PLOT_SIZE / 2;
 	}
 
-	/** Plot (world) Y of the planet's centre. The same on every face. */
+	/** Plot (world) Y of the planet's center. The same on every face. */
 	public static int originY(int halfWidth) {
 		return SURFACE_Y - halfWidth;
 	}
 
-	/** Plot (world) Z of the planet's centre in any of the body's face maps. */
+	/** Plot (world) Z of the planet's center in any of the body's face maps. */
 	public static int originZ(int bodyIndex) {
 		return (bodyIndex % ROWS) * PLOT_SIZE + PLOT_SIZE / 2;
 	}
@@ -93,21 +93,21 @@ public final class PlotLayout {
 	/** Side of one space plot in blocks. */
 	public static final int SPACE_PLOT_SIZE = 262144;
 
-	/** World Y of the body's centre in its space plot: high enough that the whole plot is above the world. */
+	/** World Y of the body's center in its space plot: high enough that the whole plot is above the world. */
 	public static final int SPACE_ORIGIN_Y = 196608;
 
-	/** Farthest from the body's centre that its space plot may be used. */
+	/** Farthest from the body's center that its space plot may be used. */
 	public static final int SPACE_RADIUS = 120000;
 
 	/** Space plots per row before wrapping to the next row further into negative z. */
 	private static final int SPACE_COLUMNS = 64;
 
-	/** World X of the body's centre in its space plot. */
+	/** World X of the body's center in its space plot. */
 	public static int spaceOriginX(int bodyIndex) {
 		return (bodyIndex % SPACE_COLUMNS) * SPACE_PLOT_SIZE + SPACE_PLOT_SIZE / 2;
 	}
 
-	/** World Z of the body's centre in its space plot. */
+	/** World Z of the body's center in its space plot. */
 	public static int spaceOriginZ(int bodyIndex) {
 		return -(bodyIndex / SPACE_COLUMNS) * SPACE_PLOT_SIZE - SPACE_PLOT_SIZE / 2;
 	}

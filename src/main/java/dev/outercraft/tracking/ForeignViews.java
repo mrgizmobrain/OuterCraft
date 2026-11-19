@@ -13,7 +13,7 @@ import dev.outercraft.universe.Universe;
 /**
  * Works out which chunks of <em>other</em> faces a player should receive.
  *
- * <p>A player standing near a cube edge can see the neighbouring face, but that face's blocks live
+ * <p>A player standing near a cube edge can see the neighboring face, but that face's blocks live
  * in a different plot thousands of blocks away, far outside the normal view distance. This finds the
  * chunks of those plots that are physically close to the player, so the server can send them too.
  */

@@ -10,7 +10,7 @@ import dev.outercraft.universe.BodySpec;
 import dev.outercraft.universe.Universe;
 
 /**
- * Which biome is where on a body, as pure maths (no Minecraft types), so that the server's world
+ * Which biome is where on a body, as pure math (no Minecraft types), so that the server's world
  * generation and a client drawing the planet from afar agree.
  *
  * <p>Like the ground's shape, temperature and humidity come from noise sampled in the body's own 3D
@@ -119,7 +119,7 @@ public final class PlanetClimate {
 		Rot90 toLocal = face.bodyToLocal();
 		double lx = toLocal.applyX(bx, by, bz), ly = toLocal.applyY(bx, by, bz), lz = toLocal.applyZ(bx, by, bz);
 		int r = body.halfWidth();
-		// Scale the point out (or in) to the cube's surface, keeping its direction from the centre.
+		// Scale the point out (or in) to the cube's surface, keeping its direction from the center.
 		double scale = r / Math.max(Math.abs(ly), 1e-9);
 		int columnX = clampToFace((int) Math.floor(lx * scale), r), columnZ = clampToFace((int) Math.floor(lz * scale), r);
 		int ground = terrain.groundOffset(face, columnX, columnZ);
