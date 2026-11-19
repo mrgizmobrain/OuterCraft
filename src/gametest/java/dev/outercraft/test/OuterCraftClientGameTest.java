@@ -17,6 +17,7 @@ import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
@@ -82,6 +83,8 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 			checkBodiesAreVisibleFromSpace(context, server, connection);
 			checkTheSolarSystem(context, server, connection);
 			checkDayAndNight(context, server, connection);
+			checkQuickFixes(context, server, connection);
+			checkLivingPlanets(context, server, connection);
 			measurePerformance(context, server, connection);
 
 			// Look straight down on a whole face of the small moon: it should be a square island.
@@ -759,13 +762,26 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 		FaceTransform space = cradle.spaceTransform();
 		boolean[] rain = server.computeOnServer(s -> {
 			ServerLevel level = s.overworld();
-			BlockPos onCradle = level.getHeightmapPos(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING, new BlockPos(top.originX(), 0, top.originZ()));
+			// Somewhere on Cradle's top face whose biome has rain or snow at all (deserts and savannas have none).
+			BlockPos onCradle = null;
+
+			for (int dx = 0; dx < 64 && onCradle == null; dx += 8) {
+				for (int dz = 0; dz < 64 && onCradle == null; dz += 8) {
+					BlockPos p = level.getHeightmapPos(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING, new BlockPos(top.originX() + dx, 0, top.originZ() + dz));
+
+					if (level.getBiome(p).value().hasPrecipitation()) {
+						onCradle = p;
+					}
+				}
+			}
+
 			BlockPos onPebble = level.getHeightmapPos(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING, new BlockPos(moonTop.originX(), 0, moonTop.originZ()));
 			BlockPos inSpace = new BlockPos(space.originX(), space.originY() + (int) cradle.ceilingRadius() + 20, space.originZ());
-			return new boolean[] {level.isRainingAt(onCradle), level.isRainingAt(onPebble), level.isRainingAt(inSpace)};
+			Biome.Precipitation none = Biome.Precipitation.NONE;
+			return new boolean[] {onCradle != null && level.precipitationAt(onCradle) != none, level.precipitationAt(onPebble) != none, level.precipitationAt(inSpace) != none};
 		});
-		OuterCraft.LOGGER.info("Raining on Cradle {}, on Pebble {}, in space {}", rain[0], rain[1], rain[2]);
-		check(rain[0] && !rain[1] && !rain[2], "rain should fall on Cradle only");
+		OuterCraft.LOGGER.info("Rain or snow falling on Cradle {}, on Pebble {}, in space {}", rain[0], rain[1], rain[2]);
+		check(rain[0] && !rain[1] && !rain[2], "rain or snow should fall on Cradle only");
 		float rainOnCradle = context.computeOnClient(mc -> mc.level.getRainLevel(1));
 		context.takeScreenshot("phase5b-rain-on-cradle");
 		server.runCommand("execute as @p run oc tp pebble top");
@@ -840,6 +856,295 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 			aim(mc, new net.minecraft.world.phys.Vec3(target.x - mc.player.getX(), target.y - mc.player.getEyeY(), target.z - mc.player.getZ()).normalize());
 		});
 		context.waitTicks(10);
+	}
+
+	/**
+	 * Phase 6a.1: the F3 screen says where you are on a face or in space; looking up a shaft from
+	 * underground shows the sky, not the planet's own simplified model; and gravity is the game's own
+	 * at the build limit, so a jump from the top of a tower comes straight back down.
+	 */
+	private static void checkQuickFixes(ClientGameTestContext context, TestServerContext server, TestServerConnection connection) {
+		BodySpec cradle = Universe.layout().home();
+		FaceTransform top = cradle.faceTransform(CubeFace.POS_Y);
+		server.runOnServer(OuterCraftClientGameTest::letPlayerHover);
+		server.runCommand("execute as @p run oc tp cradle top 20 -30");
+		server.runCommand("execute as @p at @s run oc time until noon");
+		settle(context, connection);
+
+		String onFace = context.computeOnClient(mc -> String.join(" | ", dev.outercraft.client.debug.PositionReadout.lines()));
+		OuterCraft.LOGGER.info("F3 on a face: {}", onFace);
+		check(onFace.contains("Cradle, top face: X 20.5") && onFace.contains("Z -29.5") && onFace.contains("Local time"), "F3 should give face coordinates: " + onFace);
+		context.runOnClient(mc -> mc.debugEntries.toggleDebugOverlay());
+		context.waitTicks(5);
+		context.takeScreenshot("phase6a1-f3-on-a-face");
+		context.runOnClient(mc -> mc.debugEntries.toggleDebugOverlay());
+
+		// A one-block shaft down from the surface, cleared of anything growing over it; look straight up it.
+		int shaftX = 20;
+
+		// On dry land, not in a lake.
+		while (shaftX < 100 && PlanetTerrain.of(cradle).groundOffset(CubeFace.POS_Y, shaftX, -30) < 2) {
+			shaftX += 3;
+		}
+
+		int x = top.originX() + shaftX, z = top.originZ() - 30;
+		int groundTop = PlotLayout.SURFACE_Y + PlanetTerrain.of(cradle).groundOffset(CubeFace.POS_Y, shaftX, -30) - 1;
+		server.runCommand("fill " + x + " " + (groundTop - 8) + " " + z + " " + x + " " + (groundTop + 30) + " " + z + " minecraft:air");
+		teleport(server, x + 0.5, groundTop - 8, z + 0.5, 0, -90);
+		context.waitTicks(10);
+		connection.waitForChunksRender();
+		context.waitTicks(10);
+		java.nio.file.Path shaft = context.takeScreenshot("phase6a1-sky-up-a-shaft");
+		int[] sky = skyColourAtTheCentre(shaft);
+		OuterCraft.LOGGER.info("Looking up the shaft: colour {} {} {}", sky[0], sky[1], sky[2]);
+		check(sky[2] > sky[0] && sky[2] > sky[1], "up the shaft the sky should be blue, not the planet's colours: " + java.util.Arrays.toString(sky));
+
+		// A pillar right at the build limit above the middle of the top face; a block higher up is refused.
+		int pillarLy = (int) Math.floor(cradle.buildRadius()) - 2;
+		int pillarY = top.originY() + pillarLy;
+		server.runCommand("setblock " + top.originX() + " " + pillarY + " " + top.originZ() + " minecraft:stone");
+		boolean refused = server.computeOnServer(s -> !s.overworld().setBlock(new BlockPos(top.originX(), pillarY + 4, top.originZ()), Blocks.STONE.defaultBlockState(), 3));
+		check(refused, "a block above the build limit should be refused");
+		server.runCommand("gamemode survival @p");
+		teleport(server, top.originX() + 0.5, pillarY + 1, top.originZ() + 0.5, 0, 0);
+		context.waitFor(mc -> mc.player.onGround(), 100);
+		double startTime = clientTime(context);
+		context.getInput().holdKeyFor(options -> options.keyJump, 2);
+		context.waitFor(mc -> !mc.player.onGround(), 20);
+		context.waitFor(mc -> mc.player.onGround(), 200);
+		double airborne = clientTime(context) - startTime;
+		double landedY = context.computeOnClient(mc -> mc.player.getY());
+		OuterCraft.LOGGER.info("Jumped at the build limit (y {}): back on the pillar after {} ticks, at y {}", pillarY + 1, airborne, landedY);
+		check(airborne < 60 && Math.abs(landedY - (pillarY + 1)) < 0.01, "a jump at the build limit should land back on the pillar within 3 s, took " + airborne + " ticks, landed at " + landedY);
+		server.runCommand("gamemode creative @p");
+		server.runCommand("setblock " + top.originX() + " " + pillarY + " " + top.originZ() + " minecraft:air");
+
+		// In space, coordinates are relative to the star.
+		// (Nothing to wait for out there: space has no chunks to draw.)
+		server.runOnServer(OuterCraftClientGameTest::letPlayerHover);
+		server.runCommand("execute as @p run oc tp cradle space");
+		context.waitFor(mc -> isIn(mc.player.getX(), mc.player.getZ(), cradle.spaceFrame()), 100);
+		context.waitTicks(20);
+		String inSpace = context.computeOnClient(mc -> String.join(" | ", dev.outercraft.client.debug.PositionReadout.lines()));
+		OuterCraft.LOGGER.info("F3 in space: {}", inSpace);
+		check(inSpace.contains("from Lantern (the star is 0, 0, 0)") && inSpace.contains("Near Cradle"), "F3 in space should give star-relative coordinates: " + inSpace);
+		context.runOnClient(mc -> mc.debugEntries.toggleDebugOverlay());
+		context.waitTicks(5);
+		context.takeScreenshot("phase6a1-f3-in-space");
+		context.runOnClient(mc -> mc.debugEntries.toggleDebugOverlay());
+		server.runOnServer(OuterCraftClientGameTest::letPlayerHover);
+		server.runCommand("execute as @p run oc tp cradle top");
+		settle(context, connection);
+	}
+
+	/** The average colour of a small patch just off the middle of a screenshot (clear of the crosshair). */
+	private static int[] skyColourAtTheCentre(java.nio.file.Path screenshot) {
+		try {
+			java.awt.image.BufferedImage image = javax.imageio.ImageIO.read(screenshot.toFile());
+			int cx = image.getWidth() / 2, cy = image.getHeight() / 2, r = 0, g = 0, b = 0, n = 0;
+
+			for (int dx = 6; dx <= 10; dx++) {
+				for (int dy = 6; dy <= 10; dy++) {
+					int rgb = image.getRGB(cx + dx, cy + dy);
+					r += (rgb >> 16) & 0xFF;
+					g += (rgb >> 8) & 0xFF;
+					b += rgb & 0xFF;
+					n++;
+				}
+			}
+
+			return new int[] {r / n, g / n, b / n};
+		} catch (java.io.IOException e) {
+			throw new java.io.UncheckedIOException(e);
+		}
+	}
+
+	/**
+	 * Phase 6a: planets have biomes laid out over the whole body, caves, ores and other stone, and the
+	 * game's own trees, plants and animals; moons are bare rock. Checks the real generated blocks and
+	 * biomes against the planet maths, and takes pictures of several biomes, a cave, and each planet.
+	 */
+	private static void checkLivingPlanets(ClientGameTestContext context, TestServerContext server, TestServerConnection connection) {
+		Universe universe = Universe.layout();
+		BodySpec cradle = universe.home(), pebble = universe.body(1);
+		FaceTransform top = cradle.faceTransform(CubeFace.POS_Y);
+		server.runOnServer(OuterCraftClientGameTest::letPlayerHover);
+		server.runCommand("execute as @p run oc tp cradle top");
+		server.runCommand("execute as @p at @s run oc time until noon");
+		settle(context, connection);
+
+		// What the chunks around the middle of the top face are made of.
+		String census = server.computeOnServer(s -> {
+			ServerLevel level = s.overworld();
+			java.util.Map<String, Integer> counts = new java.util.TreeMap<>();
+			int x0 = top.originX() - 40, z0 = top.originZ() - 40;
+
+			for (int x = x0; x < x0 + 80; x++) {
+				for (int z = z0; z < z0 + 80; z++) {
+					for (int y = top.originY(); y < PlotLayout.SURFACE_Y + 40; y++) {
+						BlockState state = level.getBlockState(new BlockPos(x, y, z));
+						String kind = state.is(net.minecraft.tags.BlockTags.LOGS) ? "logs"
+								: state.is(net.minecraft.tags.BlockTags.LEAVES) ? "leaves"
+								: state.is(Blocks.CAVE_AIR) ? "cave air"
+								: state.is(Blocks.DEEPSLATE) ? "deepslate"
+								: state.getBlock().getDescriptionId().endsWith("_ore") ? "ore"
+								: state.is(Blocks.GRANITE) || state.is(Blocks.DIORITE) || state.is(Blocks.ANDESITE) || state.is(Blocks.TUFF) ? "other stone"
+								: state.is(Blocks.SHORT_GRASS) || state.is(net.minecraft.tags.BlockTags.FLOWERS) ? "plants"
+								: null;
+
+						if (kind != null) {
+							counts.merge(kind, 1, Integer::sum);
+						}
+					}
+				}
+			}
+
+			return counts.toString();
+		});
+		OuterCraft.LOGGER.info("80 by 80 blocks round the middle of Cradle's top face: {}", census);
+
+		for (String needed : new String[] {"cave air", "deepslate", "ore", "other stone"}) {
+			check(census.contains(needed + "="), "no " + needed + " round the middle of Cradle's top face: " + census);
+		}
+
+		// Stored biomes match the planet maths, on the surface and underground, on a planet and a moon.
+		String biomes = server.computeOnServer(s -> {
+			ServerLevel level = s.overworld();
+			dev.outercraft.worldgen.PlanetBiomeSource source = (dev.outercraft.worldgen.PlanetBiomeSource) level.getChunkSource().getGenerator().getBiomeSource();
+			int checked = 0, wrong = 0;
+			StringBuilder seen = new StringBuilder();
+
+			for (int dx = -32; dx <= 32; dx += 16) {
+				for (int dz = -32; dz <= 32; dz += 16) {
+					for (int y : new int[] {PlotLayout.SURFACE_Y, PlotLayout.SURFACE_Y - 40, PlotLayout.SURFACE_Y - 80}) {
+						int qx = (top.originX() + dx) >> 2, qy = y >> 2, qz = (top.originZ() + dz) >> 2;
+						String stored = level.getNoiseBiome(qx, qy, qz).getRegisteredName();
+						dev.outercraft.worldgen.PlanetBiome expected = source.planetBiomeAt((qx << 2) + 2, (qy << 2) + 2, (qz << 2) + 2);
+						checked++;
+
+						if (expected == null || !expected.key().equals(stored)) {
+							wrong++;
+							seen.append(" expected ").append(expected).append(" found ").append(stored);
+						} else if (seen.indexOf(stored) < 0) {
+							seen.append(' ').append(stored);
+						}
+					}
+				}
+			}
+
+			return checked + " checked, " + wrong + " wrong:" + seen;
+		});
+		OuterCraft.LOGGER.info("Biomes round the middle of Cradle's top face: {}", biomes);
+		check(biomes.contains(" 0 wrong"), "stored biomes differ from the planet maths: " + biomes);
+
+		server.runCommand("execute as @p run oc tp pebble top");
+		settle(context, connection);
+		FaceTransform moonTop = pebble.faceTransform(CubeFace.POS_Y);
+		String moon = server.computeOnServer(s -> {
+			ServerLevel level = s.overworld();
+			BlockPos ground = level.getHeightmapPos(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING, new BlockPos(moonTop.originX() + 5, 0, moonTop.originZ() + 5));
+			return level.getBiome(ground).getRegisteredName() + " " + level.getBlockState(ground.below());
+		});
+		OuterCraft.LOGGER.info("Pebble's ground: {}", moon);
+		check(moon.startsWith("outercraft:barren"), "Pebble should be barren: " + moon);
+		context.runOnClient(mc -> mc.player.setXRot(20));
+		context.waitTicks(5);
+		context.takeScreenshot("phase6-pebble-bare-rock");
+
+		// A few biomes of the home planet, and a cave.
+		for (dev.outercraft.worldgen.PlanetBiome wanted : new dev.outercraft.worldgen.PlanetBiome[] {
+				dev.outercraft.worldgen.PlanetBiome.FOREST, dev.outercraft.worldgen.PlanetBiome.TAIGA, dev.outercraft.worldgen.PlanetBiome.DESERT,
+				dev.outercraft.worldgen.PlanetBiome.SWAMP, dev.outercraft.worldgen.PlanetBiome.SNOWY_PLAINS, dev.outercraft.worldgen.PlanetBiome.SAVANNA}) {
+			visitBiome(context, server, connection, cradle, wanted);
+		}
+
+		double[] cave = server.computeOnServer(s -> {
+			ServerLevel level = s.overworld();
+			int x0 = top.originX() - 40, z0 = top.originZ() - 40;
+
+			for (int y = PlotLayout.SURFACE_Y - 20; y > top.originY() + 20; y--) {
+				for (int x = x0; x < x0 + 80; x += 2) {
+					for (int z = z0; z < z0 + 80; z += 2) {
+						BlockPos p = new BlockPos(x, y, z);
+
+						if (level.getBlockState(p.below()).isCollisionShapeFullBlock(level, p.below()) && level.getBlockState(p).is(Blocks.CAVE_AIR) && level.getBlockState(p.above()).is(Blocks.CAVE_AIR)
+								&& level.getBlockState(p.above(2)).is(Blocks.CAVE_AIR) && level.getBlockState(p.offset(3, 1, 0)).is(Blocks.CAVE_AIR)) {
+							return new double[] {x + 0.5, y, z + 0.5};
+						}
+					}
+				}
+			}
+
+			return null;
+		});
+
+		if (cave == null) {
+			OuterCraft.LOGGER.info("No roomy cave found for a picture near the middle of Cradle's top face");
+		} else {
+			server.runCommand("execute as @p run oc tp cradle top");
+			settle(context, connection);
+			teleport(server, cave[0], cave[1], cave[2], -90, 10);
+			settle(context, connection);
+			// Caves are dark; night vision to see the shape of it.
+			server.runCommand("effect give @p minecraft:night_vision 60 0 true");
+			context.waitTicks(20);
+			context.takeScreenshot("phase6-a-cave-under-cradle");
+			server.runCommand("effect clear @p minecraft:night_vision");
+		}
+
+		// Every planet's top face: hot ones near the star, cold ones far out.
+		for (BodySpec body : universe.bodies()) {
+			if (body.kind() == BodySpec.Kind.PLANET && body != cradle) {
+				server.runCommand("execute as @p run oc tp " + body.name().toLowerCase(java.util.Locale.ROOT) + " top");
+				server.runCommand("execute as @p at @s run oc time until noon");
+				settle(context, connection);
+				context.runOnClient(mc -> mc.player.setXRot(15));
+				context.waitTicks(10);
+				context.takeScreenshot("phase6-" + body.name().toLowerCase(java.util.Locale.ROOT) + "-" + Math.round(body.orbit().semiMajorAxis()) + "-from-the-star");
+			}
+		}
+
+		// The home planet from space, coloured by its biomes.
+		server.runOnServer(OuterCraftClientGameTest::letPlayerHover);
+		lookAtBodyFrom(context, server, cradle.spaceFrame(), cradle.ceilingRadius() * 1.6, cradle.ceilingRadius() * 0.9, cradle.ceilingRadius() * 1.2);
+		context.takeScreenshot("phase6-cradle-from-space");
+
+		server.runCommand("execute as @p run oc tp cradle top");
+		settle(context, connection);
+	}
+
+	/** Stands somewhere well inside a face of a body where the planet maths puts a biome, and takes a picture. */
+	private static void visitBiome(ClientGameTestContext context, TestServerContext server, TestServerConnection connection, BodySpec body,
+			dev.outercraft.worldgen.PlanetBiome wanted) {
+		dev.outercraft.worldgen.PlanetClimate climate = dev.outercraft.worldgen.PlanetClimate.of(Universe.layout(), body);
+		PlanetTerrain terrain = PlanetTerrain.of(body);
+		int r = body.halfWidth();
+
+		for (CubeFace face : CubeFace.values()) {
+			for (int x = -r + 32; x < r - 32; x += 4) {
+				for (int z = -r + 32; z < r - 32; z += 4) {
+					int ground = terrain.groundOffset(face, x, z);
+
+					// The middle of a patch: the same biome sixteen blocks round about.
+					if (ground < 1 || climate.surfaceBiome(face, x, z, ground) != wanted || climate.surfaceBiome(face, x + 16, z, ground) != wanted
+							|| climate.surfaceBiome(face, x - 16, z, ground) != wanted || climate.surfaceBiome(face, x, z + 16, ground) != wanted || climate.surfaceBiome(face, x, z - 16, ground) != wanted) {
+						continue;
+					}
+
+					FaceTransform t = body.faceTransform(face);
+					OuterCraft.LOGGER.info("Visiting {} on {}'s {} face at {} {}", wanted, body.name(), face.friendlyName(), x, z);
+					server.runCommand("execute as @p run oc tp " + body.name().toLowerCase(java.util.Locale.ROOT) + " " + face.friendlyName());
+					server.runCommand("execute as @p at @s run oc time until noon");
+					settle(context, connection);
+					teleport(server, t.originX() + x + 0.5, PlotLayout.SURFACE_Y + ground + 6, t.originZ() + z + 0.5, 30, 20);
+					settle(context, connection);
+					context.takeScreenshot("phase6-" + wanted.name().toLowerCase(java.util.Locale.ROOT) + "-on-" + body.name().toLowerCase(java.util.Locale.ROOT));
+					return;
+				}
+			}
+		}
+
+		OuterCraft.LOGGER.info("No good patch of {} on {} to visit", wanted, body.name());
 	}
 
 	/** The time of day and the game's sky darkening (0 daylight to 11 night) at a place, as the server sees them. */
@@ -978,12 +1283,15 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 				// The core, seen from every face.
 				expect(level, t.originX(), t.originY() + 2, t.originZ(), Blocks.BEDROCK, body, face, "core");
 
-				// Dry ground or lake bed at the middle of the face, with nothing solid above it.
+				// Solid ground or lake bed at the middle of the face (unless a cave comes up right there),
+				// with nothing solid above it (plants and snow are fine).
 				int ground = terrain.groundOffset(face, 0, 0);
-				BlockState surface = level.getBlockState(new BlockPos(t.originX(), PlotLayout.SURFACE_Y + ground - 1, t.originZ()));
-				check(surface.is(Blocks.GRASS_BLOCK) || surface.is(Blocks.SAND), body.name() + " " + face + " surface is " + surface);
-				BlockState above = level.getBlockState(new BlockPos(t.originX(), PlotLayout.SURFACE_Y + ground, t.originZ()));
-				check(above.isAir() || above.is(Blocks.WATER), body.name() + " " + face + " has " + above + " above the ground");
+				BlockPos groundTop = new BlockPos(t.originX(), PlotLayout.SURFACE_Y + ground - 1, t.originZ());
+				BlockState surface = level.getBlockState(groundTop);
+				boolean caveMouth = generatedAt(level, groundTop).is(Blocks.CAVE_AIR);
+				check(surface.isCollisionShapeFullBlock(level, groundTop) || surface.is(Blocks.ICE) || caveMouth, body.name() + " " + face + " surface is " + surface);
+				BlockState above = level.getBlockState(groundTop.above());
+				check(!above.isCollisionShapeFullBlock(level, groundTop.above()) || above.is(net.minecraft.tags.BlockTags.LOGS), body.name() + " " + face + " has " + above + " above the ground");
 			}
 
 			// Around a cube edge and a corner, every block of the planet must appear in exactly one
@@ -1020,8 +1328,20 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 			}
 		}
 
-		// Edges are flat, so right at an edge the cube is solid inside and empty outside.
-		check(solidCopies == (insideCube ? 1 : 0), body.name() + " cell " + bx + "," + by + "," + bz + " (inside cube: " + insideCube + ") found in " + solidCopies + " maps");
+		// Edges are flat, so right at an edge the cube is solid inside (except where a cave runs) and
+		// empty outside (except for plants and snow on top). Never in more than one map.
+		check(solidCopies <= 1, body.name() + " cell " + bx + "," + by + "," + bz + " found in " + solidCopies + " maps");
+
+		if (insideCube && solidCopies == 0) {
+			Vector3i plot = body.faceTransform(owner).bodyCellToPlot(bx, by, bz, new Vector3i());
+			BlockState generated = generatedAt(level, new BlockPos(plot.x, plot.y, plot.z));
+			check(generated.isAir() || generated.is(Blocks.LAVA), body.name() + " cell " + bx + "," + by + "," + bz + " inside the cube is missing (should be " + generated + ")");
+		}
+	}
+
+	/** What the generator itself put at a place, before biome decoration. */
+	private static BlockState generatedAt(ServerLevel level, BlockPos pos) {
+		return level.getChunkSource().getGenerator().getBaseColumn(pos.getX(), pos.getZ(), level, level.getChunkSource().randomState()).getBlock(pos.getY());
 	}
 
 	private static void expect(ServerLevel level, int x, int y, int z, Block block, BodySpec body, CubeFace face, String what) {

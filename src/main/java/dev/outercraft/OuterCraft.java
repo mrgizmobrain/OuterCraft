@@ -23,6 +23,7 @@ import dev.outercraft.universe.Universe;
 import dev.outercraft.universe.UniverseClock;
 import dev.outercraft.universe.UniverseClockPayload;
 import dev.outercraft.universe.UniversePayload;
+import dev.outercraft.worldgen.PlanetBiomeSource;
 import dev.outercraft.worldgen.UniverseChunkGenerator;
 
 /**
@@ -42,6 +43,7 @@ public final class OuterCraft implements ModInitializer {
 	public void onInitialize() {
 		// Lets world presets and saved worlds refer to the generator as "outercraft:universe".
 		Registry.register(BuiltInRegistries.CHUNK_GENERATOR, id("universe"), UniverseChunkGenerator.CODEC);
+		Registry.register(BuiltInRegistries.BIOME_SOURCE, id("planets"), PlanetBiomeSource.CODEC);
 
 		Registry.register(BuiltInRegistries.TICKET_TYPE, id("foreign_view"), FOREIGN_VIEW_TICKET);
 

@@ -37,7 +37,7 @@ class GravityFieldTest {
 
 		for (double d = HOME.blendStartRadius(); d <= ceiling; d += 1) {
 			double blend = GravityField.blend(HOME, 0, 0, d);
-			assertTrue(blend >= previous && blend - previous < 0.02, "blend jumps at " + d);
+			assertTrue(blend >= previous && blend - previous < 0.04, "blend jumps at " + d);
 			previous = blend;
 		}
 
@@ -50,6 +50,17 @@ class GravityFieldTest {
 			assertTrue(body.blendStartRadius() > Math.sqrt(3) * body.halfWidth(), "blend must start outside the cube's corners");
 			assertTrue(body.buildRadius() < body.ceilingRadius());
 			assertTrue(body.buildRadius() - body.halfWidth() > 64, "at least 64 blocks of build height above a face");
+			assertTrue(body.buildRadius() - Math.sqrt(3) * body.halfWidth() >= 32, "at least 32 blocks of build height above a corner");
+		}
+	}
+
+	@Test
+	void gravityIsTheGamesOwnWhereverABlockCanBe() {
+		for (BodySpec body : Universe.layout().bodies()) {
+			double r = body.buildRadius() - 0.01;
+			assertEquals(0, GravityField.blend(body, 0, r, 0), body.name());
+			assertEquals(0, GravityField.blend(body, r / Math.sqrt(3), r / Math.sqrt(3), r / Math.sqrt(3)), 1e-9, body.name());
+			assertTrue(GravityField.blend(body, 0, body.buildRadius() + 1, 0) > 0, body.name() + ": the fade starts right above the build limit");
 		}
 	}
 

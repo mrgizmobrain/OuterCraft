@@ -1,0 +1,92 @@
+package dev.outercraft.worldgen;
+
+import java.util.EnumMap;
+import java.util.Map;
+import java.util.stream.Stream;
+
+import com.mojang.serialization.MapCodec;
+import com.mojang.serialization.codecs.RecordCodecBuilder;
+import org.joml.Vector3d;
+import org.jspecify.annotations.Nullable;
+
+import net.minecraft.core.Holder;
+import net.minecraft.core.HolderGetter;
+import net.minecraft.core.QuartPos;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.Identifier;
+import net.minecraft.resources.RegistryOps;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.world.level.biome.Biome;
+import net.minecraft.world.level.biome.BiomeResolver;
+import net.minecraft.world.level.biome.BiomeSource;
+import net.minecraft.world.level.biome.Biomes;
+import net.minecraft.world.level.biome.Climate;
+
+import dev.outercraft.universe.Frame;
+import dev.outercraft.universe.Universe;
+
+/**
+ * Biomes for the universe dimension: on a body's face maps, whatever {@link PlanetClimate} says is
+ * there; everywhere else (space, the gaps between maps) the empty void.
+ */
+public final class PlanetBiomeSource extends BiomeSource {
+	public static final MapCodec<PlanetBiomeSource> CODEC = RecordCodecBuilder.mapCodec(
+			i -> i.group(RegistryOps.retrieveGetter(Registries.BIOME)).apply(i, i.stable(PlanetBiomeSource::new)));
+
+	private final Map<PlanetBiome, Holder<Biome>> holders = new EnumMap<>(PlanetBiome.class);
+	private final Holder<Biome> empty;
+	/** Set when the level starts (see {@link UniverseChunkGenerator#createState}). */
+	private volatile @Nullable Universe universe;
+
+	public PlanetBiomeSource(HolderGetter<Biome> biomes) {
+		for (PlanetBiome biome : PlanetBiome.values()) {
+			holders.put(biome, biomes.getOrThrow(ResourceKey.create(Registries.BIOME, Identifier.parse(biome.key()))));
+		}
+
+		this.empty = biomes.getOrThrow(Biomes.THE_VOID);
+	}
+
+	void setUniverse(Universe universe) {
+		this.universe = universe;
+	}
+
+	private Universe universe() {
+		Universe u = universe;
+		return u != null ? u : Universe.layout();
+	}
+
+	public Holder<Biome> holder(PlanetBiome biome) {
+		return holders.get(biome);
+	}
+
+	@Override
+	protected MapCodec<? extends BiomeSource> codec() {
+		return CODEC;
+	}
+
+	@Override
+	protected Stream<Holder<Biome>> collectPossibleBiomes() {
+		return Stream.concat(holders.values().stream(), Stream.of(empty));
+	}
+
+	/** Which planet biome is at a block, or null in empty space. */
+	public @Nullable PlanetBiome planetBiomeAt(double x, double y, double z) {
+		Universe u = universe();
+		Frame frame = u.frameAt(x, z);
+
+		if (frame == null || frame.isSpace() || !frame.body().hasSurface()) {
+			return null;
+		}
+
+		Vector3d b = frame.transform().plotToBody(new Vector3d(x, y, z), new Vector3d());
+		return PlanetClimate.of(u, frame.body()).biomeAt(b.x, b.y, b.z);
+	}
+
+	@Override
+	public BiomeResolver createResolver(Climate.Sampler sampler) {
+		return (quartX, quartY, quartZ) -> {
+			PlanetBiome biome = planetBiomeAt(QuartPos.toBlock(quartX) + 2, QuartPos.toBlock(quartY) + 2, QuartPos.toBlock(quartZ) + 2);
+			return biome == null ? empty : holders.get(biome);
+		};
+	}
+}

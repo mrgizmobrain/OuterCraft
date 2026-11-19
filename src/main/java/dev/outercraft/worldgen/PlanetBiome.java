@@ -1,0 +1,83 @@
+package dev.outercraft.worldgen;
+
+/**
+ * The biomes planets are made of: the game's own (with their trees, plants, animals, weather and
+ * colours), plus a barren one of OuterCraft's for moons. Pure data, so clients can colour distant
+ * planets by biome without the game's biome registry.
+ */
+public enum PlanetBiome {
+	PLAINS("minecraft:plains", Surface.GRASS, 0x8DB360),
+	SUNFLOWER_PLAINS("minecraft:sunflower_plains", Surface.GRASS, 0x92B85E),
+	FOREST("minecraft:forest", Surface.GRASS, 0x5E9A3C),
+	FLOWER_FOREST("minecraft:flower_forest", Surface.GRASS, 0x6BA545),
+	BIRCH_FOREST("minecraft:birch_forest", Surface.GRASS, 0x76A456),
+	DARK_FOREST("minecraft:dark_forest", Surface.GRASS, 0x3F6A2A),
+	TAIGA("minecraft:taiga", Surface.GRASS, 0x5F8A5A),
+	OLD_GROWTH_SPRUCE_TAIGA("minecraft:old_growth_spruce_taiga", Surface.PODZOL, 0x55724A),
+	SNOWY_PLAINS("minecraft:snowy_plains", Surface.GRASS, 0xEEF2F5),
+	SNOWY_TAIGA("minecraft:snowy_taiga", Surface.GRASS, 0xD5DFDD),
+	ICE_SPIKES("minecraft:ice_spikes", Surface.SNOW, 0xDCEAF7),
+	SNOWY_SLOPES("minecraft:snowy_slopes", Surface.SNOW, 0xF2F5F8),
+	MEADOW("minecraft:meadow", Surface.GRASS, 0x84B868),
+	SAVANNA("minecraft:savanna", Surface.GRASS, 0xB2A957),
+	DESERT("minecraft:desert", Surface.SAND, 0xDCCF9E),
+	BADLANDS("minecraft:badlands", Surface.RED_SAND, 0xBE6A33),
+	SPARSE_JUNGLE("minecraft:sparse_jungle", Surface.GRASS, 0x5DB43A),
+	JUNGLE("minecraft:jungle", Surface.GRASS, 0x3F9A2A),
+	SWAMP("minecraft:swamp", Surface.GRASS, 0x5A6B3A),
+	FROZEN_OCEAN("minecraft:frozen_ocean", Surface.GRAVEL, 0xB4CBEA),
+	COLD_OCEAN("minecraft:cold_ocean", Surface.GRAVEL, 0x3D57D6),
+	OCEAN("minecraft:ocean", Surface.SAND, 0x3F76E4),
+	LUKEWARM_OCEAN("minecraft:lukewarm_ocean", Surface.SAND, 0x45ADF2),
+	WARM_OCEAN("minecraft:warm_ocean", Surface.SAND, 0x43D5EE),
+	LUSH_CAVES("minecraft:lush_caves", Surface.GRASS, 0x5E9A3C),
+	DRIPSTONE_CAVES("minecraft:dripstone_caves", Surface.GRASS, 0x8A7A6A),
+	/** Moons: bare rock and gravel, nothing living. */
+	BARREN("outercraft:barren", Surface.STONE, 0x8C8A86);
+
+	/** What a column's top few blocks are made of. */
+	public enum Surface {
+		GRASS,
+		PODZOL,
+		SNOW,
+		SAND,
+		RED_SAND,
+		GRAVEL,
+		STONE
+	}
+
+	private final String key;
+	private final Surface surface;
+	private final int colour;
+
+	PlanetBiome(String key, Surface surface, int colour) {
+		this.key = key;
+		this.surface = surface;
+		this.colour = colour;
+	}
+
+	/** The biome's registry name. */
+	public String key() {
+		return key;
+	}
+
+	public Surface surface() {
+		return surface;
+	}
+
+	/** Roughly what the biome looks like from far away (RGB), for the simplified model of a planet. */
+	public int colour() {
+		return colour;
+	}
+
+	public boolean isOcean() {
+		return switch (this) {
+			case FROZEN_OCEAN, COLD_OCEAN, OCEAN, LUKEWARM_OCEAN, WARM_OCEAN -> true;
+			default -> false;
+		};
+	}
+
+	public boolean isCave() {
+		return this == LUSH_CAVES || this == DRIPSTONE_CAVES;
+	}
+}

@@ -1,0 +1,210 @@
+package dev.outercraft.worldgen;
+
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+
+import dev.outercraft.math.Noise3;
+import dev.outercraft.universe.BodySpec;
+
+/**
+ * What is inside a planet, as pure maths in the body's own coordinates: caves, ores and patches of
+ * other stone. Being worked out in body space, a cave or an ore vein that reaches a cube edge carries
+ * on into the neighbouring face exactly where it should.
+ *
+ * <p>Depth is measured as a share of the way from the surface down to the core, so every planet has
+ * the same layers whatever its size: coal near the top, diamonds just above the core. (The game's own
+ * ore placement uses fixed heights meant for its one world, which would leave small planets with no
+ * diamonds and the bottoms of big ones with nothing else.)
+ */
+public final class PlanetUnderground {
+	/** Large open caverns: noise above this is open. */
+	private static final double CHEESE_THRESHOLD = 0.34;
+	private static final double CHEESE_SCALE = 44;
+	/** Winding tunnels: where two noises are both near zero. */
+	private static final double TUNNEL_WIDTH = 0.055;
+	private static final double TUNNEL_SCALE = 36;
+
+	/** Ores sit in a grid of cubes this many blocks across, at most one blob per cube. */
+	private static final int ORE_CELL = 5;
+	/** Patches of granite, gravel and the like, in a coarser grid. */
+	private static final int PATCH_CELL = 11;
+
+	public enum Ore {
+		COAL(0.02, 0.6, 0.11, 1.35, 1.75),
+		COPPER(0.05, 0.5, 0.07, 1.3, 1.7),
+		IRON(0.1, 0.9, 0.09, 1.1, 1.5),
+		LAPIS(0.4, 0.85, 0.016, 0.95, 1.25),
+		GOLD(0.5, 1.0, 0.026, 1.0, 1.35),
+		REDSTONE(0.6, 1.0, 0.032, 1.1, 1.45),
+		DIAMOND(0.8, 1.0, 0.014, 0.8, 1.1);
+
+		/** Shallowest and deepest share of the way down to the core where it is found. */
+		final double from, to;
+		/** Chance that one ore cube holds a blob of it, within that range. */
+		final double chance;
+		/** Blob radius range in blocks. */
+		final double minRadius, maxRadius;
+
+		Ore(double from, double to, double chance, double minRadius, double maxRadius) {
+			this.from = from;
+			this.to = to;
+			this.chance = chance;
+			this.minRadius = minRadius;
+			this.maxRadius = maxRadius;
+		}
+	}
+
+	/** Other kinds of stone and earth found in patches. */
+	public enum Patch {
+		DIRT(0.0, 0.25),
+		GRAVEL(0.0, 0.6),
+		GRANITE(0.05, 0.55),
+		DIORITE(0.05, 0.55),
+		ANDESITE(0.05, 0.55),
+		TUFF(0.5, 1.0);
+
+		final double from, to;
+
+		Patch(double from, double to) {
+			this.from = from;
+			this.to = to;
+		}
+	}
+
+	private static final Map<BodySpec, PlanetUnderground> CACHE = new ConcurrentHashMap<>();
+
+	private final BodySpec body;
+	private final Noise3 cheese, tunnelA, tunnelB;
+	private final long oreSeed, patchSeed;
+
+	public static PlanetUnderground of(BodySpec body) {
+		return CACHE.computeIfAbsent(body, PlanetUnderground::new);
+	}
+
+	PlanetUnderground(BodySpec body) {
+		this.body = body;
+		this.cheese = new Noise3(body.seed() ^ 0x0C4E_E5E0L);
+		this.tunnelA = new Noise3(body.seed() ^ 0x7A11_0A0AL);
+		this.tunnelB = new Noise3(body.seed() ^ 0x7A11_0B0BL);
+		this.oreSeed = body.seed() ^ 0x0BE5_0BE5L;
+		this.patchSeed = body.seed() ^ 0x9A7C_4E50L;
+	}
+
+	/** Share of the way from the nominal surface (0) down to the top of the core (1) of a cell {@code ly} above the centre. */
+	public double depthShare(int ly) {
+		int r = body.halfWidth(), core = body.coreHalfWidth();
+		return Math.max(0, Math.min(1, (r - (ly + 0.5)) / (r - core)));
+	}
+
+	/**
+	 * Whether a solid cell is hollowed out as part of a cave.
+	 *
+	 * @param bx body cell coordinates
+	 * @param depth blocks below the top of the ground at this column (0 = the top block)
+	 * @param ly the cell's height above the centre on its own face
+	 * @param underWater whether the column is covered by a lake, whose bed must stay sealed
+	 */
+	public boolean isCave(int bx, int by, int bz, int depth, int ly, boolean underWater) {
+		// Keep a shell over the core, and keep lake beds watertight.
+		if (ly < body.coreHalfWidth() + 3 || underWater && depth < 8) {
+			return false;
+		}
+
+		double x = bx + 0.5, y = by + 0.5, z = bz + 0.5;
+
+		// Big caverns stay well underground; tunnels may come up to the surface as cave mouths.
+		if (depth >= 10 && cheese.fbm(x / CHEESE_SCALE, y / CHEESE_SCALE * 1.4, z / CHEESE_SCALE, 2) > CHEESE_THRESHOLD) {
+			return true;
+		}
+
+		double a = tunnelA.sample(x / TUNNEL_SCALE, y / TUNNEL_SCALE, z / TUNNEL_SCALE);
+
+		if (Math.abs(a) < TUNNEL_WIDTH) {
+			double b = tunnelB.sample(x / TUNNEL_SCALE, y / TUNNEL_SCALE, z / TUNNEL_SCALE);
+			return a * a + b * b < TUNNEL_WIDTH * TUNNEL_WIDTH;
+		}
+
+		return false;
+	}
+
+	/** Whether a cave cell this low fills with lava rather than air, as the game's deepest caves do. */
+	public boolean isLavaLevel(int ly) {
+		return ly < body.coreHalfWidth() + 7;
+	}
+
+	/** The ore at a body cell, or null. */
+	public Ore oreAt(int bx, int by, int bz, double depthShare) {
+		int cx = Math.floorDiv(bx, ORE_CELL), cy = Math.floorDiv(by, ORE_CELL), cz = Math.floorDiv(bz, ORE_CELL);
+		long h = hash(oreSeed, cx, cy, cz);
+		double roll = unit(h);
+		Ore found = null;
+
+		for (Ore ore : Ore.values()) {
+			if (depthShare < ore.from || depthShare > ore.to) {
+				continue;
+			}
+
+			if (roll < ore.chance) {
+				found = ore;
+				break;
+			}
+
+			roll -= ore.chance;
+		}
+
+		if (found == null) {
+			return null;
+		}
+
+		// The blob's centre and size, kept wholly inside its cube so that cubes never need to look at each other.
+		double radius = found.minRadius + (found.maxRadius - found.minRadius) * unit(h * 31 + 7);
+		double room = ORE_CELL - 2 * radius;
+		double ox = cx * ORE_CELL + radius + room * unit(h * 37 + 1);
+		double oy = cy * ORE_CELL + radius + room * unit(h * 41 + 2);
+		double oz = cz * ORE_CELL + radius + room * unit(h * 43 + 3);
+		double dx = bx + 0.5 - ox, dy = by + 0.5 - oy, dz = bz + 0.5 - oz;
+		return dx * dx + dy * dy + dz * dz <= radius * radius ? found : null;
+	}
+
+	/** The kind of patch at a body cell, or null. */
+	public Patch patchAt(int bx, int by, int bz, double depthShare) {
+		int cx = Math.floorDiv(bx, PATCH_CELL), cy = Math.floorDiv(by, PATCH_CELL), cz = Math.floorDiv(bz, PATCH_CELL);
+		long h = hash(patchSeed, cx, cy, cz);
+
+		// Most cubes have no patch.
+		if (unit(h) > 0.32) {
+			return null;
+		}
+
+		Patch[] kinds = Patch.values();
+		Patch patch = kinds[(int) (unit(h * 53 + 5) * kinds.length) % kinds.length];
+
+		if (depthShare < patch.from || depthShare > patch.to) {
+			return null;
+		}
+
+		double radius = 2.0 + 2.3 * unit(h * 59 + 6);
+		double room = PATCH_CELL - 2 * radius;
+		double ox = cx * PATCH_CELL + radius + room * unit(h * 61 + 7);
+		double oy = cy * PATCH_CELL + radius + room * unit(h * 67 + 8);
+		double oz = cz * PATCH_CELL + radius + room * unit(h * 71 + 9);
+		// Squashed a little so patches are not perfect balls.
+		double dx = bx + 0.5 - ox, dy = (by + 0.5 - oy) * 1.4, dz = bz + 0.5 - oz;
+		return dx * dx + dy * dy + dz * dz <= radius * radius ? patch : null;
+	}
+
+	/** A well-mixed 64-bit hash of a seed and a cell. */
+	static long hash(long seed, int x, int y, int z) {
+		long h = seed ^ (x * 0x9E3779B97F4A7C15L) ^ (y * 0xC2B2AE3D27D4EB4FL) ^ (z * 0x165667B19E3779F9L);
+		h = (h ^ (h >>> 30)) * 0xBF58476D1CE4E5B9L;
+		h = (h ^ (h >>> 27)) * 0x94D049BB133111EBL;
+		return h ^ (h >>> 31);
+	}
+
+	/** A number in [0, 1) from a hash. */
+	static double unit(long h) {
+		h = (h ^ (h >>> 33)) * 0xFF51AFD7ED558CCDL;
+		h ^= h >>> 33;
+		return (h >>> 11) * 0x1.0p-53;
+	}
+}

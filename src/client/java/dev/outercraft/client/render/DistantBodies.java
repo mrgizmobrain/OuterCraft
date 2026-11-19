@@ -75,7 +75,7 @@ public final class DistantBodies {
 			.withVertexBinding(0, DefaultVertexFormat.POSITION_COLOR)
 			.withPrimitiveTopology(PrimitiveTopology.QUADS)
 			.withDepthStencilState(DepthStencilState.DEFAULT)
-			.withCull(false)
+			.withCull(true)
 			.build());
 
 	/** Bodies are shrunk to sit within this many blocks of the camera, the same distance the game draws its sun at. */

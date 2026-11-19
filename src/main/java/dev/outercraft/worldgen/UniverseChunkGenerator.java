@@ -1,5 +1,7 @@
 package dev.outercraft.worldgen;
 
+import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
@@ -7,29 +9,39 @@ import java.util.stream.Stream;
 
 import com.mojang.serialization.MapCodec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
+import org.joml.Vector3i;
 import org.jspecify.annotations.Nullable;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
+import net.minecraft.core.HolderGetter;
 import net.minecraft.core.HolderLookup;
+import net.minecraft.core.HolderSet;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.RegistryOps;
 import net.minecraft.server.level.WorldGenRegion;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.LevelHeightAccessor;
 import net.minecraft.world.level.NoiseColumn;
 import net.minecraft.world.level.StructureManager;
-import net.minecraft.world.level.WorldGenLevel;
 import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.biome.BiomeManager;
-import net.minecraft.world.level.biome.FixedBiomeSource;
+import net.minecraft.world.item.DyeColor;
+import net.minecraft.world.level.NaturalSpawner;
+import net.minecraft.world.level.levelgen.WorldgenRandom;
+import net.minecraft.world.level.levelgen.LegacyRandomSource;
+import net.minecraft.world.level.levelgen.RandomSupport;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.ChunkAccess;
 import net.minecraft.world.level.chunk.ChunkGenerator;
 import net.minecraft.world.level.chunk.ChunkGeneratorStructureState;
+import net.minecraft.world.level.levelgen.GenerationStep;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.levelgen.RandomState;
 import net.minecraft.world.level.levelgen.blending.Blender;
 import net.minecraft.world.level.levelgen.densityfunction.SamplerContext;
+import net.minecraft.world.level.levelgen.placement.PlacedFeature;
 import net.minecraft.world.level.levelgen.structure.StructureSet;
 
 import dev.outercraft.math.CubeFace;
@@ -47,22 +59,30 @@ import dev.outercraft.worldgen.PlanetTerrain.Material;
  * else. Each face is generated as an ordinary "Y is up" landscape, which is why everything vanilla
  * keeps working on it.
  *
- * <p>All the actual shape decisions live in {@link PlanetTerrain}; this class only translates between
- * Minecraft chunks and that maths.
+ * <p>The ground's shape comes from {@link PlanetTerrain}, the biomes from {@link PlanetClimate}, caves,
+ * ores and patches of other stone from {@link PlanetUnderground}; this class turns those into blocks.
+ * Trees, plants, springs and the like are then added by the game's own biome decoration, except its
+ * ores, which are placed for one fixed world height and would miss most planets.
  */
 public final class UniverseChunkGenerator extends ChunkGenerator {
+	/** Worlds made before biomes also saved a "biome" field; it is ignored. */
 	public static final MapCodec<UniverseChunkGenerator> CODEC = RecordCodecBuilder.mapCodec(
-			i -> i.group(Biome.CODEC.fieldOf("biome").forGetter(g -> g.biome)).apply(i, i.stable(UniverseChunkGenerator::new)));
+			i -> i.group(RegistryOps.retrieveGetter(Registries.BIOME)).apply(i, i.stable(UniverseChunkGenerator::new)));
 
 	private static final BlockState AIR = Blocks.AIR.defaultBlockState();
+	private static final BlockState CAVE_AIR = Blocks.CAVE_AIR.defaultBlockState();
+	private static final BlockState[] BADLANDS_BANDS = {
+			Blocks.TERRACOTTA.defaultBlockState(), Blocks.DYED_TERRACOTTA.pick(DyeColor.ORANGE).defaultBlockState(), Blocks.TERRACOTTA.defaultBlockState(),
+			Blocks.DYED_TERRACOTTA.pick(DyeColor.YELLOW).defaultBlockState(), Blocks.DYED_TERRACOTTA.pick(DyeColor.WHITE).defaultBlockState(), Blocks.DYED_TERRACOTTA.pick(DyeColor.ORANGE).defaultBlockState(),
+			Blocks.DYED_TERRACOTTA.pick(DyeColor.RED).defaultBlockState(), Blocks.DYED_TERRACOTTA.pick(DyeColor.BROWN).defaultBlockState(), Blocks.TERRACOTTA.defaultBlockState()};
 
-	private final Holder<Biome> biome;
 	/** Set when the level starts up (see {@link #createState}); the bodies this generator builds. */
 	private volatile @Nullable Universe universe;
+	/** The game's own ore features, which planets replace with their own (see {@link PlanetUnderground}). */
+	private volatile @Nullable Set<PlacedFeature> skippedFeatures;
 
-	public UniverseChunkGenerator(Holder<Biome> biome) {
-		super(new FixedBiomeSource(biome));
-		this.biome = biome;
+	public UniverseChunkGenerator(HolderGetter<Biome> biomes) {
+		super(new PlanetBiomeSource(biomes));
 	}
 
 	@SuppressWarnings("deprecation")
@@ -79,7 +99,7 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 	}
 
 	/** One face of one body as seen from a block column, or {@code null} when the column is empty space. */
-	private record Column(BodySpec body, CubeFace face, FaceTransform transform, PlanetTerrain terrain) {
+	private record Column(BodySpec body, CubeFace face, FaceTransform transform, PlanetTerrain terrain, PlanetClimate climate, PlanetUnderground underground) {
 		static @Nullable Column at(Universe universe, int blockX, int blockZ) {
 			BodySpec body = universe.bodyAt(blockX, blockZ);
 
@@ -88,7 +108,7 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 			}
 
 			CubeFace face = PlotLayout.faceAt(blockX);
-			return new Column(body, face, body.faceTransform(face), PlanetTerrain.of(body));
+			return new Column(body, face, body.faceTransform(face), PlanetTerrain.of(body), PlanetClimate.of(universe, body), PlanetUnderground.of(body));
 		}
 
 		int localX(int blockX) {
@@ -107,26 +127,112 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 			return terrain.groundOffset(face, localX(blockX), localZ(blockZ));
 		}
 
-		BlockState stateAt(int blockX, int blockY, int blockZ, int groundOffset) {
+		PlanetBiome surfaceBiome(int blockX, int blockZ, int groundOffset) {
+			return climate.surfaceBiome(face, localX(blockX), localZ(blockZ), groundOffset);
+		}
+
+		BlockState stateAt(int blockX, int blockY, int blockZ, int groundOffset, PlanetBiome biome, Vector3i scratch) {
 			int ly = localY(blockY);
 
 			if (ly < 0 || !transform.ownsPlotCell(blockX, blockY, blockZ)) {
 				return AIR;
 			}
 
-			return blockFor(terrain.materialAt(localX(blockX), ly, localZ(blockZ), groundOffset));
+			Material material = terrain.materialAt(localX(blockX), ly, localZ(blockZ), groundOffset);
+
+			switch (material) {
+				case AIR:
+					return AIR;
+				case CORE:
+					return Blocks.BEDROCK.defaultBlockState();
+				case WATER:
+					// Moons have no air to keep water liquid. (Airless moons proper come later.)
+					return biome == PlanetBiome.BARREN ? Blocks.ICE.defaultBlockState() : Blocks.WATER.defaultBlockState();
+				default:
+					break;
+			}
+
+			int depth = body.halfWidth() + groundOffset - 1 - ly;
+			boolean underWater = groundOffset < PlanetTerrain.SEA_LEVEL_OFFSET;
+			Vector3i b = transform.plotCellToBody(blockX, blockY, blockZ, scratch);
+
+			if (underground.isCave(b.x, b.y, b.z, depth, ly, underWater)) {
+				return underground.isLavaLevel(ly) ? Blocks.LAVA.defaultBlockState() : CAVE_AIR;
+			}
+
+			return material == Material.ROCK ? rock(b, ly, blockY) : surface(biome.surface(), material, depth, blockY, b);
+		}
+
+		private BlockState rock(Vector3i b, int ly, int blockY) {
+			// The game's deepslate starts at y 0 and blends in over the 8 blocks above; every face of
+			// every planet has its ground at the same height, so the same rule gives planets layers.
+			boolean deep = blockY < 0 || blockY < 8 && PlanetUnderground.unit(PlanetUnderground.hash(body.seed(), b.x, b.y, b.z)) * 8 < 8 - blockY;
+			double share = underground.depthShare(ly);
+			PlanetUnderground.Ore ore = underground.oreAt(b.x, b.y, b.z, share);
+
+			if (ore != null) {
+				return ore(ore, deep);
+			}
+
+			PlanetUnderground.Patch patch = underground.patchAt(b.x, b.y, b.z, share);
+
+			if (patch != null) {
+				BlockState patchState = switch (patch) {
+					case DIRT -> deep ? null : Blocks.DIRT.defaultBlockState();
+					case GRAVEL -> Blocks.GRAVEL.defaultBlockState();
+					case GRANITE -> deep ? null : Blocks.GRANITE.defaultBlockState();
+					case DIORITE -> deep ? null : Blocks.DIORITE.defaultBlockState();
+					case ANDESITE -> deep ? null : Blocks.ANDESITE.defaultBlockState();
+					case TUFF -> Blocks.TUFF.defaultBlockState();
+				};
+
+				if (patchState != null) {
+					return patchState;
+				}
+			}
+
+			return deep ? Blocks.DEEPSLATE.defaultBlockState() : Blocks.STONE.defaultBlockState();
+		}
+
+		private BlockState surface(PlanetBiome.Surface surface, Material material, int depth, int blockY, Vector3i b) {
+			return switch (material) {
+				case TOP -> switch (surface) {
+					case GRASS -> Blocks.GRASS_BLOCK.defaultBlockState();
+					case PODZOL -> Blocks.PODZOL.defaultBlockState();
+					case SNOW -> Blocks.SNOW_BLOCK.defaultBlockState();
+					case SAND -> Blocks.SAND.defaultBlockState();
+					case RED_SAND -> Blocks.RED_SAND.defaultBlockState();
+					case GRAVEL -> Blocks.GRAVEL.defaultBlockState();
+					// Bare rock, strewn with gravel.
+					case STONE -> PlanetUnderground.unit(PlanetUnderground.hash(body.seed() + 1, b.x, b.y, b.z)) < 0.25
+							? Blocks.GRAVEL.defaultBlockState() : Blocks.STONE.defaultBlockState();
+				};
+				case FILLER -> switch (surface) {
+					case GRASS, PODZOL, SNOW -> Blocks.DIRT.defaultBlockState();
+					case SAND -> depth <= 2 ? Blocks.SAND.defaultBlockState() : Blocks.SANDSTONE.defaultBlockState();
+					case RED_SAND -> BADLANDS_BANDS[Math.floorMod(blockY, BADLANDS_BANDS.length)];
+					case GRAVEL -> Blocks.GRAVEL.defaultBlockState();
+					case STONE -> Blocks.STONE.defaultBlockState();
+				};
+				// The waterline and lake beds.
+				default -> switch (surface) {
+					case GRAVEL, STONE -> Blocks.GRAVEL.defaultBlockState();
+					case RED_SAND -> Blocks.RED_SAND.defaultBlockState();
+					default -> Blocks.SAND.defaultBlockState();
+				};
+			};
 		}
 	}
 
-	private static BlockState blockFor(Material material) {
-		return switch (material) {
-			case AIR -> AIR;
-			case WATER -> Blocks.WATER.defaultBlockState();
-			case TOP -> Blocks.GRASS_BLOCK.defaultBlockState();
-			case FILLER -> Blocks.DIRT.defaultBlockState();
-			case SHORE -> Blocks.SAND.defaultBlockState();
-			case ROCK -> Blocks.STONE.defaultBlockState();
-			case CORE -> Blocks.BEDROCK.defaultBlockState();
+	private static BlockState ore(PlanetUnderground.Ore ore, boolean deep) {
+		return switch (ore) {
+			case COAL -> deep ? Blocks.DEEPSLATE_COAL_ORE.defaultBlockState() : Blocks.COAL_ORE.defaultBlockState();
+			case COPPER -> deep ? Blocks.DEEPSLATE_COPPER_ORE.defaultBlockState() : Blocks.COPPER_ORE.defaultBlockState();
+			case IRON -> deep ? Blocks.DEEPSLATE_IRON_ORE.defaultBlockState() : Blocks.IRON_ORE.defaultBlockState();
+			case LAPIS -> deep ? Blocks.DEEPSLATE_LAPIS_ORE.defaultBlockState() : Blocks.LAPIS_ORE.defaultBlockState();
+			case GOLD -> deep ? Blocks.DEEPSLATE_GOLD_ORE.defaultBlockState() : Blocks.GOLD_ORE.defaultBlockState();
+			case REDSTONE -> deep ? Blocks.DEEPSLATE_REDSTONE_ORE.defaultBlockState() : Blocks.REDSTONE_ORE.defaultBlockState();
+			case DIAMOND -> deep ? Blocks.DEEPSLATE_DIAMOND_ORE.defaultBlockState() : Blocks.DIAMOND_ORE.defaultBlockState();
 		};
 	}
 
@@ -157,6 +263,7 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 		}
 
 		BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
+		Vector3i scratch = new Vector3i();
 		int originY = column.transform.originY();
 
 		for (int dx = 0; dx < 16; dx++) {
@@ -168,13 +275,15 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 					continue;
 				}
 
+				PlanetBiome biome = column.surfaceBiome(x, z, ground);
 				// Highest cell that can hold anything: the ground surface or the water surface.
 				int topY = originY + r + Math.max(ground, PlanetTerrain.SEA_LEVEL_OFFSET) - 1;
 
 				for (int y = originY; y <= topY; y++) {
-					BlockState state = column.stateAt(x, y, z, ground);
+					BlockState state = column.stateAt(x, y, z, ground, biome, scratch);
 
-					if (!state.isAir()) {
+					// The chunk starts as plain air; caves are written as the game's own cave air.
+					if (state != AIR) {
 						chunk.setBlockState(pos.set(x, y, z), state);
 					}
 				}
@@ -208,9 +317,11 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 		BlockState[] states = new BlockState[heightAccessor.getHeight()];
 		Column column = Column.at(universe(randomState), x, z);
 		int ground = column == null ? PlanetTerrain.NO_GROUND : column.groundOffset(x, z);
+		PlanetBiome biome = ground == PlanetTerrain.NO_GROUND ? null : column.surfaceBiome(x, z, ground);
+		Vector3i scratch = new Vector3i();
 
 		for (int i = 0; i < states.length; i++) {
-			states[i] = ground == PlanetTerrain.NO_GROUND ? AIR : column.stateAt(x, heightAccessor.getMinY() + i, z, ground);
+			states[i] = biome == null ? AIR : column.stateAt(x, heightAccessor.getMinY() + i, z, ground, biome, scratch);
 		}
 
 		return new NoiseColumn(heightAccessor.getMinY(), states);
@@ -233,23 +344,52 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 
 	/**
 	 * Called once when the level starts, with the world seed: the moment this generator learns which
-	 * universe it is building. Also declares that there are no vanilla structures yet (they arrive
-	 * with the full terrain pipeline).
+	 * universe it is building. Also declares that there are no vanilla structures yet (they need
+	 * fitting to a face).
 	 */
 	@Override
 	public ChunkGeneratorStructureState createState(HolderLookup<StructureSet> structureSets, RandomState randomState, long levelSeed) {
 		this.universe = Universe.forSeed(levelSeed);
 		Universe.setCurrent(this.universe);
+		((PlanetBiomeSource) biomeSource).setUniverse(this.universe);
 		return ChunkGeneratorStructureState.createForFlat(randomState, levelSeed, getOrigin(randomState), biomeSource, Stream.empty());
 	}
 
-	/** No trees, ores or other features yet: they need the block-ownership guard to stay inside their face. */
-	@Override
-	public void applyBiomeDecoration(WorldGenLevel level, ChunkAccess chunk, StructureManager structureManager) {
-	}
-
+	/** Animals that come with new land (as the game's own generator does): whatever each biome lists. */
 	@Override
 	public void spawnOriginalMobs(WorldGenRegion region) {
+		ChunkPos centre = region.getCenter();
+		BlockPos source = centre.getWorldPosition().atY(region.getMaxY());
+		WorldgenRandom random = new WorldgenRandom(new LegacyRandomSource(RandomSupport.generateUniqueSeed()));
+		random.setDecorationSeed(region.getSeed(), centre.getMinBlockX(), centre.getMinBlockZ());
+		NaturalSpawner.spawnMobsForChunkGeneration(region, source, centre, random);
+	}
+
+	/**
+	 * Whether biome decoration should leave out this feature: the game's ores (and the other blobs
+	 * placed with them), which are spread over fixed world heights; planets have their own.
+	 */
+	public boolean skipsFeature(PlacedFeature feature) {
+		Set<PlacedFeature> skipped = skippedFeatures;
+
+		if (skipped == null) {
+			skipped = Collections.newSetFromMap(new IdentityHashMap<>());
+			int step = GenerationStep.Decoration.UNDERGROUND_ORES.ordinal();
+
+			for (Holder<Biome> biome : biomeSource.possibleBiomes()) {
+				List<HolderSet<PlacedFeature>> steps = biome.value().getGenerationSettings().features();
+
+				if (step < steps.size()) {
+					for (Holder<PlacedFeature> placed : steps.get(step)) {
+						skipped.add(placed.value());
+					}
+				}
+			}
+
+			skippedFeatures = skipped;
+		}
+
+		return skipped.contains(feature);
 	}
 
 	@Override

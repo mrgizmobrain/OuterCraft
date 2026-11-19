@@ -62,30 +62,36 @@ public record BodySpec(int index, String name, int halfWidth, long seed, int ter
 		return Math.max(4, halfWidth / 8);
 	}
 
+	/** How far below the ceiling gravity starts fading from the game's own to orbital, and building stops. */
+	public static final double FADE_DEPTH = 48;
+
 	/**
-	 * Distance from the centre up to which the game's normal physics is left completely alone. It is a
-	 * sphere that just clears the cube's corners, so everywhere on and near the ground is inside it.
-	 * Beyond it, normal physics gradually gives way to orbital physics.
+	 * Distance from the centre up to which the game's normal physics is left completely alone: the
+	 * same as the build limit, so gravity is normal everywhere a block can be. Beyond it, normal
+	 * physics gradually gives way to orbital physics, over the last {@value #FADE_DEPTH} blocks below
+	 * the ceiling.
 	 */
 	public double blendStartRadius() {
-		return Math.sqrt(3) * halfWidth + 32;
+		return ceilingRadius() - FADE_DEPTH;
 	}
 
 	/**
 	 * Radius of the "ceiling": a sphere around the body. Inside it, things live in one of the six face
 	 * maps; outside it, in the body's space frame, where motion is purely orbital. A sphere rather than
-	 * a bigger cube so that a circular orbit just above it clears it all the way round.
+	 * a bigger cube so that a circular orbit just above it clears it all the way round. It clears the
+	 * cube's corners by a margin that grows with the body.
 	 */
 	public double ceilingRadius() {
-		return blendStartRadius() + Math.clamp(halfWidth, 64, 128);
+		return Math.sqrt(3) * halfWidth + 32 + Math.clamp(halfWidth, 64, 128);
 	}
 
 	/**
-	 * Blocks may only exist closer to the centre than this. Kept inside the ceiling so that nothing in
-	 * the space frame can ever bump into a block.
+	 * Blocks may only exist closer to the centre than this. Kept well inside the ceiling, so that
+	 * nothing in the space frame can ever bump into a block, and where gravity is still the game's own,
+	 * so that jumping off the top of a tower does not leave you drifting in near-orbital gravity.
 	 */
 	public double buildRadius() {
-		return ceilingRadius() - 16;
+		return blendStartRadius();
 	}
 
 	/** For the star: closer than this, things catch fire. */

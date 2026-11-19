@@ -1,6 +1,7 @@
 package dev.outercraft.environment;
 
 import java.util.Set;
+import java.util.function.ToLongFunction;
 
 import com.google.common.collect.Sets;
 
@@ -9,9 +10,12 @@ import net.minecraft.util.KeyframeTrackSampler;
 import net.minecraft.world.attribute.EnvironmentAttribute;
 import net.minecraft.world.attribute.EnvironmentAttributeMap;
 import net.minecraft.world.attribute.EnvironmentAttributeSystem;
+import net.minecraft.world.attribute.EnvironmentAttributes;
 import net.minecraft.world.attribute.WeatherAttributes;
 import net.minecraft.world.attribute.modifier.AttributeModifier;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.MoonPhase;
+import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.timeline.AttributeTrack;
 import net.minecraft.world.timeline.Timeline;
 
@@ -25,7 +29,8 @@ import dev.outercraft.universe.UniverseClock;
  * that repeats daily is instead read at the local time of day of the place asked about; the values,
  * curves and timings are the game's own. Weather likewise only applies where there is weather.
  *
- * <p>Timelines that are not daily (moon phases, the early-game timer) keep following the world clock.
+ * <p>The moon timeline is read at the phase the moon really shows from the body (see
+ * {@link LocalMoon}); bodies with no moon, and the early-game timer, keep following the world clock.
  */
 public final class DayLayers {
 	private DayLayers() {
@@ -36,13 +41,20 @@ public final class DayLayers {
 		for (Holder<Timeline> holder : level.dimensionType().timelines()) {
 			Timeline timeline = holder.value();
 
-			if (timeline.periodTicks().orElse(0) != SolarTime.DAY) {
+			if (timeline.periodTicks().orElse(0) == SolarTime.DAY) {
+				for (EnvironmentAttribute<?> attribute : timeline.attributes()) {
+					addSampled(builder, timeline, attribute, pos -> (long) LocalDay.at(pos.x, pos.y, pos.z, UniverseClock.time(level)));
+				}
+			} else if (timeline.attributes().contains(EnvironmentAttributes.MOON_PHASE)) {
+				// The moon timeline steps through the phases one day each; read it at the real phase.
+				for (EnvironmentAttribute<?> attribute : timeline.attributes()) {
+					addSampled(builder, timeline, attribute, pos -> {
+						int phase = LocalMoon.phaseAt(pos.x, pos.z, UniverseClock.time(level));
+						return phase >= 0 ? phase * (long) MoonPhase.PHASE_LENGTH + 1 : timeline.getTotalTicks(level.clockManager());
+					});
+				}
+			} else {
 				builder.addTimelineLayer(holder, level.clockManager());
-				continue;
-			}
-
-			for (EnvironmentAttribute<?> attribute : timeline.attributes()) {
-				addDaily(builder, timeline, attribute, level);
 			}
 		}
 
@@ -55,14 +67,15 @@ public final class DayLayers {
 		}
 	}
 
+	/** One of a timeline's tracks, read at a time that depends on the place asked about. */
 	@SuppressWarnings("unchecked")
-	private static <Value, Argument> void addDaily(EnvironmentAttributeSystem.Builder builder, Timeline timeline, EnvironmentAttribute<Value> attribute, Level level) {
+	private static <Value, Argument> void addSampled(EnvironmentAttributeSystem.Builder builder, Timeline timeline, EnvironmentAttribute<Value> attribute,
+			ToLongFunction<Vec3> ticksAt) {
 		AttributeTrack<Value, Argument> track = (AttributeTrack<Value, Argument>) timeline.tracks.get(attribute);
 		AttributeModifier<Value, Argument> modifier = track.modifier();
 		KeyframeTrackSampler<Argument> sampler = track.argumentTrack().bakeSampler(timeline.periodTicks(), modifier.argumentKeyframeLerp(attribute));
 
-		builder.addPositionalLayer(attribute, (value, pos, biomes) ->
-				modifier.apply(value, sampler.sample((long) LocalDay.at(pos.x, pos.y, pos.z, UniverseClock.time(level)))));
+		builder.addPositionalLayer(attribute, (value, pos, biomes) -> modifier.apply(value, sampler.sample(ticksAt.applyAsLong(pos))));
 	}
 
 	/** The game's own weather layer, applied only where there is weather. */

@@ -3,6 +3,9 @@ package dev.outercraft.lod;
 import dev.outercraft.math.CubeFace;
 import dev.outercraft.math.Rot90;
 import dev.outercraft.universe.BodySpec;
+import dev.outercraft.universe.Universe;
+import dev.outercraft.worldgen.PlanetBiome;
+import dev.outercraft.worldgen.PlanetClimate;
 import dev.outercraft.worldgen.PlanetTerrain;
 
 /**
@@ -26,8 +29,8 @@ public record BodyLod(BodySpec body, float[] positions, int[] colours, double bo
 	/** What the star looks like: plain glowing light. */
 	private static final int STARLIGHT = 0xFFF4D6;
 
-	// Roughly what these blocks look like from above in a plains biome.
-	private static final int GRASS = 0x5C8038, SAND = 0xDBCFA3, SHALLOW_WATER = 0x4071D8, DEEP_WATER = 0x2A4BA6;
+	// Roughly what these look like from above. Land takes its biome's colour.
+	private static final int SAND = 0xDBCFA3, RED_SAND = 0xBE6630, GRAVEL = 0x8A8580, ICE = 0xB8CCE6, SHALLOW_WATER = 0x4071D8, DEEP_WATER = 0x2A4BA6;
 
 	public int tileCount() {
 		return colours.length;
@@ -44,6 +47,7 @@ public record BodyLod(BodySpec body, float[] positions, int[] colours, double bo
 	/** @param maxTilesPerSide at most this many tiles along one side of each face */
 	public static BodyLod build(BodySpec body, int maxTilesPerSide) {
 		PlanetTerrain terrain = PlanetTerrain.of(body);
+		PlanetClimate climate = body.isStar() ? null : PlanetClimate.of(Universe.layout(), body);
 		int r = body.halfWidth();
 		int tile = Math.max(1, (int) Math.ceil(2.0 * r / maxTilesPerSide));
 
@@ -74,7 +78,8 @@ public record BodyLod(BodySpec body, float[] positions, int[] colours, double bo
 			for (int i = 0; i < n; i++) {
 				for (int j = 0; j < n; j++) {
 					int x0 = -r + i * tile, z0 = -r + j * tile;
-					colours[c++] = body.isStar() ? 0xFF000000 | STARLIGHT : colourOf(body, terrain.groundOffset(face, x0 + tile / 2, z0 + tile / 2));
+					int cx = x0 + tile / 2, cz = z0 + tile / 2;
+					colours[c++] = climate == null ? 0xFF000000 | STARLIGHT : colourOf(body, climate, face, cx, cz, terrain.groundOffset(face, cx, cz));
 
 					// Counter-clockwise seen from outside the body.
 					for (int corner = 0; corner < 4; corner++) {
@@ -92,19 +97,34 @@ public record BodyLod(BodySpec body, float[] positions, int[] colours, double bo
 		return new BodyLod(body, positions, colours, Math.sqrt(farthest));
 	}
 
-	private static int colourOf(BodySpec body, int groundOffset) {
+	private static int colourOf(BodySpec body, PlanetClimate climate, CubeFace face, int lx, int lz, int groundOffset) {
 		double amplitude = Math.max(1, body.terrainAmplitude());
 
-		if (groundOffset == PlanetTerrain.NO_GROUND || groundOffset == PlanetTerrain.SEA_LEVEL_OFFSET) {
+		if (groundOffset == PlanetTerrain.NO_GROUND) {
 			return 0xFF000000 | SAND;
 		}
 
+		PlanetBiome biome = climate.surfaceBiome(face, lx, lz, groundOffset);
+
 		if (groundOffset < PlanetTerrain.SEA_LEVEL_OFFSET) {
+			if (biome == PlanetBiome.BARREN || biome == PlanetBiome.FROZEN_OCEAN) {
+				return 0xFF000000 | ICE;
+			}
+
 			return 0xFF000000 | mix(SHALLOW_WATER, DEEP_WATER, Math.min(1, (PlanetTerrain.SEA_LEVEL_OFFSET - groundOffset) / (amplitude * 0.5)));
 		}
 
+		if (groundOffset == PlanetTerrain.SEA_LEVEL_OFFSET) {
+			// The waterline: a beach of whatever the shore is made of.
+			return 0xFF000000 | switch (biome.surface()) {
+				case RED_SAND -> RED_SAND;
+				case GRAVEL, STONE -> GRAVEL;
+				default -> SAND;
+			};
+		}
+
 		// Higher ground a little lighter, so hills read as hills from above.
-		return 0xFF000000 | scale(GRASS, 0.92 + 0.16 * Math.min(1, groundOffset / amplitude));
+		return 0xFF000000 | scale(biome.colour(), 0.92 + 0.16 * Math.min(1, groundOffset / amplitude));
 	}
 
 	private static int mix(int a, int b, double t) {

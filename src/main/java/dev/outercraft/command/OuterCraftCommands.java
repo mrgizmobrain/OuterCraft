@@ -16,12 +16,14 @@ import com.mojang.brigadier.suggestion.SuggestionProvider;
 import org.joml.Vector3d;
 
 import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.core.BlockPos;
 import net.minecraft.commands.Commands;
 import net.minecraft.commands.SharedSuggestionProvider;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.game.ClientboundSetEntityMotionPacket;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.phys.Vec3;
 
 import dev.outercraft.math.CubeFace;
@@ -43,7 +45,7 @@ import dev.outercraft.worldgen.UniverseChunkGenerator;
  * <ul>
  *   <li>{@code /oc where} — which body and frame you are in, your position relative to the body, and how orbital the physics is there</li>
  *   <li>{@code /oc system} — every body: what it circles, how far out, how long a lap takes, how far it is from you</li>
- *   <li>{@code /oc tp <body> [face|space]} — teleport to the middle of a face, or to just above the ceiling (operators only)</li>
+ *   <li>{@code /oc tp <body> [face [x z]|space]} — teleport to a face (its middle, or face coordinates as F3 shows them), or to just above the ceiling (operators only)</li>
  *   <li>{@code /oc orbit <body> [height]} — put yourself in a circular orbit that many blocks above the ceiling (operators only)</li>
  *   <li>{@code /oc time} — the time of day where you are; {@code /oc time skip <ticks>} and {@code /oc time until <sunrise|noon|sunset|midnight>} move the whole solar system forward (operators only)</li>
  * </ul>
@@ -71,10 +73,14 @@ public final class OuterCraftCommands {
 						.requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
 						.then(Commands.argument("body", StringArgumentType.word())
 								.suggests(BODY_NAMES)
-								.executes(context -> teleport(context, CubeFace.POS_Y.friendlyName()))
+								.executes(context -> teleport(context, CubeFace.POS_Y.friendlyName(), 0, 0))
 								.then(Commands.argument("face", StringArgumentType.word())
 										.suggests(FACE_NAMES)
-										.executes(context -> teleport(context, StringArgumentType.getString(context, "face"))))))
+										.executes(context -> teleport(context, StringArgumentType.getString(context, "face"), 0, 0))
+										.then(Commands.argument("x", IntegerArgumentType.integer())
+												.then(Commands.argument("z", IntegerArgumentType.integer())
+														.executes(context -> teleport(context, StringArgumentType.getString(context, "face"),
+																IntegerArgumentType.getInteger(context, "x"), IntegerArgumentType.getInteger(context, "z"))))))))
 				.then(Commands.literal("orbit")
 						.requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
 						.then(Commands.argument("body", StringArgumentType.word())
@@ -198,7 +204,7 @@ public final class OuterCraftCommands {
 		return body;
 	}
 
-	private static int teleport(CommandContext<CommandSourceStack> context, String faceName) throws CommandSyntaxException {
+	private static int teleport(CommandContext<CommandSourceStack> context, String faceName, int x, int z) throws CommandSyntaxException {
 		CommandSourceStack source = context.getSource();
 		ServerPlayer player = source.getPlayerOrException();
 		ServerLevel level = universeLevel(source);
@@ -225,13 +231,27 @@ public final class OuterCraftCommands {
 			return 0;
 		}
 
-		// The middle of the face is local column (0, 0); stand on the ground, or on the water if it is a lake.
-		FaceTransform transform = body.faceTransform(face);
-		int ground = PlanetTerrain.of(body).groundOffset(face, 0, 0);
-		int y = PlotLayout.SURFACE_Y + Math.max(ground, PlanetTerrain.SEA_LEVEL_OFFSET);
-		player.teleportTo(level, transform.originX() + 0.5, y, transform.originZ() + 0.5, Set.of(), player.getYRot(), player.getXRot(), true);
+		// Face coordinates: the middle of the face is (0, 0), the same as the F3 screen shows.
+		if (Math.abs(x) >= body.halfWidth() || Math.abs(z) >= body.halfWidth()) {
+			source.sendFailure(Component.literal(body.name() + "'s faces run from -" + body.halfWidth() + " to " + (body.halfWidth() - 1) + "."));
+			return 0;
+		}
 
-		source.sendSuccess(() -> Component.literal("Teleported to " + body.name() + ", " + face.friendlyName() + " face."), true);
+		// Stand on the ground, or on the water if it is a lake.
+		FaceTransform transform = body.faceTransform(face);
+		int ground = PlanetTerrain.of(body).groundOffset(face, x, z);
+		int y = PlotLayout.SURFACE_Y + Math.max(ground, PlanetTerrain.SEA_LEVEL_OFFSET);
+		int px = transform.originX() + x, pz = transform.originZ() + z;
+
+		// A tree (or anything else) standing there: land on top of it instead of inside it.
+		if (!level.getBlockState(new BlockPos(px, y, pz)).canBeReplaced() || !level.getBlockState(new BlockPos(px, y + 1, pz)).canBeReplaced()) {
+			y = level.getHeight(Heightmap.Types.MOTION_BLOCKING, px, pz);
+		}
+
+		player.teleportTo(level, px + 0.5, y, pz + 0.5, Set.of(), player.getYRot(), player.getXRot(), true);
+
+		String where = x == 0 && z == 0 ? "" : " at " + x + ", " + z;
+		source.sendSuccess(() -> Component.literal("Teleported to " + body.name() + ", " + face.friendlyName() + " face" + where + "."), true);
 		return 1;
 	}
 
