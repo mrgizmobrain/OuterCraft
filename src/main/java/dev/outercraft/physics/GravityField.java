@@ -5,6 +5,7 @@ import org.joml.Vector3dc;
 
 import dev.outercraft.math.CubeFace;
 import dev.outercraft.universe.BodySpec;
+import dev.outercraft.universe.WorldScale;
 
 /**
  * Gravity around a body, in the body's own coordinates and in blocks and game ticks. Pure math, so
@@ -26,31 +27,45 @@ public final class GravityField {
 	private GravityField() {
 	}
 
-	/** How far the home planet is from the star, in blocks. */
+	/** How far the home planet is from the star, in blocks, at 1x (the world's size times this). */
 	public static final double HOME_ORBIT_RADIUS = 10000;
 
 	/**
-	 * Ticks the home planet takes to go once round the star: 20 minutes, the length of a normal
+	 * Ticks the home planet takes to go once round the star at 1x: 20 minutes, the length of a normal
 	 * Minecraft day. Planets do not spin, so this is also how long one day on the home planet lasts.
+	 * In bigger worlds it takes √size as long.
 	 */
 	public static final double HOME_YEAR_TICKS = 24000;
 
-	/** The star's gravitational parameter, which follows from the two numbers above. */
-	public static final double STAR_MU = Math.pow(2 * Math.PI / HOME_YEAR_TICKS, 2) * Math.pow(HOME_ORBIT_RADIUS, 3);
+	/** The star's gravitational parameter at 1x, which follows from the two numbers above. */
+	public static final double STAR_MU = starMu(1);
 
-	/** Speed of a circular orbit skimming the ceiling, in blocks per tick. */
+	/**
+	 * The star's gravitational parameter in a world of a given size: the home planet's orbit is
+	 * {@code scale} times as wide and its year √scale times as long.
+	 */
+	public static double starMu(double scale) {
+		double year = HOME_YEAR_TICKS * WorldScale.speed(scale), radius = HOME_ORBIT_RADIUS * scale;
+		return Math.pow(2 * Math.PI / year, 2) * Math.pow(radius, 3);
+	}
+
+	/**
+	 * Speed of a circular orbit skimming the ceiling, in blocks per tick. √size times faster in bigger
+	 * worlds, as it is for a bigger planet with the same surface gravity.
+	 */
 	public static double lowOrbitSpeed(BodySpec body) {
 		if (body.isStar()) {
-			return Math.sqrt(STAR_MU / body.ceilingRadius());
+			return Math.sqrt(starMu(body.scale()) / body.ceilingRadius());
 		}
 
-		return REFERENCE_ORBIT_SPEED * Math.clamp(Math.sqrt(body.halfWidth() / 128.0), 0.5, 1.5);
+		double scale = body.scale();
+		return REFERENCE_ORBIT_SPEED * WorldScale.speed(scale) * Math.clamp(Math.sqrt(body.halfWidth() / (128.0 * scale)), 0.5, 1.5);
 	}
 
 	/** The body's gravitational parameter: acceleration times distance squared, in blocks³ per tick². */
 	public static double mu(BodySpec body) {
 		if (body.isStar()) {
-			return STAR_MU;
+			return starMu(body.scale());
 		}
 
 		double v = lowOrbitSpeed(body);

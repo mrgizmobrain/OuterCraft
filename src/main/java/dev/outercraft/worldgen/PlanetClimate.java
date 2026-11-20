@@ -36,6 +36,8 @@ public final class PlanetClimate {
 	private final Noise3 temperatureNoise, humidityNoise, caveNoise;
 	private final double baseTemperature, baseHumidity;
 	private final boolean barren;
+	/** How big biome patches are: bigger planets get more biomes, not just bigger ones, so this grows with only the square root of the world's size. */
+	private final double climateScale;
 
 	/** Shared, thread-safe climate for a body. */
 	public static PlanetClimate of(Universe universe, BodySpec body) {
@@ -56,7 +58,7 @@ public final class PlanetClimate {
 			planet = parent;
 		}
 
-		return planet.orbit() == null ? MILD_DISTANCE : planet.orbit().semiMajorAxis();
+		return planet.orbit() == null ? MILD_DISTANCE * body.scale() : planet.orbit().semiMajorAxis();
 	}
 
 	PlanetClimate(BodySpec body, double starDistance) {
@@ -65,10 +67,11 @@ public final class PlanetClimate {
 		this.temperatureNoise = new Noise3(body.seed() ^ 0x7E3F_A11CL);
 		this.humidityNoise = new Noise3(body.seed() ^ 0x4D1D_17E5L);
 		this.caveNoise = new Noise3(body.seed() ^ 0x0CA7_E5B1L);
-		this.baseTemperature = 0.15 + 0.9 * Math.log(MILD_DISTANCE / Math.max(1, starDistance));
+		this.baseTemperature = 0.15 + 0.9 * Math.log(MILD_DISTANCE * body.scale() / Math.max(1, starDistance));
 		// Each planet a little wetter or drier than the next; the home planet exactly in between.
 		this.baseHumidity = body.index() == 0 ? 0 : (((body.seed() >>> 20) & 0xFF) / 255.0 - 0.5) * 0.6;
 		this.barren = body.kind() == BodySpec.Kind.MOON;
+		this.climateScale = CLIMATE_SCALE * Math.sqrt(body.scale());
 	}
 
 	public BodySpec body() {
@@ -82,11 +85,11 @@ public final class PlanetClimate {
 
 	/** Temperature at a point of the surface (body coordinates on the cube), before height cools it. */
 	double temperature(double sx, double sy, double sz) {
-		return baseTemperature + 1.6 * temperatureNoise.fbm(sx / CLIMATE_SCALE, sy / CLIMATE_SCALE, sz / CLIMATE_SCALE, 2);
+		return baseTemperature + 1.6 * temperatureNoise.fbm(sx / climateScale, sy / climateScale, sz / climateScale, 2);
 	}
 
 	double humidity(double sx, double sy, double sz) {
-		return baseHumidity + 1.6 * humidityNoise.fbm(sx / CLIMATE_SCALE, sy / CLIMATE_SCALE, sz / CLIMATE_SCALE, 2);
+		return baseHumidity + 1.6 * humidityNoise.fbm(sx / climateScale, sy / climateScale, sz / climateScale, 2);
 	}
 
 	/**
@@ -104,7 +107,7 @@ public final class PlanetClimate {
 		double cx = lx + 0.5, cz = lz + 0.5;
 		double sx = rot.applyX(cx, r, cz), sy = rot.applyY(cx, r, cz), sz = rot.applyZ(cx, r, cz);
 		int ground = groundOffset == PlanetTerrain.NO_GROUND ? 0 : groundOffset;
-		double t = temperature(sx, sy, sz) - COOLING_PER_BLOCK * Math.max(0, ground);
+		double t = temperature(sx, sy, sz) - COOLING_PER_BLOCK / body.scale() * Math.max(0, ground);
 		return choose(t, humidity(sx, sy, sz), ground, body.terrainAmplitude());
 	}
 

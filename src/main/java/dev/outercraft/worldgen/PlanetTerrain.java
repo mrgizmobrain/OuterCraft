@@ -26,6 +26,7 @@ public final class PlanetTerrain {
 	/** Water fills empty space below this many blocks relative to the nominal surface. */
 	public static final int SEA_LEVEL_OFFSET = -1;
 
+	/** How fine the hills are at 1x; in bigger worlds they are wider in proportion, so a planet looks the same, only bigger. */
 	private static final double BASE_FREQUENCY = 1.0 / 72.0;
 	private static final int OCTAVES = 4;
 	/** Lifts the average ground slightly so most of a face is land rather than lake. */
@@ -36,6 +37,7 @@ public final class PlanetTerrain {
 	private final BodySpec body;
 	private final Noise3 noise;
 	private final double fadeWidth;
+	private final double frequency;
 
 	/** Shared, thread-safe terrain for a body. World generation calls this from worker threads. */
 	public static PlanetTerrain of(BodySpec body) {
@@ -48,6 +50,7 @@ public final class PlanetTerrain {
 		// Wide enough that a faded valley is always shallower than its distance from the edge, so the
 		// valley floor is made of this face's own blocks. See PlanetTerrainTest.
 		this.fadeWidth = Math.max(24, 2.0 * body.terrainAmplitude());
+		this.frequency = BASE_FREQUENCY / body.scale();
 	}
 
 	public BodySpec body() {
@@ -72,9 +75,9 @@ public final class PlanetTerrain {
 
 		// The column's point on the cube surface, in body coordinates, is where the noise is sampled.
 		Rot90 rot = face.localToBody();
-		double qx = rot.applyX(cx, r, cz) * BASE_FREQUENCY;
-		double qy = rot.applyY(cx, r, cz) * BASE_FREQUENCY;
-		double qz = rot.applyZ(cx, r, cz) * BASE_FREQUENCY;
+		double qx = rot.applyX(cx, r, cz) * frequency;
+		double qy = rot.applyY(cx, r, cz) * frequency;
+		double qz = rot.applyZ(cx, r, cz) * frequency;
 
 		double shape = noise.fbm(qx, qy, qz, OCTAVES) + LAND_BIAS;
 		double height = body.terrainAmplitude() * Math.max(-1, Math.min(1, shape)) * edgeFade(edgeDistance);

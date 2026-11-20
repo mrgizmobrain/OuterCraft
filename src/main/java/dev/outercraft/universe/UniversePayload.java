@@ -38,7 +38,7 @@ public record UniversePayload(List<BodySpec> bodies) implements CustomPacketPayl
 			Orbit orbit = buf.readBoolean()
 					? new Orbit(buf.readVarInt(), buf.readDouble(), buf.readDouble(), buf.readDouble(), buf.readDouble(), buf.readDouble(), buf.readDouble())
 					: null;
-			bodies.add(new BodySpec(index, name, halfWidth, seed, amplitude, kind, orbit));
+			bodies.add(new BodySpec(index, name, halfWidth, seed, amplitude, kind, orbit, buf.readDouble(), buf.readDouble()));
 		}
 
 		return List.copyOf(bodies);
@@ -62,6 +62,8 @@ public record UniversePayload(List<BodySpec> bodies) implements CustomPacketPayl
 				buf.writeDouble(orbit.semiMajorAxis()).writeDouble(orbit.eccentricity()).writeDouble(orbit.inclination());
 				buf.writeDouble(orbit.ascendingNode()).writeDouble(orbit.periapsisArgument()).writeDouble(orbit.meanAnomalyAtEpoch());
 			}
+
+			buf.writeDouble(body.scale()).writeDouble(body.influence());
 		}
 	}
 

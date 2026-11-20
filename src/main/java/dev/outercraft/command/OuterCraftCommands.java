@@ -34,6 +34,8 @@ import dev.outercraft.universe.Frame;
 import dev.outercraft.universe.PlotLayout;
 import dev.outercraft.universe.SolarTime;
 import dev.outercraft.universe.Universe;
+import dev.outercraft.universe.UniverseDimension;
+import dev.outercraft.universe.WorldScale;
 import dev.outercraft.universe.UniverseClock;
 import dev.outercraft.worldgen.PlanetTerrain;
 import dev.outercraft.worldgen.UniverseChunkGenerator;
@@ -177,7 +179,7 @@ public final class OuterCraftCommands {
 	}
 
 	private static Universe universe(CommandSourceStack source) {
-		return Universe.forSeed(source.getServer().overworld().getSeed());
+		return UniverseDimension.universe(source.getServer().overworld());
 	}
 
 	/** The universe dimension, or {@code null} (after telling the player) if this world is not an OuterCraft one. */
@@ -314,6 +316,9 @@ public final class OuterCraftCommands {
 			universe.stateOf(here.body(), t, you, null);
 			you.add(here.transform().directionToBody(p, p));
 		}
+
+		source.sendSuccess(() -> Component.literal(String.format(Locale.ROOT, "World size %sx: orbits, trips and years take about %.1fx as long as at 1x.",
+				new java.math.BigDecimal(universe.scale()).stripTrailingZeros().toPlainString(), WorldScale.speed(universe.scale()))), false);
 
 		for (BodySpec body : universe.bodies()) {
 			Vector3d where = new Vector3d();

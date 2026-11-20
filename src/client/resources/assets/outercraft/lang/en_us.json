@@ -8,5 +8,11 @@
   "death.attack.outercraft.no_air.player": "%1$s ran out of air while trying to escape %2$s",
   "death.attack.outercraft.starfire": "%1$s flew too close to the star",
   "death.attack.outercraft.starfire.player": "%1$s flew too close to the star while trying to escape %2$s",
-  "outercraft.heat": "Lantern's heat %s%% (your protection holds to %s%%)"
+  "outercraft.heat": "Lantern's heat %s%% (your protection holds to %s%%)",
+  "outercraft.world_size.title": "World Size",
+  "outercraft.world_size.slider": "World size: %sx",
+  "outercraft.world_size.bodies": "Cradle %s blocks across, Pebble %s, Lantern %s",
+  "outercraft.world_size.times": "Orbits, trips and years take about %sx as long",
+  "outercraft.world_size.same": "Day length and gravity stay the same at any size",
+  "outercraft.world_size.slow": "Big worlds generate slowly and need 6 GB of memory"
 }

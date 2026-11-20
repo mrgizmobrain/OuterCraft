@@ -1,20 +1,39 @@
 package dev.outercraft.universe;
 
+import java.util.Set;
+import java.util.stream.Collectors;
+
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceKey;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.dimension.DimensionType;
 
 import dev.outercraft.OuterCraft;
+import dev.outercraft.worldgen.UniverseChunkGenerator;
 
 /** Recognizes the universe dimension, on both the server and the client. */
 public final class UniverseDimension {
-	public static final ResourceKey<DimensionType> TYPE = ResourceKey.create(Registries.DIMENSION_TYPE, OuterCraft.id("universe"));
+	/** The dimension type worlds of the original size use. */
+	public static final ResourceKey<DimensionType> TYPE = type(WorldScale.BANDS.get(0));
+
+	/** One dimension type per world height ({@link WorldScale#BANDS}): the universe is any of them. */
+	private static final Set<ResourceKey<DimensionType>> TYPES = WorldScale.BANDS.stream().map(UniverseDimension::type).collect(Collectors.toUnmodifiableSet());
 
 	private UniverseDimension() {
 	}
 
+	/** The dimension type of a world height. */
+	public static ResourceKey<DimensionType> type(WorldScale.Band band) {
+		return ResourceKey.create(Registries.DIMENSION_TYPE, OuterCraft.id(band.id()));
+	}
+
 	public static boolean is(Level level) {
-		return level.dimensionTypeRegistration().is(TYPE);
+		return level.dimensionTypeRegistration().unwrapKey().map(TYPES::contains).orElse(false);
+	}
+
+	/** The universe a server's world is made of: the one its generator builds (seed and size). */
+	public static Universe universe(ServerLevel level) {
+		return level.getChunkSource().getGenerator() instanceof UniverseChunkGenerator generator ? generator.universe() : Universe.layout();
 	}
 }

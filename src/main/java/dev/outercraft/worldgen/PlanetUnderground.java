@@ -90,10 +90,28 @@ public final class PlanetUnderground {
 		this.patchSeed = body.seed() ^ 0x9A7C_4E50L;
 	}
 
-	/** Share of the way from the nominal surface (0) down to the top of the core (1) of a cell {@code ly} above the center. */
+	/**
+	 * The deepest the layers are stretched to, in blocks: about as deep as the game's own world. Deeper
+	 * than this (on big planets in big worlds) the bottom layer carries on to the core, so diamonds are
+	 * never more than this far down.
+	 */
+	private static final int DEEPEST_LAYERS = 160;
+
+	/**
+	 * Deeper than this many blocks below the ground, a planet is plain rock: no caves, ores or patches,
+	 * down to the core. Only big planets in big worlds go this deep (no 1x planet does, nor Cradle at
+	 * the default 1.5x), and nobody digs that far; plain rock lets the game keep a whole sub-chunk of it
+	 * as one value instead of 4096 blocks, which is what makes 10x worlds fit in memory.
+	 */
+	public static final int PLAIN_BELOW = 200;
+
+	/**
+	 * Share of the way from the nominal surface (0) down to the top of the core, or {@link #DEEPEST_LAYERS}
+	 * blocks if that is nearer (1), of a cell {@code ly} above the center.
+	 */
 	public double depthShare(int ly) {
 		int r = body.halfWidth(), core = body.coreHalfWidth();
-		return Math.max(0, Math.min(1, (r - (ly + 0.5)) / (r - core)));
+		return Math.max(0, Math.min(1, (r - (ly + 0.5)) / Math.min(r - core, DEEPEST_LAYERS)));
 	}
 
 	/**

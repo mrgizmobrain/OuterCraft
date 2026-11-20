@@ -24,6 +24,13 @@ loom {
 	runs.matching { it.name == "clientGameTest" }.configureEach {
 		vmArg "-Doutercraft.tests=${project.findProperty('tests') ?: ''}"
 	}
+
+	// Big worlds (up to 10x) are very tall, and the game keeps every 16-block slice of every loaded
+	// chunk as its own object, on the server and the client. The default, a quarter of the computer's
+	// memory, ran out in a 10x world; 6 GB leaves room for saving everything on the way out.
+	runs.matching { it.name == "client" || it.name == "clientGameTest" }.configureEach {
+		vmArg "-Xmx6G"
+	}
 }
 
 fabricApi {

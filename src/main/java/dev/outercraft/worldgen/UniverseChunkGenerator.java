@@ -7,6 +7,7 @@ import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.stream.Stream;
 
+import com.mojang.serialization.Codec;
 import com.mojang.serialization.MapCodec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import org.joml.Vector3i;
@@ -31,11 +32,15 @@ import net.minecraft.world.level.NaturalSpawner;
 import net.minecraft.world.level.levelgen.WorldgenRandom;
 import net.minecraft.world.level.levelgen.LegacyRandomSource;
 import net.minecraft.world.level.levelgen.RandomSupport;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.ChunkAccess;
 import net.minecraft.world.level.chunk.ChunkGenerator;
 import net.minecraft.world.level.chunk.ChunkGeneratorStructureState;
+import net.minecraft.world.level.chunk.LevelChunkSection;
+import net.minecraft.world.level.chunk.PalettedContainer;
+import net.minecraft.world.level.chunk.Strategy;
 import net.minecraft.world.level.levelgen.GenerationStep;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.levelgen.RandomState;
@@ -49,6 +54,7 @@ import dev.outercraft.math.FaceTransform;
 import dev.outercraft.universe.BodySpec;
 import dev.outercraft.universe.PlotLayout;
 import dev.outercraft.universe.Universe;
+import dev.outercraft.universe.WorldScale;
 import dev.outercraft.worldgen.PlanetTerrain.Material;
 
 /**
@@ -65,9 +71,14 @@ import dev.outercraft.worldgen.PlanetTerrain.Material;
  * ores, which are placed for one fixed world height and would miss most planets.
  */
 public final class UniverseChunkGenerator extends ChunkGenerator {
-	/** Worlds made before biomes also saved a "biome" field; it is ignored. */
+	/**
+	 * Saved with the world: its size ({@link WorldScale}), which worlds made before sizes could be
+	 * chosen do not have and read as 1. Worlds made before biomes also saved a "biome" field; it is ignored.
+	 */
 	public static final MapCodec<UniverseChunkGenerator> CODEC = RecordCodecBuilder.mapCodec(
-			i -> i.group(RegistryOps.retrieveGetter(Registries.BIOME)).apply(i, i.stable(UniverseChunkGenerator::new)));
+			i -> i.group(RegistryOps.retrieveGetter(Registries.BIOME),
+					Codec.doubleRange(WorldScale.MIN, WorldScale.MAX).optionalFieldOf("scale", 1.0).forGetter(UniverseChunkGenerator::scale))
+					.apply(i, i.stable(UniverseChunkGenerator::new)));
 
 	private static final BlockState AIR = Blocks.AIR.defaultBlockState();
 	private static final BlockState CAVE_AIR = Blocks.CAVE_AIR.defaultBlockState();
@@ -81,8 +92,22 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 	/** The game's own ore features, which planets replace with their own (see {@link PlanetUnderground}). */
 	private volatile @Nullable Set<PlacedFeature> skippedFeatures;
 
-	public UniverseChunkGenerator(HolderGetter<Biome> biomes) {
+	/** The world's size: every size and distance in its solar system is this many times the original. */
+	private final double scale;
+
+	public UniverseChunkGenerator(HolderGetter<Biome> biomes, double scale) {
 		super(new PlanetBiomeSource(biomes));
+		this.scale = scale;
+	}
+
+	public double scale() {
+		return scale;
+	}
+
+	/** The universe this generator builds; before its level has started, the one being played. */
+	public Universe universe() {
+		Universe u = universe;
+		return u != null ? u : Universe.layout();
 	}
 
 	@SuppressWarnings("deprecation")
@@ -90,7 +115,7 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 		Universe u = universe;
 		// createState always runs first in a real level. The deprecated seed lookup is only a safety
 		// net for callers that use the generator without one (tools, tests).
-		return u != null ? u : Universe.forSeed(randomState.seed());
+		return u != null ? u : Universe.forSeed(randomState.seed(), scale);
 	}
 
 	@Override
@@ -156,6 +181,10 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 			boolean underWater = groundOffset < PlanetTerrain.SEA_LEVEL_OFFSET;
 			Vector3i b = transform.plotCellToBody(blockX, blockY, blockZ, scratch);
 
+			if (material == Material.ROCK && depth > PlanetUnderground.PLAIN_BELOW) {
+				return plainRock(blockY, b);
+			}
+
 			if (underground.isCave(b.x, b.y, b.z, depth, ly, underWater)) {
 				return underground.isLavaLevel(ly) ? Blocks.LAVA.defaultBlockState() : CAVE_AIR;
 			}
@@ -163,10 +192,21 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 			return material == Material.ROCK ? rock(b, ly, blockY) : surface(biome.surface(), material, depth, blockY, b);
 		}
 
+		/**
+		 * The game's deepslate starts at y 0 and blends in over the 8 blocks above; every face of every
+		 * planet has its ground at the same height, so the same rule gives planets layers.
+		 */
+		private boolean deep(int blockY, Vector3i b) {
+			return blockY < 0 || blockY < 8 && PlanetUnderground.unit(PlanetUnderground.hash(body.seed(), b.x, b.y, b.z)) * 8 < 8 - blockY;
+		}
+
+		/** Rock too deep for caves, ores or patches (see {@link PlanetUnderground#PLAIN_BELOW}). */
+		private BlockState plainRock(int blockY, Vector3i b) {
+			return deep(blockY, b) ? Blocks.DEEPSLATE.defaultBlockState() : Blocks.STONE.defaultBlockState();
+		}
+
 		private BlockState rock(Vector3i b, int ly, int blockY) {
-			// The game's deepslate starts at y 0 and blends in over the 8 blocks above; every face of
-			// every planet has its ground at the same height, so the same rule gives planets layers.
-			boolean deep = blockY < 0 || blockY < 8 && PlanetUnderground.unit(PlanetUnderground.hash(body.seed(), b.x, b.y, b.z)) * 8 < 8 - blockY;
+			boolean deep = deep(blockY, b);
 			double share = underground.depthShare(ly);
 			PlanetUnderground.Ore ore = underground.oreAt(b.x, b.y, b.z, share);
 
@@ -265,6 +305,7 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 		BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
 		Vector3i scratch = new Vector3i();
 		int originY = column.transform.originY();
+		boolean[] plain = fillPlainSections(chunk, column, x0, z0);
 
 		for (int dx = 0; dx < 16; dx++) {
 			for (int dz = 0; dz < 16; dz++) {
@@ -280,6 +321,13 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 				int topY = originY + r + Math.max(ground, PlanetTerrain.SEA_LEVEL_OFFSET) - 1;
 
 				for (int y = originY; y <= topY; y++) {
+					int section = chunk.getSectionIndex(y);
+
+					if (plain[section]) {
+						y = chunk.getSectionYFromSectionIndex(section) * 16 + 15;
+						continue;
+					}
+
 					BlockState state = column.stateAt(x, y, z, ground, biome, scratch);
 
 					// The chunk starts as plain air; caves are written as the game's own cave air.
@@ -291,6 +339,54 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 		}
 
 		return CompletableFuture.completedFuture(chunk);
+	}
+
+	/** How the game stores block states, for sub-chunks this generator makes in one go. */
+	private static final Strategy<BlockState> BLOCK_STATES = Strategy.createForBlockStates(Block.BLOCK_STATE_REGISTRY);
+
+	/**
+	 * Fills every sub-chunk (16 blocks tall) of this chunk that is wholly plain deep rock (see
+	 * {@link PlanetUnderground#PLAIN_BELOW}) with that one block, stored as a single value rather than
+	 * 4096 blocks: on a big planet in a big world most of every chunk column is like this, and stored
+	 * block by block it would not fit in memory. Returns which sub-chunks it filled.
+	 */
+	private static boolean[] fillPlainSections(ChunkAccess chunk, Column column, int x0, int z0) {
+		LevelChunkSection[] sections = chunk.getSections();
+		boolean[] filled = new boolean[sections.length];
+		int r = column.body.halfWidth(), lx0 = column.localX(x0), lz0 = column.localZ(z0);
+
+		// Only chunks wholly inside the face's square, where every column has ground.
+		if (lx0 < -r || lx0 + 16 > r || lz0 < -r || lz0 + 16 > r) {
+			return filled;
+		}
+
+		int lowestGround = Integer.MAX_VALUE;
+
+		for (int dx = 0; dx < 16; dx++) {
+			for (int dz = 0; dz < 16; dz++) {
+				lowestGround = Math.min(lowestGround, column.terrain.groundOffset(column.face, lx0 + dx, lz0 + dz));
+			}
+		}
+
+		// Deepest plain cell everywhere in the chunk; widest the chunk reaches from the face's middle.
+		int plainTop = r + lowestGround - 2 - PlanetUnderground.PLAIN_BELOW;
+		int reach = Math.max(Math.max(Math.abs(lx0), Math.abs(lx0 + 15)), Math.max(Math.abs(lz0), Math.abs(lz0 + 15))) + 1;
+		int originY = column.transform.originY();
+
+		for (int i = 0; i < sections.length; i++) {
+			int y0 = chunk.getSectionYFromSectionIndex(i) * 16, ly0 = y0 - originY;
+			// Above the core, inside the face's share of the planet (which narrows toward the center), deep
+			// enough to be plain, and all deepslate or all stone.
+			boolean plainRock = ly0 >= column.body.coreHalfWidth() && ly0 > reach && ly0 + 15 <= plainTop && (y0 + 15 < 0 || y0 >= 8);
+
+			if (plainRock) {
+				BlockState rock = y0 < 0 ? Blocks.DEEPSLATE.defaultBlockState() : Blocks.STONE.defaultBlockState();
+				sections[i] = new LevelChunkSection(new PalettedContainer<>(rock, BLOCK_STATES), sections[i].getBiomes());
+				filled[i] = true;
+			}
+		}
+
+		return filled;
 	}
 
 	@Override
@@ -349,7 +445,7 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 	 */
 	@Override
 	public ChunkGeneratorStructureState createState(HolderLookup<StructureSet> structureSets, RandomState randomState, long levelSeed) {
-		this.universe = Universe.forSeed(levelSeed);
+		this.universe = Universe.forSeed(levelSeed, scale);
 		Universe.setCurrent(this.universe);
 		((PlanetBiomeSource) biomeSource).setUniverse(this.universe);
 		return ChunkGeneratorStructureState.createForFlat(randomState, levelSeed, getOrigin(randomState), biomeSource, Stream.empty());
@@ -422,11 +518,11 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 
 	@Override
 	public int getMinY() {
-		return PlotLayout.MIN_Y;
+		return WorldScale.band(scale).minY();
 	}
 
 	@Override
 	public int getGenDepth() {
-		return PlotLayout.MAX_Y - PlotLayout.MIN_Y;
+		return WorldScale.band(scale).height();
 	}
 }

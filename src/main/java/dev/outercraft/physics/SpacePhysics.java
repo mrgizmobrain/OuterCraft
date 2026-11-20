@@ -14,6 +14,7 @@ import dev.outercraft.universe.BodySpec;
 import dev.outercraft.universe.Frame;
 import dev.outercraft.universe.Universe;
 import dev.outercraft.universe.UniverseDimension;
+import dev.outercraft.universe.WorldScale;
 
 /**
  * Applies {@link GravityField} to real entities.
@@ -30,10 +31,15 @@ public final class SpacePhysics {
 	 */
 	public static final double ROCKET_THRUST = 0.025;
 
-	/** Rockets stop adding speed beyond this (they can still steer). Blocks per tick. */
+	/** Rockets stop adding speed beyond this (they can still steer), in blocks per tick, at 1x. */
 	public static final double MAX_ROCKET_SPEED = 3.0;
 
 	private SpacePhysics() {
+	}
+
+	/** {@link #MAX_ROCKET_SPEED} in the world being played: √size times faster, as orbits are. */
+	public static double maxRocketSpeed() {
+		return MAX_ROCKET_SPEED * WorldScale.speed(Universe.layout().scale());
 	}
 
 	/**
@@ -131,7 +137,7 @@ public final class SpacePhysics {
 
 		Vec3 before = flier.getDeltaMovement();
 		Vec3 thrust = before.add(flier.getLookAngle().scale(ROCKET_THRUST));
-		double speed = thrust.length(), limit = Math.max(MAX_ROCKET_SPEED, before.length());
+		double speed = thrust.length(), limit = Math.max(maxRocketSpeed(), before.length());
 
 		if (speed > limit) {
 			thrust = thrust.scale(limit / speed);

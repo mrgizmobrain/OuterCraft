@@ -152,6 +152,11 @@ public final class DistantBodies {
 		}
 	}
 
+	/** Whether the server has told this client what the universe is (and how big), since joining. */
+	public static boolean knowsUniverse() {
+		return ready;
+	}
+
 	/** Left the world: forget the models and free the graphics memory. Render thread only. */
 	public static void reset() {
 		ready = false;

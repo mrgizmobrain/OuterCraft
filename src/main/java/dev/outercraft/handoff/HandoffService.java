@@ -41,7 +41,7 @@ public final class HandoffService {
 			return;
 		}
 
-		Universe universe = Universe.forSeed(level.getSeed());
+		Universe universe = UniverseDimension.universe(level);
 		Frame from = universe.frameAt(player.getBlockX(), player.getBlockZ());
 		BodySpec toBody = universe.body(payload.toBody());
 		Frame to = from == null || toBody == null ? null : Frame.byId(toBody, payload.toFrame());
@@ -93,7 +93,7 @@ public final class HandoffService {
 			return;
 		}
 
-		Universe universe = Universe.forSeed(level.getSeed());
+		Universe universe = UniverseDimension.universe(level);
 		double t = UniverseClock.time(level);
 		List<Runnable> moves = null;
 

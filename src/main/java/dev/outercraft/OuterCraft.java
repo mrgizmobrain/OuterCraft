@@ -1,8 +1,11 @@
 package dev.outercraft;
 
+import java.util.Locale;
+
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLevelEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
@@ -11,6 +14,7 @@ import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.core.Registry;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.Identifier;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.TicketType;
 
 import org.slf4j.Logger;
@@ -20,10 +24,14 @@ import dev.outercraft.command.OuterCraftCommands;
 import dev.outercraft.handoff.HandoffPayload;
 import dev.outercraft.handoff.HandoffService;
 import dev.outercraft.item.OuterCraftItems;
+import dev.outercraft.universe.BodySpec;
+import dev.outercraft.universe.PlotLayout;
 import dev.outercraft.universe.Universe;
+import dev.outercraft.universe.UniverseDimension;
 import dev.outercraft.universe.UniverseClock;
 import dev.outercraft.universe.UniverseClockPayload;
 import dev.outercraft.universe.UniversePayload;
+import dev.outercraft.universe.WorldScale;
 import dev.outercraft.worldgen.PlanetBiomeSource;
 import dev.outercraft.worldgen.UniverseChunkGenerator;
 
@@ -60,8 +68,13 @@ public final class OuterCraft implements ModInitializer {
 		PayloadTypeRegistry.clientboundPlay().register(UniverseClockPayload.TYPE, UniverseClockPayload.CODEC);
 		ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> {
 			if (server.overworld().getChunkSource().getGenerator() instanceof UniverseChunkGenerator) {
-				sender.sendPacket(new UniversePayload(Universe.forSeed(server.overworld().getSeed()).bodies()));
+				sender.sendPacket(new UniversePayload(UniverseDimension.universe(server.overworld()).bodies()));
 				sender.sendPacket(new UniverseClockPayload(UniverseClock.skipped()));
+			}
+		});
+		ServerLevelEvents.LOAD.register((server, level) -> {
+			if (level.getChunkSource().getGenerator() instanceof UniverseChunkGenerator generator) {
+				checkHeight(level, generator.universe());
 			}
 		});
 		ServerLifecycleEvents.SERVER_STARTED.register(UniverseClock::load);
@@ -70,6 +83,26 @@ public final class OuterCraft implements ModInitializer {
 		CommandRegistrationCallback.EVENT.register((dispatcher, buildContext, selection) -> OuterCraftCommands.register(dispatcher));
 
 		LOGGER.info("OuterCraft initialized");
+	}
+
+	/**
+	 * Each face of a planet uses the world's height as "up", from the planet's center to the edge of
+	 * space, so the world has to be tall enough for its biggest planet. The world's size picks a
+	 * dimension type that is; this catches a world whose type was changed by hand or by a data pack,
+	 * before any of its planets are generated wrong.
+	 */
+	private static void checkHeight(ServerLevel level, Universe universe) {
+		WorldScale.Band height = new WorldScale.Band(universe.scale(), "", level.getMinY(), level.getMinY() + level.getHeight());
+
+		for (BodySpec body : universe.bodies()) {
+			if (body.hasSurface() && !WorldScale.fits(height, body.halfWidth())) {
+				throw new IllegalStateException(String.format(Locale.ROOT,
+						"This OuterCraft world is too short for its size (%.2fx): %s needs blocks from y %d to %.0f, but the world only runs from y %d to %d. "
+								+ "Its dimension type should be outercraft:%s.",
+						universe.scale(), body.name(), PlotLayout.SURFACE_Y - body.halfWidth(), PlotLayout.SURFACE_Y - body.halfWidth() + body.ceilingRadius(),
+						height.minY(), height.maxY() - 1, WorldScale.band(universe.scale()).id()));
+			}
+		}
 	}
 
 	/** Builds an {@code outercraft:<path>} identifier. */

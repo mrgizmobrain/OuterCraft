@@ -111,7 +111,7 @@ public final class ThrusterItem extends Item {
 			// Never faster than a rocket can make you go, unless you were already.
 			Vec3 before = player.getDeltaMovement();
 			Vec3 after = before.add(look.scale(thrust(tier)));
-			double limit = Math.max(SpacePhysics.MAX_ROCKET_SPEED, before.length());
+			double limit = Math.max(SpacePhysics.maxRocketSpeed(), before.length());
 
 			if (after.length() > limit) {
 				after = after.normalize().scale(limit);

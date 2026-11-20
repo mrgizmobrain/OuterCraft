@@ -13,7 +13,7 @@ import dev.outercraft.math.FaceTransform;
  * <pre>
  *   z
  *   ^   body 1:  [+Y][-Y][+X][-X][+Z][-Z]
- *   |   body 0:  [+Y][-Y][+X][-X][+Z][-Z]      each cell is PLOT_SIZE blocks square,
+ *   |   body 0:  [+Y][-Y][+X][-X][+Z][-Z]      each cell is plotSize blocks square,
  *   +----------------------------------> x     with the planet's center in the middle
  * </pre>
  *
@@ -21,34 +21,109 @@ import dev.outercraft.math.FaceTransform;
  * one per body: a much larger square where things above the body's "ceiling" fall and orbit. A space
  * plot's coordinates are simply the body's own coordinates plus the plot's origin, and that origin
  * sits far above the top of the world, so nothing in space is ever below the void or in shadow.
+ *
+ * <p>How big plots are, and how tall the world is, depends on the world's size ({@link Geometry}).
+ * Everything here uses the geometry of the universe being played in.
  */
 public final class PlotLayout {
-	/** Side of one plot in blocks (256 chunks). */
-	public static final int PLOT_SIZE = 4096;
-
 	/**
 	 * World Y of the nominal ground level on every face of every body: the first air block above a
 	 * perfectly flat face. Matches vanilla's overworld so sea level, spawning and structures behave.
 	 */
 	public static final int SURFACE_Y = 64;
 
-	/** Largest supported half-width, limited by the dimension's depth below {@link #SURFACE_Y}. */
-	public static final int MAX_HALF_WIDTH = 512;
-
-	/** Lowest and highest (exclusive) block Y of the universe dimension. Must match its dimension type. */
-	public static final int MIN_Y = SURFACE_Y - MAX_HALF_WIDTH;
-	public static final int MAX_Y = 384;
+	/**
+	 * Largest supported half-width. A face map runs from the body's center up to its ceiling, and a
+	 * world can be at most 4064 blocks tall (-2032 to 2031), which a body this big just fits.
+	 */
+	public static final int MAX_HALF_WIDTH = 2240;
 
 	/** Bodies per column of the layout before wrapping to the next six-plot-wide column. */
 	private static final int ROWS = 2048;
 
+	/** The largest coordinate anything may be placed at: the game's own limit, with a margin. */
+	private static final int WORLD_LIMIT = 29_900_000;
+
+	/**
+	 * The layout for one world size. At 1x it is what every world had before sizes could be chosen, so
+	 * those worlds keep their maps where they were.
+	 *
+	 * @param plotSize side of one face plot, in blocks
+	 * @param minY lowest block Y of the dimension
+	 * @param maxY highest block Y of the dimension, exclusive
+	 * @param spacePlotSize side of one space plot, in blocks
+	 * @param spaceOriginY world Y of a body's center in its space plot: high enough that the whole plot is above the world
+	 * @param spaceRadius farthest from the body's center that its space plot may be used
+	 * @param spaceColumns space plots per row before wrapping to the next row further into negative z
+	 */
+	public record Geometry(int plotSize, int minY, int maxY, int spacePlotSize, int spaceOriginY, int spaceRadius, int spaceColumns) {
+		public static Geometry of(double scale) {
+			WorldScale.Band band = WorldScale.band(scale);
+			// Room for the biggest body this world could have, plus a render distance (32 chunks) to the next plot's.
+			double ceiling = BodySpec.ceilingRadius(WorldScale.halfWidth(WorldScale.LARGEST_BASE_HALF_WIDTH, band.upTo()));
+			int plotSize = 4096;
+
+			while (2 * ceiling + 1024 > plotSize) {
+				plotSize *= 2;
+			}
+
+			// The star's space holds the whole system; a margin for anything flying out past the last planet.
+			int spaceRadius = Math.max(120000, (int) Math.ceil(SystemGenerator.reach(scale) * 1.1 / 1000) * 1000);
+			int spacePlotSize = 262144;
+
+			while (2 * spaceRadius + 16384 > spacePlotSize) {
+				spacePlotSize *= 2;
+			}
+
+			int spaceOriginY = Math.max(196608, Math.ceilDiv(spaceRadius + 65536, 4096) * 4096);
+			return new Geometry(plotSize, band.minY(), band.maxY(), spacePlotSize, spaceOriginY, spaceRadius, Math.min(64, WORLD_LIMIT / spacePlotSize));
+		}
+	}
+
+	private static volatile Geometry geometry = Geometry.of(1);
+
 	private PlotLayout() {
+	}
+
+	/** The layout of the universe being played in (1x until one is set). */
+	public static Geometry geometry() {
+		return geometry;
+	}
+
+	/** Called with the universe being played in. */
+	static void use(Geometry layout) {
+		geometry = layout;
+	}
+
+	/** Side of one face plot in blocks. */
+	public static int plotSize() {
+		return geometry.plotSize();
+	}
+
+	/** Lowest block Y of the universe dimension. */
+	public static int minY() {
+		return geometry.minY();
+	}
+
+	/** Highest block Y of the universe dimension, exclusive. */
+	public static int maxY() {
+		return geometry.maxY();
+	}
+
+	/** World Y of a body's center in its space plot. */
+	public static int spaceOriginY() {
+		return geometry.spaceOriginY();
+	}
+
+	/** Farthest from a body's center that its space plot may be used. */
+	public static int spaceRadius() {
+		return geometry.spaceRadius();
 	}
 
 	/** Plot (world) X of the planet's center in the given face's map. */
 	public static int originX(int bodyIndex, CubeFace face) {
-		int column = bodyIndex / ROWS;
-		return (column * 6 + face.ordinal()) * PLOT_SIZE + PLOT_SIZE / 2;
+		int column = bodyIndex / ROWS, size = plotSize();
+		return (column * 6 + face.ordinal()) * size + size / 2;
 	}
 
 	/** Plot (world) Y of the planet's center. The same on every face. */
@@ -58,7 +133,8 @@ public final class PlotLayout {
 
 	/** Plot (world) Z of the planet's center in any of the body's face maps. */
 	public static int originZ(int bodyIndex) {
-		return (bodyIndex % ROWS) * PLOT_SIZE + PLOT_SIZE / 2;
+		int size = plotSize();
+		return (bodyIndex % ROWS) * size + size / 2;
 	}
 
 	public static FaceTransform faceTransform(int bodyIndex, CubeFace face, int halfWidth) {
@@ -75,8 +151,9 @@ public final class PlotLayout {
 			return -1;
 		}
 
-		int cellX = blockX / PLOT_SIZE;
-		int cellZ = blockZ / PLOT_SIZE;
+		int size = plotSize();
+		int cellX = blockX / size;
+		int cellZ = blockZ / size;
 
 		if (cellZ >= ROWS) {
 			return -1;
@@ -87,29 +164,19 @@ public final class PlotLayout {
 
 	/** Which face's plot contains this block column. Only meaningful when {@link #bodyIndexAt} is not -1. */
 	public static CubeFace faceAt(int blockX) {
-		return CubeFace.values()[Math.floorMod(Math.floorDiv(blockX, PLOT_SIZE), 6)];
+		return CubeFace.values()[Math.floorMod(Math.floorDiv(blockX, plotSize()), 6)];
 	}
-
-	/** Side of one space plot in blocks. */
-	public static final int SPACE_PLOT_SIZE = 262144;
-
-	/** World Y of the body's center in its space plot: high enough that the whole plot is above the world. */
-	public static final int SPACE_ORIGIN_Y = 196608;
-
-	/** Farthest from the body's center that its space plot may be used. */
-	public static final int SPACE_RADIUS = 120000;
-
-	/** Space plots per row before wrapping to the next row further into negative z. */
-	private static final int SPACE_COLUMNS = 64;
 
 	/** World X of the body's center in its space plot. */
 	public static int spaceOriginX(int bodyIndex) {
-		return (bodyIndex % SPACE_COLUMNS) * SPACE_PLOT_SIZE + SPACE_PLOT_SIZE / 2;
+		Geometry g = geometry;
+		return (bodyIndex % g.spaceColumns()) * g.spacePlotSize() + g.spacePlotSize() / 2;
 	}
 
 	/** World Z of the body's center in its space plot. */
 	public static int spaceOriginZ(int bodyIndex) {
-		return -(bodyIndex / SPACE_COLUMNS) * SPACE_PLOT_SIZE - SPACE_PLOT_SIZE / 2;
+		Geometry g = geometry;
+		return -(bodyIndex / g.spaceColumns()) * g.spacePlotSize() - g.spacePlotSize() / 2;
 	}
 
 	/**
@@ -121,8 +188,9 @@ public final class PlotLayout {
 			return -1;
 		}
 
-		int column = blockX / SPACE_PLOT_SIZE;
-		return column >= SPACE_COLUMNS ? -1 : ((-blockZ - 1) / SPACE_PLOT_SIZE) * SPACE_COLUMNS + column;
+		Geometry g = geometry;
+		int column = blockX / g.spacePlotSize();
+		return column >= g.spaceColumns() ? -1 : ((-blockZ - 1) / g.spacePlotSize()) * g.spaceColumns() + column;
 	}
 
 	public static void checkHalfWidth(int halfWidth) {

@@ -1,9 +1,10 @@
 {
   "dimensions": {
     "minecraft:overworld": {
-      "type": "outercraft:universe",
+      "type": "outercraft:universe_150",
       "generator": {
-        "type": "outercraft:universe"
+        "type": "outercraft:universe",
+        "scale": 1.5
       }
     },
     "minecraft:the_end": {

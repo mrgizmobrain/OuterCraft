@@ -64,7 +64,7 @@ abstract class ChunkMapMixin {
 		}
 
 		ChunkPos center = player.chunkPosition();
-		Universe universe = Universe.forSeed(level.getSeed());
+		Universe universe = UniverseDimension.universe(level);
 		int viewDistance = getPlayerViewDistance(player);
 
 		// Space plots hold no blocks. A few chunks around the player are enough to keep them ticking,

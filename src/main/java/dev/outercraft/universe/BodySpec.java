@@ -18,8 +18,13 @@ import dev.outercraft.math.FaceTransform;
  * @param terrainAmplitude tallest hill / deepest valley in blocks relative to the nominal surface
  * @param kind star, planet or moon
  * @param orbit how it moves around its parent; null only for the star, which everything else circles
+ * @param scale the world's size, chosen when it was made: 1 is the original sizes, and every size and
+ *     distance in the system is that many times bigger (see {@link SystemGenerator})
+ * @param influence radius of its region of influence (see {@link Universe#influenceRadius}), worked out
+ *     by the {@link SystemGenerator} so that its moons fit; infinite for the star
  */
-public record BodySpec(int index, String name, int halfWidth, long seed, int terrainAmplitude, Kind kind, @Nullable Orbit orbit) {
+public record BodySpec(int index, String name, int halfWidth, long seed, int terrainAmplitude, Kind kind, @Nullable Orbit orbit, double scale,
+		double influence) {
 	public enum Kind {
 		/** Gives light, cannot be landed on (it burns), has no face maps, only space around it. */
 		STAR,
@@ -32,7 +37,12 @@ public record BodySpec(int index, String name, int halfWidth, long seed, int ter
 			throw new IllegalArgumentException("Body index must not be negative");
 		}
 
-		PlotLayout.checkHalfWidth(halfWidth);
+		// The star has no face maps, so the world's height does not limit it.
+		if (kind == Kind.STAR ? halfWidth < 16 || halfWidth % 16 != 0 : false) {
+			throw new IllegalArgumentException("The star's half-width must be a multiple of 16, at least 16, got " + halfWidth);
+		} else if (kind != Kind.STAR) {
+			PlotLayout.checkHalfWidth(halfWidth);
+		}
 
 		if (terrainAmplitude < 0 || terrainAmplitude > halfWidth / 2) {
 			throw new IllegalArgumentException("Terrain amplitude must be between 0 and half the half-width");
@@ -41,6 +51,41 @@ public record BodySpec(int index, String name, int halfWidth, long seed, int ter
 		if ((kind == Kind.STAR) != (orbit == null)) {
 			throw new IllegalArgumentException("The star, and only the star, has no orbit");
 		}
+
+		if (!(scale >= WorldScale.MIN && scale <= WorldScale.MAX)) {
+			throw new IllegalArgumentException("World size must be between " + WorldScale.MIN + " and " + WorldScale.MAX + ", got " + scale);
+		}
+
+		if (kind == Kind.STAR ? influence != Double.POSITIVE_INFINITY : !(influence > ceilingRadius(halfWidth))) {
+			throw new IllegalArgumentException("A body's region of influence must reach past its ceiling (and the star's be infinite), got " + influence);
+		}
+	}
+
+	/** A body with the usual region of influence for its kind and size (see {@link #usualInfluence}). */
+	public BodySpec(int index, String name, int halfWidth, long seed, int terrainAmplitude, Kind kind, @Nullable Orbit orbit, double scale) {
+		this(index, name, halfWidth, seed, terrainAmplitude, kind, orbit, scale, usualInfluence(kind, halfWidth));
+	}
+
+	/** A body in a world of the original size. */
+	public BodySpec(int index, String name, int halfWidth, long seed, int terrainAmplitude, Kind kind, @Nullable Orbit orbit) {
+		this(index, name, halfWidth, seed, terrainAmplitude, kind, orbit, 1);
+	}
+
+	/**
+	 * The region of influence a body gets unless its moons need more: always room to orbit it, six
+	 * ceilings for a planet and three for a moon; infinite for the star.
+	 */
+	public static double usualInfluence(Kind kind, int halfWidth) {
+		return switch (kind) {
+			case STAR -> Double.POSITIVE_INFINITY;
+			case PLANET -> 6 * ceilingRadius(halfWidth);
+			case MOON -> 3 * ceilingRadius(halfWidth);
+		};
+	}
+
+	/** The same body with a bigger region of influence. */
+	public BodySpec withInfluence(double radius) {
+		return new BodySpec(index, name, halfWidth, seed, terrainAmplitude, kind, orbit, scale, radius);
 	}
 
 	/** A planet that does not move: for tests and tools that only care about one body's geometry. */
@@ -86,6 +131,11 @@ public record BodySpec(int index, String name, int halfWidth, long seed, int ter
 	 * cube's corners by a margin that grows with the body.
 	 */
 	public double ceilingRadius() {
+		return ceilingRadius(halfWidth);
+	}
+
+	/** {@link #ceilingRadius()} for a body of this half-width. */
+	public static double ceilingRadius(int halfWidth) {
 		return Math.sqrt(3) * halfWidth + 32 + Math.clamp(halfWidth, 64, 128);
 	}
 
@@ -118,7 +168,7 @@ public record BodySpec(int index, String name, int halfWidth, long seed, int ter
 	 * {@code ownsPlotCell} are meaningless.
 	 */
 	public FaceTransform spaceTransform() {
-		return new FaceTransform(CubeFace.POS_Y, PlotLayout.spaceOriginX(index), PlotLayout.SPACE_ORIGIN_Y, PlotLayout.spaceOriginZ(index));
+		return new FaceTransform(CubeFace.POS_Y, PlotLayout.spaceOriginX(index), PlotLayout.spaceOriginY(), PlotLayout.spaceOriginZ(index));
 	}
 
 	public Frame frame(CubeFace face) {

@@ -55,7 +55,8 @@ public final class ClientHandoff {
 		LocalPlayer player = minecraft.player;
 		ClientLevel level = minecraft.level;
 
-		if (player == null || level == null || !UniverseDimension.is(level) || player.isPassenger()) {
+		// Not before the server has said which universe this is: the last world's, of another size, may still be current.
+		if (player == null || level == null || !UniverseDimension.is(level) || player.isPassenger() || !dev.outercraft.client.render.DistantBodies.knowsUniverse()) {
 			return;
 		}
 

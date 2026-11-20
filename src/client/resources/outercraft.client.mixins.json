@@ -20,7 +20,8 @@
 		"RenderSectionRegionMixin",
 		"SectionCompilerMixin",
 		"SkyRendererMixin",
-		"SoundEngineMixin"
+		"SoundEngineMixin",
+		"WorldCreationUiStateMixin"
 	],
 	"injectors": {
 		"defaultRequire": 1

@@ -23,7 +23,7 @@ public final class BodyGravity {
 
 	/** Surface gravity of a body as a multiple of the game's own. */
 	public static double factor(BodySpec body) {
-		return Math.clamp(body.halfWidth() / 128.0, MIN, MAX);
+		return Math.clamp(body.halfWidth() / (128.0 * body.scale()), MIN, MAX);
 	}
 
 	/** The multiple at a place: that of the body whose face map it is in, 1 anywhere else. */

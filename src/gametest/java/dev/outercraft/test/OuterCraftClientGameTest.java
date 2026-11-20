@@ -51,13 +51,16 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 	 * {@code gradlew runClientGameTest -Ptests=survival,fixes}. With no {@code -Ptests}, all of them.
 	 * Starting the game and making the world (about a minute) happens either way.
 	 */
-	private static final String[] SECTIONS = {"faces", "edges", "space", "system", "day", "fixes", "survival", "planets", "performance", "moon"};
+	private static final String[] SECTIONS = {"faces", "edges", "space", "system", "day", "fixes", "survival", "planets", "performance", "moon", "sizes", "memory", "bigworld"};
+
+	/** Sections too slow for every run: only when asked for by name. */
+	private static final java.util.Set<String> ONLY_WHEN_ASKED = java.util.Set.of("bigworld");
 
 	private static final java.util.Set<String> CHOSEN = java.util.Arrays.stream(System.getProperty("outercraft.tests", "").split(","))
 			.map(String::trim).filter(s -> !s.isEmpty()).collect(java.util.stream.Collectors.toSet());
 
 	private static boolean wanted(String section) {
-		return CHOSEN.isEmpty() || CHOSEN.contains(section);
+		return CHOSEN.isEmpty() ? !ONLY_WHEN_ASKED.contains(section) : CHOSEN.contains(section);
 	}
 
 	@Override
@@ -76,8 +79,11 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 			server.runCommand("execute as @p at @s run oc time until noon");
 			connection.waitForChunksRender();
 			server.runOnServer(OuterCraftClientGameTest::checkUniverse);
+			checkBodies(context, server, true);
 			server.runOnServer(OuterCraftClientGameTest::letPlayerHover);
-			Universe universe = server.computeOnServer(s -> Universe.forSeed(s.overworld().getSeed()));
+			Universe universe = server.computeOnServer(s -> dev.outercraft.universe.UniverseDimension.universe(s.overworld()));
+			OuterCraft.LOGGER.info("World size {}x: Cradle {} blocks across", universe.scale(), 2 * universe.home().halfWidth());
+			check(universe.scale() == dev.outercraft.universe.WorldScale.DEFAULT, "a new world should be " + dev.outercraft.universe.WorldScale.DEFAULT + "x unless customized, is " + universe.scale());
 
 			if (wanted("faces")) {
 				context.takeScreenshot("phase1-spawn");
@@ -130,6 +136,10 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 				measurePerformance(context, server, connection);
 			}
 
+			if (wanted("memory")) {
+				checkMemoryAfterTravelling(context, server, connection, universe);
+			}
+
 			if (wanted("moon")) {
 				// Look straight down on a whole face of the small moon: it should be a square island.
 				// (Kept low so the ground is inside the fog-free part of the default render distance.)
@@ -145,6 +155,161 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 				teleport(server, moonTop.originX() + moon.halfWidth() + 60, PlotLayout.SURFACE_Y - 20, moonTop.originZ() + 0.5, 90, 0);
 				settle(context, connection);
 				context.takeScreenshot("phase1-pebble-top-from-the-side");
+			}
+		}
+
+		if (wanted("sizes")) {
+			checkWorldSizes(context);
+		}
+
+		if (wanted("bigworld")) {
+			checkBiggestWorld(context);
+		}
+	}
+
+	/**
+	 * The biggest world (10x), seen with a long render distance (16) as a player might have it: it must
+	 * fit in the game's memory, and leaving it (which saves every loaded chunk) must not run out.
+	 */
+	private static void checkBiggestWorld(ClientGameTestContext context) {
+		int[] distances = context.computeOnClient(mc -> new int[] {mc.options.renderDistance().get(), mc.options.simulationDistance().get()});
+		context.runOnClient(mc -> {
+			mc.options.renderDistance().set(16);
+			mc.options.simulationDistance().set(12);
+		});
+
+		try (TestSingleplayerContext world = context.worldBuilder().adjustSettings(state -> {
+			useUniverseWorldType(state);
+			dev.outercraft.client.gui.WorldSizeScreen.useSize(state, dev.outercraft.universe.WorldScale.MAX);
+		}).create()) {
+			TestServerContext server = world.getServer();
+			TestServerConnection connection = world.getConnection();
+			OuterCraft.LOGGER.info("A 10x world, just made: {}", memory(context, server));
+			server.runOnServer(OuterCraftClientGameTest::letPlayerHover);
+
+			// Generating this much takes a while; watch it rather than wait for it to finish.
+			for (int second = 10; second <= 90; second += 10) {
+				context.waitTicks(200);
+				OuterCraft.LOGGER.info("  {} s on Cradle: {}", second, memory(context, server));
+			}
+
+			server.runCommand("execute as @p run oc tp cradle east");
+
+			for (int second = 10; second <= 40; second += 10) {
+				context.waitTicks(200);
+				OuterCraft.LOGGER.info("  {} s on Cradle's east face: {}", second, memory(context, server));
+			}
+
+			// Then round every body, as a player trying the world out would (this is how it first ran out).
+			Universe universe = server.computeOnServer(s -> dev.outercraft.universe.UniverseDimension.universe(s.overworld()));
+
+			for (BodySpec body : universe.bodies()) {
+				if (body.hasSurface()) {
+					server.runCommand("execute as @p run oc tp " + body.name().toLowerCase(java.util.Locale.ROOT) + " top");
+					context.waitTicks(400);
+					OuterCraft.LOGGER.info("  20 s on {}: {}", body.name(), memory(context, server));
+				}
+			}
+		}
+
+		Runtime rt = Runtime.getRuntime();
+		OuterCraft.LOGGER.info("Left the 10x world: {} MB in use", (rt.totalMemory() - rt.freeMemory()) >> 20);
+		context.runOnClient(mc -> {
+			mc.options.renderDistance().set(distances[0]);
+			mc.options.simulationDistance().set(distances[1]);
+		});
+	}
+
+	/** Chunks the server and the client hold, and the memory in use once garbage is collected. */
+	private static String memory(ClientGameTestContext context, TestServerContext server) {
+		int client = context.computeOnClient(mc -> mc.level.getChunkSource().getLoadedChunksCount());
+		return server.computeOnServer(s -> {
+			System.gc();
+			Runtime rt = Runtime.getRuntime();
+			return s.overworld().getChunkSource().getLoadedChunksCount() + " server chunks, " + client + " client chunks, "
+					+ ((rt.totalMemory() - rt.freeMemory()) >> 20) + " MB in use";
+		});
+	}
+
+	/**
+	 * Travelling round the whole system and coming home must not leave the chunks of everywhere visited
+	 * loaded: after a while back on Cradle the server holds about what it held before setting out.
+	 */
+	private static void checkMemoryAfterTravelling(ClientGameTestContext context, TestServerContext server, TestServerConnection connection, Universe universe) {
+		server.runOnServer(OuterCraftClientGameTest::letPlayerHover);
+		server.runCommand("execute as @p run oc tp cradle top");
+		settle(context, connection);
+		context.waitTicks(200);
+		int before = server.computeOnServer(s -> s.overworld().getChunkSource().getLoadedChunksCount());
+		OuterCraft.LOGGER.info("Before travelling: {}", memory(context, server));
+
+		for (int round = 0; round < 2; round++) {
+			for (BodySpec body : universe.bodies()) {
+				String where = body.hasSurface() ? body.name().toLowerCase(java.util.Locale.ROOT) + (round == 0 ? " top" : " east") : body.name().toLowerCase(java.util.Locale.ROOT) + " space";
+				server.runCommand("execute as @p run oc tp " + where);
+				if (body.hasSurface()) {
+					settle(context, connection);
+				}
+
+				context.waitTicks(40);
+				OuterCraft.LOGGER.info("  at {}: {}", where, memory(context, server));
+			}
+		}
+
+		server.runCommand("execute as @p run oc tp cradle top");
+		settle(context, connection);
+		context.waitTicks(600);
+		int after = server.computeOnServer(s -> s.overworld().getChunkSource().getLoadedChunksCount());
+		OuterCraft.LOGGER.info("Back on Cradle 30 s later: {}", memory(context, server));
+		check(after < 2 * before + 500, "travelling should not leave chunks loaded: " + before + " before, " + after + " after");
+	}
+
+	/**
+	 * Phase 6c.1: worlds of other sizes, made the way the world-size slider makes them. Everything is
+	 * the right size, the world is tall enough, and every body can be stood on.
+	 */
+	private static void checkWorldSizes(ClientGameTestContext context) {
+		for (double scale : new double[] {0.25, 4}) {
+			boolean[] customizable = {false};
+
+			try (TestSingleplayerContext world = context.worldBuilder().adjustSettings(state -> {
+				useUniverseWorldType(state);
+				customizable[0] = state.getPresetEditor() == dev.outercraft.client.gui.WorldSizeScreen.EDITOR;
+				dev.outercraft.client.gui.WorldSizeScreen.useSize(state, scale);
+			}).create()) {
+				TestServerContext server = world.getServer();
+				TestServerConnection connection = world.getConnection();
+				check(customizable[0], "the OuterCraft world type should have a Customize button for its size");
+				server.runOnServer(OuterCraftClientGameTest::checkUniverse);
+				checkBodies(context, server, false);
+				Universe universe = server.computeOnServer(s -> dev.outercraft.universe.UniverseDimension.universe(s.overworld()));
+				int height = server.computeOnServer(s -> s.overworld().getHeight());
+				OuterCraft.LOGGER.info("A {}x world: Cradle {} blocks across, world {} blocks tall, {} bodies", scale, 2 * universe.home().halfWidth(), height,
+						universe.bodies().size());
+				check(universe.scale() == scale, "the world should be " + scale + "x, is " + universe.scale());
+				check(universe.home().halfWidth() == dev.outercraft.universe.WorldScale.halfWidth(128, scale), "Cradle is the wrong size: " + universe.home().halfWidth());
+				check(context.computeOnClient(mc -> Universe.layout().scale()) == scale, "the client should know the world's size");
+				server.runOnServer(OuterCraftClientGameTest::letPlayerHover);
+
+				for (BodySpec body : universe.bodies()) {
+					if (!body.hasSurface()) {
+						continue;
+					}
+
+					server.runCommand("execute as @p run oc tp " + body.name().toLowerCase(java.util.Locale.ROOT) + " top");
+					settle(context, connection);
+					Frame top = body.frame(CubeFace.POS_Y);
+					String where = context.computeOnClient(mc -> describe(mc.player.getX(), mc.player.getY(), mc.player.getZ(), mc.player.onGround()));
+					OuterCraft.LOGGER.info("  On {} ({} blocks across): {}", body.name(), 2 * body.halfWidth(), where);
+					check(context.computeOnClient(mc -> isIn(mc.player.getX(), mc.player.getZ(), top)), "should be on " + body.name() + "'s top face: " + where);
+				}
+
+				server.runCommand("execute as @p run oc tp cradle top");
+				server.runCommand("execute as @p at @s run oc time until noon");
+				settle(context, connection);
+				server.runCommand("execute as @p at @s run tp @s ~ ~40 ~ 30 20");
+				settle(context, connection);
+				context.takeScreenshot("phase6c-cradle-at-" + scale + "x");
 			}
 		}
 	}
@@ -182,6 +347,8 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 
 		// Hover high above the edge (still the top face's territory, which leans out at 45 degrees) and
 		// look down: the east face should hang below the top face as a cliff, pigs and gold block included.
+		// (Standing on the ground near the edge switched creative flight off.)
+		server.runOnServer(OuterCraftClientGameTest::letPlayerHover);
 		teleport(server, top.originX() + r + 14, PlotLayout.SURFACE_Y + 22, top.originZ() + 0.5, 90, 62);
 		settle(context, connection);
 		context.waitTicks(120);
@@ -266,6 +433,10 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 
 		// Break the gold block from here (creative mode: one hit).
 		server.runOnServer(s -> s.overworld().removeBlock(between, false));
+		context.waitTicks(20);
+		String aimAgain = context.computeOnClient(mc -> "player " + mc.player.position() + " | between " + mc.level.getBlockState(between) + " | hit " + mc.hitResult.getType() + " "
+				+ mc.hitResult.getLocation() + (mc.hitResult instanceof BlockHitResult b ? " " + b.getBlockPos() + " " + mc.level.getBlockState(b.getBlockPos()) : ""));
+		OuterCraft.LOGGER.info("Aiming again after the stone is gone: {}", aimAgain);
 		context.waitFor(mc -> mc.level.getBlockState(between).isAir() && mc.hitResult instanceof BlockHitResult hit && hit.getBlockPos().equals(inEastMap), 200);
 		context.runOnClient(mc -> {
 			BlockHitResult hit = (BlockHitResult) mc.hitResult;
@@ -301,6 +472,19 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 			ServerPlayer player = s.getPlayerList().getPlayers().get(0);
 			player.getAbilities().flying = false;
 			player.onUpdateAbilities();
+		});
+		// A clear path over the edge: the world is different every run, and a tree there blocks the way.
+		server.runOnServer(s -> {
+			Vector3i plot = new Vector3i();
+
+			for (int bx = r - 5; bx <= r + 5; bx++) {
+				for (int by = r; by <= r + 6; by++) {
+					for (int bz = -1; bz <= 1; bz++) {
+						home.faceTransform(CubeFace.ownerOfCell(bx, by, bz)).bodyCellToPlot(bx, by, bz, plot);
+						s.overworld().setBlock(new BlockPos(plot.x, plot.y, plot.z), Blocks.AIR.defaultBlockState(), 2);
+					}
+				}
+			}
 		});
 		teleport(server, top.originX() + r - 3, PlotLayout.SURFACE_Y, top.originZ() + 0.5, -90, 0);
 		settle(context, connection);
@@ -862,7 +1046,8 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 		settle(context, connection);
 		double[] noon = localSky(server, top.originX() + 0.5, PlotLayout.SURFACE_Y + 2, top.originZ() + 0.5);
 		OuterCraft.LOGGER.info("Cradle's top face at noon: time of day {}, sky darkening {}", noon[0], noon[1]);
-		check(Math.abs(noon[0] - dev.outercraft.universe.SolarTime.NOON) < 30 && noon[1] == 0, "the top face should be in full daylight at noon: " + java.util.Arrays.toString(noon));
+		// (Waiting for the chunks to draw takes a few seconds, more in bigger worlds.)
+		check(Math.abs(noon[0] - dev.outercraft.universe.SolarTime.NOON) < 200 && noon[1] == 0, "the top face should be in full daylight at noon: " + java.util.Arrays.toString(noon));
 		context.runOnClient(mc -> {
 			mc.player.setYRot(0);
 			mc.player.setXRot(-10);
@@ -917,7 +1102,8 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 		double[] morning = localSky(server, top.originX() + 0.5, PlotLayout.SURFACE_Y + 2, top.originZ() + 0.5);
 		long clientSkipped = context.computeOnClient(mc -> dev.outercraft.universe.UniverseClock.skipped());
 		OuterCraft.LOGGER.info("Slept: the system moved {} ticks forward; on the top face it is now {}, darkening {}", skipped, morning[0], morning[1]);
-		check(skipped > 4000 && skipped < 7000, "a night's sleep from midnight should skip about a quarter of a year, skipped " + skipped);
+		double quarter = dev.outercraft.universe.SolarTime.dayLength(Universe.layout(), cradle) / 4;
+		check(skipped > 0.66 * quarter && skipped < 1.17 * quarter, "a night's sleep from midnight should skip about a quarter of a year (" + quarter + "), skipped " + skipped);
 		check(morning[0] < 300 && morning[1] < 4, "after sleeping it should be just after sunrise and bright: " + java.util.Arrays.toString(morning));
 		check(clientSkipped == skippedBefore + skipped, "the client should have been told how far the system moved");
 		context.waitTicks(20);
@@ -1063,6 +1249,8 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 		int groundTop = PlotLayout.SURFACE_Y + PlanetTerrain.of(cradle).groundOffset(CubeFace.POS_Y, shaftX, -30) - 1;
 		server.runCommand("fill " + x + " " + (groundTop - 8) + " " + z + " " + x + " " + (groundTop + 30) + " " + z + " minecraft:air");
 		teleport(server, x + 0.5, groundTop - 8, z + 0.5, 0, -90);
+		// The shaft's opening is small and the chat sits over it; its text must not land on the pixels sampled.
+		context.runOnClient(mc -> mc.gui.hud.getChat().clearMessages(false));
 		context.waitTicks(10);
 		connection.waitForChunksRender();
 		context.waitTicks(10);
@@ -1657,10 +1845,10 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 	private static void checkUniverse(MinecraftServer server) {
 		ServerLevel level = server.overworld();
 		check(level.getChunkSource().getGenerator() instanceof UniverseChunkGenerator, "world is not using the universe generator");
-		check(level.getMinY() == PlotLayout.MIN_Y, "dimension bottom is " + level.getMinY());
-		check(level.getMinY() + level.getHeight() == PlotLayout.MAX_Y, "dimension top is " + (level.getMinY() + level.getHeight()));
+		check(level.getMinY() == PlotLayout.minY(), "dimension bottom is " + level.getMinY() + ", expected " + PlotLayout.minY());
+		check(level.getMinY() + level.getHeight() == PlotLayout.maxY(), "dimension top is " + (level.getMinY() + level.getHeight()) + ", expected " + PlotLayout.maxY());
 
-		Universe universe = Universe.forSeed(level.getSeed());
+		Universe universe = dev.outercraft.universe.UniverseDimension.universe(level);
 		BodySpec home = universe.home();
 		int r = home.halfWidth();
 
@@ -1669,8 +1857,25 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 		FaceTransform top = home.faceTransform(CubeFace.POS_Y);
 		check(Math.abs(spawn.getX() - top.originX()) < r && Math.abs(spawn.getZ() - top.originZ()) < r, "world spawn " + spawn + " is not on the home planet's top face");
 		check(level.getBlockState(spawn.below()).isCollisionShapeFullBlock(level, spawn.below()), "world spawn " + spawn + " is not on solid ground");
+	}
 
-		for (BodySpec body : universe.bodies().stream().filter(BodySpec::hasSurface).toList()) {
+	/**
+	 * Checks the bodies' generated ground against the design, one body at a time. Looking at a far-away
+	 * block makes the game generate that chunk and a wide ring of neighbors around it, so this waits
+	 * between bodies to let the server unload them again; checking every body in one go once filled the
+	 * memory.
+	 */
+	private static void checkBodies(ClientGameTestContext context, TestServerContext server, boolean all) {
+		Universe universe = server.computeOnServer(s -> dev.outercraft.universe.UniverseDimension.universe(s.overworld()));
+
+		for (BodySpec body : universe.bodies().stream().filter(BodySpec::hasSurface).limit(all ? Long.MAX_VALUE : 1).toList()) {
+			server.runOnServer(s -> checkBody(s.overworld(), body));
+			context.waitTicks(40);
+		}
+	}
+
+	private static void checkBody(ServerLevel level, BodySpec body) {
+		{
 			PlanetTerrain terrain = PlanetTerrain.of(body);
 			int half = body.halfWidth();
 

@@ -23,18 +23,28 @@ import dev.outercraft.physics.GravityField;
  * body's region to another a matter of adding a position and a velocity.
  */
 public final class Universe {
-	private static final Map<Long, Universe> CACHE = new ConcurrentHashMap<>();
+	private record Key(long seed, double scale) {
+	}
+
+	private static final Map<Key, Universe> CACHE = new ConcurrentHashMap<>();
 
 	/** The universe this game is playing in: set by the server when the world loads, and on clients when told. */
 	private static volatile @Nullable Universe current;
 
 	private final long seed;
+	private final double scale;
 	private final List<BodySpec> bodies;
 	private final List<List<BodySpec>> children;
 
 	private Universe(long seed, List<BodySpec> bodies) {
 		this.seed = seed;
 		this.bodies = List.copyOf(bodies);
+		this.scale = bodies.isEmpty() ? 1 : bodies.get(0).scale();
+
+		if (bodies.stream().anyMatch(b -> b.scale() != scale)) {
+			throw new IllegalArgumentException("Every body in a universe must be of the same world size");
+		}
+
 		List<List<BodySpec>> kids = new ArrayList<>();
 
 		for (int i = 0; i < bodies.size(); i++) {
@@ -59,7 +69,12 @@ public final class Universe {
 	 * immutable and cached.
 	 */
 	public static Universe forSeed(long seed) {
-		return CACHE.computeIfAbsent(seed, s -> new Universe(s, SystemGenerator.generate(s)));
+		return forSeed(seed, 1);
+	}
+
+	/** The universe for a world seed and world size (see {@link WorldScale}). Cached like {@link #forSeed(long)}. */
+	public static Universe forSeed(long seed, double scale) {
+		return CACHE.computeIfAbsent(new Key(seed, scale), k -> new Universe(k.seed(), SystemGenerator.generate(k.seed(), k.scale())));
 	}
 
 	/** A universe made of bodies someone else worked out (what a client is sent). Its seed is unknown, so 0. */
@@ -67,9 +82,10 @@ public final class Universe {
 		return new Universe(0, bodies);
 	}
 
-	/** Makes this the universe that {@link #layout()} returns. */
+	/** Makes this the universe that {@link #layout()} returns, and its world size the one {@link PlotLayout} lays out. */
 	public static void setCurrent(@Nullable Universe universe) {
 		current = universe;
+		PlotLayout.use(PlotLayout.Geometry.of(universe == null ? 1 : universe.scale()));
 	}
 
 	/**
@@ -84,6 +100,11 @@ public final class Universe {
 
 	public long seed() {
 		return seed;
+	}
+
+	/** The world's size (see {@link WorldScale}). */
+	public double scale() {
+		return scale;
 	}
 
 	public List<BodySpec> bodies() {
@@ -149,14 +170,11 @@ public final class Universe {
 	/**
 	 * Radius of a body's region of influence: inside it, only this body's gravity is felt and its
 	 * space frame is used; outside it, its parent's. Set from the body's own size so that there is
-	 * always room to orbit it: six ceilings for a planet, three for a moon. Infinite for the star.
+	 * always room to orbit it (six ceilings for a planet, three for a moon), or wider where its moons
+	 * need it (see {@link BodySpec#usualInfluence}). Infinite for the star.
 	 */
 	public static double influenceRadius(BodySpec body) {
-		return switch (body.kind()) {
-			case STAR -> Double.POSITIVE_INFINITY;
-			case PLANET -> 6 * body.ceilingRadius();
-			case MOON -> 3 * body.ceilingRadius();
-		};
+		return body.influence();
 	}
 
 	/**
