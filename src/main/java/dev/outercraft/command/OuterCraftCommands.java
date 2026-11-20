@@ -14,6 +14,7 @@ import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import com.mojang.brigadier.suggestion.SuggestionProvider;
 import org.joml.Vector3d;
+import org.jspecify.annotations.Nullable;
 
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.core.BlockPos;
@@ -30,6 +31,7 @@ import dev.outercraft.math.CubeFace;
 import dev.outercraft.math.FaceTransform;
 import dev.outercraft.physics.GravityField;
 import dev.outercraft.universe.BodySpec;
+import dev.outercraft.universe.Eclipses;
 import dev.outercraft.universe.Frame;
 import dev.outercraft.universe.PlotLayout;
 import dev.outercraft.universe.SolarTime;
@@ -50,6 +52,7 @@ import dev.outercraft.worldgen.UniverseChunkGenerator;
  *   <li>{@code /oc tp <body> [face [x z]|space]} — teleport to a face (its middle, or face coordinates as F3 shows them), or to just above the ceiling (operators only)</li>
  *   <li>{@code /oc orbit <body> [height]} — put yourself in a circular orbit that many blocks above the ceiling (operators only)</li>
  *   <li>{@code /oc time} — the time of day where you are; {@code /oc time skip <ticks>} and {@code /oc time until <sunrise|noon|sunset|midnight>} move the whole solar system forward (operators only)</li>
+ *   <li>{@code /oc eclipse} — the next eclipse seen from where you are; {@code /oc eclipse until <start|peak>} moves the solar system forward to it (operators only)</li>
  * </ul>
  */
 public final class OuterCraftCommands {
@@ -100,7 +103,86 @@ public final class OuterCraftCommands {
 								.requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
 								.then(Commands.argument("moment", StringArgumentType.word())
 										.suggests((context, builder) -> SharedSuggestionProvider.suggest(MOMENTS.keySet(), builder))
-										.executes(context -> until(context.getSource(), StringArgumentType.getString(context, "moment")))))));
+										.executes(context -> until(context.getSource(), StringArgumentType.getString(context, "moment"))))))
+				.then(Commands.literal("eclipse")
+						.executes(context -> eclipse(context.getSource(), null))
+						.then(Commands.literal("until")
+								.requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
+								.then(Commands.literal("start").executes(context -> eclipse(context.getSource(), EclipseMoment.START)))
+								.then(Commands.literal("peak").executes(context -> eclipse(context.getSource(), EclipseMoment.PEAK))))));
+	}
+
+	private enum EclipseMoment {
+		START, PEAK
+	}
+
+	/**
+	 * Tells the next eclipse seen from where the command is run (or the one under way), and with a
+	 * moment given, moves the solar system forward to its start or its peak.
+	 */
+	private static int eclipse(CommandSourceStack source, @Nullable EclipseMoment skipTo) {
+		ServerLevel level = universeLevel(source);
+
+		if (level == null) {
+			return 0;
+		}
+
+		Universe universe = universe(source);
+		Vec3 at = source.getPosition();
+		Frame frame = universe.frameAt(at.x, at.z);
+
+		if (frame == null || frame.isSpace() || !frame.body().hasSurface()) {
+			source.sendFailure(Component.literal("Eclipses are looked for from the ground of a body; in space it is always day."));
+			return 0;
+		}
+
+		BodySpec body = frame.body();
+		Vector3d p = frame.transform().plotToBody(new Vector3d(at.x, at.y, at.z), new Vector3d());
+		long now = UniverseClock.time(level);
+		BodySpec planet = body.kind() == BodySpec.Kind.MOON ? universe.parent(body) : body;
+		double within = 2 * planet.orbit().period(GravityField.mu(universe.parent(planet)));
+		Eclipses.Eclipse found = Eclipses.next(universe, body, frame.face(), p, now, within);
+
+		if (found == null) {
+			source.sendSuccess(() -> Component.literal("No eclipse can be seen from here in the next " + duration(within) + "."), false);
+			return 0;
+		}
+
+		source.sendSuccess(() -> Component.literal(describe(found, now)), false);
+
+		if (skipTo == null) {
+			return 1;
+		}
+
+		double target = skipTo == EclipseMoment.START ? found.start() : found.peak();
+
+		if (target <= now) {
+			source.sendFailure(Component.literal(skipTo == EclipseMoment.START ? "It has already started." : "It is already past its peak."));
+			return 0;
+		}
+
+		return skip(source, (long) Math.ceil(target - now));
+	}
+
+	/** An eclipse in words, with its times counted from now. */
+	private static String describe(Eclipses.Eclipse e, long now) {
+		boolean solar = e.kind() == Eclipses.Kind.SOLAR;
+		String kind = (e.total() ? "A total " : "A partial ") + (solar ? "solar" : "lunar") + " eclipse: ";
+		String what = solar
+				? e.by().name() + (e.total() ? " covers all of " : String.format(Locale.ROOT, " covers up to %.0f%% of ", 100 * e.greatest())) + e.of().name() + "."
+				: e.of().name() + (e.total() ? " passes right through " : String.format(Locale.ROOT, " goes up to %.0f%% dark in ", 100 * e.greatest()))
+						+ e.by().name() + "'s shadow.";
+		String when = e.underWay() ? " It is under way" : " It starts in " + soon(e.start() - now);
+		String peak = e.total()
+				? String.format(Locale.ROOT, ", total from %s to %s from now", soon(e.totalFrom() - now), soon(e.totalTo() - now))
+				: e.peak() >= now ? ", at its deepest in " + soon(e.peak() - now) : ", past its deepest";
+		return kind + what + when + peak + ", and is over in " + soon(e.end() - now) + ".";
+	}
+
+	/** A short wait in words: seconds under two minutes, else as {@link #duration}. */
+	private static String soon(double ticks) {
+		double seconds = Math.max(0, ticks) / 20;
+		return seconds < 120 ? String.format(Locale.ROOT, "%.0f seconds", seconds) : duration(ticks);
 	}
 
 	/** Times of day {@code /oc time until} knows, in the game's day ticks. */

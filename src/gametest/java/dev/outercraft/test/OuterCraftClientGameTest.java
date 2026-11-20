@@ -32,6 +32,7 @@ import dev.outercraft.math.FaceTransform;
 import dev.outercraft.physics.GravityField;
 import dev.outercraft.physics.SpacePhysics;
 import dev.outercraft.universe.BodySpec;
+import dev.outercraft.universe.Eclipses;
 import dev.outercraft.universe.Frame;
 import dev.outercraft.universe.PlotLayout;
 import dev.outercraft.universe.Universe;
@@ -51,7 +52,7 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 	 * {@code gradlew runClientGameTest -Ptests=survival,fixes}. With no {@code -Ptests}, all of them.
 	 * Starting the game and making the world (about a minute) happens either way.
 	 */
-	private static final String[] SECTIONS = {"faces", "edges", "space", "system", "day", "fixes", "survival", "planets", "performance", "moon", "sizes", "memory", "bigworld"};
+	private static final String[] SECTIONS = {"faces", "edges", "space", "system", "day", "eclipses", "fixes", "survival", "planets", "performance", "moon", "sizes", "memory", "bigworld"};
 
 	/** Sections too slow for every run: only when asked for by name. */
 	private static final java.util.Set<String> ONLY_WHEN_ASKED = java.util.Set.of("bigworld");
@@ -118,6 +119,10 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 
 			if (wanted("day")) {
 				checkDayAndNight(context, server, connection);
+			}
+
+			if (wanted("eclipses")) {
+				checkEclipses(context, server, connection);
 			}
 
 			if (wanted("fixes")) {
@@ -1218,6 +1223,204 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 	}
 
 	/**
+	 * Phase 6c.1 milestone 3: eclipses. Stands right under the middle of Pebble's shadow on Cradle, with
+	 * the star well up, and lets {@code /oc eclipse until peak} move the system to the middle of the total
+	 * eclipse: it must be as dark as night there, on the server (monsters stop burning) and in what the
+	 * client draws. Then Pebble passing right through Cradle's shadow, seen from Cradle's night side.
+	 */
+	private static void checkEclipses(ClientGameTestContext context, TestServerContext server, TestServerConnection connection) {
+		Universe universe = Universe.layout();
+		BodySpec cradle = universe.home(), pebble = universe.body(1);
+		double now = clientTime(context);
+
+		// The next time the middle of Pebble's shadow crosses a face of Cradle with the star high over it,
+		// taking the moment in that crossing when the star is highest.
+		double best = -1, when = 0;
+
+		for (double t = now + 600; t < now + 4e6 && (best < 0 || t < when + 3000); t += 25) {
+			org.joml.Vector3d spot = dev.outercraft.universe.Eclipses.shadowCenter(universe, pebble, cradle, t);
+
+			if (spot == null) {
+				continue;
+			}
+
+			CubeFace face = CubeFace.owner(spot.x, spot.y, spot.z);
+			org.joml.Vector3d sun = dev.outercraft.universe.SolarTime.sunInBody(universe, cradle, t, new org.joml.Vector3d());
+			double high = sun.dot(face.normalX(), face.normalY(), face.normalZ());
+			org.joml.Vector3d local = new org.joml.Vector3d(face.bodyToLocal().applyX(spot.x, spot.y, spot.z), 0, face.bodyToLocal().applyZ(spot.x, spot.y, spot.z));
+			boolean inside = Math.abs(local.x) < cradle.halfWidth() - 32 && Math.abs(local.z) < cradle.halfWidth() - 32;
+
+			if (inside && high > 0.5 && high > best) {
+				best = high;
+				when = t;
+			}
+		}
+
+		check(best > 0, "Pebble's shadow should fall on Cradle under a high star within a few months");
+		double central = when;
+		org.joml.Vector3d spot = dev.outercraft.universe.Eclipses.shadowCenter(universe, pebble, cradle, central);
+		CubeFace face = CubeFace.owner(spot.x, spot.y, spot.z);
+		FaceTransform map = cradle.faceTransform(face);
+		org.joml.Vector3d plot = map.bodyToPlot(spot, new org.joml.Vector3d());
+		OuterCraft.LOGGER.info("The middle of Pebble's shadow crosses Cradle's {} face at {}, {} in {} ticks, the star {} degrees up", face.friendlyName(),
+				(int) Math.floor(plot.x) - map.originX(), (int) Math.floor(plot.z) - map.originZ(), central - now, Math.round(Math.toDegrees(Math.asin(best))));
+
+		// Some time before it, go there and hover above the treetops.
+		server.runCommand("oc time skip " + (long) (central - 3000 - now));
+		server.runCommand("execute as @p run oc tp cradle " + face.friendlyName() + " " + ((int) Math.floor(plot.x) - map.originX()) + " " + ((int) Math.floor(plot.z) - map.originZ()));
+		server.runOnServer(OuterCraftClientGameTest::letPlayerHover);
+		server.runCommand("execute as @p at @s run tp @s ~ ~20 ~");
+		settle(context, connection);
+
+		// Then move to exactly where the shadow's middle will cross that height.
+		double[] standing = server.computeOnServer(s -> {
+			ServerPlayer player = s.getPlayerList().getPlayers().get(0);
+			return new double[] {player.getX(), player.getY(), player.getZ()};
+		});
+		org.joml.Vector3d height = map.plotToBody(new org.joml.Vector3d(standing[0], standing[1], standing[2]), new org.joml.Vector3d());
+		org.joml.Vector3d onAxis = shadowAxisAt(universe, pebble, cradle, central, face, height);
+		map.bodyToPlot(onAxis, plot);
+		teleport(server, plot.x, plot.y, plot.z, 0, 0);
+		context.waitTicks(10);
+		double[] before = server.computeOnServer(s -> {
+			ServerPlayer player = s.getPlayerList().getPlayers().get(0);
+			Eclipses.Eclipse coming = Eclipses.next(universe, cradle, face, map.plotToBody(new org.joml.Vector3d(player.getX(), player.getY(), player.getZ()), new org.joml.Vector3d()),
+					dev.outercraft.universe.UniverseClock.time(s.overworld()), 20000);
+			return coming == null ? new double[0] : new double[] {coming.peak(), coming.greatest(), coming.totalFrom(), coming.totalTo(), coming.start(), coming.end()};
+		});
+		check(before.length > 0, "an eclipse should be coming");
+		OuterCraft.LOGGER.info("Eclipse coming at {} (shadow's middle at {}): greatest {}, total from {} to {}, seen from {} to {}", before[0], central, before[1], before[2], before[3],
+				before[4], before[5]);
+		check(before[1] >= Eclipses.TOTAL && Math.abs(before[0] - central) < 60, "right under the shadow's middle it should be total, at the middle of the crossing");
+
+		// Before it starts it is plain day.
+		double[] day = localSky(server, plot.x, plot.y, plot.z);
+		check(day[1] < 4, "it should be day before the eclipse, darkening " + day[1]);
+
+		// Partway in, Pebble has taken a bite out of the star.
+		server.runCommand("oc time skip " + (long) Math.ceil(before[4] + 0.7 * (before[2] - before[4]) - clientTime(context)));
+		context.waitTicks(5);
+		context.runOnClient(mc -> {
+			org.joml.Vector3f star = dev.outercraft.client.render.ClientSky.starDirection();
+			aim(mc, new net.minecraft.world.phys.Vec3(star.x, star.y, star.z));
+		});
+		closeUpScreenshot(context, "phase6c-partial-solar-eclipse-close-up");
+
+		server.runCommand("execute as @p at @s run oc eclipse until peak");
+		context.waitTicks(10);
+		double hiddenThere = server.computeOnServer(s -> {
+			ServerPlayer player = s.getPlayerList().getPlayers().get(0);
+			return Eclipses.hiddenAt(universe, player.getX(), player.getY(), player.getZ(), dev.outercraft.universe.UniverseClock.time(s.overworld()));
+		});
+		double[] dark = localSky(server, plot.x, plot.y, plot.z);
+		boolean burning = server.computeOnServer(s -> s.overworld().environmentAttributes().getValue(net.minecraft.world.attribute.EnvironmentAttributes.MONSTERS_BURN,
+				new net.minecraft.world.phys.Vec3(plot.x, plot.y, plot.z)));
+		float clientLight = context.computeOnClient(mc -> mc.level.environmentAttributes().getValue(net.minecraft.world.attribute.EnvironmentAttributes.SKY_LIGHT_LEVEL,
+				mc.gameRenderer.mainCamera().position()));
+		OuterCraft.LOGGER.info("At the peak: {} of the star hidden, time of day {}, darkening {}, monsters burn {}, client sky light {}", hiddenThere, dark[0], dark[1], burning,
+				clientLight);
+		check(hiddenThere >= 0.99, "the star should be hidden at the peak: " + hiddenThere);
+		check(dark[0] < dev.outercraft.universe.SolarTime.SUNSET && dark[1] >= 9, "a total eclipse should be about as dark as night in the middle of the day: " + java.util.Arrays.toString(dark));
+		check(!burning, "monsters should not burn in a total eclipse");
+		check(clientLight < 6, "the client should see it dark: sky light " + clientLight);
+
+		context.runOnClient(mc -> {
+			org.joml.Vector3f star = dev.outercraft.client.render.ClientSky.starDirection();
+			aim(mc, new net.minecraft.world.phys.Vec3(star.x, star.y, star.z));
+			mc.gui.hud.getChat().clearMessages(false);
+		});
+		context.waitTicks(5);
+		java.nio.file.Path wide = context.takeScreenshot("phase6c-total-solar-eclipse");
+		int[] skyNearTheStar = colorAt(wide, 0.5, 0.15);
+		closeUpScreenshot(context, "phase6c-total-solar-eclipse-close-up");
+		OuterCraft.LOGGER.info("Sky near the eclipsed star: {}", java.util.Arrays.toString(skyNearTheStar));
+		check(skyNearTheStar[0] + skyNearTheStar[1] + skyNearTheStar[2] < 150, "the sky should be dark in a total eclipse: " + java.util.Arrays.toString(skyNearTheStar));
+
+		// Pebble right through Cradle's shadow: a total lunar eclipse, seen from a face of Cradle in the
+		// night with Pebble well up.
+		double start = clientTime(context) + 600;
+		double[] lunar = null;
+
+		for (double t = start; t < start + 4e6 && lunar == null; t += 100) {
+			if (Eclipses.shadowOn(universe, pebble, t).hidden() < Eclipses.TOTAL) {
+				continue;
+			}
+
+			org.joml.Vector3d moon = new org.joml.Vector3d();
+			universe.relativeState(pebble, cradle, t, moon, null);
+			cradle.spin().toBody(moon, t, moon);
+
+			for (CubeFace f : CubeFace.values()) {
+				org.joml.Vector3d n = new org.joml.Vector3d(f.normalX(), f.normalY(), f.normalZ());
+
+				if (new org.joml.Vector3d(moon).fma(-cradle.halfWidth(), n).normalize().dot(n) > 0.5) {
+					lunar = new double[] {t, f.ordinal()};
+					break;
+				}
+			}
+		}
+
+		check(lunar != null, "Pebble should pass right through Cradle's shadow, well up in some face's sky, within a few months");
+		CubeFace night = CubeFace.values()[(int) lunar[1]];
+		server.runCommand("oc time skip " + (long) Math.ceil(lunar[0] - clientTime(context)));
+		server.runCommand("execute as @p run oc tp cradle " + night.friendlyName());
+		server.runOnServer(OuterCraftClientGameTest::letPlayerHover);
+		server.runCommand("execute as @p at @s run tp @s ~ ~30 ~");
+		settle(context, connection);
+		context.runOnClient(mc -> aimAtPebble(mc, cradle, pebble));
+		context.waitTicks(5);
+		context.takeScreenshot("phase6c-total-lunar-eclipse");
+		int[] moonColor = skyColorAtTheCenter(closeUpScreenshot(context, "phase6c-total-lunar-eclipse-close-up"));
+		double shaded = Eclipses.shadowOn(universe, pebble, clientTime(context)).hidden();
+		OuterCraft.LOGGER.info("Pebble in Cradle's shadow from the {} face: {} shaded, looking {}", night.friendlyName(), shaded, java.util.Arrays.toString(moonColor));
+		check(shaded > 0.9, "Pebble should still be in Cradle's shadow: " + shaded);
+		check(moonColor[0] > 1.3 * moonColor[2] && moonColor[0] > 25, "Pebble should look dark red in Cradle's shadow: " + java.util.Arrays.toString(moonColor));
+
+		// Leave the home face in daylight for whatever comes next.
+		server.runCommand("execute as @p run oc tp cradle top");
+		server.runCommand("execute as @p at @s run oc time until noon");
+		settle(context, connection);
+	}
+
+	/**
+	 * Where the line from the star's middle through {@code by}'s middle crosses the level of a face
+	 * that a point at {@code height} (the body's own axes) is at, at time t.
+	 */
+	private static org.joml.Vector3d shadowAxisAt(Universe universe, BodySpec by, BodySpec onto, double t, CubeFace face, org.joml.Vector3d height) {
+		org.joml.Vector3d star = new org.joml.Vector3d(), body = new org.joml.Vector3d(), ground = new org.joml.Vector3d();
+		universe.stateOf(universe.star(), t, star, null);
+		universe.stateOf(by, t, body, null);
+		universe.stateOf(onto, t, ground, null);
+		org.joml.Vector3d direction = onto.spin().toBody(new org.joml.Vector3d(body).sub(star).normalize(), t, new org.joml.Vector3d());
+		org.joml.Vector3d origin = onto.spin().toBody(new org.joml.Vector3d(body).sub(ground), t, new org.joml.Vector3d());
+		org.joml.Vector3d n = new org.joml.Vector3d(face.normalX(), face.normalY(), face.normalZ());
+		double along = (height.dot(n) - origin.dot(n)) / direction.dot(n);
+		return origin.fma(along, direction);
+	}
+
+	/** The average color of a small patch of a screenshot, at a share of its width and height. */
+	private static int[] colorAt(java.nio.file.Path screenshot, double fx, double fy) {
+		try {
+			java.awt.image.BufferedImage image = javax.imageio.ImageIO.read(screenshot.toFile());
+			int cx = (int) (image.getWidth() * fx), cy = (int) (image.getHeight() * fy), r = 0, g = 0, b = 0, n = 0;
+
+			for (int dx = -3; dx <= 3; dx++) {
+				for (int dy = -3; dy <= 3; dy++) {
+					int rgb = image.getRGB(cx + dx, cy + dy);
+					r += (rgb >> 16) & 0xFF;
+					g += (rgb >> 8) & 0xFF;
+					b += rgb & 0xFF;
+					n++;
+				}
+			}
+
+			return new int[] {r / n, g / n, b / n};
+		} catch (java.io.IOException e) {
+			throw new java.io.UncheckedIOException(e);
+		}
+	}
+
+	/**
 	 * Moves the system forward to the first moment when, from the middle of some face of Cradle, Pebble
 	 * is well up in a day (or night) sky with the star and Pebble the given angle apart as seen from
 	 * Cradle (0 Pebble beside the star, 180 opposite it, fully lit), then stands there looking at it.
@@ -1285,7 +1488,7 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 	 * A screenshot through a narrow view with the HUD hidden: far-off moons are about a degree across,
 	 * small enough for the crosshair to cover them in an ordinary view.
 	 */
-	private static void closeUpScreenshot(ClientGameTestContext context, String name) {
+	private static java.nio.file.Path closeUpScreenshot(ClientGameTestContext context, String name) {
 		int fov = context.computeOnClient(mc -> mc.options.fov().get());
 		context.runOnClient(mc -> {
 			mc.options.fov().set(30);
@@ -1295,7 +1498,7 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 			}
 		});
 		context.waitTicks(5);
-		context.takeScreenshot(name);
+		java.nio.file.Path shot = context.takeScreenshot(name);
 		context.runOnClient(mc -> {
 			mc.options.fov().set(fov);
 
@@ -1304,6 +1507,7 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 			}
 		});
 		context.waitTicks(2);
+		return shot;
 	}
 
 	/** Points the client player's view at Pebble, wherever it is in the sky of the face they stand on. */
@@ -1535,7 +1739,7 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 		OuterCraft.LOGGER.info("On Pebble: air {} -> {} in 2 s, then {} with Water Breathing; gravity {}, sky like space {}", airBefore, airAfter, airHeld, moon[0], moon[1]);
 		check(airBefore - airAfter >= 30, "air should run out on the moon, went " + airBefore + " -> " + airAfter);
 		check(airHeld >= airAfter, "Water Breathing should stop the air running out");
-		check(Math.abs(moon[0] - 0.08 * dev.outercraft.physics.BodyGravity.factor(pebble)) < 1e-6 && moon[0] < 0.04, "the moon's gravity should be weaker: " + moon[0]);
+		check(Math.abs(moon[0] - 0.08 * dev.outercraft.physics.BodyGravity.factor(pebble)) < 1e-6 && moon[0] <= 0.04 + 1e-9, "the moon's gravity should be half Cradle's or less: " + moon[0]);
 		check(moon[1] == 1, "the moon's sky should be as black as space");
 		context.runOnClient(mc -> {
 			mc.player.setYRot(0);
@@ -2018,14 +2222,17 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 				expect(level, t.originX(), t.originY() + 2, t.originZ(), Blocks.BEDROCK, body, face, "core");
 
 				// Solid ground or lake bed at the middle of the face (unless a cave comes up right there),
-				// with nothing solid above it (plants and snow are fine).
+				// with nothing solid above it but what the game's own features stand up (plants and snow,
+				// tree trunks, ice spikes and icebergs).
 				int ground = terrain.groundOffset(face, 0, 0);
 				BlockPos groundTop = new BlockPos(t.originX(), PlotLayout.SURFACE_Y + ground - 1, t.originZ());
 				BlockState surface = level.getBlockState(groundTop);
 				boolean caveMouth = generatedAt(level, groundTop).is(Blocks.CAVE_AIR);
 				check(surface.isCollisionShapeFullBlock(level, groundTop) || surface.is(Blocks.ICE) || caveMouth, body.name() + " " + face + " surface is " + surface);
 				BlockState above = level.getBlockState(groundTop.above());
-				check(!above.isCollisionShapeFullBlock(level, groundTop.above()) || above.is(net.minecraft.tags.BlockTags.LOGS), body.name() + " " + face + " has " + above + " above the ground");
+				boolean feature = above.is(net.minecraft.tags.BlockTags.LOGS) || above.is(net.minecraft.tags.BlockTags.ICE) || above.is(Blocks.SNOW_BLOCK);
+				check(!above.isCollisionShapeFullBlock(level, groundTop.above()) || feature, body.name() + " " + face + " has " + above + " above the ground, in "
+						+ level.getBiome(groundTop.above()).getRegisteredName());
 			}
 
 			// Around a cube edge and a corner, every block of the planet must appear in exactly one

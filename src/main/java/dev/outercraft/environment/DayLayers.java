@@ -19,7 +19,9 @@ import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.timeline.AttributeTrack;
 import net.minecraft.world.timeline.Timeline;
 
+import dev.outercraft.universe.Eclipses;
 import dev.outercraft.universe.SolarTime;
+import dev.outercraft.universe.Universe;
 import dev.outercraft.universe.UniverseClock;
 
 /**
@@ -27,12 +29,22 @@ import dev.outercraft.universe.UniverseClock;
  * "environment attribute" (sky color, sky light, star brightness, whether monsters burn, villagers'
  * routine, ...), driven by timelines that follow one world clock. In the universe, every timeline
  * that repeats daily is instead read at the local time of day of the place asked about; the values,
- * curves and timings are the game's own. Weather likewise only applies where there is weather.
+ * curves and timings are the game's own. During an eclipse, daylight itself turns toward night's as
+ * the star is hidden. Weather likewise only applies where there is weather.
  *
  * <p>The moon timeline is read at the phase the moon really shows from the body (see
  * {@link LocalMoon}); bodies with no moon, and the early-game timer, keep following the world clock.
  */
 public final class DayLayers {
+	/**
+	 * What daylight itself is made of, and so what an eclipse dims: the light, the sky, fog and cloud
+	 * colors, the stars coming out, and monsters burning. Routines (villagers, bees, flowers) keep to
+	 * the clock.
+	 */
+	private static final Set<EnvironmentAttribute<?>> DAYLIGHT = Set.of(EnvironmentAttributes.SKY_LIGHT_LEVEL, EnvironmentAttributes.SKY_LIGHT_FACTOR,
+			EnvironmentAttributes.SKY_LIGHT_COLOR, EnvironmentAttributes.SKY_COLOR, EnvironmentAttributes.FOG_COLOR, EnvironmentAttributes.CLOUD_COLOR,
+			EnvironmentAttributes.STAR_BRIGHTNESS, EnvironmentAttributes.MONSTERS_BURN);
+
 	private DayLayers() {
 	}
 
@@ -43,7 +55,11 @@ public final class DayLayers {
 
 			if (timeline.periodTicks().orElse(0) == SolarTime.DAY) {
 				for (EnvironmentAttribute<?> attribute : timeline.attributes()) {
-					addSampled(builder, timeline, attribute, pos -> (long) LocalDay.at(pos.x, pos.y, pos.z, UniverseClock.time(level)));
+					if (DAYLIGHT.contains(attribute)) {
+						addDaylight(builder, timeline, attribute, level);
+					} else {
+						addSampled(builder, timeline, attribute, pos -> (long) LocalDay.at(pos.x, pos.y, pos.z, UniverseClock.time(level)));
+					}
 				}
 			} else if (timeline.attributes().contains(EnvironmentAttributes.MOON_PHASE)) {
 				// The moon timeline steps through the phases one day each; read it at the real phase.
@@ -76,6 +92,25 @@ public final class DayLayers {
 		KeyframeTrackSampler<Argument> sampler = track.argumentTrack().bakeSampler(timeline.periodTicks(), modifier.argumentKeyframeLerp(attribute));
 
 		builder.addPositionalLayer(attribute, (value, pos, biomes) -> modifier.apply(value, sampler.sample(ticksAt.applyAsLong(pos))));
+	}
+
+	/**
+	 * One of the tracks that are daylight itself, read at the local time and then taken toward its
+	 * midnight value as an eclipse hides the star (see {@link Eclipses#darkness}).
+	 */
+	@SuppressWarnings("unchecked")
+	private static <Value, Argument> void addDaylight(EnvironmentAttributeSystem.Builder builder, Timeline timeline, EnvironmentAttribute<Value> attribute, Level level) {
+		AttributeTrack<Value, Argument> track = (AttributeTrack<Value, Argument>) timeline.tracks.get(attribute);
+		AttributeModifier<Value, Argument> modifier = track.modifier();
+		KeyframeTrackSampler<Argument> sampler = track.argumentTrack().bakeSampler(timeline.periodTicks(), modifier.argumentKeyframeLerp(attribute));
+		Argument midnight = sampler.sample(SolarTime.MIDNIGHT);
+
+		builder.addPositionalLayer(attribute, (value, pos, biomes) -> {
+			long t = UniverseClock.time(level);
+			Value day = modifier.apply(value, sampler.sample((long) LocalDay.at(pos.x, pos.y, pos.z, t)));
+			double dark = Eclipses.darkness(Eclipses.hiddenAt(Universe.layout(), pos.x, pos.y, pos.z, t));
+			return dark <= 0 ? day : attribute.type().spatialLerp().apply((float) dark, day, modifier.apply(value, midnight));
+		});
 	}
 
 	/** The game's own weather layer, applied only where there is weather. */

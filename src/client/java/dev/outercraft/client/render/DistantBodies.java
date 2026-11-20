@@ -37,6 +37,7 @@ import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.BindGroupLayouts;
 import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.client.renderer.state.level.SkyRenderState;
+import net.minecraft.util.Mth;
 import net.minecraft.world.phys.Vec3;
 
 import dev.outercraft.OuterCraft;
@@ -46,6 +47,7 @@ import dev.outercraft.math.CubeFace;
 import dev.outercraft.math.FaceTransform;
 import dev.outercraft.physics.GravityField;
 import dev.outercraft.universe.BodySpec;
+import dev.outercraft.universe.Eclipses;
 import dev.outercraft.universe.Frame;
 import dev.outercraft.universe.Universe;
 import dev.outercraft.universe.UniverseClock;
@@ -110,6 +112,13 @@ public final class DistantBodies {
 
 	/** How bright a face turned fully away from the star still looks: a little, so night sides are not pure black. */
 	private static final float NIGHT_SIDE = 0.1f;
+
+	/** The light reaching a body through a planet's air in its shadow, per unit of starlight it is hidden from: dim copper. */
+	private static final Vector3f SHADOW_RED = new Vector3f(0.4f, 0.12f, 0.05f);
+
+	/** The star's glare during a total eclipse: a pale ring round the body in front, the rest gone. */
+	private static final Vector3f CORONA = new Vector3f(0.8f, 0.85f, 1.0f);
+	private static final float CORONA_STRENGTH = 1.8f, CORONA_SIZE = 2.5f;
 
 	/**
 	 * Above this height in the sky (sine of the elevation) a body is seen through the sky's own color;
@@ -208,6 +217,10 @@ public final class DistantBodies {
 		draws.sort(Comparator.comparingDouble(Draw::distance).reversed());
 		Vector3d sun = new Vector3d();
 		int drawn = 0;
+		// How much of the star is hidden from the camera: a body passing in front of it (drawn over it, being
+		// nearer) also takes away its glare.
+		double hiddenHere = Eclipses.hidden(universe, frame.body(), frame.plotToSpace(new Vector3d(camera.x, camera.y, camera.z), t, new Vector3d()), t);
+		Draw star = draws.stream().filter(d -> d.body().isStar()).findFirst().orElse(null);
 		// How dark the sky behind the bodies is (0 by day, 1 at night), and how far out of the air we are.
 		float night = 1 - Math.clamp(Math.max(SKY.x, Math.max(SKY.y, SKY.z)) / 0.6f, 0, 1);
 		float space = spaceness(level, minecraft.gameRenderer.mainCamera());
@@ -231,22 +244,39 @@ public final class DistantBodies {
 			universe.stateOf(body, t, sun, null);
 			sun.negate();
 			Vector3d lightFrom = body.isStar() || sun.lengthSquared() == 0 ? null : sun.normalize();
-			// Standing on a body, its model is the far-off ground: no glow round it, no haze over it.
+			// Standing on a body, its model is the far-off ground: no glow round it, no haze over it, and in
+			// the same light as where we stand.
 			boolean ground = body == frame.body() && !frame.isSpace();
+			Eclipses.Shadow shadow = body.isStar() ? Eclipses.Shadow.NONE : ground ? new Eclipses.Shadow(hiddenHere, 0) : Eclipses.shadowOn(universe, body, t);
 
 			if (!ground) {
-				drawHalo(target, draw.center(), mesh.boundingRadius(), body.isStar(), lightFrom == null ? null : spaceToMap.transform(new Vector3d(lightFrom)), Math.max(night, space));
+				drawHalo(target, draw.center(), mesh.boundingRadius(), body.isStar(), lightFrom == null ? null : spaceToMap.transform(new Vector3d(lightFrom)), Math.max(night, space),
+						body.isStar() ? hiddenHere : shadow.hidden());
 			}
 
 			// The model is in the body's own axes, turned as the body has turned by now (for the ground
 			// underfoot, that is exactly the map's own turn).
 			Matrix3d bodyToMap = new Matrix3d(spaceToMap).mul(body.spin().toSpace(t, new Matrix3d()));
 			Vector3d lightInBody = lightFrom == null ? null : body.spin().toBody(lightFrom, t, new Vector3d());
-			drawBody(target, mesh, draw.center(), bodyToMap, lightInBody, ground ? new Vector3f() : haze(draw), ground || body.isStar() ? 1 : exposure);
+			// A body in front of the star shows us its night side against the star's glow: black, not the
+			// faint glow night sides usually get.
+			double inFront = star == null || body.isStar() || ground ? 0 : Eclipses.hiddenBy(star.center(), Eclipses.radius(star.body()), draw.center(), Eclipses.radius(body));
+			drawBody(target, mesh, draw.center(), bodyToMap, lightInBody, sunlight(shadow), (float) (NIGHT_SIDE * (1 - 0.9 * inFront)), ground ? new Vector3f() : haze(draw),
+					ground || body.isStar() ? 1 : exposure);
 			drawn++;
 		}
 
 		bodiesDrawn = drawn;
+	}
+
+	/**
+	 * The color of the starlight reaching a body: white, less what other bodies hide, plus a dim red
+	 * where it is hidden by a planet, whose air bends some reddened light round it into the shadow (as
+	 * our Moon looks in a lunar eclipse).
+	 */
+	private static Vector3f sunlight(Eclipses.Shadow shadow) {
+		float clear = (float) (1 - shadow.hidden()), red = (float) shadow.red();
+		return new Vector3f(clear).fma(red, SHADOW_RED);
 	}
 
 	/**
@@ -271,19 +301,23 @@ public final class DistantBodies {
 	 *
 	 * @param lightFrom which way the star is from the body, in the camera's map axes; null for the star itself
 	 * @param dark how dark the sky is behind it (0 day, 1 night or space)
+	 * @param hidden for the star, how much of it is hidden from the camera; for anything else, how much of the starlight it gets is
 	 */
-	private static void drawHalo(RenderTarget target, Vector3d center, double boundingRadius, boolean star, @Nullable Vector3d lightFrom, float dark) {
+	private static void drawHalo(RenderTarget target, Vector3d center, double boundingRadius, boolean star, @Nullable Vector3d lightFrom, float dark, double hidden) {
 		float strength, size;
 		Vector3f color;
 		float shrink = (float) Math.min(1, DRAW_DISTANCE / (center.length() + boundingRadius));
 
 		if (star) {
-			strength = 0.55f + 0.45f * dark;
-			size = 4.0f;
-			color = new Vector3f(1.0f, 0.82f, 0.55f);
+			// As the star is covered its wide glare goes; near totality what is left draws in to a bright
+			// pale ring round the body in front (which covers the middle).
+			float glare = (0.55f + 0.45f * dark) * (float) (1 - 0.8 * hidden), ring = (float) Math.pow(hidden, 6);
+			strength = Mth.lerp(ring, glare, CORONA_STRENGTH);
+			size = Mth.lerp(ring, 4.0f, CORONA_SIZE);
+			color = new Vector3f(1.0f, 0.82f, 0.55f).lerp(CORONA, ring);
 		} else {
 			double lit = lightFrom == null ? 0 : (1 - lightFrom.dot(center) / Math.max(center.length(), 1e-9)) / 2;
-			strength = (float) (0.35 * lit * dark);
+			strength = (float) (0.35 * lit * dark * (1 - hidden));
 			size = 2.0f;
 			color = new Vector3f(0.85f, 0.9f, 1.0f);
 		}
@@ -329,8 +363,11 @@ public final class DistantBodies {
 	/**
 	 * @param bodyToMap turns the body's model (in its own axes) into the camera's map
 	 * @param sun which way the star is from the body, in the body's own axes; null for the star itself
+	 * @param sunlight the color of the starlight reaching it (white, less any eclipse)
+	 * @param nightSide how bright its faces turned away from the star look (usually {@link #NIGHT_SIDE})
 	 */
-	private static void drawBody(RenderTarget target, Mesh mesh, Vector3d center, Matrix3d bodyToMap, @Nullable Vector3d sun, Vector3f haze, float exposure) {
+	private static void drawBody(RenderTarget target, Mesh mesh, Vector3d center, Matrix3d bodyToMap, @Nullable Vector3d sun, Vector3f sunlight, float nightSide,
+			Vector3f haze, float exposure) {
 		float shrink = (float) Math.min(1, DRAW_DISTANCE / (center.length() + mesh.boundingRadius()));
 		Matrix4f modelView = RenderSystem.getModelViewMatrixCopy()
 				.translate((float) center.x * shrink, (float) center.y * shrink, (float) center.z * shrink)
@@ -350,14 +387,14 @@ public final class DistantBodies {
 
 			// One draw per face, each lit by how squarely that face looks at the star.
 			for (int f = 0; f < faces.length; f++) {
-				float light = 1;
+				Vector3f light = new Vector3f(1);
 
 				if (sun != null) {
 					double facing = faces[f].normalX() * sun.x + faces[f].normalY() * sun.y + faces[f].normalZ() * sun.z;
-					light = (float) (NIGHT_SIDE + (1 - NIGHT_SIDE) * Math.max(0, facing)) * exposure;
+					light.set(sunlight).mul((float) ((1 - NIGHT_SIDE) * Math.max(0, facing))).add(nightSide, nightSide, nightSide).mul(exposure);
 				}
 
-				GpuBufferSlice transform = RenderSystem.getDynamicUniforms().writeTransform(modelView, new Vector4f(light, light, light, 1), haze, new Matrix4f());
+				GpuBufferSlice transform = RenderSystem.getDynamicUniforms().writeTransform(modelView, new Vector4f(light, 1), haze, new Matrix4f());
 				pass.setUniform("DynamicTransforms", transform);
 				pass.drawIndexed(indicesPerFace, 1, 0, f * mesh.tilesPerFace() * 4, 0);
 			}

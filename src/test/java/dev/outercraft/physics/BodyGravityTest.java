@@ -18,7 +18,7 @@ class BodyGravityTest {
 	@Test
 	void homeIsNormalMoonsAreLightBigPlanetsHeavy() {
 		assertEquals(1.0, BodyGravity.factor(UNIVERSE.home()), 1e-12);
-		assertTrue(BodyGravity.factor(UNIVERSE.body(SystemGenerator.HOME_MOON)) < 0.5);
+		assertEquals(0.5, BodyGravity.factor(UNIVERSE.body(SystemGenerator.HOME_MOON)), 1e-12);
 
 		for (long seed = 0; seed < 20; seed++) {
 			for (BodySpec body : Universe.forSeed(seed).bodies()) {

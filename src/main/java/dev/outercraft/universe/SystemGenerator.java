@@ -18,8 +18,8 @@ import dev.outercraft.physics.GravityField;
  *
  * <p>The home system is the same in its first three bodies in every world, so that new players always
  * start in the same, tested situation: the home planet Cradle (index 0), its moon Pebble (index 1) and
- * the star Lantern (index 2) that Cradle circles. Everything after that is generated: two to five more
- * planets, each with up to three moons, placed wherever they fit. Their terrain differs per world
+ * the star Lantern (index 2) that Cradle circles. Everything after that is generated: four to seven more
+ * planets (as many as fit, about five on average), each with up to three moons, placed wherever they fit. Their terrain differs per world
  * anyway, through each body's terrain seed. Systems round other stars (Phase 7) will come from the
  * same rules with their own seeds.
  *
@@ -41,6 +41,12 @@ public final class SystemGenerator {
 	/** Room left between neighboring regions of influence, in blocks, at 1x. */
 	static final double CLEARANCE = 100;
 
+	/**
+	 * Half-widths of Cradle, Pebble and Lantern at 1x. Pebble looks about a third wider than Lantern from
+	 * Cradle, so it can hide the star completely: there are total eclipses (see {@link Eclipses}).
+	 */
+	public static final int HOME_HALF_WIDTH = 128, HOME_MOON_HALF_WIDTH = 64, STAR_HALF_WIDTH = 192;
+
 	/** Cradle's day, sunrise to sunrise: 20 minutes, a normal Minecraft day, at every world size. */
 	public static final double HOME_DAY_TICKS = 24000;
 
@@ -51,6 +57,13 @@ public final class SystemGenerator {
 
 	/** Closest and farthest the other planets' orbits may be from the star, at 1x (Cradle's is 20000). */
 	static final double INNERMOST = 8000, OUTERMOST = 62000;
+
+	/**
+	 * How many planets besides Cradle a system asks for. Each needs a ring of its own (no two regions of
+	 * influence may ever touch), and the orbits between {@link #INNERMOST} and {@link #OUTERMOST} hold
+	 * about six, so the most are not always found room for.
+	 */
+	static final int MIN_PLANETS = 4, MAX_PLANETS = 7;
 
 	/** Shortest and longest day of the other planets, in ticks: 10 to 40 minutes. */
 	static final double SHORTEST_DAY = 12000, LONGEST_DAY = 48000;
@@ -85,9 +98,9 @@ public final class SystemGenerator {
 		Random random = new Random(worldSeed ^ 0x5DEECE66DL);
 		List<BodySpec> bodies = new ArrayList<>();
 		Set<String> names = new HashSet<>(Set.of("cradle", "pebble", "lantern"));
-		int home = WorldScale.halfWidth(128, scale), moon = WorldScale.halfWidth(48, scale);
+		int home = WorldScale.halfWidth(HOME_HALF_WIDTH, scale), moon = WorldScale.halfWidth(HOME_MOON_HALF_WIDTH, scale);
 		double clearance = CLEARANCE * scale;
-		BodySpec star = new BodySpec(STAR, "Lantern", WorldScale.halfWidth(256, scale), bodySeed(worldSeed, STAR), 0, BodySpec.Kind.STAR, null, scale,
+		BodySpec star = new BodySpec(STAR, "Lantern", WorldScale.halfWidth(STAR_HALF_WIDTH, scale), bodySeed(worldSeed, STAR), 0, BodySpec.Kind.STAR, null, scale,
 				Double.POSITIVE_INFINITY, GravityField.starMu(scale), new Spin(2 * Math.PI / (STAR_TURN * WorldScale.speed(scale)), 0));
 		double homeAngle = random.nextDouble() * 2 * Math.PI;
 		Orbit homeOrbit = new Orbit(STAR, GravityField.HOME_ORBIT_RADIUS * scale, 0.01, 0, 0, 0, homeAngle);
@@ -110,11 +123,11 @@ public final class SystemGenerator {
 				moonReach, moonMu, locked(moonOrbit, homeMu, CubeFace.POS_Y)));
 		bodies.add(star);
 
-		int wanted = 2 + random.nextInt(4);
+		int wanted = MIN_PLANETS + random.nextInt(MAX_PLANETS - MIN_PLANETS + 1);
 
 		// Each candidate draws everything it needs from its own sequence, so one that does not fit
 		// does not change the ones after it.
-		for (int candidate = 0; candidate < wanted + 6 && countPlanets(bodies) - 1 < wanted; candidate++) {
+		for (int candidate = 0; candidate < wanted + 12 && countPlanets(bodies) - 1 < wanted; candidate++) {
 			addPlanet(bodies, star, new Random(random.nextLong()), names, worldSeed, scale);
 		}
 

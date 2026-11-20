@@ -24,6 +24,7 @@ import net.minecraft.world.level.levelgen.WorldDimensions;
 import net.minecraft.world.level.levelgen.presets.WorldPreset;
 
 import dev.outercraft.OuterCraft;
+import dev.outercraft.universe.SystemGenerator;
 import dev.outercraft.universe.UniverseDimension;
 import dev.outercraft.universe.WorldScale;
 import dev.outercraft.worldgen.UniverseChunkGenerator;
@@ -83,7 +84,8 @@ public final class WorldSizeScreen extends Screen {
 
 	/** The lines under the slider: how big the bodies come out, and how much longer things take. */
 	private void describe() {
-		this.bodies.setMessage(Component.translatable("outercraft.world_size.bodies", across(128), across(48), across(256)));
+		this.bodies.setMessage(Component.translatable("outercraft.world_size.bodies", across(SystemGenerator.HOME_HALF_WIDTH),
+				across(SystemGenerator.HOME_MOON_HALF_WIDTH), across(SystemGenerator.STAR_HALF_WIDTH)));
 		this.times.setMessage(Component.translatable("outercraft.world_size.times", String.format(Locale.ROOT, "%.1f", WorldScale.speed(scale))));
 		this.note.setMessage(scale > 4
 				? Component.translatable("outercraft.world_size.slow").withStyle(ChatFormatting.GOLD)

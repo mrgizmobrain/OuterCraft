@@ -47,7 +47,8 @@ class SystemGeneratorTest {
 		for (long seed : SEEDS) {
 			List<BodySpec> bodies = Universe.forSeed(seed).bodies();
 			long planets = bodies.stream().filter(b -> b.kind() == BodySpec.Kind.PLANET).count();
-			assertTrue(planets >= 2 && planets <= 6, seed + " has " + planets + " planets");
+			// Cradle and four to seven more.
+			assertTrue(planets >= 1 + SystemGenerator.MIN_PLANETS && planets <= 1 + SystemGenerator.MAX_PLANETS, seed + " has " + planets + " planets");
 			Set<String> names = new HashSet<>();
 			bodies.forEach(b -> assertTrue(names.add(b.name().toLowerCase(Locale.ROOT)), "two bodies called " + b.name()));
 			moons += (int) bodies.stream().filter(b -> b.kind() == BodySpec.Kind.MOON).count();

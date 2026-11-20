@@ -17,7 +17,7 @@ class BodyLodTest {
 	@Test
 	void everyFaceIsCoveredByAWholeGridOfTiles() {
 		// The moon is small enough for one tile per block; the home planet gets two-block tiles.
-		assertEquals(6 * 96 * 96, BodyLod.build(MOON).tileCount());
+		assertEquals(6 * 128 * 128, BodyLod.build(MOON).tileCount());
 		BodyLod home = BodyLod.build(HOME);
 		assertEquals(6 * 128 * 128, home.tileCount());
 		assertEquals(home.tileCount() * 12, home.positions().length);
