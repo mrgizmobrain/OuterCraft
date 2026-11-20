@@ -12,7 +12,7 @@ import dev.outercraft.universe.Universe;
 import dev.outercraft.universe.UniverseClock;
 
 /**
- * Sleeping through the night. Night on a face ends when its body has gone far enough round the star,
+ * Sleeping through the night. Night on a face ends when its body has turned far enough toward the star,
  * so the whole solar system is fast-forwarded until the star rises over every sleeper's face. All
  * sleepers were in the dark to fall asleep; nights on different faces overlap by at least half, so
  * waiting for the last sunrise still wakes everyone in daylight.

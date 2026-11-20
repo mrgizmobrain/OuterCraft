@@ -5,6 +5,7 @@ import org.joml.Vector3dc;
 
 import dev.outercraft.math.CubeFace;
 import dev.outercraft.universe.BodySpec;
+import dev.outercraft.universe.Spin;
 import dev.outercraft.universe.WorldScale;
 
 /**
@@ -28,14 +29,13 @@ public final class GravityField {
 	}
 
 	/** How far the home planet is from the star, in blocks, at 1x (the world's size times this). */
-	public static final double HOME_ORBIT_RADIUS = 10000;
+	public static final double HOME_ORBIT_RADIUS = 20000;
 
 	/**
-	 * Ticks the home planet takes to go once round the star at 1x: 20 minutes, the length of a normal
-	 * Minecraft day. Planets do not spin, so this is also how long one day on the home planet lasts.
-	 * In bigger worlds it takes √size as long.
+	 * Ticks the home planet takes to go once round the star at 1x: 10 hours, thirty of its 20-minute
+	 * days. In bigger worlds it takes √size as long.
 	 */
-	public static final double HOME_YEAR_TICKS = 24000;
+	public static final double HOME_YEAR_TICKS = 720000;
 
 	/** The star's gravitational parameter at 1x, which follows from the two numbers above. */
 	public static final double STAR_MU = starMu(1);
@@ -50,26 +50,28 @@ public final class GravityField {
 	}
 
 	/**
-	 * Speed of a circular orbit skimming the ceiling, in blocks per tick. √size times faster in bigger
-	 * worlds, as it is for a bigger planet with the same surface gravity.
+	 * The pull a body of this kind and size usually has, in blocks³ per tick²: for a planet or moon,
+	 * what gives a circular orbit skimming its ceiling a set speed (about 1 block a tick at Cradle's
+	 * size, √size times faster in bigger worlds, as for a bigger planet with the same surface gravity);
+	 * for a star, the home star's.
 	 */
-	public static double lowOrbitSpeed(BodySpec body) {
-		if (body.isStar()) {
-			return Math.sqrt(starMu(body.scale()) / body.ceilingRadius());
+	public static double usualMu(BodySpec.Kind kind, int halfWidth, double scale) {
+		if (kind == BodySpec.Kind.STAR) {
+			return starMu(scale);
 		}
 
-		double scale = body.scale();
-		return REFERENCE_ORBIT_SPEED * WorldScale.speed(scale) * Math.clamp(Math.sqrt(body.halfWidth() / (128.0 * scale)), 0.5, 1.5);
+		double v = REFERENCE_ORBIT_SPEED * WorldScale.speed(scale) * Math.clamp(Math.sqrt(halfWidth / (128.0 * scale)), 0.5, 1.5);
+		return v * v * BodySpec.ceilingRadius(halfWidth);
+	}
+
+	/** Speed of a circular orbit skimming the ceiling, in blocks per tick. */
+	public static double lowOrbitSpeed(BodySpec body) {
+		return Math.sqrt(body.mu() / body.ceilingRadius());
 	}
 
 	/** The body's gravitational parameter: acceleration times distance squared, in blocks³ per tick². */
 	public static double mu(BodySpec body) {
-		if (body.isStar()) {
-			return starMu(body.scale());
-		}
-
-		double v = lowOrbitSpeed(body);
-		return v * v * body.ceilingRadius();
+		return body.mu();
 	}
 
 	/** Height above the nominal surface of the cube (not of a sphere): how far outside the cube a point is. */
@@ -103,6 +105,18 @@ public final class GravityField {
 	private static double pull(BodySpec body, double r2) {
 		double r = Math.sqrt(r2), surface = body.halfWidth();
 		return r < surface ? -mu(body) / (surface * surface * surface) : -mu(body) / (r2 * r);
+	}
+
+	/**
+	 * Adds to {@code acceleration} the pushes that something moving freely seems to feel when watched
+	 * from the ground of a turning body (all in the body's own axes): sideways, for its speed over the
+	 * ground (Coriolis), and outward from the axis (centrifugal). Nothing really pushes; the ground
+	 * turns under it. Returns {@code acceleration}.
+	 */
+	public static Vector3d addTurningPushes(Spin spin, Vector3dc position, Vector3dc velocity, Vector3d acceleration) {
+		Vector3d sideways = spin.groundVelocity(velocity, new Vector3d()).mul(2);
+		Vector3d outward = spin.groundVelocity(spin.groundVelocity(position, new Vector3d()), new Vector3d());
+		return acceleration.sub(sideways).sub(outward);
 	}
 
 	/** Speed that keeps a circular orbit at the given distance from the center, in blocks per tick. */

@@ -7,21 +7,29 @@ import java.util.Locale;
 import java.util.Random;
 import java.util.Set;
 
+import org.joml.Vector3d;
+
+import dev.outercraft.math.CubeFace;
 import dev.outercraft.physics.GravityField;
 
 /**
- * Builds a world's solar system from its seed and size.
+ * Builds a star system from a seed and the world's size: the star, its planets and their moons, with
+ * their sizes, orbits and days.
  *
- * <p>The first three bodies are the same in every world, so that new players always start in the
- * same, tested situation: the home planet Cradle (index 0), its moon Pebble (index 1) and the star
- * Lantern (index 2) that Cradle circles. Everything after that is generated: two to four more
- * planets, some with a moon, with seeded sizes, distances and orbits. Their terrain differs per
- * world anyway, through each body's terrain seed.
+ * <p>The home system is the same in its first three bodies in every world, so that new players always
+ * start in the same, tested situation: the home planet Cradle (index 0), its moon Pebble (index 1) and
+ * the star Lantern (index 2) that Cradle circles. Everything after that is generated: two to five more
+ * planets, each with up to three moons, placed wherever they fit. Their terrain differs per world
+ * anyway, through each body's terrain seed. Systems round other stars (Phase 7) will come from the
+ * same rules with their own seeds.
  *
- * <p>Every size and distance is the world's size ({@link WorldScale}) times the original, and the
- * random choices are made in the same order at every size. Skies keep some height whatever the size,
- * though, so regions of influence shrink less than distances do: small worlds may have room for fewer
- * planets and moons, and Pebble sits relatively farther out.
+ * <p>Every planet turns about its cube's diagonal (see {@link Spin}): Cradle's day lasts 20 minutes,
+ * the others' between 10 and 40. Every moon keeps one face toward its planet, as ours does.
+ *
+ * <p>Every size and distance is the world's size ({@link WorldScale}) times the original. Each planet
+ * draws its choices from a random sequence of its own, so the same seed gives the same planets at
+ * every size; skies keep some height whatever the size, though, so regions of influence shrink less
+ * than distances do, and small worlds may have room for fewer planets and moons.
  *
  * <p>Every result is checked so that bodies never get in each other's way: no body's region of
  * influence ({@link Universe#influenceRadius}) overlaps another's, and each moon's region fits
@@ -33,14 +41,32 @@ public final class SystemGenerator {
 	/** Room left between neighboring regions of influence, in blocks, at 1x. */
 	static final double CLEARANCE = 100;
 
-	/** Distances from the star that extra planets may be placed at, at 1x (the home planet is at 10000). Each
-	 * planet's region of influence is a few thousand blocks across, so they have to be this far apart. */
-	private static final double[] PLANET_SLOTS = {4600, 16200, 22400, 28600};
+	/** Cradle's day, sunrise to sunrise: 20 minutes, a normal Minecraft day, at every world size. */
+	public static final double HOME_DAY_TICKS = 24000;
+
+	/** How far Pebble is from Cradle at 1x: far enough for a month of several days. */
+	static final double PEBBLE_DISTANCE = 5200;
 
 	private static final double PEBBLE_ECCENTRICITY = 0.02;
 
+	/** Closest and farthest the other planets' orbits may be from the star, at 1x (Cradle's is 20000). */
+	static final double INNERMOST = 8000, OUTERMOST = 62000;
+
+	/** Shortest and longest day of the other planets, in ticks: 10 to 40 minutes. */
+	static final double SHORTEST_DAY = 12000, LONGEST_DAY = 48000;
+
+	/** Farthest out a moon may orbit, in its planet's ceilings. */
+	static final double MOON_REACH = 8;
+
+	private static final double MAX_PLANET_ECCENTRICITY = 0.05, MAX_MOON_ECCENTRICITY = 0.04;
+
+	/** The star turns once in this many ticks at 1x; nothing stands on it, it only shows. */
+	private static final double STAR_TURN = 120000;
+
 	private static final int[] PLANET_SIZES = {64, 96, 128, 160, 192};
 	private static final int[] MOON_SIZES = {32, 48};
+	/** How many moons a generated planet has: the chance of 0, 1, 2 and 3. */
+	private static final double[] MOON_COUNT = {0.3, 0.35, 0.25, 0.1};
 
 	private static final String[] FIRST = {"Ar", "Bel", "Cor", "Dun", "Esk", "Fen", "Gal", "Hol", "Iv", "Jor", "Kel", "Lum", "Mar", "Nor", "Os", "Pell",
 			"Quil", "Rav", "Sol", "Tam", "Ul", "Vey", "Wen", "Yor", "Zan"};
@@ -49,48 +75,97 @@ public final class SystemGenerator {
 	private SystemGenerator() {
 	}
 
-	/** The solar system of a world of the original size. */
+	/** The home system of a world of the original size. */
 	public static List<BodySpec> generate(long worldSeed) {
 		return generate(worldSeed, 1);
 	}
 
-	/** The solar system of a world of a given size ({@link WorldScale}). */
+	/** The home system of a world of a given size ({@link WorldScale}). */
 	public static List<BodySpec> generate(long worldSeed, double scale) {
 		Random random = new Random(worldSeed ^ 0x5DEECE66DL);
 		List<BodySpec> bodies = new ArrayList<>();
 		Set<String> names = new HashSet<>(Set.of("cradle", "pebble", "lantern"));
 		int home = WorldScale.halfWidth(128, scale), moon = WorldScale.halfWidth(48, scale);
 		double clearance = CLEARANCE * scale;
+		BodySpec star = new BodySpec(STAR, "Lantern", WorldScale.halfWidth(256, scale), bodySeed(worldSeed, STAR), 0, BodySpec.Kind.STAR, null, scale,
+				Double.POSITIVE_INFINITY, GravityField.starMu(scale), new Spin(2 * Math.PI / (STAR_TURN * WorldScale.speed(scale)), 0));
+		double homeAngle = random.nextDouble() * 2 * Math.PI;
+		Orbit homeOrbit = new Orbit(STAR, GravityField.HOME_ORBIT_RADIUS * scale, 0.01, 0, 0, 0, homeAngle);
+		double homeMu = GravityField.usualMu(BodySpec.Kind.PLANET, home, scale);
 
 		// Pebble is as far out as it is at 1x, times the world's size; but every sky keeps some height
 		// whatever the size, so in small worlds Pebble moves out until its region clears Cradle's sky,
 		// and Cradle's region grows to hold it.
 		double moonReach = BodySpec.usualInfluence(BodySpec.Kind.MOON, moon);
-		double moonDistance = Math.max(1250 * scale, (BodySpec.ceilingRadius(home) + clearance + moonReach) / (1 - PEBBLE_ECCENTRICITY) + 1);
+		double moonDistance = Math.max(PEBBLE_DISTANCE * scale, (BodySpec.ceilingRadius(home) + clearance + moonReach) / (1 - PEBBLE_ECCENTRICITY) + 1);
 		double homeReach = Math.max(BodySpec.usualInfluence(BodySpec.Kind.PLANET, home), moonDistance * (1 + PEBBLE_ECCENTRICITY) + moonReach + clearance + 1);
+		Orbit moonOrbit = new Orbit(HOME, moonDistance, PEBBLE_ECCENTRICITY, 0.05, random.nextDouble() * 2 * Math.PI, random.nextDouble() * 2 * Math.PI,
+				random.nextDouble() * 2 * Math.PI);
+		double moonMu = GravityField.usualMu(BodySpec.Kind.MOON, moon, scale);
 
-		bodies.add(new BodySpec(HOME, "Cradle", home, bodySeed(worldSeed, HOME), amplitude(20, scale, home), BodySpec.Kind.PLANET,
-				new Orbit(STAR, GravityField.HOME_ORBIT_RADIUS * scale, 0.01, 0, 0, 0, random.nextDouble() * 2 * Math.PI), scale, homeReach));
-		bodies.add(new BodySpec(HOME_MOON, "Pebble", moon, bodySeed(worldSeed, HOME_MOON), amplitude(6, scale, moon), BodySpec.Kind.MOON,
-				new Orbit(HOME, moonDistance, PEBBLE_ECCENTRICITY, 0.05, random.nextDouble() * 2 * Math.PI, random.nextDouble() * 2 * Math.PI,
-						random.nextDouble() * 2 * Math.PI), scale));
-		bodies.add(new BodySpec(STAR, "Lantern", WorldScale.halfWidth(256, scale), bodySeed(worldSeed, STAR), 0, BodySpec.Kind.STAR, null, scale));
+		bodies.add(new BodySpec(HOME, "Cradle", home, bodySeed(worldSeed, HOME), amplitude(20, scale, home), BodySpec.Kind.PLANET, homeOrbit, scale, homeReach,
+				homeMu, Spin.forDay(HOME_DAY_TICKS, meanMotion(homeOrbit, star.mu()), random.nextDouble() * 2 * Math.PI)));
+		// Cradle shows Pebble's top face, so whoever lands there first sees Cradle hanging in its sky.
+		bodies.add(new BodySpec(HOME_MOON, "Pebble", moon, bodySeed(worldSeed, HOME_MOON), amplitude(6, scale, moon), BodySpec.Kind.MOON, moonOrbit, scale,
+				moonReach, moonMu, locked(moonOrbit, homeMu, CubeFace.POS_Y)));
+		bodies.add(star);
 
-		List<Double> slots = new ArrayList<>();
+		int wanted = 2 + random.nextInt(4);
 
-		for (double slot : PLANET_SLOTS) {
-			slots.add(slot);
+		// Each candidate draws everything it needs from its own sequence, so one that does not fit
+		// does not change the ones after it.
+		for (int candidate = 0; candidate < wanted + 6 && countPlanets(bodies) - 1 < wanted; candidate++) {
+			addPlanet(bodies, star, new Random(random.nextLong()), names, worldSeed, scale);
 		}
 
-		int wanted = 2 + random.nextInt(3);
+		return List.copyOf(bodies);
+	}
 
-		while (countPlanets(bodies) - 1 < wanted && !slots.isEmpty()) {
-			double distance = slots.remove(random.nextInt(slots.size())) * (0.93 + 0.14 * random.nextDouble()) * scale;
-			int size = WorldScale.halfWidth(PLANET_SIZES[random.nextInt(PLANET_SIZES.length)], scale);
-			int index = bodies.size();
-			Orbit orbit = new Orbit(STAR, distance, random.nextDouble() * 0.05, random.nextDouble() * 0.06, random.nextDouble() * 2 * Math.PI,
+	/**
+	 * Tries to add one generated planet with its moons: picks its size, day and moons, works out how
+	 * far its region of influence must reach to hold them, then looks for an orbit where it fits.
+	 */
+	private static void addPlanet(List<BodySpec> bodies, BodySpec star, Random random, Set<String> names, long worldSeed, double scale) {
+		int index = bodies.size();
+		int size = WorldScale.halfWidth(PLANET_SIZES[random.nextInt(PLANET_SIZES.length)], scale);
+		double mu = GravityField.usualMu(BodySpec.Kind.PLANET, size, scale);
+		double ceiling = BodySpec.ceilingRadius(size), clearance = CLEARANCE * scale;
+		double day = SHORTEST_DAY * Math.pow(LONGEST_DAY / SHORTEST_DAY, random.nextDouble());
+		double phase = random.nextDouble() * 2 * Math.PI;
+		String name = name(random, names);
+
+		// Moons, from the inside out: each clear of the planet's sky and of the moon inside it.
+		List<Orbit> moonOrbits = new ArrayList<>();
+		List<Integer> moonSizes = new ArrayList<>();
+		double outerEdge = ceiling + clearance;
+		int moonCount = pick(random, MOON_COUNT);
+
+		for (int m = 0; m < moonCount; m++) {
+			int moonSize = WorldScale.halfWidth(MOON_SIZES[random.nextInt(MOON_SIZES.length)], scale);
+			double e = random.nextDouble() * MAX_MOON_ECCENTRICITY;
+			double reach = BodySpec.usualInfluence(BodySpec.Kind.MOON, moonSize);
+			double distance = (outerEdge + reach) / (1 - e) * (1 + 0.3 * random.nextDouble()) + 1;
+			Orbit orbit = new Orbit(index, distance, e, random.nextDouble() * 0.1, random.nextDouble() * 2 * Math.PI, random.nextDouble() * 2 * Math.PI,
+					random.nextDouble() * 2 * Math.PI);
+
+			if (distance > MOON_REACH * ceiling) {
+				break;
+			}
+
+			moonOrbits.add(orbit);
+			moonSizes.add(moonSize);
+			outerEdge = orbit.apoapsis() + reach + clearance;
+		}
+
+		double influence = Math.max(BodySpec.usualInfluence(BodySpec.Kind.PLANET, size), moonOrbits.isEmpty() ? 0 : outerEdge + 1);
+
+		// Anywhere between the innermost and outermost orbits, evenly by ratio of distance; the first that fits.
+		for (int attempt = 0; attempt < 12; attempt++) {
+			double distance = INNERMOST * Math.pow(OUTERMOST / INNERMOST, random.nextDouble()) * scale;
+			Orbit orbit = new Orbit(STAR, distance, random.nextDouble() * MAX_PLANET_ECCENTRICITY, random.nextDouble() * 0.06, random.nextDouble() * 2 * Math.PI,
 					random.nextDouble() * 2 * Math.PI, random.nextDouble() * 2 * Math.PI);
-			BodySpec planet = new BodySpec(index, name(random, names), size, bodySeed(worldSeed, index), Math.max(4, size / 7), BodySpec.Kind.PLANET, orbit, scale);
+			BodySpec planet = new BodySpec(index, name, size, bodySeed(worldSeed, index), Math.max(4, size / 7), BodySpec.Kind.PLANET, orbit, scale, influence, mu,
+					Spin.forDay(day, meanMotion(orbit, star.mu()), phase));
 
 			if (!fits(bodies, planet)) {
 				continue;
@@ -98,30 +173,63 @@ public final class SystemGenerator {
 
 			bodies.add(planet);
 
-			if (random.nextDouble() < 0.6) {
-				addMoon(bodies, planet, random, names, worldSeed, scale);
-			}
-		}
+			for (int m = 0; m < moonOrbits.size(); m++) {
+				int moonIndex = bodies.size(), moonSize = moonSizes.get(m);
+				Orbit moonOrbit = moonOrbits.get(m);
+				CubeFace near = CubeFace.values()[random.nextInt(CubeFace.values().length)];
+				BodySpec moon = new BodySpec(moonIndex, name(random, names), moonSize, bodySeed(worldSeed, moonIndex), Math.max(3, moonSize / 8), BodySpec.Kind.MOON,
+						moonOrbit, scale, BodySpec.usualInfluence(BodySpec.Kind.MOON, moonSize),
+						GravityField.usualMu(BodySpec.Kind.MOON, moonSize, scale), locked(moonOrbit, mu, near));
 
-		return List.copyOf(bodies);
+				if (fits(bodies, moon)) {
+					bodies.add(moon);
+				}
+			}
+
+			return;
+		}
 	}
 
-	private static void addMoon(List<BodySpec> bodies, BodySpec planet, Random random, Set<String> names, long worldSeed, double scale) {
-		int size = WorldScale.halfWidth(MOON_SIZES[random.nextInt(MOON_SIZES.length)], scale);
-		int index = bodies.size();
+	/** Radians a tick an orbit goes round, on average. */
+	static double meanMotion(Orbit orbit, double parentMu) {
+		return 2 * Math.PI / orbit.period(parentMu);
+	}
 
-		// Try a few distances, from close in to far out, and keep the first that fits.
-		for (int attempt = 0; attempt < 8; attempt++) {
-			double distance = planet.ceilingRadius() * (2.2 + attempt * 0.5 + random.nextDouble() * 0.3);
-			Orbit orbit = new Orbit(planet.index(), distance, random.nextDouble() * 0.04, random.nextDouble() * 0.1, random.nextDouble() * 2 * Math.PI,
-					random.nextDouble() * 2 * Math.PI, random.nextDouble() * 2 * Math.PI);
-			BodySpec moon = new BodySpec(index, name(random, names), size, bodySeed(worldSeed, index), Math.max(3, size / 8), BodySpec.Kind.MOON, orbit, scale);
+	/**
+	 * The spin of a moon that keeps one face toward its planet: once round per orbit, with the middle of
+	 * {@code near}'s side of the moon facing the planet at closest approach, and so, give or take a small
+	 * wobble from the slightly oval orbit, all the time.
+	 */
+	static Spin locked(Orbit orbit, double parentMu, CubeFace near) {
+		double rate = meanMotion(orbit, parentMu);
+		// At closest approach the moon is exactly where an even turn puts it.
+		double atPeriapsis = -orbit.meanAnomalyAtEpoch() / rate;
+		Vector3d toPlanet = new Vector3d();
+		orbit.stateAt(parentMu, atPeriapsis, toPlanet, null);
+		toPlanet.negate();
+		double wanted = angleAboutAxis(toPlanet), facing = angleAboutAxis(new Vector3d(near.normalX(), near.normalY(), near.normalZ()));
+		return new Spin(rate, wanted - facing - rate * atPeriapsis);
+	}
 
-			if (fits(bodies, moon)) {
-				bodies.add(moon);
-				return;
+	/** The angle of a direction round {@link Spin#AXIS}, from a fixed reference direction square to it. */
+	private static double angleAboutAxis(Vector3d v) {
+		Vector3d k = new Vector3d(Spin.AXIS);
+		Vector3d u = new Vector3d(1, -1, 0).normalize(), w = new Vector3d(k).cross(u);
+		return Math.atan2(v.dot(w), v.dot(u));
+	}
+
+	private static int pick(Random random, double[] chances) {
+		double roll = random.nextDouble();
+
+		for (int i = 0; i < chances.length; i++) {
+			roll -= chances[i];
+
+			if (roll < 0) {
+				return i;
 			}
 		}
+
+		return chances.length - 1;
 	}
 
 	/** A body's tallest hill at a world size: scaled like everything else, but never more than half its half-width. */
@@ -131,11 +239,14 @@ public final class SystemGenerator {
 
 	/**
 	 * How far from the star any body's region of influence can reach in a world of this size: the
-	 * farthest planet slot at its farthest, plus the biggest planet's region. Space plots are sized from it.
+	 * outermost orbit at its farthest, plus the biggest region a planet can have (the biggest planet
+	 * with a moon as far out as moons go). Space plots are sized from it.
 	 */
 	public static double reach(double scale) {
-		double farthest = Math.max(PLANET_SLOTS[PLANET_SLOTS.length - 1] * 1.07 * 1.05, GravityField.HOME_ORBIT_RADIUS * 1.01) * scale;
-		double region = 6 * BodySpec.ceilingRadius(WorldScale.halfWidth(PLANET_SIZES[PLANET_SIZES.length - 1], scale));
+		double ceiling = BodySpec.ceilingRadius(WorldScale.halfWidth(PLANET_SIZES[PLANET_SIZES.length - 1], scale));
+		double moonReach = BodySpec.usualInfluence(BodySpec.Kind.MOON, WorldScale.halfWidth(MOON_SIZES[MOON_SIZES.length - 1], scale));
+		double region = Math.max(6 * ceiling, MOON_REACH * ceiling * (1 + MAX_MOON_ECCENTRICITY) + moonReach + CLEARANCE * scale + 1);
+		double farthest = Math.max(OUTERMOST * (1 + MAX_PLANET_ECCENTRICITY), GravityField.HOME_ORBIT_RADIUS * 1.01) * scale;
 		return farthest + region + CLEARANCE * scale;
 	}
 

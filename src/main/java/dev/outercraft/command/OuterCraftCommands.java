@@ -312,9 +312,9 @@ public final class OuterCraftCommands {
 		Vector3d you = new Vector3d();
 
 		if (here != null) {
-			Vector3d p = here.transform().plotToBody(new Vector3d(source.getPosition().x, source.getPosition().y, source.getPosition().z), new Vector3d());
+			Vector3d p = here.plotToSpace(new Vector3d(source.getPosition().x, source.getPosition().y, source.getPosition().z), t, new Vector3d());
 			universe.stateOf(here.body(), t, you, null);
-			you.add(here.transform().directionToBody(p, p));
+			you.add(p);
 		}
 
 		source.sendSuccess(() -> Component.literal(String.format(Locale.ROOT, "World size %sx: orbits, trips and years take about %.1fx as long as at 1x.",
@@ -327,19 +327,32 @@ public final class OuterCraftCommands {
 			String line;
 
 			if (body.isStar()) {
-				line = String.format(Locale.ROOT, "%s: star, %d blocks across%s", body.name(), 2 * body.halfWidth(), distance);
+				line = String.format(Locale.ROOT, "%s: star, %d blocks across, turning once every %s%s", body.name(), 2 * body.halfWidth(),
+						duration(body.spin().period()), distance);
 			} else {
 				BodySpec parent = universe.parent(body);
-				double period = body.orbit().period(GravityField.mu(parent)) / 20 / 60;
-				line = String.format(Locale.ROOT, "%s: %s of %s, %d blocks across, %.0f blocks out, a lap every %.1f minutes, reach %.0f%s",
-						body.name(), body.kind().name().toLowerCase(Locale.ROOT), parent.name(), 2 * body.halfWidth(), body.orbit().semiMajorAxis(), period,
-						Universe.influenceRadius(body), distance);
+				String day = (body.kind() == BodySpec.Kind.MOON ? "always the same side toward " + parent.name() + ", " : "")
+						+ "a day of " + duration(SolarTime.dayLength(universe, body));
+				line = String.format(Locale.ROOT, "%s: %s of %s, %d blocks across, %.0f blocks out, a lap every %s, %s, reach %.0f%s",
+						body.name(), body.kind().name().toLowerCase(Locale.ROOT), parent.name(), 2 * body.halfWidth(), body.orbit().semiMajorAxis(),
+						duration(body.orbit().period(GravityField.mu(parent))), day, Universe.influenceRadius(body), distance);
 			}
 
 			source.sendSuccess(() -> Component.literal(line), false);
 		}
 
 		return universe.bodies().size();
+	}
+
+	/** A number of game ticks as minutes, or hours once it is more than two. */
+	private static String duration(double ticks) {
+		double minutes = ticks / 20 / 60;
+
+		if (!Double.isFinite(minutes)) {
+			return "never";
+		}
+
+		return minutes < 120 ? String.format(Locale.ROOT, "%.1f minutes", minutes) : String.format(Locale.ROOT, "%.1f hours", minutes / 60);
 	}
 
 	private static int where(CommandSourceStack source) {

@@ -7,9 +7,11 @@ import org.jspecify.annotations.Nullable;
 
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 
+import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.Pose;
 import net.minecraft.world.phys.Vec3;
 
@@ -20,6 +22,7 @@ import dev.outercraft.handoff.Handoff;
 import dev.outercraft.handoff.HandoffPayload;
 import dev.outercraft.math.CubeFace;
 import dev.outercraft.physics.Orientation;
+import dev.outercraft.universe.BodySpec;
 import dev.outercraft.universe.Frame;
 import dev.outercraft.universe.Universe;
 import dev.outercraft.universe.UniverseClock;
@@ -87,7 +90,8 @@ public final class ClientHandoff {
 			}
 		}
 
-		Quaternionf turn = new Quaternionf().setFromNormalized(new Matrix3f().set(from.transform().rotationTo(to.transform()).toColumnMajor3x3()));
+		// Between faces a quarter turn; between a face and space, however far the body has turned by now.
+		Quaternionf turn = new Quaternionf().setFromNormalized(dev.outercraft.client.render.ClientSky.toFloat(Handoff.turn(from, to, t, new org.joml.Matrix3d())));
 		Vector3f upThere = Orientation.targetUp(to, r.x(), r.y(), r.z(), player.onGround(), new Vector3f());
 		boolean upright = PlayerOrientation.isUpright() && upThere.y > 0.99999f;
 		float yaw = upright ? r.yaw() : oldYaw, pitch = upright ? r.pitch() : oldPitch;
@@ -125,6 +129,25 @@ public final class ClientHandoff {
 
 		dev.outercraft.client.render.seam.SeamMeshing.onCrossing();
 		ClientPlayNetworking.send(new HandoffPayload(to.body().index(), to.id(), player.getX(), player.getY(), player.getZ(), r.vx(), r.vy(), r.vz(), yaw, pitch));
+
+		if (from.body() != to.body()) {
+			announceGravity(universe, player, from.body(), to.body());
+		}
+	}
+
+	/** For tests: the last gravity notice shown, as text. */
+	public static volatile String lastGravityNotice = "";
+
+	/**
+	 * Says above the hotbar whose gravity the player has just come under: "Entering Pebble's gravity"
+	 * on the way in to a moon or planet, "Leaving Pebble's gravity for Cradle's" on the way out.
+	 */
+	private static void announceGravity(Universe universe, LocalPlayer player, BodySpec from, BodySpec to) {
+		Component notice = universe.parent(to) == from
+				? Component.translatable("outercraft.gravity.enter", to.name())
+				: Component.translatable("outercraft.gravity.leave", from.name(), to.name());
+		lastGravityNotice = notice.getString();
+		player.sendOverlayMessage(notice.copy().withStyle(ChatFormatting.AQUA));
 	}
 
 	/**

@@ -23,6 +23,8 @@ import com.mojang.renderpearl.api.pipeline.ColorTargetState;
 import com.mojang.renderpearl.api.pipeline.DepthStencilState;
 import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
 import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import org.joml.Matrix3d;
+import org.joml.Matrix3f;
 import org.joml.Matrix4f;
 import org.joml.Vector3d;
 import org.joml.Vector3f;
@@ -42,7 +44,6 @@ import dev.outercraft.environment.LocalAir;
 import dev.outercraft.lod.BodyLod;
 import dev.outercraft.math.CubeFace;
 import dev.outercraft.math.FaceTransform;
-import dev.outercraft.math.Rot90;
 import dev.outercraft.physics.GravityField;
 import dev.outercraft.universe.BodySpec;
 import dev.outercraft.universe.Frame;
@@ -193,14 +194,14 @@ public final class DistantBodies {
 
 		double t = UniverseClock.time(level) + minecraft.getDeltaTracker().getGameTimeDeltaPartialTick(true);
 		FaceTransform map = frame.transform();
-		// Bodies do not spin, so every body's axes are turned the same way as the camera's own body's.
-		Rot90 bodyToMap = map.face().bodyToLocal();
+		// Where things are is worked out in space's fixed axes; the camera's map turns with its body.
+		Matrix3d spaceToMap = frame.fromSpace(t, new Matrix3d());
 		List<Draw> draws = new ArrayList<>();
 
 		for (BodySpec body : universe.bodies()) {
 			Vector3d offset = new Vector3d();
 			universe.relativeState(body, frame.body(), t, offset, null);
-			Vector3d center = bodyToMap.apply(offset, offset).add(map.originX() - camera.x, map.originY() - camera.y, map.originZ() - camera.z);
+			Vector3d center = spaceToMap.transform(offset).add(map.originX() - camera.x, map.originY() - camera.y, map.originZ() - camera.z);
 			draws.add(new Draw(body, center, center.length()));
 		}
 
@@ -226,7 +227,7 @@ public final class DistantBodies {
 				continue;
 			}
 
-			// Which way the star is from this body, in the body's (and every body's) axes.
+			// Which way the star is from this body, in space's axes.
 			universe.stateOf(body, t, sun, null);
 			sun.negate();
 			Vector3d lightFrom = body.isStar() || sun.lengthSquared() == 0 ? null : sun.normalize();
@@ -234,10 +235,14 @@ public final class DistantBodies {
 			boolean ground = body == frame.body() && !frame.isSpace();
 
 			if (!ground) {
-				drawHalo(target, draw.center(), mesh.boundingRadius(), body.isStar(), lightFrom == null ? null : bodyToMap.apply(lightFrom, new Vector3d()), Math.max(night, space));
+				drawHalo(target, draw.center(), mesh.boundingRadius(), body.isStar(), lightFrom == null ? null : spaceToMap.transform(new Vector3d(lightFrom)), Math.max(night, space));
 			}
 
-			drawBody(target, mesh, draw.center(), bodyToMap, lightFrom, ground ? new Vector3f() : haze(draw), ground || body.isStar() ? 1 : exposure);
+			// The model is in the body's own axes, turned as the body has turned by now (for the ground
+			// underfoot, that is exactly the map's own turn).
+			Matrix3d bodyToMap = new Matrix3d(spaceToMap).mul(body.spin().toSpace(t, new Matrix3d()));
+			Vector3d lightInBody = lightFrom == null ? null : body.spin().toBody(lightFrom, t, new Vector3d());
+			drawBody(target, mesh, draw.center(), bodyToMap, lightInBody, ground ? new Vector3f() : haze(draw), ground || body.isStar() ? 1 : exposure);
 			drawn++;
 		}
 
@@ -321,13 +326,16 @@ public final class DistantBodies {
 		return haloQuad;
 	}
 
-	private static void drawBody(RenderTarget target, Mesh mesh, Vector3d center, Rot90 bodyToMap, @Nullable Vector3d sun, Vector3f haze, float exposure) {
+	/**
+	 * @param bodyToMap turns the body's model (in its own axes) into the camera's map
+	 * @param sun which way the star is from the body, in the body's own axes; null for the star itself
+	 */
+	private static void drawBody(RenderTarget target, Mesh mesh, Vector3d center, Matrix3d bodyToMap, @Nullable Vector3d sun, Vector3f haze, float exposure) {
 		float shrink = (float) Math.min(1, DRAW_DISTANCE / (center.length() + mesh.boundingRadius()));
-		float[] m = bodyToMap.toColumnMajor3x3();
 		Matrix4f modelView = RenderSystem.getModelViewMatrixCopy()
 				.translate((float) center.x * shrink, (float) center.y * shrink, (float) center.z * shrink)
 				.scale(shrink)
-				.mul(new Matrix4f(m[0], m[1], m[2], 0, m[3], m[4], m[5], 0, m[6], m[7], m[8], 0, 0, 0, 0, 1));
+				.mul(new Matrix4f().set(ClientSky.toFloat(bodyToMap)));
 		RenderSystem.AutoStorageIndexBuffer quadIndices = RenderSystem.getSequentialBuffer(PrimitiveTopology.QUADS);
 		int indicesPerFace = mesh.tilesPerFace() * 6;
 		GpuBuffer indices = quadIndices.getBuffer(indicesPerFace);

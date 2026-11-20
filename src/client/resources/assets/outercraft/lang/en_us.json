@@ -8,6 +8,8 @@
   "death.attack.outercraft.no_air.player": "%1$s ran out of air while trying to escape %2$s",
   "death.attack.outercraft.starfire": "%1$s flew too close to the star",
   "death.attack.outercraft.starfire.player": "%1$s flew too close to the star while trying to escape %2$s",
+  "outercraft.gravity.enter": "Entering %s's gravity",
+  "outercraft.gravity.leave": "Leaving %s's gravity for %s's",
   "outercraft.heat": "Lantern's heat %s%% (your protection holds to %s%%)",
   "outercraft.world_size.title": "World Size",
   "outercraft.world_size.slider": "World size: %sx",

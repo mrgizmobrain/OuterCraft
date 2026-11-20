@@ -71,8 +71,18 @@ public final class SpacePhysics {
 			return null;
 		}
 
-		transform.directionToPlot(GravityField.acceleration(body, p, p), p);
-		return new Pull(blend, new Vec3(p.x, p.y, p.z));
+		Vector3d a = GravityField.acceleration(body, p, new Vector3d());
+
+		if (!frame.isSpace()) {
+			// A face map turns with its body, so things flying freely over it drift as they would over a
+			// turning planet; by the ceiling this matches space exactly, where nothing turns.
+			Vec3 motion = entity.getDeltaMovement();
+			Vector3d v = transform.directionToBody(new Vector3d(motion.x, motion.y, motion.z), new Vector3d());
+			GravityField.addTurningPushes(body.spin(), p, v, a);
+		}
+
+		transform.directionToPlot(a, a);
+		return new Pull(blend, new Vec3(a.x, a.y, a.z));
 	}
 
 	/** 0 where the game's own physics applies to this entity untouched, up to 1 for pure free flight. */

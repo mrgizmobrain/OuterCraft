@@ -18,9 +18,10 @@ import dev.outercraft.physics.GravityField;
  * <p>The bodies come from the world seed ({@link SystemGenerator}). The server builds them from the
  * seed; clients are sent the result (never the seed) and use that.
  *
- * <p>Nothing here spins: every body's axes stay lined up with every other body's. A body's position
- * is therefore all that differs between its frame and its parent's, which keeps moving from one
- * body's region to another a matter of adding a position and a velocity.
+ * <p>Bodies turn ({@link Spin}), but the space round each of them does not: every body's space has
+ * the same fixed axes. A body's position is therefore all that differs between its space and its
+ * parent's, which keeps moving from one body's region to another a matter of adding a position and a
+ * velocity. Only going down to a body's ground, which turns with it, needs its turn as well.
  */
 public final class Universe {
 	private record Key(long seed, double scale) {

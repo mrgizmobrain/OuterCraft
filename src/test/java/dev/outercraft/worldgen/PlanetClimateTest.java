@@ -66,9 +66,9 @@ class PlanetClimateTest {
 						+ share.getOrDefault(PlanetBiome.SNOWY_SLOPES, 0.0) + share.getOrDefault(PlanetBiome.FROZEN_OCEAN, 0.0) + share.getOrDefault(PlanetBiome.TAIGA, 0.0)
 						+ share.getOrDefault(PlanetBiome.OLD_GROWTH_SPRUCE_TAIGA, 0.0) + share.getOrDefault(PlanetBiome.COLD_OCEAN, 0.0);
 
-				if (distance < 6000) {
+				if (distance < 0.6 * dev.outercraft.physics.GravityField.HOME_ORBIT_RADIUS) {
 					assertTrue(hot > 0.6, body.name() + " at " + distance + " should be hot: " + share);
-				} else if (distance > 20000) {
+				} else if (distance > 2 * dev.outercraft.physics.GravityField.HOME_ORBIT_RADIUS) {
 					assertTrue(cold > 0.6, body.name() + " at " + distance + " should be cold: " + share);
 				}
 			}

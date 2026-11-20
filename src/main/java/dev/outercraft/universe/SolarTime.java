@@ -11,12 +11,14 @@ import dev.outercraft.physics.GravityField;
  *
  * <p>The result is in the game's own day ticks (0 to 24000: 0 sunrise, 6000 noon, 12000 sunset, 18000
  * midnight), so everything the game ties to its day (sky color, light, burning zombies, villagers'
- * routine, sleeping) can be read off at the right moment for each place. A face's day is the time
- * its body takes to go round the star once: bodies do not spin.
+ * routine, sleeping) can be read off at the right moment for each place. Days come from bodies
+ * turning ({@link Spin}): a day is the time from one sunrise to the next, a little longer than one
+ * turn, since the body also moves on round the star in the meantime. A moon keeps one face to its
+ * planet, so its day is its month.
  *
- * <p>Noon is when the star is highest over a place. With the system tilted (see {@link Ecliptic}),
- * each face's noon comes a sixth of a year after the one before, and the star then stands about 55
- * degrees high.
+ * <p>Noon is when the star is highest over a place. Bodies turn about their cube's diagonal, so each
+ * face's noon comes a sixth of a day after the one before, and the star then stands about 55 degrees
+ * high.
  */
 public final class SolarTime {
 	public static final int DAY = 24000;
@@ -28,11 +30,16 @@ public final class SolarTime {
 	private SolarTime() {
 	}
 
-	/** Which way the star is from a body, as a unit vector in the bodies' shared axes; zero for the star itself. */
+	/** Which way the star is from a body, as a unit vector in space's axes; zero for the star itself. */
 	public static Vector3d sunDirection(Universe universe, BodySpec body, double t, Vector3d out) {
 		universe.stateOf(body, t, out, null);
 		double length = out.length();
 		return length > 0 ? out.div(-length) : out.zero();
+	}
+
+	/** Which way the star is from a body, in the body's own axes, as it has turned by time t; zero for the star itself. */
+	public static Vector3d sunInBody(Universe universe, BodySpec body, double t, Vector3d out) {
+		return body.spin().toBody(sunDirection(universe, body, t, out), t, out);
 	}
 
 	/**
@@ -54,11 +61,12 @@ public final class SolarTime {
 
 	/**
 	 * The time of day, 0 (inclusive) to {@link #DAY} (exclusive), for a place whose up is {@code up},
-	 * with the star in direction {@code sun}. It is the angle round the system's axis from the place's
-	 * noon to the star, so it runs evenly through the body's year.
+	 * with the star in direction {@code sun}, both in the body's axes. It is the angle round the spin
+	 * axis from the place's noon to the star, counted the way the star crosses the sky: against the
+	 * body's turn.
 	 */
 	public static double dayTicks(Vector3dc up, Vector3dc sun) {
-		Vector3dc k = Ecliptic.NORMAL;
+		Vector3dc k = Spin.AXIS;
 		Vector3d u = new Vector3d(k).mul(-up.dot(k)).add(up);
 		Vector3d s = new Vector3d(k).mul(-sun.dot(k)).add(sun);
 
@@ -66,18 +74,21 @@ public final class SolarTime {
 			return NOON;
 		}
 
-		// Signed angle from the place's noon direction to the star, counted the way bodies go round.
-		double angle = Math.atan2(k.dot(u.cross(s, new Vector3d())), u.dot(s));
+		double angle = Math.atan2(-k.dot(u.cross(s, new Vector3d())), u.dot(s));
 		return wrap(NOON + angle / (2 * Math.PI) * DAY);
 	}
 
 	/** The time of day at body-relative position {@code (bx, by, bz)} on {@code face} (null for the body's space), at universe time t. */
 	public static double dayTicks(Universe universe, BodySpec body, CubeFace face, double bx, double by, double bz, double t) {
-		Vector3d sun = sunDirection(universe, body, t, new Vector3d());
+		Vector3d sun = sunInBody(universe, body, t, new Vector3d());
 		return dayTicks(up(body, face, bx, by, bz, sun, new Vector3d()), sun);
 	}
 
-	/** How many universe ticks one day takes on a body: the year of the planet it is (or whose moon it is). */
+	/**
+	 * How many universe ticks one day takes on a body, sunrise to sunrise: one turn against the star,
+	 * which drifts across the sky the other way as the body's planet goes round it. Infinite for the
+	 * star and for anything that does not turn faster than that.
+	 */
 	public static double dayLength(Universe universe, BodySpec body) {
 		BodySpec planet = body;
 
@@ -92,7 +103,14 @@ public final class SolarTime {
 		}
 
 		BodySpec star = universe.parent(planet);
-		return planet.orbit() == null || star == null ? Double.POSITIVE_INFINITY : planet.orbit().period(GravityField.mu(star));
+
+		if (body.isStar() || planet.orbit() == null || star == null) {
+			return Double.POSITIVE_INFINITY;
+		}
+
+		double drift = 2 * Math.PI / planet.orbit().period(GravityField.mu(star));
+		double rate = body.spin().rate() - drift;
+		return rate > 0 ? 2 * Math.PI / rate : Double.POSITIVE_INFINITY;
 	}
 
 	/**
@@ -106,16 +124,41 @@ public final class SolarTime {
 			return Double.POSITIVE_INFINITY;
 		}
 
-		double perTick = DAY / length;
-		double wait = wrap(target - dayTicks(universe, body, face, bx, by, bz, t)) / perTick;
+		double left = wrap(target - dayTicks(universe, body, face, bx, by, bz, t));
 
-		// The day does not run quite evenly (slightly oval orbits, a moon's own orbit); home in on the moment.
-		for (int i = 0; i < 4; i++) {
-			double error = signed(target - dayTicks(universe, body, face, bx, by, bz, t + wait));
-			wait += error / perTick;
+		if (left == 0) {
+			return 0;
 		}
 
-		return Math.max(0, wait);
+		// The day does not run evenly: orbits are slightly oval, and a moon is close enough to its planet,
+		// compared with the star, that the star seems to slow down and speed up over its month. So step
+		// through the day until the time asked for has gone by, then narrow down on the moment. Time of
+		// day only ever runs forward, so the first moment found is the next one.
+		double step = length / 48, before = 0;
+
+		for (int i = 0; i < 64; i++) {
+			double after = before + step;
+			double remaining = wrap(target - dayTicks(universe, body, face, bx, by, bz, t + after));
+
+			if (remaining > left) {
+				for (int j = 0; j < 40; j++) {
+					double middle = (before + after) / 2;
+
+					if (wrap(target - dayTicks(universe, body, face, bx, by, bz, t + middle)) > left) {
+						after = middle;
+					} else {
+						before = middle;
+					}
+				}
+
+				return after;
+			}
+
+			before = after;
+			left = remaining;
+		}
+
+		return Double.POSITIVE_INFINITY;
 	}
 
 	/** Brings a time of day into 0 (inclusive) to {@link #DAY} (exclusive). */

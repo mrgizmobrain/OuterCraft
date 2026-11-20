@@ -27,7 +27,7 @@ import dev.outercraft.client.render.DistantBodies;
 
 /**
  * Adds far-away bodies to the sky, fades the sky to black with stars on the way up to space, keeps
- * the stars fixed against the bodies' axes, and turns the sunrise glow toward the real star.
+ * the stars fixed in space (so they wheel overhead as the body turns), and turns the sunrise glow toward the real star.
  */
 @Mixin(SkyRenderer.class)
 abstract class SkyRendererMixin {

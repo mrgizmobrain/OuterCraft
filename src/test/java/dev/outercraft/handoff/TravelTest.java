@@ -99,7 +99,7 @@ class TravelTest {
 		Flight arrived = null;
 
 		search:
-		for (double lead = 1.0; lead <= 1.9; lead += 0.05) {
+		for (double lead = 1.0; lead <= 2.6; lead += 0.05) {
 			for (double extra = 0.95; extra <= 1.1; extra += 0.025) {
 				Flight flight = startInLowOrbit(r0, lead, 1000);
 				Vector3d prograde = new Vector3d(flight.velocity).normalize();
@@ -121,33 +121,39 @@ class TravelTest {
 	}
 
 	@Test
-	void anotherPlanetIsReachableFromTheEdgeOfHome() {
-		BodySpec target = UNIVERSE.bodies().stream().filter(b -> b.kind() == BodySpec.Kind.PLANET && b != CRADLE).findFirst().orElseThrow();
-		double mu = GravityField.STAR_MU, from = CRADLE.orbit().semiMajorAxis(), to = target.orbit().semiMajorAxis();
-		double transferAxis = (from + to) / 2;
-		double depart = Math.sqrt(mu * (2 / from - 1 / transferAxis)) - Math.sqrt(mu / from);
-		double travel = Math.PI * Math.sqrt(transferAxis * transferAxis * transferAxis / mu);
-		boolean reached = false;
+	void everyOtherPlanetIsAFlightOfMinutesAtRocketSpeed() {
+		// The star's pull is gentle (years are long), so out of Cradle's reach a flight at rocket speed
+		// is nearly a straight line: aim at where the planet will be on arrival, and coast.
+		double speed = SpacePhysics.MAX_ROCKET_SPEED, start = 5000;
 
-		// Leave from wherever Cradle is at each starting time, with the transfer speed added along its path.
-		for (double start = 0; start < 40 * travel && !reached; start += travel / 20) {
-			Vector3d where = new Vector3d(), speed = new Vector3d();
-			UNIVERSE.stateOf(CRADLE, start, where, speed);
-			Vector3d along = new Vector3d(speed).normalize();
-			where.fma(Universe.influenceRadius(CRADLE) * 1.05, along);
-			Flight flight = new Flight(STAR.spaceFrame(), where, speed.fma(depart, along), start);
-
-			for (int i = 0; i < travel * 1.3; i++) {
-				flight.step();
-
-				if (flight.frame.body() == target) {
-					reached = true;
-					break;
-				}
+		for (BodySpec target : UNIVERSE.bodies()) {
+			if (target.kind() != BodySpec.Kind.PLANET || target == CRADLE) {
+				continue;
 			}
-		}
 
-		assertTrue(reached, "never reached " + target.name() + " (" + Math.round(to) + " blocks out, transfer burn " + depart + " blocks a tick)");
+			Vector3d home = new Vector3d(), there = new Vector3d(), from = new Vector3d();
+			UNIVERSE.stateOf(CRADLE, start, home, null);
+			UNIVERSE.stateOf(target, start, there, null);
+			double travel = 0;
+
+			for (int i = 0; i < 8; i++) {
+				from.set(there).sub(home).normalize().mul(Universe.influenceRadius(CRADLE) * 1.05).add(home);
+				travel = from.distance(there) / speed;
+				UNIVERSE.stateOf(target, start + travel, there, null);
+			}
+
+			Vector3d heading = new Vector3d(there).sub(from).normalize().mul(speed);
+			Flight flight = new Flight(STAR.spaceFrame(), from, heading, start);
+			boolean reached = false;
+
+			for (int i = 0; i < travel * 1.3 && !reached; i++) {
+				flight.step();
+				reached = flight.frame.body() == target;
+			}
+
+			assertTrue(reached, "never reached " + target.name() + " (" + Math.round(from.distance(there)) + " blocks away)");
+			assertTrue(flight.t - start < 30 * 60 * 20, target.name() + " took " + (flight.t - start) / 1200 + " minutes");
+		}
 	}
 
 	/** In a circle round Cradle, in the plane of Pebble's orbit, {@code lead} radians behind Pebble. */

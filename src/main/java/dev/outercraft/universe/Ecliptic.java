@@ -8,13 +8,13 @@ import org.joml.Vector3dc;
 /**
  * The plane the solar system lies in, and which way it is tilted against the bodies' axes.
  *
- * <p>Bodies do not spin and all share the same axes, so a face's day comes only from its body going
- * round the star. If the orbits lay level (in the game's x-z plane), the star would circle the
- * horizon of every top and bottom face for ever and stand overhead at noon on the side faces. The
- * whole system is instead tilted so that the plane's "up" is the cube's diagonal (1, 1, 1): seen from
- * any body, the star then passes above and below the horizon of all six faces alike, rising to about
- * 55 degrees at noon, with day and night each half of the body's year. In real terms every body has
- * the same 55-degree axial tilt.
+ * <p>Bodies turn about their cube's diagonal (1, 1, 1) ({@link Spin}). If the orbits lay level (in the
+ * game's x-z plane), the star's noon height would swing through the year, with weeks of endless day
+ * or night on the faces round the diagonal's ends. The whole system is instead tilted so that the
+ * plane's "up" is that same diagonal: seen from any body, the star then passes above and below the
+ * horizon of all six faces alike, rising to about 55 degrees at noon, with day and night each half
+ * of the day. In real terms every body has the same 55-degree axial tilt to its own equator, and none
+ * to its orbit, so there are no seasons.
  */
 public final class Ecliptic {
 	/** The direction from which every orbit (with no tilt of its own) looks counter-clockwise. */

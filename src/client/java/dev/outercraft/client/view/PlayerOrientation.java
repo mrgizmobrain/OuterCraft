@@ -66,6 +66,16 @@ public final class PlayerOrientation {
 		return tilt.x == 0 && tilt.y == 0 && tilt.z == 0 && previousTilt.x == 0 && previousTilt.y == 0 && previousTilt.z == 0;
 	}
 
+	/** True while the player's own axes are turned away from their map's (this tick's tilt). */
+	public static boolean isTilted() {
+		return !(tilt.x == 0 && tilt.y == 0 && tilt.z == 0);
+	}
+
+	/** This tick's tilt: the turn from the map's axes to the player's own. */
+	public static Quaternionf tilt(Quaternionf out) {
+		return out.set(tilt);
+	}
+
 	/** The player has been moved to another frame whose axes are turned by {@code rotation} relative to the old one. */
 	public static void changeFrame(Quaternionf rotation) {
 		tilt.premul(rotation);

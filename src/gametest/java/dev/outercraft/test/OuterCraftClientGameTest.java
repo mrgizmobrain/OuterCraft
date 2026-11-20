@@ -729,34 +729,51 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 		checkServerAgrees(context, server, space, 8);
 		server.runCommand("clear @p");
 
-		// Falling in: start just outside the ceiling on the home planet's east side, moving inwards.
-		// Passing the ceiling must put the player in the east face's map, where "inwards" is "down".
+		// Falling in: start just outside the ceiling on the home planet's east side (in space's fixed
+		// axes), moving inwards. The planet turns, so which face is below depends on the moment; passing
+		// the ceiling must put the player in that face's map, at the same place, still falling.
 		BodySpec home = Universe.layout().home();
 		FaceTransform homeSpace = home.spaceTransform();
-		Frame east = home.frame(CubeFace.POS_X);
 		launch(server, homeSpace.originX() + home.ceilingRadius() + 40, homeSpace.originY() + 20, homeSpace.originZ() - 30, -1, 0, 0);
-		context.waitFor(mc -> isIn(mc.player.getX(), mc.player.getZ(), east), 200);
-		double[] inEast = flightState(context, east.transform());
-		double sinking = context.computeOnClient(mc -> mc.player.getDeltaMovement().y);
-		// The view must not snap: "up" was away from the planet in space and still is, now in the east
+		context.waitFor(mc -> {
+			Frame f = Universe.layout().frameAt(mc.player.getX(), mc.player.getZ());
+			return f != null && f.body().index() == home.index() && !f.isSpace();
+		}, 200);
+		Frame landedIn = context.computeOnClient(mc -> Universe.layout().frameAt(mc.player.getX(), mc.player.getZ()));
+		double[] fell = spaceState(context);
+		double sinking = (fell[0] * fell[3] + fell[1] * fell[4] + fell[2] * fell[5]) / Math.sqrt(fell[0] * fell[0] + fell[1] * fell[1] + fell[2] * fell[2]);
+		// The view must not snap: "up" was away from the planet in space and still is, now in the
 		// face's axes, the instant after crossing.
-		double uprightInEast = cameraUpAwayFromCenter(context, east.transform());
-		check(uprightInEast > 0.995, "after falling in, the camera's up should still point away from the planet, alignment " + uprightInEast);
-		OuterCraft.LOGGER.info("Fell in through the ceiling: planet position {} {} {}, vertical speed in the east face's map {}", inEast[0], inEast[1], inEast[2], sinking);
-		check(Math.abs(inEast[1] - 20) < 3 && Math.abs(inEast[2] + 30) < 3 && inEast[0] > home.ceilingRadius() - 12, "arrived in the wrong place: " + inEast[0] + " " + inEast[1] + " " + inEast[2]);
-		check(sinking < -0.5, "should still be moving toward the ground, vertical speed " + sinking);
+		double uprightBelow = cameraUpAwayFromCenter(context, landedIn.transform());
+		check(uprightBelow > 0.995, "after falling in, the camera's up should still point away from the planet, alignment " + uprightBelow);
+		OuterCraft.LOGGER.info("Fell in through the ceiling into the {} face: position in space's axes {} {} {}, speed toward the center {}",
+				landedIn.friendlyName(), fell[0], fell[1], fell[2], -sinking);
+		check(Math.abs(fell[1] - 20) < 3 && Math.abs(fell[2] + 30) < 3 && fell[0] > home.ceilingRadius() - 12, "arrived in the wrong place: " + fell[0] + " " + fell[1] + " " + fell[2]);
+		check(sinking < -0.5, "should still be moving toward the ground, speed " + sinking);
 		context.waitTicks(10);
-		checkServerAgrees(context, server, east, 8);
+		checkServerAgrees(context, server, landedIn, 8);
 
-		// Flying out: from just under the ceiling above the top face, moving up fast.
+		// Flying out: from just under the ceiling above the top face, moving up fast. Out in space it is
+		// still over the same spot of the turning planet, now moving with the ground as well.
 		Frame top = home.frame(CubeFace.POS_Y);
 		FaceTransform topMap = top.transform();
 		launch(server, topMap.originX() + 40.5, topMap.originY() + home.ceilingRadius() - 12, topMap.originZ() + 0.5, 0, 1.5, 0);
 		context.waitFor(mc -> isIn(mc.player.getX(), mc.player.getZ(), home.spaceFrame()), 200);
-		double[] out = flightState(context, homeSpace);
-		OuterCraft.LOGGER.info("Flew out through the ceiling: planet position {} {} {}, speed {}", out[0], out[1], out[2], out[3]);
+		double[] out = bodyState(context);
+		OuterCraft.LOGGER.info("Flew out through the ceiling: over the planet at {} {} {}, speed {}", out[0], out[1], out[2], out[3]);
 		check(Math.abs(out[0] - 40.5) < 3 && out[1] > home.ceilingRadius() - 12 && Math.abs(out[2] - 0.5) < 3, "left in the wrong place: " + out[0] + " " + out[1] + " " + out[2]);
 		check(out[3] > 1.0, "should have kept most of its speed, has " + out[3]);
+		// Over the ground it is still going straight up the top face (its +y): the ground's own speed came
+		// along into space, so nothing is left over sideways.
+		double[] leaving = spaceState(context);
+		double leftAt = clientTime(context);
+		org.joml.Vector3d at = new org.joml.Vector3d(leaving[0], leaving[1], leaving[2]);
+		org.joml.Vector3d overGround = new org.joml.Vector3d(leaving[3], leaving[4], leaving[5]).sub(home.spin().groundVelocity(at, new org.joml.Vector3d()));
+		home.spin().toBody(overGround, leftAt, overGround);
+		double sideways = Math.hypot(overGround.x, overGround.z);
+		OuterCraft.LOGGER.info("Leaving the turning planet: {} {} {} a tick over the ground (in its own axes); the ground there moves {} a tick", overGround.x, overGround.y,
+				overGround.z, home.spin().groundVelocity(at, new org.joml.Vector3d()).length());
+		check(sideways < 0.03 && overGround.y > 1, "leaving straight up, nothing should drift sideways over the ground, drifts " + sideways);
 		context.waitTicks(10);
 		checkServerAgrees(context, server, home.spaceFrame(), 8);
 		double uprightOutside = cameraUpAwayFromCenter(context, homeSpace);
@@ -779,6 +796,38 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 		context.waitFor(mc -> isIn(mc.player.getX(), mc.player.getZ(), top) && mc.player.onGround(), 200);
 		context.waitTicks(40);
 		check(context.computeOnClient(mc -> dev.outercraft.client.view.PlayerOrientation.isUpright()), "the player should be upright again after landing");
+
+		// Creative flight in space follows the view, even under the planet, where the player's own up is
+		// the map's down: forward goes where the camera faces, jump goes toward the camera's up.
+		server.runOnServer(OuterCraftClientGameTest::letPlayerHover);
+		teleport(server, homeSpace.originX() + 0.5, homeSpace.originY() - home.ceilingRadius() - 150, homeSpace.originZ() + 0.5, 0, 0);
+		context.waitFor(mc -> isIn(mc.player.getX(), mc.player.getZ(), home.spaceFrame()), 200);
+		context.waitTicks(60);
+		checkFlyingFollowsTheView(context, options -> options.keyUp, false, "forward");
+		checkFlyingFollowsTheView(context, options -> options.keyJump, true, "up");
+		checkFlyingFollowsTheView(context, options -> options.keyLeft, false, "left");
+		server.runCommand("execute as @p run oc tp cradle top");
+		context.waitFor(mc -> isIn(mc.player.getX(), mc.player.getZ(), top), 200);
+	}
+
+	/**
+	 * Holds a movement key for a second while flying and checks the player moved the way the camera
+	 * says: along its forward (or up), or for left, along its left.
+	 */
+	private static void checkFlyingFollowsTheView(ClientGameTestContext context, java.util.function.Function<net.minecraft.client.Options, net.minecraft.client.KeyMapping> key,
+			boolean up, String what) {
+		double[] before = context.computeOnClient(mc -> {
+			org.joml.Vector3fc forward = mc.gameRenderer.mainCamera().forwardVector(), cameraUp = mc.gameRenderer.mainCamera().upVector();
+			org.joml.Vector3f wanted = up ? new org.joml.Vector3f(cameraUp) : "left".equals(what) ? new org.joml.Vector3f(cameraUp).cross(forward) : new org.joml.Vector3f(forward);
+			return new double[] {mc.player.getX(), mc.player.getY(), mc.player.getZ(), wanted.x, wanted.y, wanted.z};
+		});
+		context.getInput().holdKeyFor(key, 20);
+		double[] after = context.computeOnClient(mc -> new double[] {mc.player.getX(), mc.player.getY(), mc.player.getZ()});
+		org.joml.Vector3d moved = new org.joml.Vector3d(after[0] - before[0], after[1] - before[1], after[2] - before[2]);
+		double along = moved.dot(before[3], before[4], before[5]) / Math.max(moved.length(), 1e-9);
+		OuterCraft.LOGGER.info("Flying {} under Cradle: moved {} blocks, {} of the way along the camera's {}", what, moved.length(), along, what);
+		check(moved.length() > 1 && along > 0.95, "flying " + what + " in space should follow the camera, but only " + along + " of the movement did");
+		context.waitTicks(20);
 	}
 
 	/** How well the camera's up lines up with the direction from the body's center to the player: 1 is exactly. */
@@ -872,6 +921,7 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 		check(Math.abs(atPebble[3] - 1.0) < 0.15, "relative to Pebble the speed should be about 1 block a tick, is " + atPebble[3]);
 		context.waitTicks(10);
 		checkServerAgrees(context, server, pebble.spaceFrame(), 12);
+		checkGravityNotice(context, "Entering Pebble's gravity");
 
 		// Out of Cradle's region into the star's: start just inside the edge, on the far side from
 		// Pebble, heading out.
@@ -891,6 +941,7 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 		check(Math.abs(inStarSpace[3] - homeSpeed.length()) < 1.6, "speed relative to the star should be Cradle's give or take the 1.5 added, is " + inStarSpace[3]);
 		context.waitTicks(10);
 		checkServerAgrees(context, server, lantern.spaceFrame(), 16);
+		checkGravityNotice(context, "Leaving Cradle's gravity for Lantern's");
 
 		// And back in, from the star's space.
 		t = clientTime(context);
@@ -906,6 +957,7 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 		check(Math.abs(backHome[3] - 1.5) < 0.2, "relative to Cradle the speed should be about 1.5, is " + backHome[3]);
 		context.waitTicks(10);
 		checkServerAgrees(context, server, cradle.spaceFrame(), 12);
+		checkGravityNotice(context, "Entering Cradle's gravity");
 
 		// The star burns what comes too close. (A creative player cannot be hurt, so a pig goes with them.)
 		server.runOnServer(OuterCraftClientGameTest::letPlayerHover);
@@ -932,23 +984,18 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 		lookAtBodyFrom(context, server, cradle.spaceFrame(), night.x, night.y, night.z);
 		context.takeScreenshot("phase5-cradle-and-lantern");
 
-		// Pebble in Cradle's sky: stand on whichever face of Cradle Pebble is over, and look up at it.
+		// Pebble in Cradle's sky: stand on whichever face of Cradle Pebble is over (Cradle turns, so that
+		// depends on the moment), and look up at it.
 		t = clientTime(context);
 		universe.relativeState(pebble, cradle, t, moon, null);
+		cradle.spin().toBody(moon, t, moon);
 		CubeFace under = CubeFace.owner(moon.x, moon.y, moon.z);
 		server.runCommand("execute as @p run oc tp cradle " + under.friendlyName());
 		settle(context, connection);
 		context.waitTicks(40);
-		context.runOnClient(mc -> {
-			Frame frame = Universe.layout().frameAt(mc.player.getX(), mc.player.getZ());
-			org.joml.Vector3d m = new org.joml.Vector3d();
-			Universe.layout().relativeState(pebble, cradle, dev.outercraft.universe.UniverseClock.time(mc.level), m, null);
-			FaceTransform map = frame.transform();
-			org.joml.Vector3d target = map.bodyToPlot(m, m);
-			aim(mc, new net.minecraft.world.phys.Vec3(target.x - mc.player.getX(), target.y - mc.player.getEyeY(), target.z - mc.player.getZ()).normalize());
-		});
+		context.runOnClient(mc -> aimAtPebble(mc, cradle, pebble));
 		context.waitTicks(10);
-		context.takeScreenshot("phase5-pebble-in-cradles-sky");
+		closeUpScreenshot(context, "phase5-pebble-in-cradles-sky");
 		check(context.computeOnClient(mc -> dev.outercraft.client.render.DistantBodies.bodiesDrawn) == universe.bodies().size(), "every body should be drawn in Cradle's sky");
 	}
 
@@ -1089,6 +1136,17 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 		context.waitTicks(5);
 		context.takeScreenshot("phase5b-cradle-top-at-midnight");
 
+		// Cradle turns, so the stars wheel overhead: in 10 seconds by a little more than 1/120 of a turn.
+		org.joml.Matrix4f starsBefore = context.computeOnClient(mc -> dev.outercraft.client.render.ClientSky.starRotation());
+		context.waitTicks(200);
+		org.joml.Matrix4f starsAfter = context.computeOnClient(mc -> dev.outercraft.client.render.ClientSky.starRotation());
+		context.takeScreenshot("phase6c-cradle-top-stars-ten-seconds-later");
+		org.joml.Vector3f star = starsBefore.transformDirection(new org.joml.Vector3f(1, 0, 0)), later = starsAfter.transformDirection(new org.joml.Vector3f(1, 0, 0));
+		double turned = Math.toDegrees(star.angle(later));
+		OuterCraft.LOGGER.info("In 200 ticks the stars turned {} degrees about Cradle's axis", turned);
+		// (Up to a tick or two of extra waiting, and a star off the axis moves less than the full angle.)
+		check(turned > 1.5 && turned < 4, "the stars should turn a few degrees in 10 seconds, turned " + turned);
+
 		// Now you can sleep, and sleeping fast-forwards everything to sunrise on this face.
 		long skippedBefore = server.computeOnServer(s -> dev.outercraft.universe.UniverseClock.skipped());
 		server.runCommand("gamerule advance_time true");
@@ -1103,7 +1161,7 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 		long clientSkipped = context.computeOnClient(mc -> dev.outercraft.universe.UniverseClock.skipped());
 		OuterCraft.LOGGER.info("Slept: the system moved {} ticks forward; on the top face it is now {}, darkening {}", skipped, morning[0], morning[1]);
 		double quarter = dev.outercraft.universe.SolarTime.dayLength(Universe.layout(), cradle) / 4;
-		check(skipped > 0.66 * quarter && skipped < 1.17 * quarter, "a night's sleep from midnight should skip about a quarter of a year (" + quarter + "), skipped " + skipped);
+		check(skipped > 0.66 * quarter && skipped < 1.17 * quarter, "a night's sleep from midnight should skip about a quarter of a day (" + quarter + "), skipped " + skipped);
 		check(morning[0] < 300 && morning[1] < 4, "after sleeping it should be just after sunrise and bright: " + java.util.Arrays.toString(morning));
 		check(clientSkipped == skippedBefore + skipped, "the client should have been told how far the system moved");
 		context.waitTicks(20);
@@ -1149,9 +1207,9 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 		// Pebble seen through Cradle's air: half lit in a daylight sky (its dark half should fade into the
 		// sky, not show black), and full at night.
 		lookAtPebbleFromCradle(context, server, connection, true, 70, 110);
-		context.takeScreenshot("phase5b-half-pebble-in-the-day-sky");
+		closeUpScreenshot(context, "phase5b-half-pebble-in-the-day-sky");
 		lookAtPebbleFromCradle(context, server, connection, false, 150, 180);
-		context.takeScreenshot("phase5b-full-pebble-at-night");
+		closeUpScreenshot(context, "phase5b-full-pebble-at-night");
 
 		// Leave the home face in daylight for whatever comes next.
 		server.runCommand("execute as @p run oc tp cradle top");
@@ -1170,10 +1228,15 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 		double now = clientTime(context);
 		double[] found = null;
 
-		for (double wait = 0; wait < 2 * 14400 && found == null; wait += 100) {
-			org.joml.Vector3d sun = dev.outercraft.universe.SolarTime.sunDirection(Universe.layout(), cradle, now + wait, new org.joml.Vector3d());
+		// Up to a month and a bit: the angle comes round once a month, and Cradle turns every face toward Pebble each day.
+		double month = dev.outercraft.universe.SolarTime.dayLength(Universe.layout(), pebble);
+
+		for (double wait = 0; wait < 1.2 * month && found == null; wait += 100) {
+			// Both in Cradle's own, turning axes, as its faces see them.
+			org.joml.Vector3d sun = dev.outercraft.universe.SolarTime.sunInBody(Universe.layout(), cradle, now + wait, new org.joml.Vector3d());
 			org.joml.Vector3d moon = new org.joml.Vector3d();
 			Universe.layout().relativeState(pebble, cradle, now + wait, moon, null);
+			cradle.spin().toBody(moon, now + wait, moon);
 			double angle = Math.toDegrees(sun.angle(moon));
 
 			if (angle < minAngle || angle > maxAngle) {
@@ -1206,14 +1269,51 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 		server.runOnServer(OuterCraftClientGameTest::letPlayerHover);
 		server.runCommand("execute as @p at @s run tp @s ~ ~30 ~");
 		settle(context, connection);
-		context.runOnClient(mc -> {
-			Frame frame = Universe.layout().frameAt(mc.player.getX(), mc.player.getZ());
-			org.joml.Vector3d m = new org.joml.Vector3d();
-			Universe.layout().relativeState(pebble, cradle, dev.outercraft.universe.UniverseClock.time(mc.level), m, null);
-			org.joml.Vector3d target = frame.transform().bodyToPlot(m, m);
-			aim(mc, new net.minecraft.world.phys.Vec3(target.x - mc.player.getX(), target.y - mc.player.getEyeY(), target.z - mc.player.getZ()).normalize());
-		});
+		context.runOnClient(mc -> aimAtPebble(mc, cradle, pebble));
 		context.waitTicks(10);
+	}
+
+	/** Crossing into another body's region shows whose gravity the player is now in, above the hotbar. */
+	private static void checkGravityNotice(ClientGameTestContext context, String expected) {
+		String shown = context.computeOnClient(mc -> dev.outercraft.client.handoff.ClientHandoff.lastGravityNotice);
+		OuterCraft.LOGGER.info("Gravity notice: {}", shown);
+		check(expected.equals(shown), "the notice should say \"" + expected + "\", said \"" + shown + "\"");
+		context.takeScreenshot("phase6c-" + expected.toLowerCase(java.util.Locale.ROOT).replaceAll("[^a-z]+", "-"));
+	}
+
+	/**
+	 * A screenshot through a narrow view with the HUD hidden: far-off moons are about a degree across,
+	 * small enough for the crosshair to cover them in an ordinary view.
+	 */
+	private static void closeUpScreenshot(ClientGameTestContext context, String name) {
+		int fov = context.computeOnClient(mc -> mc.options.fov().get());
+		context.runOnClient(mc -> {
+			mc.options.fov().set(30);
+
+			if (!mc.gui.hud.isHidden()) {
+				mc.gui.hud.toggle();
+			}
+		});
+		context.waitTicks(5);
+		context.takeScreenshot(name);
+		context.runOnClient(mc -> {
+			mc.options.fov().set(fov);
+
+			if (mc.gui.hud.isHidden()) {
+				mc.gui.hud.toggle();
+			}
+		});
+		context.waitTicks(2);
+	}
+
+	/** Points the client player's view at Pebble, wherever it is in the sky of the face they stand on. */
+	private static void aimAtPebble(net.minecraft.client.Minecraft mc, BodySpec cradle, BodySpec pebble) {
+		Frame frame = Universe.layout().frameAt(mc.player.getX(), mc.player.getZ());
+		double t = dev.outercraft.universe.UniverseClock.time(mc.level);
+		org.joml.Vector3d m = new org.joml.Vector3d();
+		Universe.layout().relativeState(pebble, cradle, t, m, null);
+		org.joml.Vector3d target = frame.spaceToPlot(m, t, m);
+		aim(mc, new net.minecraft.world.phys.Vec3(target.x - mc.player.getX(), target.y - mc.player.getEyeY(), target.z - mc.player.getZ()).normalize());
 	}
 
 	/**
@@ -1787,6 +1887,38 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 		return context.computeOnClient(mc -> {
 			org.joml.Vector3d p = map.plotToBody(new org.joml.Vector3d(mc.player.getX(), mc.player.getY(), mc.player.getZ()), new org.joml.Vector3d());
 			return new double[] {p.x, p.y, p.z, mc.player.getDeltaMovement().length(), dev.outercraft.universe.UniverseClock.time(mc.level)};
+		});
+	}
+
+	/**
+	 * Where the client player is from the center of the body whose frame they are in, in space's fixed
+	 * axes (x, y, z), and how fast they really move in those axes, the ground's own speed included on a
+	 * face (vx, vy, vz).
+	 */
+	private static double[] spaceState(ClientGameTestContext context) {
+		return context.computeOnClient(mc -> {
+			Frame frame = Universe.layout().frameAt(mc.player.getX(), mc.player.getZ());
+			double t = dev.outercraft.universe.UniverseClock.time(mc.level);
+			org.joml.Vector3d p = frame.plotToSpace(new org.joml.Vector3d(mc.player.getX(), mc.player.getY(), mc.player.getZ()), t, new org.joml.Vector3d());
+			net.minecraft.world.phys.Vec3 m = mc.player.getDeltaMovement();
+			org.joml.Vector3d v = frame.directionToSpace(new org.joml.Vector3d(m.x, m.y, m.z), t, new org.joml.Vector3d());
+
+			if (!frame.isSpace()) {
+				v.add(frame.body().spin().groundVelocity(p, new org.joml.Vector3d()));
+			}
+
+			return new double[] {p.x, p.y, p.z, v.x, v.y, v.z};
+		});
+	}
+
+	/** Where the client player is in the own, turning axes of the body whose frame they are in (x, y, z), and their speed in that frame. */
+	private static double[] bodyState(ClientGameTestContext context) {
+		return context.computeOnClient(mc -> {
+			Frame frame = Universe.layout().frameAt(mc.player.getX(), mc.player.getZ());
+			double t = dev.outercraft.universe.UniverseClock.time(mc.level);
+			org.joml.Vector3d p = frame.plotToSpace(new org.joml.Vector3d(mc.player.getX(), mc.player.getY(), mc.player.getZ()), t, new org.joml.Vector3d());
+			frame.body().spin().toBody(p, t, p);
+			return new double[] {p.x, p.y, p.z, mc.player.getDeltaMovement().length()};
 		});
 	}
 

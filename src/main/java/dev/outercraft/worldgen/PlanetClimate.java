@@ -27,7 +27,7 @@ public final class PlanetClimate {
 	/** How much colder each block of height makes it. */
 	private static final double COOLING_PER_BLOCK = 0.02;
 	/** The home planet's distance from the star, where the climate is mild on average. */
-	private static final double MILD_DISTANCE = 10000;
+	private static final double MILD_DISTANCE = dev.outercraft.physics.GravityField.HOME_ORBIT_RADIUS;
 
 	private static final Map<BodySpec, PlanetClimate> CACHE = new ConcurrentHashMap<>();
 

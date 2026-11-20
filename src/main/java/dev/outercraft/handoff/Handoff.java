@@ -1,5 +1,6 @@
 package dev.outercraft.handoff;
 
+import org.joml.Matrix3d;
 import org.joml.Vector3d;
 import org.jspecify.annotations.Nullable;
 
@@ -33,10 +34,11 @@ public final class Handoff {
 	}
 
 	/**
-	 * Which frame should hold an entity whose feet are at the given position in {@code here}'s plot.
-	 * Returns {@code here} unless the feet are clearly inside another frame's region.
+	 * Which frame should hold an entity whose feet are at the given position in {@code here}'s plot at
+	 * time {@code t}. Returns {@code here} unless the feet are clearly inside another frame's region.
+	 * Coming down out of space, the face below depends on how far the body has turned.
 	 */
-	public static Frame target(Frame here, double x, double y, double z) {
+	public static Frame target(Frame here, double x, double y, double z, double t) {
 		BodySpec body = here.body();
 		Vector3d b = here.transform().plotToBody(new Vector3d(x, y, z), new Vector3d());
 		double ceiling = body.ceilingRadius();
@@ -47,7 +49,12 @@ public final class Handoff {
 		}
 
 		if (here.isSpace()) {
-			return height < ceiling - CEILING_HYSTERESIS ? body.frame(CubeFace.owner(b.x, b.y, b.z)) : here;
+			if (height >= ceiling - CEILING_HYSTERESIS) {
+				return here;
+			}
+
+			body.spin().toBody(b, t, b);
+			return body.frame(CubeFace.owner(b.x, b.y, b.z));
 		}
 
 		if (height > ceiling + CEILING_HYSTERESIS) {
@@ -68,7 +75,7 @@ public final class Handoff {
 	 * @param t universe time in game ticks
 	 */
 	public static Frame target(Universe universe, Frame here, double x, double y, double z, double t) {
-		Frame next = target(here, x, y, z);
+		Frame next = target(here, x, y, z, t);
 
 		if (next.id() != here.id() || !here.isSpace()) {
 			return next;
@@ -96,15 +103,15 @@ public final class Handoff {
 	}
 
 	/**
-	 * {@link #compute(Frame, Frame, double, double, double, double, double, double, float, float)} for
-	 * any two frames, including two different bodies' space frames. Bodies do not spin, so between
-	 * bodies only position and velocity change; the view direction stays as it is.
+	 * {@link #compute(Frame, Frame, double, double, double, double, double, double, float, float, double)}
+	 * for any two frames, including two different bodies' space frames. Every body's space shares the
+	 * same axes, so between bodies only position and velocity change; the view direction stays as it is.
 	 *
 	 * @param t universe time in game ticks
 	 */
 	public static Result compute(Universe universe, Frame from, Frame to, double x, double y, double z, double vx, double vy, double vz, float yaw, float pitch, double t) {
 		if (from.body() == to.body()) {
-			return compute(from, to, x, y, z, vx, vy, vz, yaw, pitch);
+			return compute(from, to, x, y, z, vx, vy, vz, yaw, pitch, t);
 		}
 
 		Vector3d offset = new Vector3d(), drift = new Vector3d();
@@ -157,13 +164,69 @@ public final class Handoff {
 	public record Result(Frame to, double x, double y, double z, double vx, double vy, double vz, float yaw, float pitch) {
 	}
 
+	/**
+	 * Moving between two faces of the same body: a quarter turn, the same at any moment. (Between a
+	 * face and space, use the version that takes the time.)
+	 */
 	public static Result compute(Frame from, Frame to, double x, double y, double z, double vx, double vy, double vz, float yaw, float pitch) {
+		if (from.isSpace() != to.isSpace()) {
+			throw new IllegalArgumentException("Moving between a face and space depends on the time: " + from + " to " + to);
+		}
+
 		FaceTransform a = from.transform(), b = to.transform();
 		Rot90 rotation = a.rotationTo(b);
 		Vector3d position = a.plotToPlot(b, new Vector3d(x, y, z), new Vector3d());
 		Vector3d velocity = rotation.apply(new Vector3d(vx, vy, vz), new Vector3d());
 		Vector3d look = rotation.apply(lookVector(yaw, pitch), new Vector3d());
 		return new Result(to, position.x, position.y, position.z, velocity.x, velocity.y, velocity.z, yawOf(look), pitchOf(look));
+	}
+
+	/**
+	 * Moving between two frames of the same body at time {@code t}. Between faces it is a quarter turn.
+	 * Between a face and space it is the body's turn at that moment ({@link dev.outercraft.universe.Spin}), and the ground's own
+	 * speed is added on the way out (and taken off on the way in): something standing still on a
+	 * turning planet is really moving with it, and leaves it at that speed.
+	 */
+	public static Result compute(Frame from, Frame to, double x, double y, double z, double vx, double vy, double vz, float yaw, float pitch, double t) {
+		if (!from.isSpace() && !to.isSpace()) {
+			return compute(from, to, x, y, z, vx, vy, vz, yaw, pitch);
+		}
+
+		Vector3d position = new Vector3d(x, y, z), velocity = new Vector3d(vx, vy, vz), look = lookVector(yaw, pitch);
+		toSpace(from, position, velocity, look, t);
+		fromSpace(to, position, velocity, look, t);
+		return new Result(to, position.x, position.y, position.z, velocity.x, velocity.y, velocity.z, yawOf(look), pitchOf(look));
+	}
+
+	/** Turns a position in a frame's plot, a velocity and a direction into offset, velocity and direction in space's axes, in place. */
+	private static void toSpace(Frame frame, Vector3d position, Vector3d velocity, Vector3d look, double t) {
+		frame.plotToSpace(position, t, position);
+		frame.directionToSpace(velocity, t, velocity);
+		frame.directionToSpace(look, t, look);
+
+		if (!frame.isSpace()) {
+			velocity.add(frame.body().spin().groundVelocity(position, new Vector3d()));
+		}
+	}
+
+	/** The opposite of {@link #toSpace}. */
+	private static void fromSpace(Frame frame, Vector3d position, Vector3d velocity, Vector3d look, double t) {
+		if (!frame.isSpace()) {
+			velocity.sub(frame.body().spin().groundVelocity(position, new Vector3d()));
+		}
+
+		frame.spaceToPlot(position, t, position);
+		frame.directionFromSpace(velocity, t, velocity);
+		frame.directionFromSpace(look, t, look);
+	}
+
+	/**
+	 * The turn taking directions in {@code from}'s plot to directions in {@code to}'s plot at time
+	 * {@code t}: what the view has to be turned by when something moves from one to the other.
+	 */
+	public static Matrix3d turn(Frame from, Frame to, double t, Matrix3d out) {
+		Matrix3d toPlot = to.fromSpace(t, new Matrix3d());
+		return from.fromSpace(t, out).transpose().mulLocal(toPlot);
 	}
 
 	public static Result compute(BodySpec body, CubeFace from, CubeFace to, double x, double y, double z, double vx, double vy, double vz, float yaw, float pitch) {

@@ -1,6 +1,8 @@
 package dev.outercraft.client.mixin;
 
 import com.llamalad7.mixinextras.injector.ModifyReturnValue;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 
@@ -9,11 +11,19 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 
+import dev.outercraft.client.view.TiltedFlight;
 import dev.outercraft.interact.SeamInteraction;
 
-/** Lets the crosshair land on blocks of a neighboring planet face. */
+/** Lets the crosshair land on blocks of a neighboring planet face; turns flight's up and down to the player's own up. */
 @Mixin(LocalPlayer.class)
 abstract class LocalPlayerMixin {
+	/** Jump and sneak while flying push along the player's own up when they are tilted (see {@link TiltedFlight}). */
+	@WrapOperation(method = "aiStep", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/phys/Vec3;add(DDD)Lnet/minecraft/world/phys/Vec3;"))
+	private Vec3 outercraft$flyUpTheWayYouFace(Vec3 movement, double x, double y, double z, Operation<Vec3> original) {
+		Vec3 push = TiltedFlight.verticalPush((LocalPlayer) (Object) this, x, y, z);
+		return original.call(movement, push.x, push.y, push.z);
+	}
+
 	@ModifyReturnValue(method = "raycastHitResult", at = @At("RETURN"))
 	private HitResult outercraft$pickAcrossFaces(HitResult original, float partialTicks, Entity cameraEntity) {
 		LocalPlayer self = (LocalPlayer) (Object) this;

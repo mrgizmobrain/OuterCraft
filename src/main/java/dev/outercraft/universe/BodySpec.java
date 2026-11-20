@@ -4,6 +4,7 @@ import org.jspecify.annotations.Nullable;
 
 import dev.outercraft.math.CubeFace;
 import dev.outercraft.math.FaceTransform;
+import dev.outercraft.physics.GravityField;
 
 /**
  * The fixed description of one celestial body: everything needed to regenerate it from scratch.
@@ -22,9 +23,12 @@ import dev.outercraft.math.FaceTransform;
  *     distance in the system is that many times bigger (see {@link SystemGenerator})
  * @param influence radius of its region of influence (see {@link Universe#influenceRadius}), worked out
  *     by the {@link SystemGenerator} so that its moons fit; infinite for the star
+ * @param mu its gravitational pull: acceleration times distance squared, in blocks³ per tick² (see
+ *     {@link GravityField#usualMu}); kept with the body rather than worked out, so that stars can differ
+ * @param spin how it turns about its own axis ({@link Spin})
  */
 public record BodySpec(int index, String name, int halfWidth, long seed, int terrainAmplitude, Kind kind, @Nullable Orbit orbit, double scale,
-		double influence) {
+		double influence, double mu, Spin spin) {
 	public enum Kind {
 		/** Gives light, cannot be landed on (it burns), has no face maps, only space around it. */
 		STAR,
@@ -59,6 +63,19 @@ public record BodySpec(int index, String name, int halfWidth, long seed, int ter
 		if (kind == Kind.STAR ? influence != Double.POSITIVE_INFINITY : !(influence > ceilingRadius(halfWidth))) {
 			throw new IllegalArgumentException("A body's region of influence must reach past its ceiling (and the star's be infinite), got " + influence);
 		}
+
+		if (!(mu > 0) || !Double.isFinite(mu)) {
+			throw new IllegalArgumentException("A body's pull must be positive, got " + mu);
+		}
+
+		if (spin == null) {
+			throw new IllegalArgumentException("A body needs a spin (Spin.NONE for none)");
+		}
+	}
+
+	/** A body with the usual pull for its kind and size ({@link GravityField#usualMu}) that does not turn: for tests and tools. */
+	public BodySpec(int index, String name, int halfWidth, long seed, int terrainAmplitude, Kind kind, @Nullable Orbit orbit, double scale, double influence) {
+		this(index, name, halfWidth, seed, terrainAmplitude, kind, orbit, scale, influence, GravityField.usualMu(kind, halfWidth, scale), Spin.NONE);
 	}
 
 	/** A body with the usual region of influence for its kind and size (see {@link #usualInfluence}). */
@@ -85,7 +102,12 @@ public record BodySpec(int index, String name, int halfWidth, long seed, int ter
 
 	/** The same body with a bigger region of influence. */
 	public BodySpec withInfluence(double radius) {
-		return new BodySpec(index, name, halfWidth, seed, terrainAmplitude, kind, orbit, scale, radius);
+		return new BodySpec(index, name, halfWidth, seed, terrainAmplitude, kind, orbit, scale, radius, mu, spin);
+	}
+
+	/** The same body, turning differently. */
+	public BodySpec withSpin(Spin turning) {
+		return new BodySpec(index, name, halfWidth, seed, terrainAmplitude, kind, orbit, scale, influence, mu, turning);
 	}
 
 	/** A planet that does not move: for tests and tools that only care about one body's geometry. */
@@ -163,9 +185,10 @@ public record BodySpec(int index, String name, int halfWidth, long seed, int ter
 	}
 
 	/**
-	 * Transform for the space frame. Space uses the body's own axes, exactly like the top face's map,
-	 * so this is a top-face transform with a different origin; its {@code face()} and
-	 * {@code ownsPlotCell} are meaningless.
+	 * Transform for the space frame. Space has fixed axes, shared by every body's space (the body's own
+	 * axes turn within them, see {@link Spin} and {@link Frame#plotToSpace}), laid out like the top face's
+	 * map, so this is a top-face transform with a different origin; its "body" coordinates are space's
+	 * axes about the body's center, and its {@code face()} and {@code ownsPlotCell} are meaningless.
 	 */
 	public FaceTransform spaceTransform() {
 		return new FaceTransform(CubeFace.POS_Y, PlotLayout.spaceOriginX(index), PlotLayout.spaceOriginY(), PlotLayout.spaceOriginZ(index));

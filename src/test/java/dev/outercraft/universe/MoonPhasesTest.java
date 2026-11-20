@@ -36,7 +36,7 @@ class MoonPhasesTest {
 	void pebbleGoesThroughEveryPhaseInOrder() {
 		// Pebble's lap round Cradle, slightly lengthened by Cradle's own motion round the star (one cycle of phases).
 		double lap = PEBBLE.orbit().period(GravityField.mu(CRADLE));
-		double year = SolarTime.dayLength(UNIVERSE, CRADLE);
+		double year = CRADLE.orbit().period(GravityField.mu(UNIVERSE.star()));
 		double cycle = 1 / (1 / lap - 1 / year);
 		List<Integer> seen = new ArrayList<>();
 
