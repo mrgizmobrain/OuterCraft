@@ -19,6 +19,7 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.item.enchantment.Enchantment;
 import net.minecraft.world.item.enchantment.EnchantmentHelper;
 import net.minecraft.world.item.enchantment.Enchantments;
+import net.minecraft.world.phys.Vec3;
 
 import dev.outercraft.OuterCraft;
 import dev.outercraft.universe.BodySpec;
@@ -39,6 +40,8 @@ public final class StarHeat {
 	public static final ResourceKey<DamageType> STARFIRE = ResourceKey.create(Registries.DAMAGE_TYPE, Identifier.fromNamespaceAndPath(OuterCraft.MOD_ID, "starfire"));
 
 	private static final double BARE = 0.2, FIRE_RESISTANCE = 0.3, PER_FIRE_PROTECTION_LEVEL = 0.05;
+	/** Faster than this, in blocks a tick, the star burns every tick rather than every half second. */
+	private static final double FAST = 4;
 	private static final EquipmentSlot[] ARMOR = {EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET};
 
 	private StarHeat() {
@@ -81,8 +84,10 @@ public final class StarHeat {
 
 		double tolerance = tolerance(entity);
 		long time = level.getGameTime();
+		// Burns come every half second, or every tick for something fast enough to pass through in less.
+		Vec3 moving = entity instanceof ServerPlayer player ? player.getKnownMovement() : entity.getDeltaMovement();
 
-		if (heat > tolerance && time % 10 == 0) {
+		if (heat > tolerance && (time % 10 == 0 || moving.lengthSqr() > FAST * FAST)) {
 			entity.hurtServer(level, new DamageSource(level.registryAccess().lookupOrThrow(Registries.DAMAGE_TYPE).getOrThrow(STARFIRE)),
 					(float) (2 + 10 * (heat - tolerance)));
 		}

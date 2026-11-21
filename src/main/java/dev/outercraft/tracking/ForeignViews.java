@@ -1,15 +1,21 @@
 package dev.outercraft.tracking;
 
+import java.util.ArrayList;
+import java.util.List;
+
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import it.unimi.dsi.fastutil.longs.LongSet;
 import org.joml.Vector3d;
 
+import dev.outercraft.handoff.Handoff;
 import dev.outercraft.math.CubeFace;
 import dev.outercraft.math.FaceTransform;
 import dev.outercraft.universe.BodySpec;
 import dev.outercraft.universe.OrbitingPlot;
 import dev.outercraft.universe.PlotLayout;
 import dev.outercraft.universe.Universe;
+import dev.outercraft.worldgen.AsteroidField;
+import dev.outercraft.worldgen.PlanetTerrain;
 
 /**
  * Works out which chunks of <em>other</em> faces a player should receive.
@@ -22,8 +28,13 @@ public final class ForeignViews {
 	/** Largest radius, in chunks, of another face's terrain sent as real chunks. */
 	public static final int MAX_RADIUS_CHUNKS = 8;
 
-	/** How far past a face's edge, in blocks, chunks are still sent (room for things built overhanging the edge). */
+	/** How far past where a face's ground can reach over its edge, in blocks, chunks are still sent (room for things built overhanging it). */
 	public static final int OVERHANG = 32;
+
+	/** How far past a face's edge, in blocks, its chunks are sent: as far as a hill can reach over the edge, plus {@link #OVERHANG}. */
+	public static int overhang(BodySpec body) {
+		return PlanetTerrain.of(body).maxRise() + OVERHANG;
+	}
 
 	private ForeignViews() {
 	}
@@ -52,6 +63,21 @@ public final class ForeignViews {
 	 *     for a player in a body's space, of the part of any orbiting plot they are coming up to
 	 */
 	public static LongSet compute(Universe universe, double x, double y, double z, int radiusChunks, double t) {
+		return compute(universe, x, y, z, 0, 0, 0, radiusChunks, t);
+	}
+
+	/**
+	 * How far ahead along a player's path, in ticks, what they are heading for is sent: an orbiting
+	 * plot, or the ground where their path comes down through a ceiling. Out in space nothing limits
+	 * speed, and the server needs time to make and send it before they arrive.
+	 */
+	public static final int AHEAD_TICKS = 100;
+
+	/**
+	 * {@link #compute(Universe, double, double, double, int, double)} for a player moving at (vx, vy, vz)
+	 * blocks a tick: in space, also what lies ahead on their path in the next {@link #AHEAD_TICKS}.
+	 */
+	public static LongSet compute(Universe universe, double x, double y, double z, double vx, double vy, double vz, int radiusChunks, double t) {
 		LongSet result = new LongOpenHashSet();
 		int blockX = (int) Math.floor(x), blockZ = (int) Math.floor(z);
 		BodySpec body = universe.bodyAt(blockX, blockZ);
@@ -60,7 +86,9 @@ public final class ForeignViews {
 			BodySpec around = universe.spaceBodyAt(blockX, blockZ);
 
 			if (around != null) {
-				approachingPlots(universe, around, x, y, z, Math.min(radiusChunks, MAX_RADIUS_CHUNKS), t, result);
+				Vector3d velocity = new Vector3d(vx, vy, vz);
+				approachingPlots(universe, around, x, y, z, velocity, Math.min(radiusChunks, MAX_RADIUS_CHUNKS), t, result);
+				approachingGround(universe, around, x, y, z, velocity, t, result);
 			}
 
 			return result;
@@ -68,11 +96,19 @@ public final class ForeignViews {
 
 		int radius = Math.min(radiusChunks, MAX_RADIUS_CHUNKS);
 		int reach = radius * 16;
-		int r = body.halfWidth();
+		int r = body.halfWidth(), overhang = overhang(body);
 		CubeFace here = PlotLayout.faceAt(blockX);
 		FaceTransform from = body.faceTransform(here);
 		Vector3d inBody = from.plotToBody(new Vector3d(x, y, z), new Vector3d());
 		Vector3d mapped = new Vector3d();
+
+		// Coming down fast from space, the ground where the path reaches it stays sent until they get
+		// there: the view round where they are now, high up, need not reach it.
+		Vector3d velocity = from.directionToBody(new Vector3d(vx, vy, vz), new Vector3d());
+
+		if (velocity.length() > Handoff.SWEEP_FROM) {
+			landing(body, inBody, velocity.normalize(new Vector3d()), velocity.length() * AHEAD_TICKS, result);
+		}
 
 		// The far side of the body is included too when it is close enough, which only happens on small
 		// moons: then the whole body is loaded, and walking onto another face needs nothing new.
@@ -96,10 +132,11 @@ public final class ForeignViews {
 			for (int cx = minCx; cx <= maxCx; cx++) {
 				for (int cz = minCz; cz <= maxCz; cz++) {
 					// Keep chunks that overlap the face's square of ground, plus a margin: above ground a face's
-					// territory leans outward past its edges, so things built near an edge overhang the square.
+					// territory leans outward past its edges, so hills near an edge and things built there
+					// overhang the square.
 					int cLx = cx * 16 - to.originX(), cLz = cz * 16 - to.originZ();
 
-					if (cLx < r + OVERHANG && cLx + 16 > -r - OVERHANG && cLz < r + OVERHANG && cLz + 16 > -r - OVERHANG) {
+					if (cLx < r + overhang && cLx + 16 > -r - overhang && cLz < r + overhang && cLz + 16 > -r - overhang) {
 						result.add(pack(cx, cz));
 					}
 				}
@@ -110,23 +147,31 @@ public final class ForeignViews {
 	}
 
 	/**
-	 * For a player in a body's space within {@link #PLOT_PRELOAD} of an orbiting plot's reach: the
-	 * plot's chunks around where they would come in (the point of its reach nearest them), as far as
-	 * it has blocks.
+	 * For a player in a body's space within {@link #PLOT_PRELOAD} of an orbiting plot's reach, or whose
+	 * path goes into its reach within {@link #AHEAD_TICKS}: the plot's chunks around where they would
+	 * come in (the point of its reach nearest them, or where their path goes in), as far as it has blocks.
 	 */
-	private static void approachingPlots(Universe universe, BodySpec body, double x, double y, double z, int radiusChunks, double t, LongSet result) {
+	private static void approachingPlots(Universe universe, BodySpec body, double x, double y, double z, Vector3d velocity, int radiusChunks, double t, LongSet result) {
 		Vector3d player = body.spaceTransform().plotToBody(new Vector3d(x, y, z), new Vector3d());
-		Vector3d fromMiddle = new Vector3d();
+		Vector3d fromMiddle = new Vector3d(), middleSpeed = new Vector3d();
 
 		for (OrbitingPlot plot : universe.plotsAround(body)) {
 			player.sub(plot.offset(body, t, fromMiddle), fromMiddle);
 			double distance = fromMiddle.length();
 
 			if (distance > plot.reach() + PLOT_PRELOAD) {
-				continue;
-			}
+				// Coming in fast: where the path, seen from the plot, goes into its reach.
+				Vector3d ahead = velocity.sub(plot.velocity(body, t, middleSpeed), new Vector3d()).mul(AHEAD_TICKS);
+				double along = Handoff.entry(fromMiddle, ahead, new Vector3d(), plot.reach());
 
-			if (distance > plot.reach()) {
+				if (!Double.isFinite(along)) {
+					continue;
+				}
+
+				fromMiddle.fma(along, ahead);
+				// So fast that it is through the cluster in a few ticks: every rock on the way, too.
+				rocksAlong(plot, fromMiddle, ahead, result);
+			} else if (distance > plot.reach()) {
 				fromMiddle.mul(plot.reach() / distance);
 			}
 
@@ -145,6 +190,137 @@ public final class ForeignViews {
 					if (dx * dx + dz * dz < (double) built * built) {
 						result.add(pack(cx, cz));
 					}
+				}
+			}
+		}
+	}
+
+	/**
+	 * For a player in a body's space whose path comes down through the ceiling of that body or of one
+	 * of its moons (in the star's space, its planets) within {@link #AHEAD_TICKS}, fast enough that the
+	 * ground might not be there in time otherwise: the chunks of the face maps where the path reaches
+	 * the ground, and just before. Slower than that, they load in time after the crossing, as always.
+	 */
+	private static void approachingGround(Universe universe, BodySpec around, double x, double y, double z, Vector3d velocity, double t, LongSet result) {
+		if (velocity.length() <= Handoff.SWEEP_FROM) {
+			return;
+		}
+
+		Vector3d player = around.spaceTransform().plotToBody(new Vector3d(x, y, z), new Vector3d());
+		List<BodySpec> bodies = new ArrayList<>(universe.children(around));
+
+		if (around.hasSurface()) {
+			bodies.add(around);
+		}
+
+		Vector3d center = new Vector3d(), drift = new Vector3d();
+
+		for (BodySpec body : bodies) {
+			if (body == around) {
+				center.zero();
+				drift.zero();
+			} else {
+				universe.relativeState(body, around, t, center, drift);
+			}
+
+			// Seen from the body, which way the player is going and how far they get.
+			Vector3d from = player.sub(center, new Vector3d());
+			Vector3d ahead = velocity.sub(drift, new Vector3d()).mul(AHEAD_TICKS);
+			double along = Handoff.entry(from, ahead, new Vector3d(), body.ceilingRadius());
+
+			if (Double.isFinite(along)) {
+				// Into the body's own axes, which turn with it: where it will be under them when they arrive.
+				Vector3d entry = body.spin().toBody(from.fma(along, ahead, new Vector3d()), t, new Vector3d());
+				Vector3d down = body.spin().toBody(ahead.normalize(new Vector3d()), t, new Vector3d());
+				landing(body, entry, down, 2 * body.ceilingRadius(), result);
+			}
+		}
+	}
+
+	/**
+	 * The chunks of every rock of an asteroid cluster that a straight path through it passes close to:
+	 * from {@code entry} (relative to the cluster's middle) along {@code direction}.
+	 */
+	private static void rocksAlong(OrbitingPlot plot, Vector3d entry, Vector3d direction, LongSet result) {
+		if (plot.kind() != OrbitingPlot.Kind.ASTEROIDS) {
+			return;
+		}
+
+		Vector3d way = direction.normalize(new Vector3d()), toRock = new Vector3d(), aside = new Vector3d();
+		FaceTransform middle = plot.transform();
+
+		for (AsteroidField.Rock rock : AsteroidField.of(plot).rocks()) {
+			toRock.set(rock.x(), rock.y(), rock.z()).sub(entry);
+			double along = toRock.dot(way), bound = rock.bound();
+
+			if (along < -bound || toRock.fma(-along, way, aside).length() > bound + 8) {
+				continue;
+			}
+
+			int minCx = Math.floorDiv((int) Math.floor(middle.originX() + rock.x() - bound), 16), maxCx = Math.floorDiv((int) Math.floor(middle.originX() + rock.x() + bound), 16);
+			int minCz = Math.floorDiv((int) Math.floor(middle.originZ() + rock.z() - bound), 16), maxCz = Math.floorDiv((int) Math.floor(middle.originZ() + rock.z() + bound), 16);
+
+			for (int cx = minCx; cx <= maxCx; cx++) {
+				for (int cz = minCz; cz <= maxCz; cz++) {
+					result.add(pack(cx, cz));
+				}
+			}
+		}
+	}
+
+	/** Every so many blocks along a path down through a ceiling, its chunks are sent. */
+	private static final double LANDING_STEP = 12;
+
+	/**
+	 * From a point under or at a body's ceiling ({@code start}, in the body's own axes), on along
+	 * {@code direction} for at most {@code length} blocks: the chunks of the face maps below the last
+	 * stretch before the path reaches the ground (the tallest ground can be), and round where it
+	 * reaches it. Nothing if it does not come down that low (passing by, or going up).
+	 */
+	private static void landing(BodySpec body, Vector3d start, Vector3d direction, double length, LongSet result) {
+		double ground = body.halfWidth() + PlanetTerrain.of(body).maxRise() + 2;
+		Vector3d at = new Vector3d();
+		List<Vector3d> stretch = new ArrayList<>();
+
+		for (double s = 0; s <= Math.min(length, 2 * body.ceilingRadius()); s += LANDING_STEP) {
+			start.fma(s, direction, at);
+			stretch.add(new Vector3d(at));
+
+			if (CubeFace.height(at.x, at.y, at.z) <= ground) {
+				// The last few points before the ground, and a wider patch where it reaches it.
+				for (int i = Math.max(0, stretch.size() - 4); i < stretch.size(); i++) {
+					addAround(body, stretch.get(i), i == stretch.size() - 1 ? 2 : 1, result);
+				}
+
+				return;
+			}
+
+			// Out through the ceiling: it only skims past, or is going up.
+			if (s > 0 && at.length() > body.ceilingRadius()) {
+				return;
+			}
+		}
+	}
+
+	/**
+	 * The chunks within {@code radius} chunks of the column of the face map that holds a body point;
+	 * near an edge, of the neighboring face's map too (the path may come down on either side).
+	 */
+	private static void addAround(BodySpec body, Vector3d inBody, int radius, LongSet result) {
+		double margin = 16 * (radius + 1), highest = CubeFace.height(inBody.x, inBody.y, inBody.z);
+		Vector3d plot = new Vector3d();
+
+		for (CubeFace face : CubeFace.values()) {
+			if (inBody.get(face.axis()) * face.sign() < highest - margin) {
+				continue;
+			}
+
+			body.faceTransform(face).bodyToPlot(inBody, plot);
+			int cx = Math.floorDiv((int) Math.floor(plot.x), 16), cz = Math.floorDiv((int) Math.floor(plot.z), 16);
+
+			for (int dx = -radius; dx <= radius; dx++) {
+				for (int dz = -radius; dz <= radius; dz++) {
+					result.add(pack(cx + dx, cz + dz));
 				}
 			}
 		}

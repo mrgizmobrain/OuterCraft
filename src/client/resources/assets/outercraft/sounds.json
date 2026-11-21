@@ -1,0 +1,24 @@
+{
+  "entity.player.suit_leak": {
+    "subtitle": "subtitles.outercraft.entity.player.suit_leak",
+    "sounds": [
+      {
+        "name": "minecraft:random/fizz",
+        "pitch": 0.8,
+        "volume": 0.7
+      },
+      {
+        "name": "minecraft:mob/breeze/idle_air1",
+        "pitch": 1.4
+      },
+      {
+        "name": "minecraft:mob/breeze/idle_air2",
+        "pitch": 1.4
+      },
+      {
+        "name": "minecraft:mob/breeze/idle_air3",
+        "pitch": 1.4
+      }
+    ]
+  }
+}

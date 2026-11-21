@@ -6,6 +6,7 @@
 		"AtmosphericFogEnvironmentMixin",
 		"DebugEntryPositionMixin",
 		"CameraMixin",
+		"ChannelAccessor",
 		"ClientChunkCacheMixin",
 		"ClientChunkStorageMixin",
 		"EntityViewMixin",

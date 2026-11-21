@@ -17,6 +17,7 @@ import com.mojang.brigadier.suggestion.SuggestionProvider;
 import org.joml.Vector3d;
 import org.jspecify.annotations.Nullable;
 
+import net.minecraft.ChatFormatting;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.core.BlockPos;
 import net.minecraft.commands.Commands;
@@ -416,7 +417,11 @@ public final class OuterCraftCommands {
 		return 1;
 	}
 
-	/** One line per body: what it is, what it circles, how far out, how long a lap takes, and where it is now relative to you. */
+	/**
+	 * The system, a block per body: its name (hover over it for the details), then a line of short
+	 * facts. Planets come in order out from the star, each with its moons under it, and the belts last.
+	 * Chat's letters are not all the same width, so the facts are a list rather than columns.
+	 */
 	private static int system(CommandSourceStack source) {
 		ServerLevel level = universeLevel(source);
 
@@ -435,32 +440,25 @@ public final class OuterCraftCommands {
 			you.add(p);
 		}
 
-		source.sendSuccess(() -> Component.literal(String.format(Locale.ROOT, "World size %sx: orbits, trips and years take about %.1fx as long as at 1x.",
-				new java.math.BigDecimal(universe.scale()).stripTrailingZeros().toPlainString(), WorldScale.speed(universe.scale()))), false);
+		source.sendSuccess(() -> Component.literal(String.format(Locale.ROOT, "World size %sx: orbits, trips and years take about %.1fx as long as at 1x. Hover over a name for more.",
+				new java.math.BigDecimal(universe.scale()).stripTrailingZeros().toPlainString(), WorldScale.speed(universe.scale()))).withStyle(ChatFormatting.GRAY), false);
+		Vector3d from = here == null ? null : you;
+		BodySpec star = universe.star();
+		sendBody(source, universe, star, here, from, t);
+		java.util.Comparator<BodySpec> outward = java.util.Comparator.comparingDouble(b -> b.orbit().semiMajorAxis());
 
-		for (BodySpec body : universe.bodies()) {
-			Vector3d where = new Vector3d();
-			universe.stateOf(body, t, where, null);
-			String distance = here == null ? "" : String.format(Locale.ROOT, ", %.0f blocks from you", where.distance(you));
-			String line;
+		for (BodySpec planet : universe.bodies().stream().filter(b -> b.kind() == BodySpec.Kind.PLANET).sorted(outward).toList()) {
+			source.sendSuccess(Component::empty, false);
+			sendBody(source, universe, planet, here, from, t);
 
-			if (body.isStar()) {
-				line = String.format(Locale.ROOT, "%s: star, %d blocks across, turning once every %s%s", body.name(), 2 * body.halfWidth(),
-						duration(body.spin().period()), distance);
-			} else {
-				BodySpec parent = universe.parent(body);
-				String day = (body.kind() == BodySpec.Kind.MOON ? "always the same side toward " + parent.name() + ", " : "")
-						+ "a day of " + duration(SolarTime.dayLength(universe, body));
-				line = String.format(Locale.ROOT, "%s: %s of %s, %d blocks across, %.0f blocks out, a lap every %s, %s, reach %.0f%s",
-						body.name(), body.kind().name().toLowerCase(Locale.ROOT), parent.name(), 2 * body.halfWidth(), body.orbit().semiMajorAxis(),
-						duration(body.orbit().period(GravityField.mu(parent))), day, Universe.influenceRadius(body), distance);
+			for (BodySpec moon : universe.bodies().stream().filter(b -> b.kind() == BodySpec.Kind.MOON && planet.equals(universe.parent(b))).sorted(outward).toList()) {
+				sendBody(source, universe, moon, here, from, t);
 			}
-
-			source.sendSuccess(() -> Component.literal(line), false);
 		}
 
 		for (Belt belt : universe.belts()) {
-			BodySpec star = universe.body(belt.parent());
+			source.sendSuccess(Component::empty, false);
+			BodySpec around = universe.body(belt.parent());
 			List<OrbitingPlot> clusters = universe.plots().stream().filter(p -> p.name().startsWith(belt.name() + "-")).toList();
 			OrbitingPlot nearest = null;
 			double nearestDistance = Double.POSITIVE_INFINITY;
@@ -475,14 +473,122 @@ public final class OuterCraftCommands {
 				}
 			}
 
-			String near = nearest == null ? "" : String.format(Locale.ROOT, "; the nearest, %s, is %.0f blocks from you", nearest.name(), nearestDistance);
-			String line = String.format(Locale.ROOT, "%s Belt: asteroids round %s, %d clusters of rock in %d %s, %.0f blocks out, a lap every %s%s",
-					belt.name(), star.name(), clusters.size(), belt.lanes(), belt.lanes() == 1 ? "lane" : "lanes", belt.radius(),
-					duration(2 * Math.PI * Math.sqrt(Math.pow(belt.radius(), 3) / GravityField.mu(star))), near);
-			source.sendSuccess(() -> Component.literal(line), false);
+			boolean inIt = here != null && here.isPlot() && clusters.contains(here.plot());
+			String lap = duration(2 * Math.PI * Math.sqrt(Math.pow(belt.radius(), 3) / GravityField.mu(around)));
+			Component details = Component.literal(String.format(Locale.ROOT, "Asteroids round %s, %s blocks out, a lap every %s.%nIts clusters are weightless rock with richer ore, ice and geodes;%nreach one with /oc tp <cluster>.",
+					around.name(), blocks(belt.radius()), lap));
+			source.sendSuccess(() -> nameLine(belt.name() + " Belt", ChatFormatting.YELLOW, details, inIt, 0), false);
+			List<String> what = List.of("asteroid belt", clusters.size() + " clusters in " + belt.lanes() + (belt.lanes() == 1 ? " lane" : " lanes"));
+			List<String> where = List.of(blocks(belt.radius()) + " out", "lap " + shortDuration(2 * Math.PI * Math.sqrt(Math.pow(belt.radius(), 3) / GravityField.mu(around))));
+			source.sendSuccess(() -> factsLine(what, 0), false);
+			source.sendSuccess(() -> factsLine(where, 0), false);
+
+			if (nearest != null) {
+				String closest = "nearest " + nearest.name() + ", " + blocks(nearestDistance) + " from you";
+				source.sendSuccess(() -> factsLine(List.of(closest), 0), false);
+			}
 		}
 
 		return universe.bodies().size();
+	}
+
+	/**
+	 * One body's lines: its name (with the details on hover), then two short lines of facts: what it is
+	 * (kind, size, gravity, day), and where (how far out, its year or month, how far from you). Short
+	 * enough not to wrap in chat at its usual width.
+	 */
+	private static void sendBody(CommandSourceStack source, Universe universe, BodySpec body, @Nullable Frame here, @Nullable Vector3d you, double t) {
+		Vector3d where = new Vector3d();
+		universe.stateOf(body, t, where, null);
+		int indent = body.kind() == BodySpec.Kind.MOON ? 1 : 0;
+		boolean yours = here != null && !here.isPlot() && here.body().equals(body);
+		List<String> facts = new java.util.ArrayList<>(), place = new java.util.ArrayList<>();
+		StringBuilder details = new StringBuilder();
+		String across = String.format(Locale.ROOT, "%,d across", 2 * body.halfWidth());
+
+		if (body.isStar()) {
+			facts.add("star");
+			facts.add(across);
+			facts.add("turns every " + shortDuration(body.spin().period()));
+			details.append(String.format(Locale.ROOT, "%s, the star, %,d blocks across. It turns once every %s.%nIt scorches within %s blocks of its center and burns within %s.",
+					body.name(), 2 * body.halfWidth(), duration(body.spin().period()), blocks(body.scorchRadius()), blocks(body.burnRadius())));
+		} else {
+			BodySpec parent = universe.parent(body);
+			boolean moon = body.kind() == BodySpec.Kind.MOON;
+			double gravity = dev.outercraft.physics.BodyGravity.factor(body);
+			double lapTicks = body.orbit().period(GravityField.mu(parent));
+			String lap = duration(lapTicks);
+			facts.add(moon ? "moon" : "planet");
+			facts.add(across);
+			facts.add(String.format(Locale.ROOT, "gravity %.2f g", gravity));
+			facts.add(moon ? "faces " + parent.name() : "day " + shortDuration(SolarTime.dayLength(universe, body)));
+			place.add(blocks(body.orbit().semiMajorAxis()) + " out");
+			place.add((moon ? "month " : "year ") + shortDuration(lapTicks));
+			details.append(String.format(Locale.ROOT, "%s, a %s of %s, %,d blocks across.%nGravity %.2f times the game's own.%n", body.name(), moon ? "moon" : "planet", parent.name(),
+					2 * body.halfWidth(), gravity));
+			details.append(String.format(Locale.ROOT, "Orbits %s blocks from %s (%s to %s), a lap every %s.%n", blocks(body.orbit().semiMajorAxis()), parent.name(),
+					blocks(body.orbit().periapsis()), blocks(body.orbit().apoapsis()), lap));
+			details.append(moon ? "It keeps the same face toward " + parent.name() + ", so its day is its month.\n"
+					: "A day lasts " + duration(SolarTime.dayLength(universe, body)) + ".\n");
+			details.append(String.format(Locale.ROOT, "Its gravity rules within %s blocks of its center;%na low orbit, just above its ceiling %s out, goes %.1f blocks a second.",
+					blocks(Universe.influenceRadius(body)), blocks(body.ceilingRadius()), GravityField.lowOrbitSpeed(body) * 20));
+		}
+
+		if (you != null) {
+			place.add(blocks(where.distance(you)) + " from you");
+		}
+
+		Component hover = Component.literal(details.toString());
+		ChatFormatting color = body.isStar() ? ChatFormatting.GOLD : body.kind() == BodySpec.Kind.MOON ? ChatFormatting.GRAY : ChatFormatting.AQUA;
+		source.sendSuccess(() -> nameLine(body.name(), color, hover, yours, indent), false);
+		source.sendSuccess(() -> factsLine(facts, indent), false);
+
+		if (!place.isEmpty()) {
+			source.sendSuccess(() -> factsLine(place, indent), false);
+		}
+	}
+
+	/** A number of game ticks briefly: minutes ("12.3 min"), or hours once more than two ("15.2 h"). */
+	private static String shortDuration(double ticks) {
+		double minutes = ticks / 20 / 60;
+
+		if (!Double.isFinite(minutes)) {
+			return "never";
+		}
+
+		return minutes < 120 ? String.format(Locale.ROOT, "%.1f min", minutes) : String.format(Locale.ROOT, "%.1f h", minutes / 60);
+	}
+
+	/** A body's name in its color, with its details on hover, and a marker if you are there. */
+	private static Component nameLine(String name, ChatFormatting color, Component details, boolean youAreHere, int indent) {
+		net.minecraft.network.chat.MutableComponent line = Component.literal("   ".repeat(indent))
+				.append(Component.literal(name).withStyle(style -> style.withColor(color).withBold(true).withHoverEvent(new net.minecraft.network.chat.HoverEvent.ShowText(details))));
+
+		if (youAreHere) {
+			line.append(Component.literal("  ← you are here").withStyle(ChatFormatting.GREEN));
+		}
+
+		return line;
+	}
+
+	/** A body's short facts, indented under its name and set apart by dots. */
+	private static Component factsLine(List<String> facts, int indent) {
+		net.minecraft.network.chat.MutableComponent line = Component.literal("   ".repeat(indent + 1));
+
+		for (int i = 0; i < facts.size(); i++) {
+			if (i > 0) {
+				line.append(Component.literal("  ·  ").withStyle(ChatFormatting.DARK_GRAY));
+			}
+
+			line.append(Component.literal(facts.get(i)).withStyle(ChatFormatting.WHITE));
+		}
+
+		return line;
+	}
+
+	/** A distance in blocks, with thousands set apart. */
+	private static String blocks(double distance) {
+		return String.format(Locale.ROOT, "%,.0f", distance);
 	}
 
 	/** A number of game ticks as minutes, or hours once it is more than two. */

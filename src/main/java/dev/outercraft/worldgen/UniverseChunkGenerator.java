@@ -301,11 +301,12 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 			return CompletableFuture.completedFuture(chunk);
 		}
 
-		int r = column.body.halfWidth();
+		int r = column.body.halfWidth(), flare = r + column.terrain.maxRise();
 		int lx0 = column.localX(x0), lz0 = column.localZ(z0);
 
-		// Only columns inside the face's square have any ground; skip chunks wholly outside it.
-		if (lx0 >= r || lx0 + 16 <= -r || lz0 >= r || lz0 + 16 <= -r) {
+		// Past the face's square, columns have ground only where a hill reaches over the edge; skip
+		// chunks farther out than any can.
+		if (lx0 >= flare || lx0 + 16 <= -flare || lz0 >= flare || lz0 + 16 <= -flare) {
 			return CompletableFuture.completedFuture(chunk);
 		}
 
@@ -326,8 +327,10 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 				PlanetBiome biome = column.surfaceBiome(x, z, ground);
 				// Highest cell that can hold anything: the ground surface or the water surface.
 				int topY = originY + r + Math.max(ground, PlanetTerrain.SEA_LEVEL_OFFSET) - 1;
+				// The column's cells below the lowest it can hold are a neighboring face's.
+				int fromY = originY + Math.max(0, PlanetTerrain.lowestHeld(column.localX(x), column.localZ(z)) - 1);
 
-				for (int y = originY; y <= topY; y++) {
+				for (int y = fromY; y <= topY; y++) {
 					int section = chunk.getSectionIndex(y);
 
 					if (plain[section]) {
@@ -472,6 +475,13 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 
 		boolean countsWater = type != Heightmap.Types.OCEAN_FLOOR && type != Heightmap.Types.OCEAN_FLOOR_WG;
 		int offset = countsWater ? Math.max(ground, PlanetTerrain.SEA_LEVEL_OFFSET) : ground;
+
+		// Beside a valley or lake that runs over an edge, a column may hold none of it: its top is a
+		// neighboring face's cell.
+		if (column.body.halfWidth() + offset - 1 < PlanetTerrain.lowestHeld(column.localX(x), column.localZ(z))) {
+			return heightAccessor.getMinY();
+		}
+
 		return column.transform.originY() + column.body.halfWidth() + offset;
 	}
 

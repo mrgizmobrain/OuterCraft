@@ -5,7 +5,9 @@ import java.util.List;
 
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
@@ -13,6 +15,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.VoxelShape;
 
 import dev.outercraft.physics.CrossFrameCollision;
@@ -22,7 +25,8 @@ import dev.outercraft.universe.UniverseDimension;
 
 /**
  * Adds neighboring planet faces' blocks to the things an entity collides with while moving, and
- * swaps in orbital gravity for items, arrows and other non-living things high above a body.
+ * swaps in orbital gravity for items, arrows and other non-living things high above a body. In space,
+ * where there are no blocks, long moves do not look for any.
  */
 @Mixin(Entity.class)
 abstract class EntityMixin {
@@ -30,6 +34,24 @@ abstract class EntityMixin {
 	private void outercraft$orbitalGravity(Operation<Void> original) {
 		SpacePhysics.applyGravity((Entity) (Object) this, () -> original.call());
 	}
+
+	/**
+	 * Space plots lie far above the highest a block can be, so nothing is ever there to bump into; a
+	 * long move through one skips looking for blocks along the way, which at the speeds space allows
+	 * would mean looking through millions of cells every tick.
+	 */
+	@WrapOperation(method = "move", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/Entity;collide(Lnet/minecraft/world/phys/Vec3;)Lnet/minecraft/world/phys/Vec3;"))
+	private Vec3 outercraft$nothingToHitInSpace(Entity self, Vec3 movement, Operation<Vec3> original) {
+		if (movement.lengthSqr() > LONG_MOVE * LONG_MOVE && UniverseDimension.is(self.level()) && Universe.layout().spaceBodyAt(self.getBlockX(), self.getBlockZ()) != null) {
+			return movement;
+		}
+
+		return original.call(self, movement);
+	}
+
+	/** Moves longer than this, in blocks, are long. */
+	@Unique
+	private static final double LONG_MOVE = 4;
 
 	@Inject(
 			method = "collectCollidersIgnoringWorldBorder(Lnet/minecraft/world/entity/Entity;Lnet/minecraft/world/level/Level;Ljava/util/List;Lnet/minecraft/world/phys/AABB;)Ljava/util/List;",

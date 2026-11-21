@@ -3,9 +3,10 @@ package dev.outercraft.worldgen;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
+import org.joml.Vector3d;
+
 import dev.outercraft.math.CubeFace;
 import dev.outercraft.math.Noise3;
-import dev.outercraft.math.Rot90;
 import dev.outercraft.universe.BodySpec;
 import dev.outercraft.universe.Universe;
 
@@ -102,11 +103,19 @@ public final class PlanetClimate {
 			return PlanetBiome.BARREN;
 		}
 
-		int r = body.halfWidth();
-		Rot90 rot = face.localToBody();
-		double cx = lx + 0.5, cz = lz + 0.5;
-		double sx = rot.applyX(cx, r, cz), sy = rot.applyY(cx, r, cz), sz = rot.applyZ(cx, r, cz);
-		int ground = groundOffset == PlanetTerrain.NO_GROUND ? 0 : groundOffset;
+		Vector3d s = terrain.surfacePoint(face, lx, lz, groundOffset, new Vector3d());
+		return surfaceBiomeAt(s.x, s.y, s.z, groundOffset == PlanetTerrain.NO_GROUND ? 0 : groundOffset);
+	}
+
+	/**
+	 * The biome of the surface in the direction of the point (sx, sy, sz) on the cube's surface (body
+	 * coordinates), where the ground is {@code ground} blocks above the nominal surface.
+	 */
+	public PlanetBiome surfaceBiomeAt(double sx, double sy, double sz, int ground) {
+		if (barren) {
+			return PlanetBiome.BARREN;
+		}
+
 		double t = temperature(sx, sy, sz) - COOLING_PER_BLOCK / body.scale() * Math.max(0, ground);
 		return choose(t, humidity(sx, sy, sz), ground, body.terrainAmplitude());
 	}
@@ -117,18 +126,15 @@ public final class PlanetClimate {
 			return PlanetBiome.BARREN;
 		}
 
-		// The column this point is in: straight down (or up) to the face that owns it.
-		CubeFace face = CubeFace.owner(bx, by, bz);
-		Rot90 toLocal = face.bodyToLocal();
-		double lx = toLocal.applyX(bx, by, bz), ly = toLocal.applyY(bx, by, bz), lz = toLocal.applyZ(bx, by, bz);
+		// The point on the cube's surface in the same direction from the center, and the ground there.
+		double height = CubeFace.height(bx, by, bz);
 		int r = body.halfWidth();
-		// Scale the point out (or in) to the cube's surface, keeping its direction from the center.
-		double scale = r / Math.max(Math.abs(ly), 1e-9);
-		int columnX = clampToFace((int) Math.floor(lx * scale), r), columnZ = clampToFace((int) Math.floor(lz * scale), r);
-		int ground = terrain.groundOffset(face, columnX, columnZ);
-		PlanetBiome surface = surfaceBiome(face, columnX, columnZ, ground);
+		double k = r / Math.max(height, 1e-9);
+		double sx = bx * k, sy = by * k, sz = bz * k;
+		int ground = terrain.heightAt(sx, sy, sz);
+		PlanetBiome surface = surfaceBiomeAt(sx, sy, sz, ground);
 
-		double depth = r + (ground == PlanetTerrain.NO_GROUND ? 0 : ground) - ly;
+		double depth = r + ground - height;
 
 		if (depth >= CAVE_BIOME_DEPTH) {
 			double c = caveNoise.fbm(bx / CAVE_BIOME_SCALE, by / CAVE_BIOME_SCALE, bz / CAVE_BIOME_SCALE, 2);
@@ -143,10 +149,6 @@ public final class PlanetClimate {
 		}
 
 		return surface;
-	}
-
-	private static int clampToFace(int v, int r) {
-		return Math.max(-r, Math.min(r - 1, v));
 	}
 
 	/** The biome for a temperature, humidity and height (relative to the nominal surface). */

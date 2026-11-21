@@ -5,7 +5,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
 
-import dev.outercraft.math.CubeFace;
 import dev.outercraft.universe.BodySpec;
 import dev.outercraft.universe.Universe;
 import dev.outercraft.worldgen.PlanetTerrain;
@@ -30,13 +29,51 @@ class BodyLodTest {
 		int r = HOME.halfWidth();
 		float[] p = model.positions();
 
-		// The top face comes first and its map uses the body's own axes, so its corners can be compared
-		// with the terrain directly: x and z are the block column, y is the height above the center.
+		// The top face comes first and its map uses the body's own axes. Each corner is a grid point of the
+		// face (x, r, z) moved out from the center to the ground there: y is its height above the center.
 		for (int corner = 0; corner < 128 * 128 * 4; corner += 97) {
-			int x = Math.round(p[corner * 3]), z = Math.round(p[corner * 3 + 2]);
-			int offset = terrain.groundOffset(CubeFace.POS_Y, x, z);
-			int expected = r + (offset == PlanetTerrain.NO_GROUND ? 0 : Math.max(offset, PlanetTerrain.SEA_LEVEL_OFFSET));
-			assertEquals(expected, p[corner * 3 + 1], 1e-3, "height at " + x + ", " + z);
+			float px = p[corner * 3], py = p[corner * 3 + 1], pz = p[corner * 3 + 2];
+			int x = Math.round(px * r / py), z = Math.round(pz * r / py);
+			int expected = r + Math.max(terrain.heightAt(x, r, z), PlanetTerrain.SEA_LEVEL_OFFSET);
+			assertEquals(expected, py, 1e-3, "height at " + x + ", " + z);
+			assertEquals(x * (double) expected / r, px, 1e-3, "x of the corner over " + x + ", " + z);
+		}
+	}
+
+	/** Every corner on the border of one face's grid is exactly a corner of the neighboring face's grid too, so there are no cracks. */
+	@Test
+	void neighboringFacesMeetExactlyAtTheEdges() {
+		for (BodySpec body : new BodySpec[] {HOME, MOON}) {
+			BodyLod model = BodyLod.build(body);
+			float[] p = model.positions();
+			int n = (int) Math.round(Math.sqrt(model.tilesPerFace()));
+			java.util.Map<String, java.util.Set<Integer>> faces = new java.util.HashMap<>();
+			int heights = 0;
+			float lowest = Float.MAX_VALUE, highest = -Float.MAX_VALUE;
+
+			for (int tile = 0; tile < model.tileCount(); tile++) {
+				int face = tile / (n * n), i = tile % (n * n) / n, j = tile % n;
+
+				for (int corner = 0; corner < 4; corner++) {
+					int ci = i + (corner >> 1), cj = j + ((corner == 1 || corner == 2) ? 1 : 0);
+
+					if (ci == 0 || ci == n || cj == 0 || cj == n) {
+						int at = (tile * 4 + corner) * 3;
+						faces.computeIfAbsent((p[at] + 0f) + "," + (p[at + 1] + 0f) + "," + (p[at + 2] + 0f), k -> new java.util.HashSet<>()).add(face);
+						float height = Math.max(Math.abs(p[at]), Math.max(Math.abs(p[at + 1]), Math.abs(p[at + 2])));
+						lowest = Math.min(lowest, height);
+						highest = Math.max(highest, height);
+						heights++;
+					}
+				}
+			}
+
+			for (java.util.Map.Entry<String, java.util.Set<Integer>> e : faces.entrySet()) {
+				assertTrue(e.getValue().size() >= 2, body.name() + ": the edge corner at " + e.getKey() + " belongs to only one face");
+			}
+
+			// And the edges are not all flat any more.
+			assertTrue(heights > 0 && highest - lowest >= 3, body.name() + ": the edges should rise and fall, ranged " + lowest + " to " + highest);
 		}
 	}
 
@@ -53,7 +90,7 @@ class BodyLodTest {
 			}
 
 			assertTrue(model.boundingRadius() <= Math.sqrt(3) * (r + body.terrainAmplitude()));
-			assertTrue(model.boundingRadius() >= Math.sqrt(3) * r - 1, "the cube's corners should be in the model");
+			assertTrue(model.boundingRadius() >= Math.sqrt(3) * (r + PlanetTerrain.SEA_LEVEL_OFFSET) - 1e-3, "the cube's corners should be in the model");
 		}
 	}
 

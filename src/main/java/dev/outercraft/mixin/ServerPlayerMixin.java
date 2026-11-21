@@ -27,9 +27,9 @@ import dev.outercraft.physics.SpacePhysics;
  */
 @Mixin(ServerPlayer.class)
 abstract class ServerPlayerMixin {
-	/** Anything faster than this, in blocks a tick, is a jump between maps, not flight. */
+	/** Anything faster than this, in blocks a tick, is a jump between maps (thousands of blocks apart), not flight. */
 	@Unique
-	private static final double FASTEST_FLIGHT = 64;
+	private static final double FASTEST_FLIGHT = 1000;
 
 	@Inject(method = "startSleepInBed", at = @At("HEAD"))
 	private void outercraft$nightAtTheBed(AbstractBedBlock bed, BlockState state, BedRule rule, BlockPos pos,

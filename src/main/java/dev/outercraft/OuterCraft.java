@@ -60,6 +60,7 @@ public final class OuterCraft implements ModInitializer {
 		Registry.register(BuiltInRegistries.CHUNK_GENERATOR, id("universe"), UniverseChunkGenerator.CODEC);
 		Registry.register(BuiltInRegistries.BIOME_SOURCE, id("planets"), PlanetBiomeSource.CODEC);
 		OuterCraftItems.init();
+		OuterCraftSounds.init();
 
 		Registry.register(BuiltInRegistries.TICKET_TYPE, id("foreign_view"), FOREIGN_VIEW_TICKET);
 
@@ -74,6 +75,11 @@ public final class OuterCraft implements ModInitializer {
 				context.server().execute(() -> RocketPackService.onBrake(context.player(), payload)));
 		ServerTickEvents.END_LEVEL_TICK.register(RocketPackService::tick);
 		ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> RocketPackService.forget(handler.player));
+
+		// Crashes: a player's own game knows when it hits something; the server does the harm.
+		PayloadTypeRegistry.serverboundPlay().register(dev.outercraft.physics.CrashPayload.TYPE, dev.outercraft.physics.CrashPayload.CODEC);
+		ServerPlayNetworking.registerGlobalReceiver(dev.outercraft.physics.CrashPayload.TYPE, (payload, context) ->
+				context.server().execute(() -> dev.outercraft.physics.CrashPayload.onCrash(context.player(), payload)));
 
 		// The eclipse Watchers: gathered while an eclipse is total, gone when it ends.
 		ServerTickEvents.END_LEVEL_TICK.register(EclipseWatchers::tick);

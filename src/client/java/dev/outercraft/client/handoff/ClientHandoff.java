@@ -72,15 +72,17 @@ public final class ClientHandoff {
 		}
 
 		double t = UniverseClock.time(level);
-		Frame to = Handoff.target(universe, from, player.getX(), player.getY(), player.getZ(), t);
+		Vec3 v = player.getDeltaMovement();
+		// Fast through space, the crossing is wherever on this tick's path it happened, not where the tick ended.
+		Handoff.Arrival arrival = Handoff.arrive(universe, from, player.xo, player.yo, player.zo, player.getX(), player.getY(), player.getZ(), v.length(), t);
+		Frame to = arrival.to();
 
 		if (to.id() == from.id() && to.body() == from.body()) {
 			return;
 		}
 
-		Vec3 v = player.getDeltaMovement();
 		float oldYaw = player.getYRot(), oldPitch = player.getXRot();
-		Handoff.Result r = Handoff.compute(universe, from, to, player.getX(), player.getY(), player.getZ(), v.x, v.y, v.z, oldYaw, oldPitch, t);
+		Handoff.Result r = Handoff.compute(universe, from, to, arrival.x(), arrival.y(), arrival.z(), v.x, v.y, v.z, oldYaw, oldPitch, t);
 		CrossingFit.Placement placement = null;
 
 		if (from.isFace() && to.isFace() && from.body() == to.body() && !player.isSpectator()) {

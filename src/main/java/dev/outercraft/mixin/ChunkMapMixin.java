@@ -68,13 +68,16 @@ abstract class ChunkMapMixin {
 		int fullViewDistance = getPlayerViewDistance(player), viewDistance = fullViewDistance;
 
 		// Space plots hold no blocks. A few chunks around the player are enough to keep them ticking,
-		// and anyone moving at orbital speed crosses chunks too fast to be sent a full view of nothing.
-		// (An orbiting plot they are coming up to is sent as far as they can see; see ForeignViews.)
+		// and anyone moving at orbital speed crosses chunks too fast to be sent a full view of nothing;
+		// going fast, nothing at all. (An orbiting plot or ground they are coming up to is sent as far as
+		// they can see, and ahead along their path; see ForeignViews.)
 		if (universe.spaceBodyAt(player.getBlockX(), player.getBlockZ()) != null) {
-			viewDistance = Math.min(viewDistance, SPACE_VIEW_DISTANCE);
+			viewDistance = Math.min(viewDistance, outercraft$fastInSpace(player) ? 0 : SPACE_VIEW_DISTANCE);
 		}
 
-		LongSet extra = ForeignViews.compute(universe, player.getX(), player.getY(), player.getZ(), fullViewDistance, dev.outercraft.universe.UniverseClock.time(level));
+		double t = dev.outercraft.universe.UniverseClock.time(level);
+		LongSet extra = ForeignViews.compute(universe, player.getX(), player.getY(), player.getZ(), fullViewDistance, t);
+		outercraft$keepAhead(player, universe, extra, t);
 		CompositeTrackingView next = new CompositeTrackingView((ChunkTrackingView.Positioned) ChunkTrackingView.of(center, viewDistance), extra);
 		ChunkTrackingView previous = player.getChunkTrackingView();
 
@@ -114,11 +117,66 @@ abstract class ChunkMapMixin {
 		player.setChunkTrackingView(next);
 	}
 
+	/** Faster than this through a space plot, in blocks a tick, a player has no chunks of empty space loaded round them. */
+	@org.spongepowered.asm.mixin.Unique
+	private static final double FAST_IN_SPACE = 8;
+
+	/**
+	 * The game loads and keeps (and so saves) every chunk within a player's view and simulation distance.
+	 * Out in space there is nothing in them, and someone going fast would have dozens of new ones made
+	 * every tick; so a fast player in a space plot is treated as the game treats a spectator who does
+	 * not generate chunks. (Players are ticked whether or not their chunk is loaded.)
+	 */
+	@com.llamalad7.mixinextras.injector.ModifyReturnValue(method = "skipPlayer", at = @At("RETURN"))
+	private boolean outercraft$noChunksWhenFastInSpace(boolean skip, ServerPlayer player) {
+		return skip || outercraft$fastInSpace(player);
+	}
+
+	@org.spongepowered.asm.mixin.Unique
+	private boolean outercraft$fastInSpace(ServerPlayer player) {
+		return UniverseDimension.is(level) && player.getKnownMovement().lengthSqr() > FAST_IN_SPACE * FAST_IN_SPACE
+				&& UniverseDimension.universe(level).spaceBodyAt(player.getBlockX(), player.getBlockZ()) != null;
+	}
+
+	/** Chunks sent ahead of each fast player along their path, and until when (game time) they are kept. */
+	@org.spongepowered.asm.mixin.Unique
+	private final java.util.Map<java.util.UUID, it.unimi.dsi.fastutil.longs.Long2LongOpenHashMap> outercraft$ahead = new java.util.HashMap<>();
+
+	/**
+	 * How long, in ticks, chunks sent ahead of a player stay sent after they were last foreseen. Crossing
+	 * into a face's map, the server's idea of how the player moves is for a moment still in the old
+	 * map's axes, or the jump between the maps; the ground ahead must not be dropped and sent again then.
+	 */
+	@org.spongepowered.asm.mixin.Unique
+	private static final long KEEP_AHEAD = 100;
+
+	/** Adds to {@code extra} what lies ahead on the player's path (see ForeignViews), kept a while once foreseen. */
+	@org.spongepowered.asm.mixin.Unique
+	private void outercraft$keepAhead(ServerPlayer player, Universe universe, LongSet extra, double t) {
+		net.minecraft.world.phys.Vec3 moving = player.getKnownMovement();
+		it.unimi.dsi.fastutil.longs.Long2LongOpenHashMap kept = outercraft$ahead.computeIfAbsent(player.getUUID(), k -> new it.unimi.dsi.fastutil.longs.Long2LongOpenHashMap());
+		long now = level.getGameTime();
+
+		// Anything this fast is a jump between maps, not movement.
+		if (moving.lengthSqr() < 1000 * 1000) {
+			LongSet ahead = ForeignViews.compute(universe, player.getX(), player.getY(), player.getZ(), moving.x, moving.y, moving.z, getPlayerViewDistance(player), t);
+			ahead.removeAll(extra);
+
+			for (it.unimi.dsi.fastutil.longs.LongIterator it = ahead.iterator(); it.hasNext();) {
+				kept.put(it.nextLong(), now + KEEP_AHEAD);
+			}
+		}
+
+		kept.long2LongEntrySet().removeIf(entry -> entry.getLongValue() < now);
+		extra.addAll(kept.keySet());
+	}
+
 	/** When a player leaves (their view is replaced by a non-composite one), let the extra chunks unload. */
 	@Inject(method = "applyChunkTrackingView", at = @At("HEAD"))
 	private void outercraft$releaseOnReplace(ServerPlayer player, ChunkTrackingView next, CallbackInfo ci) {
 		if (player.level() == level && !(next instanceof CompositeTrackingView)) {
 			outercraft$updateTickets(player.getChunkTrackingView(), LongSet.of());
+			outercraft$ahead.remove(player.getUUID());
 		}
 	}
 

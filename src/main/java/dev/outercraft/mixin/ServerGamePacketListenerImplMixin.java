@@ -5,15 +5,19 @@ import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.ServerGamePacketListenerImpl;
 
 import dev.outercraft.physics.SpacePhysics;
+import dev.outercraft.universe.Frame;
+import dev.outercraft.universe.Universe;
+import dev.outercraft.universe.UniverseDimension;
 
 /**
  * A server with flying disabled kicks players who stay in the air without falling. Someone coasting
- * in orbit is doing exactly that, legitimately.
+ * in orbit is doing exactly that, legitimately. Nor is going faster than the game allows, out in space.
  */
 @Mixin(ServerGamePacketListenerImpl.class)
 abstract class ServerGamePacketListenerImplMixin {
@@ -27,6 +31,21 @@ abstract class ServerGamePacketListenerImplMixin {
 	private void outercraft$orbitingIsNotCheating(CallbackInfo ci) {
 		if (clientIsFloating && SpacePhysics.blendOf(player) > 0) {
 			clientIsFloating = false;
+		}
+	}
+
+	/**
+	 * Out in space and in weightless clusters there is no top speed (only fuel), so the game's check for
+	 * players moving too quickly (about 10 blocks a tick) does not apply there.
+	 */
+	@Inject(method = "shouldCheckPlayerMovement", at = @At("HEAD"), cancellable = true)
+	private void outercraft$noSpeedLimitInSpace(boolean isFallFlying, CallbackInfoReturnable<Boolean> cir) {
+		if (UniverseDimension.is(player.level())) {
+			Frame frame = Universe.layout().frameAt(player.getX(), player.getZ());
+
+			if (frame != null && !frame.isFace()) {
+				cir.setReturnValue(false);
+			}
 		}
 	}
 }

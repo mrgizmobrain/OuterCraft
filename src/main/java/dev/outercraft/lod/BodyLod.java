@@ -60,35 +60,44 @@ public record BodyLod(BodySpec body, float[] positions, int[] colors, double bou
 		CubeFace[] faces = CubeFace.values();
 		float[] positions = new float[faces.length * n * n * 4 * 3];
 		int[] colors = new int[faces.length * n * n];
-		int[] heights = new int[(n + 1) * (n + 1)];
+		// Every grid corner of one face: x, y, z in body coordinates.
+		double[] corners = new double[(n + 1) * (n + 1) * 3];
 		int p = 0, c = 0;
 		double farthest = 0;
 
 		for (CubeFace face : faces) {
 			Rot90 toBody = face.localToBody();
 
-			// Height above the center at every grid corner. Lakes are drawn at their water level.
+			// Each grid corner is a point of the cube's surface moved out (or in) to the ground there, as
+			// the ground is measured from the center: neighboring faces' corners on their shared edge are
+			// the same points, so they meet exactly. Lakes are drawn at their water level.
 			for (int i = 0; i <= n; i++) {
 				for (int j = 0; j <= n; j++) {
-					int offset = terrain.groundOffset(face, -r + i * tile, -r + j * tile);
-					heights[i * (n + 1) + j] = r + (offset == PlanetTerrain.NO_GROUND ? 0 : Math.max(offset, PlanetTerrain.SEA_LEVEL_OFFSET));
+					double lx = -r + i * tile, lz = -r + j * tile;
+					double sx = toBody.applyX(lx, r, lz), sy = toBody.applyY(lx, r, lz), sz = toBody.applyZ(lx, r, lz);
+					double k = (r + Math.max(terrain.heightAt(sx, sy, sz), PlanetTerrain.SEA_LEVEL_OFFSET)) / (double) r;
+					int at = (i * (n + 1) + j) * 3;
+					corners[at] = sx * k;
+					corners[at + 1] = sy * k;
+					corners[at + 2] = sz * k;
 				}
 			}
 
 			for (int i = 0; i < n; i++) {
 				for (int j = 0; j < n; j++) {
-					int x0 = -r + i * tile, z0 = -r + j * tile;
-					int cx = x0 + tile / 2, cz = z0 + tile / 2;
-					colors[c++] = climate == null ? 0xFF000000 | STARLIGHT : colorOf(body, climate, face, cx, cz, terrain.groundOffset(face, cx, cz));
+					double cx = -r + (i + 0.5) * tile, cz = -r + (j + 0.5) * tile;
+					colors[c++] = climate == null ? 0xFF000000 | STARLIGHT
+							: colorOf(body, terrain, climate, toBody.applyX(cx, r, cz), toBody.applyY(cx, r, cz), toBody.applyZ(cx, r, cz));
 
 					// Counter-clockwise seen from outside the body.
 					for (int corner = 0; corner < 4; corner++) {
 						int di = corner >> 1, dj = (corner == 1 || corner == 2) ? 1 : 0;
-						double lx = x0 + di * tile, ly = heights[(i + di) * (n + 1) + j + dj], lz = z0 + dj * tile;
-						positions[p++] = (float) toBody.applyX(lx, ly, lz);
-						positions[p++] = (float) toBody.applyY(lx, ly, lz);
-						positions[p++] = (float) toBody.applyZ(lx, ly, lz);
-						farthest = Math.max(farthest, lx * lx + ly * ly + lz * lz);
+						int at = ((i + di) * (n + 1) + j + dj) * 3;
+						double x = corners[at], y = corners[at + 1], z = corners[at + 2];
+						positions[p++] = (float) x;
+						positions[p++] = (float) y;
+						positions[p++] = (float) z;
+						farthest = Math.max(farthest, x * x + y * y + z * z);
 					}
 				}
 			}
@@ -97,14 +106,11 @@ public record BodyLod(BodySpec body, float[] positions, int[] colors, double bou
 		return new BodyLod(body, positions, colors, Math.sqrt(farthest));
 	}
 
-	private static int colorOf(BodySpec body, PlanetClimate climate, CubeFace face, int lx, int lz, int groundOffset) {
+	/** The color of the ground in the direction of the point (sx, sy, sz) on the cube's surface. */
+	private static int colorOf(BodySpec body, PlanetTerrain terrain, PlanetClimate climate, double sx, double sy, double sz) {
 		double amplitude = Math.max(1, body.terrainAmplitude());
-
-		if (groundOffset == PlanetTerrain.NO_GROUND) {
-			return 0xFF000000 | SAND;
-		}
-
-		PlanetBiome biome = climate.surfaceBiome(face, lx, lz, groundOffset);
+		int groundOffset = terrain.heightAt(sx, sy, sz);
+		PlanetBiome biome = climate.surfaceBiomeAt(sx, sy, sz, groundOffset);
 
 		if (groundOffset < PlanetTerrain.SEA_LEVEL_OFFSET) {
 			if (biome == PlanetBiome.BARREN || biome == PlanetBiome.FROZEN_OCEAN) {

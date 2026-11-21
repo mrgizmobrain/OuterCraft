@@ -103,7 +103,10 @@ public final class RocketPackControl {
 
 		readoutIn = READOUT_EVERY;
 		int fuel = FuelTank.fuel(pack);
+		// Out in space, with how far it takes to stop and what is ahead; under a ceiling, as it was.
+		Component inSpace = fuel <= 0 ? null : dev.outercraft.pack.FlightReadout.line(player, Component.translatable("item.outercraft.rocket_pack"), fuel / 20.0, RocketPack.BRAKE);
 		Component readout = fuel <= 0 ? Component.translatable("outercraft.rocket_pack.empty").withStyle(ChatFormatting.RED)
+				: inSpace != null ? inSpace
 				: Component.translatable("outercraft.rocket_pack.firing", String.format(Locale.ROOT, "%.1f", fuel / 20.0),
 						String.format(Locale.ROOT, "%.2f", player.getDeltaMovement().length())).withStyle(ChatFormatting.GOLD);
 		player.sendOverlayMessage(readout);

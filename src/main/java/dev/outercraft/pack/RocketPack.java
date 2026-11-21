@@ -21,7 +21,8 @@ import dev.outercraft.universe.UniverseDimension;
  * push along the wearer's own forward and sideways, jump and sneak along their own up and down,
  * sprinting doubles both the push and the burn, and the brake slows them toward resting beside
  * whatever they are near: the cluster, the body whose space they are in, or the ground below.
- * Nothing pushes them past rocket speed. On the ground it does nothing, so walking is walking.
+ * Under a body's ceiling nothing pushes them past rocket speed; out in space and in clusters only
+ * fuel limits it. On the ground it does nothing, so walking is walking.
  *
  * <p>Players move themselves, so the push is worked out on the wearer's own client, from its keys;
  * the server burns the fuel, from the movement keys every client already tells it about and the
@@ -147,7 +148,7 @@ public final class RocketPack {
 
 		Vec3 forward = entity.getLookAngle(), up = entity.getUpVector(1);
 		Vec3 left = up.cross(forward);
-		entity.setDeltaMovement(step(entity.getDeltaMovement(), forward, left, up, keys, SpacePhysics.maxRocketSpeed()));
+		entity.setDeltaMovement(step(entity.getDeltaMovement(), forward, left, up, keys, SpacePhysics.speedLimit(entity)));
 		entity.resetFallDistance();
 		return true;
 	}

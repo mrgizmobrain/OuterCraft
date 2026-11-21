@@ -3,7 +3,6 @@ package dev.outercraft.handoff;
 import java.util.ArrayList;
 import java.util.List;
 
-
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
@@ -11,7 +10,9 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.Vec3;
 
 import dev.outercraft.OuterCraft;
+import dev.outercraft.environment.LocalAir;
 import dev.outercraft.environment.StarHeat;
+import dev.outercraft.physics.SpacePhysics;
 import dev.outercraft.universe.BodySpec;
 import dev.outercraft.universe.Frame;
 import dev.outercraft.universe.Universe;
@@ -49,13 +50,16 @@ public final class HandoffService {
 		if (to != null && Handoff.plausible(universe, from, to)) {
 			Handoff.Result expected = Handoff.compute(universe, from, to, player.getX(), player.getY(), player.getZ(), 0, 0, 0, 0, 0, UniverseClock.time(level));
 			double dx = expected.x() - payload.x(), dy = expected.y() - payload.y(), dz = expected.z() - payload.z();
-			double tolerance = from.isSpace() || to.isSpace() ? SPACE_TOLERANCE : PLAYER_TOLERANCE;
+			// The server's idea of where a fast player is lags further behind the faster they go.
+			double speed = Math.max(new Vec3(payload.vx(), payload.vy(), payload.vz()).length(), player.getKnownMovement().length());
+			double tolerance = (from.isSpace() || to.isSpace() ? SPACE_TOLERANCE : PLAYER_TOLERANCE) + LAG_TICKS * speed;
 
 			if (dx * dx + dy * dy + dz * dz <= tolerance * tolerance) {
 				player.absSnapTo(payload.x(), payload.y(), payload.z(), payload.yaw(), payload.pitch());
 				player.setYHeadRot(payload.yaw());
 				player.setDeltaMovement(payload.vx(), payload.vy(), payload.vz());
 				player.resetFallDistance();
+				reenter(player, from, to, new Vec3(payload.vx(), payload.vy(), payload.vz()));
 				// Crouching or crawling, if that is what the client found fits there.
 				CrossingFit.fitPose(player);
 				// Movement packets are checked against the last accepted position; start again from here.
@@ -98,14 +102,15 @@ public final class HandoffService {
 				continue;
 			}
 
-			Frame to = Handoff.target(universe, from, entity.getX(), entity.getY(), entity.getZ(), t);
+			Vec3 v = entity.getDeltaMovement();
+			Handoff.Arrival arrival = Handoff.arrive(universe, from, entity.xo, entity.yo, entity.zo, entity.getX(), entity.getY(), entity.getZ(), v.length(), t);
+			Frame to = arrival.to();
 
 			if (to.id() == from.id() && to.body() == from.body()) {
 				continue;
 			}
 
-			Vec3 v = entity.getDeltaMovement();
-			Handoff.Result r = Handoff.compute(universe, from, to, entity.getX(), entity.getY(), entity.getZ(), v.x, v.y, v.z, entity.getYRot(), entity.getXRot(), t);
+			Handoff.Result r = Handoff.compute(universe, from, to, arrival.x(), arrival.y(), arrival.z(), v.x, v.y, v.z, entity.getYRot(), entity.getXRot(), t);
 
 			if (moves == null) {
 				moves = new ArrayList<>();
@@ -117,11 +122,33 @@ public final class HandoffService {
 				entity.setYHeadRot(r.yaw());
 				entity.setDeltaMovement(r.vx(), r.vy(), r.vz());
 				entity.resetFallDistance();
+				reenter(entity, from, to, new Vec3(r.vx(), r.vy(), r.vz()));
 			});
 		}
 
 		if (moves != null) {
 			moves.forEach(Runnable::run);
+		}
+	}
+
+	/** Ticks of a fast player's movement the server's idea of where they are may lag behind. */
+	private static final double LAG_TICKS = 3;
+
+	/**
+	 * Coming down out of space into a body with air faster than a rocket could take you under the
+	 * ceiling, the air sets you burning: re-entry (see {@link SpacePhysics#reentryFireTicks}).
+	 *
+	 * @param velocity in the face's map after the crossing, so relative to the turning ground
+	 */
+	private static void reenter(Entity entity, Frame from, Frame to, Vec3 velocity) {
+		if (!from.isSpace() || !to.isFace() || !LocalAir.hasAir(to.body()) || entity.fireImmune()) {
+			return;
+		}
+
+		int ticks = SpacePhysics.reentryFireTicks(velocity.length(), SpacePhysics.maxRocketSpeed());
+
+		if (ticks > 0) {
+			entity.igniteForTicks(ticks);
 		}
 	}
 }

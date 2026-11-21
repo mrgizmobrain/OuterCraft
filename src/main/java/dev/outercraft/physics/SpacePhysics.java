@@ -34,7 +34,11 @@ public final class SpacePhysics {
 	 */
 	public static final double ROCKET_THRUST = 0.025;
 
-	/** Rockets stop adding speed beyond this (they can still steer), in blocks per tick, at 1x. */
+	/**
+	 * Under a body's ceiling, rockets, thrusters and packs stop adding speed beyond this (they can still
+	 * steer), in blocks per tick, at 1x. Out in space and in weightless clusters there is no such limit,
+	 * only fuel (see {@link #speedLimit}).
+	 */
 	public static final double MAX_ROCKET_SPEED = 3.0;
 
 	private SpacePhysics() {
@@ -43,6 +47,99 @@ public final class SpacePhysics {
 	/** {@link #MAX_ROCKET_SPEED} in the world being played: √size times faster, as orbits are. */
 	public static double maxRocketSpeed() {
 		return MAX_ROCKET_SPEED * WorldScale.speed(Universe.layout().scale());
+	}
+
+	/**
+	 * The most speed thrust may build up for an entity where it is: under a body's ceiling (in a face's
+	 * map) {@link #maxRocketSpeed}; out in space and in orbiting plots no limit at all, only fuel, so
+	 * slowing down in time is up to the pilot.
+	 */
+	public static double speedLimit(Entity entity) {
+		if (UniverseDimension.is(entity.level())) {
+			Frame frame = Universe.layout().frameAt(entity.getX(), entity.getZ());
+
+			if (frame != null && !frame.isFace()) {
+				return Double.POSITIVE_INFINITY;
+			}
+		}
+
+		return maxRocketSpeed();
+	}
+
+	/** Speed lost in a crash, in blocks per tick, below which nothing is hurt (the elytra's rule). */
+	private static final double HARMLESS_CRASH = 0.3;
+
+	/**
+	 * How much a crash hurts, by the speed it took off, in blocks per tick: the game's own rule for flying
+	 * into a wall with elytra (10 per block a tick, less 3), so a crash at a few blocks a tick is deadly.
+	 */
+	public static float crashDamage(double speedLost) {
+		return (float) Math.max(0, (speedLost - HARMLESS_CRASH) * 10);
+	}
+
+	/**
+	 * For tests: the damage of the last crash a client player had, and when (epoch milliseconds).
+	 * Written on the client only.
+	 */
+	public static volatile float lastCrashDamage;
+	public static volatile long lastCrashMillis;
+
+	/** Where crashes are reported from the client (it, not the server, knows when its player hits something); set by the client. */
+	public static volatile @Nullable Consumer<Float> crashReporter;
+
+	/**
+	 * After one tick of movement: if the entity has just hit something fast enough to hurt, it is hurt
+	 * (a player's own client reports it to the server, see {@link #crashReporter}). In a face's map, only
+	 * hitting something sideways counts, since coming down onto the ground is the game's own fall damage;
+	 * in a weightless cluster, any direction does.
+	 *
+	 * @param before its velocity before this tick's movement
+	 */
+	public static void checkCrash(LivingEntity entity, Vec3 before) {
+		if (!entity.horizontalCollision && !entity.verticalCollision || before.lengthSqr() < 1 || entity.isFallFlying() || exempt(entity)
+				|| !UniverseDimension.is(entity.level())) {
+			return;
+		}
+
+		Frame frame = Universe.layout().frameAt(entity.getX(), entity.getZ());
+
+		if (frame == null || frame.isSpace()) {
+			return;
+		}
+
+		Vec3 after = entity.getDeltaMovement();
+		double lost;
+
+		if (frame.isFace()) {
+			lost = entity.horizontalCollision ? before.horizontalDistance() - after.horizontalDistance() : 0;
+		} else {
+			lost = before.length() - after.length();
+		}
+
+		float damage = crashDamage(lost);
+
+		if (damage <= 0) {
+			return;
+		}
+
+		entity.playSound(damage > 4 ? entity.getFallSounds().big() : entity.getFallSounds().small(), 1.0f, 1.0f);
+
+		if (entity.level() instanceof net.minecraft.server.level.ServerLevel level) {
+			entity.hurtServer(level, entity.damageSources().flyIntoWall(), damage);
+		} else if (entity instanceof Player && crashReporter != null) {
+			lastCrashDamage = damage;
+			lastCrashMillis = System.currentTimeMillis();
+			crashReporter.accept(damage);
+		}
+	}
+
+	/**
+	 * How long something coming down through a body's air catches fire for, in ticks, by its speed: none
+	 * up to {@code safe} blocks a tick, then two seconds more for every block a tick faster, at most
+	 * twenty seconds. As with any fire, Fire Resistance takes away its harm and Fire Protection most of it.
+	 */
+	public static int reentryFireTicks(double speed, double safe) {
+		return speed <= safe ? 0 : (int) Math.min(400, Math.ceil((speed - safe) * 40));
 	}
 
 	/**
@@ -114,9 +211,11 @@ public final class SpacePhysics {
 	 */
 	public static void travel(LivingEntity entity, Vec3 input, Consumer<Vec3> vanilla) {
 		boolean firing = RocketPack.fire(entity);
+		Vec3 before = entity.getDeltaMovement();
 
 		if (!exempt(entity) && Weightless.of(entity)) {
 			Weightless.move(entity, firing ? Vec3.ZERO : input, !firing && ((dev.outercraft.mixin.LivingEntityAccessor) entity).outercraft$jumping(), firing);
+			checkCrash(entity, before);
 			return;
 		}
 
@@ -124,6 +223,7 @@ public final class SpacePhysics {
 
 		if (pull == null) {
 			vanilla.accept(firing ? Vec3.ZERO : input);
+			checkCrash(entity, before);
 			return;
 		}
 
@@ -137,6 +237,8 @@ public final class SpacePhysics {
 			vanilla.accept(firing ? Vec3.ZERO : input);
 			entity.setDeltaMovement(entity.getDeltaMovement().lerp(freeFlight, pull.blend()));
 		}
+
+		checkCrash(entity, before);
 	}
 
 	/** The gravity step of items, arrows and other non-living things; {@code vanilla} is the game's own version. */
@@ -168,7 +270,7 @@ public final class SpacePhysics {
 
 		Vec3 before = flier.getDeltaMovement();
 		Vec3 thrust = before.add(flier.getLookAngle().scale(ROCKET_THRUST));
-		double speed = thrust.length(), limit = Math.max(maxRocketSpeed(), before.length());
+		double speed = thrust.length(), limit = Math.max(speedLimit(flier), before.length());
 
 		if (speed > limit) {
 			thrust = thrust.scale(limit / speed);

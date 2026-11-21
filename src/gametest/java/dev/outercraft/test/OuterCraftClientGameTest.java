@@ -52,7 +52,7 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 	 * {@code gradlew runClientGameTest -Ptests=survival,fixes}. With no {@code -Ptests}, all of them.
 	 * Starting the game and making the world (about a minute) happens either way.
 	 */
-	private static final String[] SECTIONS = {"faces", "edges", "climb", "space", "system", "belt", "pack", "day", "eclipses", "fixes", "survival", "planets", "performance", "moon", "sizes", "memory", "bigworld"};
+	private static final String[] SECTIONS = {"faces", "edges", "climb", "terrain", "space", "speed", "system", "belt", "pack", "day", "eclipses", "fixes", "survival", "planets", "performance", "moon", "sizes", "memory", "bigworld"};
 
 	/** Sections too slow for every run: only when asked for by name. */
 	private static final java.util.Set<String> ONLY_WHEN_ASKED = java.util.Set.of("bigworld");
@@ -100,6 +100,7 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 			}
 
 			if (wanted("edges")) {
+				flattenHomeEdge(server, universe.home());
 				checkNeighboringFaceChunksArrive(context, server, connection, universe.home());
 				checkBuildingAcrossAnEdge(context, server, connection, universe.home());
 				server.runCommand("execute as @p run oc tp cradle top");
@@ -108,14 +109,23 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 			}
 
 			if (wanted("climb")) {
+				flattenHomeEdge(server, universe.home());
 				checkClimbingOverAnEdge(context, server, connection, universe.home());
 				checkJumpingOnAHeavyPlanet(context, server, connection, universe);
+			}
+
+			if (wanted("terrain")) {
+				checkGroundOverEdges(context, server, connection, universe.home());
 			}
 
 			if (wanted("space")) {
 				checkSpaceFlight(context, server);
 				server.runOnServer(OuterCraftClientGameTest::letPlayerHover);
 				checkBodiesAreVisibleFromSpace(context, server, connection);
+			}
+
+			if (wanted("speed")) {
+				checkNoTopSpeedInSpace(context, server, connection, universe);
 			}
 
 			if (wanted("system")) {
@@ -356,10 +366,10 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 
 		// Phase 2d: change a block and put two pigs on the east face; both must show up on the cliff.
 		server.runOnServer(s -> s.overworld().setBlockAndUpdate(eastEdgeBlock, Blocks.GOLD_BLOCK.defaultBlockState()));
-		PlanetTerrain terrain = PlanetTerrain.of(home);
 
+		// (In the strip of the edge that was flattened, so standing on the nominal surface.)
 		for (int[] spot : new int[][] {{-r + 6, 3}, {-r + 10, -3}}) {
-			int groundY = PlotLayout.SURFACE_Y + terrain.groundOffset(CubeFace.POS_X, spot[0], spot[1]);
+			int groundY = PlotLayout.SURFACE_Y;
 			server.runCommand("summon minecraft:pig " + (east.originX() + spot[0] + 0.5) + " " + groundY + " " + (east.originZ() + spot[1] + 0.5) + " {NoAI:1b}");
 		}
 
@@ -812,6 +822,316 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 		return bodyPosition.get(face.axis()) * face.sign();
 	}
 
+	/** Whether the strip of Cradle's top-east edge that the edge checks use has been made flat. */
+	private static boolean homeEdgeFlattened;
+
+	private static void flattenHomeEdge(TestServerContext server, BodySpec home) {
+		if (!homeEdgeFlattened) {
+			flattenEdge(server, home, CubeFace.POS_Y, CubeFace.POS_X, -8, 70);
+			homeEdgeFlattened = true;
+		}
+	}
+
+	/**
+	 * Since 6c.3 hills and valleys run on over edges. The checks that need a plain cube edge (walking,
+	 * building, digging and climbing over it) first put a stretch of one back: across the edge between
+	 * two faces that point along their axes, from {@code zFrom} to {@code zTo} along it, the ground is
+	 * made flat at the nominal surface, grass over dirt over stone, and everything above it cleared.
+	 */
+	private static void flattenEdge(TestServerContext server, BodySpec body, CubeFace first, CubeFace second, int zFrom, int zTo) {
+		server.runOnServer(s -> {
+			ServerLevel level = s.overworld();
+			PlanetTerrain terrain = PlanetTerrain.of(body);
+			int r = body.halfWidth(), width = 16, below = terrain.maxDepth() + 2, above = terrain.maxRise() + 12;
+			Vector3i plot = new Vector3i();
+			BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
+
+			// Cells by their height along the first face's axis (u) and along the second's (w).
+			for (int u = r - Math.max(width, below); u <= r + above; u++) {
+				for (int w = r - Math.max(width, below); w <= r + above; w++) {
+					// Either face's columns within the stretch, from under the deepest valley up.
+					if (!(w >= r - width && u >= r - below || u >= r - width && w >= r - below)) {
+						continue;
+					}
+
+					int height = Math.max(u, w);
+					BlockState state = height >= r ? Blocks.AIR.defaultBlockState() : height == r - 1 ? Blocks.GRASS_BLOCK.defaultBlockState()
+							: height >= r - 4 ? Blocks.DIRT.defaultBlockState() : Blocks.STONE.defaultBlockState();
+
+					for (int z = zFrom; z <= zTo; z++) {
+						int[] b = bodyCell(first, second, u, w, z);
+						body.faceTransform(CubeFace.ownerOfCell(b[0], b[1], b[2])).bodyCellToPlot(b[0], b[1], b[2], plot);
+						level.setBlock(pos.set(plot.x, plot.y, plot.z), state, Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE);
+					}
+				}
+			}
+		});
+	}
+
+	/**
+	 * A place on one of the edges of a body's top face: the neighboring face, where along the edge
+	 * ({@code t}, along the third axis), and how high the ground stands there.
+	 */
+	private record EdgeSpot(CubeFace side, int t, int height) {
+		/** Along the edge: the axis that is neither the top face's nor the side's. */
+		private org.joml.Vector3d along() {
+			return side.axis() == 0 ? new org.joml.Vector3d(0, 0, 1) : new org.joml.Vector3d(1, 0, 0);
+		}
+
+		/** The body point {@code up} along the top face's axis, {@code out} along the side's, {@code at} along the edge. */
+		org.joml.Vector3d point(double up, double out, double at) {
+			return new org.joml.Vector3d(0, up, 0).fma(out, new org.joml.Vector3d(side.normalX(), side.normalY(), side.normalZ())).fma(at, along());
+		}
+
+		/** The body cell whose minimum corner is at those whole-block distances. */
+		Vector3i cell(int up, int out, int at) {
+			org.joml.Vector3d p = point(up + 0.5, out + 0.5, at + 0.5);
+			return new Vector3i((int) Math.floor(p.x), (int) Math.floor(p.y), (int) Math.floor(p.z));
+		}
+
+		static EdgeSpot of(PlanetTerrain terrain, CubeFace side, int t) {
+			int r = terrain.body().halfWidth();
+			EdgeSpot unmeasured = new EdgeSpot(side, t, 0);
+			org.joml.Vector3d onEdge = unmeasured.point(r, r, t + 0.5);
+			return new EdgeSpot(side, t, terrain.heightAt(onEdge.x, onEdge.y, onEdge.z));
+		}
+	}
+
+	/** The ground offset of the column of {@code face} that holds the given body cell. */
+	private static int columnGround(PlanetTerrain terrain, CubeFace face, Vector3i cell) {
+		Vector3i local = face.bodyToLocal().applyCell(cell.x, cell.y, cell.z, new Vector3i());
+		return terrain.groundOffset(face, local.x, local.z);
+	}
+
+	/**
+	 * Whether a walk straight over an edge spot, from {@code from} blocks short of the edge on the top
+	 * face, over the hill's corner and down the side face, never has a step up of more than a block.
+	 */
+	private static boolean walkable(PlanetTerrain terrain, EdgeSpot spot, int from) {
+		int r = terrain.body().halfWidth(), last = Integer.MIN_VALUE;
+
+		for (int out = r - from; out <= r + terrain.maxRise(); out++) {
+			int g = columnGround(terrain, CubeFace.POS_Y, spot.cell(r, out, spot.t()));
+
+			if (g != PlanetTerrain.NO_GROUND) {
+				if (last != Integer.MIN_VALUE && g - last > 1) {
+					return false;
+				}
+
+				last = g;
+			}
+		}
+
+		last = Integer.MIN_VALUE;
+
+		for (int up = r + terrain.maxRise(); up >= r - from; up--) {
+			int g = columnGround(terrain, spot.side(), spot.cell(up, r, spot.t()));
+
+			if (g != PlanetTerrain.NO_GROUND) {
+				if (last != Integer.MIN_VALUE && g - last > 1) {
+					return false;
+				}
+
+				last = g;
+			}
+		}
+
+		return true;
+	}
+
+	/** Hovers at a body point of a body, in whichever face's map holds it, looking at another. */
+	private static void viewFrom(TestServerContext server, BodySpec body, org.joml.Vector3d from, org.joml.Vector3d at) {
+		FaceTransform map = body.faceTransform(CubeFace.owner(from.x, from.y, from.z));
+		org.joml.Vector3d plot = map.bodyToPlot(from, new org.joml.Vector3d());
+		org.joml.Vector3d look = map.directionToPlot(new org.joml.Vector3d(at).sub(from).normalize(), new org.joml.Vector3d());
+		teleport(server, plot.x, plot.y, plot.z, dev.outercraft.handoff.Handoff.yawOf(look), (float) Math.toDegrees(-Math.asin(look.y)));
+	}
+
+	/**
+	 * 6c.3: the ground is measured from the planet's center, so hills and lakes run on over cube edges
+	 * as locally bigger and smaller cubes. Around a hill on an edge of Cradle's top face, every block
+	 * is ground, water or air just as the ground's math says, in whichever face's map holds it; then
+	 * the player walks over the hill's corner from the top face onto the side, with no gap underfoot
+	 * and no flipping back and forth, and the server agrees. Screenshots of the hill and of a lake
+	 * running over an edge.
+	 */
+	private static void checkGroundOverEdges(ClientGameTestContext context, TestServerContext server, TestServerConnection connection, BodySpec home) {
+		PlanetTerrain terrain = PlanetTerrain.of(home);
+		int r = home.halfWidth();
+		EdgeSpot hill = null, lake = null;
+
+		// Along all four edges of the top face, away from the corners and from the stretch the edge checks flatten.
+		for (CubeFace side : new CubeFace[] {CubeFace.POS_X, CubeFace.NEG_X, CubeFace.POS_Z, CubeFace.NEG_Z}) {
+			for (int t = -r + 40; t <= r - 40; t++) {
+				if (side == CubeFace.POS_X && t >= -30 && t <= 90) {
+					continue;
+				}
+
+				EdgeSpot spot = EdgeSpot.of(terrain, side, t);
+
+				if (spot.height() >= 6 && (hill == null || spot.height() > hill.height()) && walkable(terrain, spot, 6)) {
+					hill = spot;
+				}
+
+				if (lake == null || spot.height() < lake.height()) {
+					lake = spot;
+				}
+			}
+		}
+
+		check(hill != null, "no hill of 6 blocks or more on any edge of Cradle's top face that can be walked over");
+		EdgeSpot spot = hill;
+		CubeFace side = spot.side();
+		Frame topFrame = home.frame(CubeFace.POS_Y), sideFrame = home.frame(side);
+		OuterCraft.LOGGER.info("A hill {} blocks high on the edge between the top and {} faces, {} along it; the lowest place on those edges is {} blocks", spot.height(),
+				side.friendlyName(), spot.t(), lake.height());
+
+		// The blocks around the hill's corner, in whichever map holds each, are what the ground's math says.
+		String wrong = server.computeOnServer(s -> {
+			ServerLevel level = s.overworld();
+			Vector3i plot = new Vector3i();
+			int cells = 0, bad = 0;
+			String first = "";
+
+			for (int up = r - 6; up <= r + spot.height() + 3; up++) {
+				for (int out = r - 6; out <= r + spot.height() + 3; out++) {
+					for (int at = spot.t() - 2; at <= spot.t() + 2; at++) {
+						Vector3i b = spot.cell(up, out, at);
+						home.faceTransform(CubeFace.ownerOfCell(b.x, b.y, b.z)).bodyCellToPlot(b.x, b.y, b.z, plot);
+						BlockState state = level.getBlockState(new BlockPos(plot.x, plot.y, plot.z));
+						boolean ground = terrain.isGround(b.x, b.y, b.z), water = terrain.isWater(b.x, b.y, b.z);
+						boolean earth = state.is(net.minecraft.tags.BlockTags.DIRT) || state.is(net.minecraft.tags.BlockTags.BASE_STONE_OVERWORLD)
+								|| state.is(net.minecraft.tags.BlockTags.SAND) || state.is(Blocks.GRAVEL);
+						// (Ground may hold a cave, or a spring the game put there.)
+						boolean ok = ground ? !state.is(Blocks.AIR)
+								: water ? state.getFluidState().is(net.minecraft.tags.FluidTags.WATER) || state.is(Blocks.ICE) : !earth;
+						cells++;
+
+						if (!ok) {
+							bad++;
+
+							if (first.isEmpty()) {
+								first = " (first at " + b.x + " " + b.y + " " + b.z + ": " + state + ", should be " + (ground ? "ground" : water ? "water" : "empty") + ")";
+							}
+						}
+					}
+				}
+			}
+
+			OuterCraft.LOGGER.info("Around the hill at the edge: {} cells, {} not as the ground says{}", cells, bad, first);
+			return bad == 0 ? "" : bad + " of " + cells + first;
+		});
+		check(wrong.isEmpty(), "blocks around the hill at the edge are not as the ground says: " + wrong);
+
+		// A clear way over it: trees and anything else standing there taken away, cave mouths filled.
+		server.runOnServer(s -> {
+			ServerLevel level = s.overworld();
+			Vector3i plot = new Vector3i();
+
+			for (int up = r - 12; up <= r + terrain.maxRise() + 12; up++) {
+				for (int out = r - 12; out <= r + terrain.maxRise() + 12; out++) {
+					for (int at = spot.t() - 1; at <= spot.t() + 1; at++) {
+						Vector3i b = spot.cell(up, out, at);
+						home.faceTransform(CubeFace.ownerOfCell(b.x, b.y, b.z)).bodyCellToPlot(b.x, b.y, b.z, plot);
+						BlockPos pos = new BlockPos(plot.x, plot.y, plot.z);
+						BlockState state = level.getBlockState(pos);
+
+						if (terrain.isGround(b.x, b.y, b.z)) {
+							if (state.isAir() || !state.getFluidState().isEmpty()) {
+								level.setBlock(pos, Blocks.STONE.defaultBlockState(), Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE);
+							}
+						} else if (!terrain.isWater(b.x, b.y, b.z) && !state.isAir()) {
+							level.setBlock(pos, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE);
+						}
+					}
+				}
+			}
+		});
+
+		// Stand on the top face six blocks short of the edge, facing it, in survival (holding jump in
+		// creative would switch flying on).
+		int startGround = columnGround(terrain, CubeFace.POS_Y, spot.cell(r, r - 6, spot.t()));
+		org.joml.Vector3d start = topFrame.transform().bodyToPlot(spot.point(r + startGround, r - 5.5, spot.t() + 0.5), new org.joml.Vector3d());
+		org.joml.Vector3d toward = topFrame.transform().directionToPlot(new org.joml.Vector3d(side.normalX(), side.normalY(), side.normalZ()), new org.joml.Vector3d());
+		server.runCommand("gamemode survival @p");
+		teleport(server, start.x, start.y + 0.05, start.z, dev.outercraft.handoff.Handoff.yawOf(toward), 15);
+		settle(context, connection);
+		context.waitFor(mc -> mc.player.onGround(), 100);
+		context.takeScreenshot("phase6c3-walking-over-a-hill-at-an-edge");
+
+		context.getInput().holdKey(options -> options.keyUp);
+		context.getInput().holdKey(options -> options.keyJump);
+		int crossings = 0, onSide = 0;
+		boolean wasOnSide = false;
+		double highest = Double.NEGATIVE_INFINITY, worst = 0;
+		StringBuilder trace = new StringBuilder();
+
+		for (int tick = 0; tick < 200 && onSide < 30; tick++) {
+			context.waitTick();
+			boolean nowOnSide = context.computeOnClient(mc -> isIn(mc.player.getX(), mc.player.getZ(), sideFrame));
+
+			if (nowOnSide != wasOnSide) {
+				crossings++;
+				wasOnSide = nowOnSide;
+			}
+
+			onSide = nowOnSide ? onSide + 1 : 0;
+			Frame frame = nowOnSide ? sideFrame : topFrame;
+			double[] state = context.computeOnClient(mc -> {
+				org.joml.Vector3d p = frame.transform().plotToBody(new org.joml.Vector3d(mc.player.getX(), mc.player.getY(), mc.player.getZ()), new org.joml.Vector3d());
+				double height = CubeFace.height(p.x, p.y, p.z), k = r / height;
+				// How far the feet are from the top of the ground in their direction from the center.
+				double off = height - (r + terrain.heightAt(p.x * k, p.y * k, p.z * k));
+				return new double[] {height, off, mc.player.onGround() ? 1 : 0};
+			});
+			highest = Math.max(highest, state[0]);
+
+			if (state[2] > 0) {
+				worst = Math.max(worst, Math.abs(state[1]));
+			}
+
+			if (tick % 10 == 0) {
+				trace.append(String.format(java.util.Locale.ROOT, " | %s %.2f above, %+.2f from the ground%s", nowOnSide ? side.friendlyName() : "top", state[0] - r, state[1],
+						state[2] > 0 ? " grounded" : ""));
+			}
+		}
+
+		context.getInput().releaseKey(options -> options.keyJump);
+		context.getInput().releaseKey(options -> options.keyUp);
+		context.waitTicks(20);
+		String after = context.computeOnClient(mc -> (isIn(mc.player.getX(), mc.player.getZ(), sideFrame) ? side.friendlyName() : "top") + (mc.player.onGround() ? " grounded" : " airborne")
+				+ " at " + bodyPosition(mc, isIn(mc.player.getX(), mc.player.getZ(), sideFrame) ? sideFrame : topFrame));
+		OuterCraft.LOGGER.info("Walking over the hill at the edge: highest {} above the nominal surface (the hill is {}), {} crossings, feet at most {} from the ground's top; now {}{}",
+				highest - r, spot.height(), crossings, worst, after, trace);
+		check(highest >= r + spot.height() - 1, "the walk should go over the top of the hill, got to " + (highest - r) + trace);
+		check(crossings == 1, "the player should cross onto the " + side.friendlyName() + " face once, crossed " + crossings + " times" + trace);
+		check(after.startsWith(side.friendlyName() + " grounded"), "after walking over the hill the player should stand on the " + side.friendlyName() + " face: " + after);
+		check(worst <= 1.6, "standing on the ground, the feet should be on its top, but were " + worst + " off" + trace);
+		checkServerAgrees(context, server, sideFrame, 2);
+		server.runCommand("gamemode creative @p");
+		server.runOnServer(OuterCraftClientGameTest::letPlayerHover);
+
+		// The hill in profile, seen along the edge from a little above it.
+		int h = spot.height();
+		viewFrom(server, home, spot.point(r + h + 8, r + h + 8, spot.t() + 60.5), spot.point(r + h / 2.0, r + h / 2.0, spot.t() + 0.5));
+		settle(context, connection);
+		context.waitTicks(60);
+		context.runOnClient(mc -> mc.gui.hud.getChat().clearMessages(false));
+		context.takeScreenshot("phase6c3-a-hill-over-an-edge");
+
+		// The lowest place on those edges: a lake there runs on over the edge too, if it is below the
+		// water. Seen from above and outside the edge, so the water's surface turns the corner.
+		if (lake.height() <= PlanetTerrain.SEA_LEVEL_OFFSET - 2) {
+			viewFrom(server, home, lake.point(r + 16, r + 16, lake.t() + 24.5), lake.point(r - 2, r - 2, lake.t() + 0.5));
+			settle(context, connection);
+			context.waitTicks(60);
+			context.runOnClient(mc -> mc.gui.hud.getChat().clearMessages(false));
+			context.takeScreenshot("phase6c3-a-lake-over-an-edge");
+		} else {
+			OuterCraft.LOGGER.info("No lake on the edges of Cradle's top face this time (the lowest place is {} blocks)", lake.height());
+		}
+	}
+
 	/**
 	 * On the heaviest planet in the system, a jump must still clear one block, so a one-block step can be
 	 * walked up by jumping.
@@ -1239,7 +1559,9 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 		teleport(server, pebbleTop.originX() + 0.5, PlotLayout.SURFACE_Y + 4, pebbleTop.originZ() + 0.5, 0, 10);
 		measureFrames(context, connection, "middle of Pebble's top face");
 
-		// Walk off Pebble's top face onto its east face, measuring from just before the crossing.
+		// Walk off Pebble's top face onto its east face, measuring from just before the crossing (over a
+		// stretch of the edge made flat, so no hill is in the way).
+		flattenEdge(server, pebble, CubeFace.POS_Y, CubeFace.POS_X, -4, 4);
 		server.runOnServer(s -> {
 			ServerPlayer player = s.getPlayerList().getPlayers().get(0);
 			player.getAbilities().flying = false;
@@ -1489,6 +1811,13 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 		map.bodyToPlot(onAxis, plot);
 		teleport(server, plot.x, plot.y, plot.z, 0, 0);
 		context.waitTicks(10);
+
+		// Since the ground became one solid (6c.3), the shadow's middle crosses open sea, where no Watcher can
+		// stand: give them a floor of stone at sea level, on this face's own square.
+		int seaTop = server.computeOnServer(s -> s.overworld().getSeaLevel()) - 1, reach = 30, half = cradle.halfWidth() - 2;
+		int footX = (int) Math.floor(plot.x), footZ = (int) Math.floor(plot.z);
+		server.runCommand("fill " + Math.max(footX - reach, map.originX() - half) + " " + seaTop + " " + Math.max(footZ - reach, map.originZ() - half) + " "
+				+ Math.min(footX + reach, map.originX() + half) + " " + seaTop + " " + Math.min(footZ + reach, map.originZ() + half) + " minecraft:stone");
 		double[] before = server.computeOnServer(s -> {
 			ServerPlayer player = s.getPlayerList().getPlayers().get(0);
 			Eclipses.Eclipse coming = Eclipses.next(universe, cradle, face, map.plotToBody(new org.joml.Vector3d(player.getX(), player.getY(), player.getZ()), new org.joml.Vector3d()),
@@ -2557,16 +2886,65 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 		context.waitTicks(5);
 		context.takeScreenshot("phase6b-black-sky-on-pebble-at-noon");
 
+		// 6c.2.1: out of air on the moon, the suit leaks (that is the hurt sound) and no drowning bubbles come out.
+		server.runCommand("effect clear @p minecraft:water_breathing");
+		java.util.List<String> heard = java.util.Collections.synchronizedList(new java.util.ArrayList<>());
+		net.minecraft.client.sounds.SoundEventListener listening = (sound, events, range) -> heard.add(sound.getIdentifier().toString());
+		context.runOnClient(mc -> mc.getSoundManager().addListener(listening));
+		context.waitTicks(5);
+		int particlesBefore = context.computeOnClient(OuterCraftClientGameTest::particleCount);
+		float healthBefore = server.computeOnServer(s -> s.getPlayerList().getPlayers().get(0).getHealth());
+		server.runOnServer(s -> s.getPlayerList().getPlayers().get(0).setAirSupply(-15));
+		context.waitTicks(15);
+		int particlesAfter = context.computeOnClient(OuterCraftClientGameTest::particleCount);
+		float healthAfter = server.computeOnServer(s -> s.getPlayerList().getPlayers().get(0).getHealth());
+		context.runOnClient(mc -> mc.getSoundManager().removeListener(listening));
+		server.runCommand("effect give @p minecraft:water_breathing 60 0 true");
+		java.util.List<String> sounds;
+
+		synchronized (heard) {
+			sounds = java.util.List.copyOf(heard);
+		}
+
+		OuterCraft.LOGGER.info("Out of air on Pebble: health {} -> {}, particles {} -> {}, sounds {}", healthBefore, healthAfter, particlesBefore, particlesAfter, sounds);
+		check(healthAfter < healthBefore, "running out of air on the moon should hurt");
+		check(sounds.contains("outercraft:entity.player.suit_leak") && !sounds.contains("minecraft:entity.player.hurt_drown"),
+				"out of air in a vacuum the hurt sound should be the suit leaking, not drowning: " + sounds);
+		check(particlesAfter - particlesBefore < 4, "no drowning bubbles where there is no water: " + particlesBefore + " -> " + particlesAfter + " particles");
+
+		// In a vacuum only what shakes you is heard: standing on the moon, a sound a block away and one
+		// eight blocks off (felt through the ground) play, lower; one thirty blocks off does not.
+		String[] onPebble = hearingAt(context);
+		OuterCraft.LOGGER.info("Sounds on Pebble, 1, 8 and 30 blocks away, playing: {}; lowered and muffled: {}", onPebble[0], onPebble[1]);
+		check(onPebble[0].equals("-") || onPebble[0].equals("true true false"), "on the moon a sound 1 and 8 blocks away should play and one 30 away not: " + onPebble[0]);
+		check(onPebble[1].equals("true"), "sounds heard in a vacuum should be lowered and muffled");
+
 		// Back home the air comes back, and gravity is normal.
 		server.runCommand("effect clear @p minecraft:water_breathing");
 		server.runCommand("execute as @p run oc tp cradle top");
 		settle(context, connection);
-		context.waitTicks(40);
+		// (Refilling an empty air bar takes the game about 75 ticks.)
+		for (int waited = 0; waited < 120 && server.computeOnServer(s -> s.getPlayerList().getPlayers().get(0).getAirSupply()) < 300; waited += 5) {
+			context.waitTicks(5);
+		}
+
 		int airHome = server.computeOnServer(s -> s.getPlayerList().getPlayers().get(0).getAirSupply());
 		double homeGravity = context.computeOnClient(mc -> mc.player.getGravity());
 		OuterCraft.LOGGER.info("Back on Cradle: air {}, gravity {}", airHome, homeGravity);
 		check(airHome == 300, "air should be full on a planet, is " + airHome);
 		check(Math.abs(homeGravity - 0.08) < 1e-6, "Cradle's gravity should be the game's own: " + homeGravity);
+		String[] onCradle = hearingAt(context);
+		OuterCraft.LOGGER.info("Sounds on Cradle, 1, 8 and 30 blocks away, playing: {}; lowered and muffled: {}", onCradle[0], onCradle[1]);
+		check(onCradle[0].equals("-") || onCradle[0].equals("true true true"), "in air every sound should play: " + onCradle[0]);
+		check(onCradle[1].equals("false"), "in air sounds should be as they are");
+
+		// The system list: a block per body, each with its gravity.
+		checkSystemList(server);
+		context.runOnClient(mc -> mc.gui.hud.getChat().clearMessages(false));
+		context.runOnClient(mc -> mc.player.connection.sendCommand("oc system"));
+		context.waitTicks(5);
+		context.takeScreenshot("phase6c21-system-list");
+		context.runOnClient(mc -> mc.gui.hud.getChat().clearMessages(false));
 
 		// The star's heat: what you can bear rises with Fire Resistance and Fire Protection.
 		double bare = server.computeOnServer(s -> dev.outercraft.environment.StarHeat.tolerance(s.getPlayerList().getPlayers().get(0)));
@@ -2883,7 +3261,194 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 		return context.computeOnClient(mc -> (double) dev.outercraft.universe.UniverseClock.time(mc.level));
 	}
 
-	/** Teleports the (non-flying) player and sets them moving, in one server step. */
+	/**
+	 * 6c.2.1 milestone 2: no top speed in space, only fuel. Past the old limit a thruster still adds
+	 * speed; a fast dive into Cradle comes in at its ceiling with the ground already sent, burns on the
+	 * way down through the air, and lands; flying fast into an asteroid cluster finds its rock there and
+	 * crashes into it. (Resistance V keeps the player alive through it all.)
+	 */
+	private static void checkNoTopSpeedInSpace(ClientGameTestContext context, TestServerContext server, TestServerConnection connection, Universe universe) {
+		BodySpec cradle = universe.home();
+		FaceTransform space = cradle.spaceTransform();
+		double cap = dev.outercraft.physics.SpacePhysics.maxRocketSpeed();
+		server.runCommand("gamemode survival @p");
+		server.runCommand("effect give @p minecraft:resistance 600 4 true");
+		server.runCommand("effect give @p minecraft:fire_resistance 600 0 true");
+		server.runCommand("effect give @p minecraft:water_breathing 600 0 true");
+
+		// Already twice as fast as a thruster could once take you, thrusting the same way still adds speed.
+		server.runCommand("item replace entity @p weapon.mainhand with outercraft:thruster[outercraft:thrust=3,outercraft:fuel=600]");
+		launch(server, space.originX() + 0.5, space.originY() + cradle.ceilingRadius() + 3000, space.originZ() + 0.5, 0, 0, 2 * cap);
+		context.waitFor(mc -> isIn(mc.player.getX(), mc.player.getZ(), cradle.spaceFrame()), 100);
+		context.waitTicks(5);
+		double before = context.computeOnClient(mc -> mc.player.getDeltaMovement().length());
+		holdThruster(context, 10);
+		double after = context.computeOnClient(mc -> mc.player.getDeltaMovement().length());
+		OuterCraft.LOGGER.info("Thrusting in space at {} (the old limit was {}): speed went to {}", before, cap, after);
+		check(before > 1.9 * cap && after > before + 0.5, "past the old top speed a thruster should still add speed in space: " + before + " -> " + after);
+		checkServerAgrees(context, server, cradle.spaceFrame(), 2 * after + 4);
+
+		// A dive straight down at Cradle at 30 blocks a tick, from 3,000 blocks above its ceiling (five seconds out).
+		double dive = 30;
+		launch(server, space.originX() + 0.5, space.originY() + cradle.ceilingRadius() + 3000, space.originZ() + 0.5, 0, -dive, 0);
+		context.waitFor(mc -> isIn(mc.player.getX(), mc.player.getZ(), cradle.spaceFrame()), 100);
+		context.waitFor(mc -> !isIn(mc.player.getX(), mc.player.getZ(), cradle.spaceFrame()), 300);
+		// Just through the ceiling: which chunks of the ground the client already has, round here and
+		// in other faces' maps (diving near an edge, the ground may be the neighboring face's).
+		java.util.Set<Long> loadedAtCrossing = context.computeOnClient(mc -> {
+			java.util.Set<Long> loaded = new java.util.HashSet<>();
+			int cx = mc.player.getBlockX() >> 4, cz = mc.player.getBlockZ() >> 4;
+
+			for (long far : ((dev.outercraft.client.render.FarChunks) mc.level.getChunkSource()).outercraft$farChunkKeys()) {
+				loaded.add(far);
+			}
+
+			for (int dx = -24; dx <= 24; dx++) {
+				for (int dz = -24; dz <= 24; dz++) {
+					if (mc.level.getChunkSource().getChunk(cx + dx, cz + dz, false) != null) {
+						loaded.add(net.minecraft.world.level.ChunkPos.pack(cx + dx, cz + dz));
+					}
+				}
+			}
+
+			return loaded;
+		});
+		double crossedAt = context.computeOnClient(mc -> mc.player.getY() - PlotLayout.SURFACE_Y);
+		context.waitTicks(2);
+		boolean burning = server.computeOnServer(s -> s.getPlayerList().getPlayers().get(0).isOnFire());
+		context.waitFor(mc -> mc.player.onGround() || mc.player.isInWater(), 200);
+		context.waitTicks(20);
+		long landingChunk = context.computeOnClient(mc -> net.minecraft.world.level.ChunkPos.pack(mc.player.getBlockX() >> 4, mc.player.getBlockZ() >> 4));
+		String landed = context.computeOnClient(mc -> (mc.player.onGround() ? "grounded" : mc.player.isInWater() ? "swimming" : "airborne") + " on " + PlotLayout.faceAt(mc.player.getBlockX()).friendlyName() + " at height "
+				+ (int) (mc.player.getY() - PlotLayout.SURFACE_Y));
+		boolean groundWasThere = loadedAtCrossing.contains(landingChunk);
+		OuterCraft.LOGGER.info("Diving into Cradle at {}: through the ceiling at height {} with {} chunks of ground already there, the one landed on among them: {}; burning {}; then {}",
+				dive, (int) crossedAt, loadedAtCrossing.size(), groundWasThere, burning, landed);
+		check(groundWasThere, "the ground a fast dive lands on should already be there when it comes through the ceiling (" + loadedAtCrossing.size() + " chunks were)");
+		check(burning, "coming down fast through Cradle's air should set the player burning");
+		check((landed.startsWith("grounded") || landed.startsWith("swimming")) && context.computeOnClient(mc -> Math.abs(mc.player.getDeltaMovement().y)) < 0.5,
+				"after the dive the player should have come to rest on the ground or in water: " + landed);
+		Frame landedIn = context.computeOnClient(mc -> universe.frameAt(mc.player.getX(), mc.player.getZ()));
+		checkServerAgrees(context, server, landedIn, 3);
+		server.runCommand("extinguish @p");
+
+		// Into a cluster of the belt at 40 blocks a tick, straight at its biggest rock, from 2,500 blocks off.
+		BodySpec star = universe.star();
+		dev.outercraft.universe.OrbitingPlot cluster = universe.plots().get(0);
+		dev.outercraft.worldgen.AsteroidField.Rock rock = dev.outercraft.worldgen.AsteroidField.of(cluster).rocks().stream()
+				.max(java.util.Comparator.comparingDouble(dev.outercraft.worldgen.AsteroidField.Rock::radius)).orElseThrow();
+		double t = clientTime(context) + 5;
+		org.joml.Vector3d middle = cluster.offset(star, t, new org.joml.Vector3d()), drift = cluster.velocity(star, t, new org.joml.Vector3d());
+		org.joml.Vector3d target = new org.joml.Vector3d(middle).add(rock.x(), rock.y(), rock.z());
+		org.joml.Vector3d way = new org.joml.Vector3d(1, 0.2, 0.3).normalize();
+		org.joml.Vector3d start = star.spaceTransform().bodyToPlot(new org.joml.Vector3d(target).fma(-2500, way), new org.joml.Vector3d());
+		long crashesBefore = dev.outercraft.physics.SpacePhysics.lastCrashMillis;
+		launch(server, start.x, start.y, start.z, drift.x + 40 * way.x, drift.y + 40 * way.y, drift.z + 40 * way.z);
+		context.waitFor(mc -> isIn(mc.player.getX(), mc.player.getZ(), star.spaceFrame()), 100);
+		context.waitFor(mc -> universe.frameAt(mc.player.getX(), mc.player.getZ()) != null && universe.frameAt(mc.player.getX(), mc.player.getZ()).isPlot(), 200);
+		String inCluster = context.computeOnClient(mc -> {
+			int loaded = 0;
+
+			for (int dx = -2; dx <= 2; dx++) {
+				for (int dz = -2; dz <= 2; dz++) {
+					net.minecraft.world.level.chunk.LevelChunk chunk = mc.level.getChunkSource().getChunk((mc.player.getBlockX() >> 4) + dx, (mc.player.getBlockZ() >> 4) + dz, false);
+					loaded += chunk != null ? 1 : 0;
+				}
+			}
+
+			return loaded + " of 25 chunks round the player there on coming in, " + dev.outercraft.client.handoff.ClientHandoff.lastGravityNotice;
+		});
+
+		context.waitFor(mc -> dev.outercraft.physics.SpacePhysics.lastCrashMillis != crashesBefore, 100);
+		float crash = dev.outercraft.physics.SpacePhysics.lastCrashDamage;
+		OuterCraft.LOGGER.info("Flying into {} at 40 blocks a tick: {}; crashed into its rock for {} damage", cluster.name(), inCluster, crash);
+		check(!inCluster.startsWith("0 "), "a cluster's rock should be sent ahead of someone flying into it fast: " + inCluster);
+		check(crash > 100, "flying into rock at 40 blocks a tick should be a deadly crash, was " + crash);
+
+		server.runCommand("effect clear @p");
+		server.runCommand("gamemode creative @p");
+		server.runCommand("execute as @p run oc tp cradle top");
+		settle(context, connection);
+		server.runOnServer(OuterCraftClientGameTest::letPlayerHover);
+	}
+
+	/** How many particles the client has (the total of the debug screen's count). */
+	private static int particleCount(net.minecraft.client.Minecraft mc) {
+		String counts = mc.particleEngine.countParticles();
+		return Integer.parseInt(counts.substring(counts.lastIndexOf(' ') + 1));
+	}
+
+	/**
+	 * Plays a sound 1, 8 and 30 blocks to one side of the client player and tells which of them are
+	 * playing two ticks later ("-" if the game has no sound device to play anything on), and whether
+	 * the nearest is heard the vacuum's way (lower and muffled).
+	 */
+	private static String[] hearingAt(ClientGameTestContext context) {
+		java.util.List<net.minecraft.client.resources.sounds.SimpleSoundInstance> played = context.computeOnClient(mc -> {
+			java.util.List<net.minecraft.client.resources.sounds.SimpleSoundInstance> sounds = new java.util.ArrayList<>();
+			// A click in the menus, which nothing changes, to tell whether sounds play at all.
+			sounds.add(net.minecraft.client.resources.sounds.SimpleSoundInstance.forUI(net.minecraft.sounds.SoundEvents.UI_BUTTON_CLICK, 1));
+
+			for (double away : new double[] {1, 8, 30}) {
+				sounds.add(new net.minecraft.client.resources.sounds.SimpleSoundInstance(net.minecraft.sounds.SoundEvents.ANVIL_LAND, net.minecraft.sounds.SoundSource.NEUTRAL,
+						0.3f, 1, net.minecraft.util.RandomSource.create(), mc.player.getX() + away, mc.player.getY() + 0.5, mc.player.getZ()));
+			}
+
+			sounds.forEach(mc.getSoundManager()::play);
+			return sounds;
+		});
+		context.waitTicks(2);
+		return context.computeOnClient(mc -> {
+			String playing = played.stream().skip(1).map(sound -> String.valueOf(mc.getSoundManager().isActive(sound))).collect(java.util.stream.Collectors.joining(" "));
+			return new String[] {mc.getSoundManager().isActive(played.get(0)) ? playing : "-", String.valueOf(dev.outercraft.client.sound.VacuumSound.applies(played.get(1)))};
+		});
+	}
+
+	/** Runs {@code /oc system} where the player is and checks that every body is listed with its facts, planets' and moons' with their gravity. */
+	private static void checkSystemList(TestServerContext server) {
+		String result = server.computeOnServer(s -> {
+			java.util.List<String> lines = new java.util.ArrayList<>();
+			net.minecraft.commands.CommandSource capture = new net.minecraft.commands.CommandSource() {
+				@Override
+				public void sendSystemMessage(net.minecraft.network.chat.Component message) {
+					lines.add(message.getString());
+				}
+
+				@Override
+				public boolean acceptsSuccess() {
+					return true;
+				}
+
+				@Override
+				public boolean acceptsFailure() {
+					return true;
+				}
+
+				@Override
+				public boolean shouldInformAdmins() {
+					return false;
+				}
+			};
+			ServerPlayer player = s.getPlayerList().getPlayers().get(0);
+			s.getCommands().performPrefixedCommand(s.createCommandSourceStack().withSource(capture).withLevel(s.overworld()).withPosition(player.position()), "oc system");
+			Universe universe = dev.outercraft.universe.UniverseDimension.universe(s.overworld());
+			StringBuilder missing = new StringBuilder();
+
+			for (BodySpec body : universe.bodies()) {
+				int at = lines.indexOf(lines.stream().filter(line -> line.strip().startsWith(body.name())).findFirst().orElse(""));
+				String facts = at >= 0 && at + 2 < lines.size() ? lines.get(at + 1) + " / " + lines.get(at + 2) : "";
+
+				if (at < 0 || !facts.contains(" across") || (body.hasSurface() && !facts.contains(" g")) || !facts.contains("from you")) {
+					missing.append(" ").append(body.name()).append(" [").append(facts).append("]");
+				}
+			}
+
+			OuterCraft.LOGGER.info("/oc system:\n{}", String.join("\n", lines));
+			return missing.toString();
+		});
+		check(result.isEmpty(), "/oc system should list every body with its size, gravity and distance; wrong:" + result);
+	}
+
 	/**
 	 * Makes 2000 stone-chip particles this far above the client player and returns how far up the map
 	 * they have moved on average 10 ticks later, among those still there.
@@ -3107,8 +3672,7 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 			}
 		}
 
-		// Edges are flat, so right at an edge the cube is solid inside (except where a cave runs) and
-		// empty outside (except for plants and snow on top). Never in more than one map.
+		// Never in more than one map; and where the generator made ground or water, it is there.
 		check(solidCopies <= 1, body.name() + " cell " + bx + "," + by + "," + bz + " found in " + solidCopies + " maps");
 
 		if (insideCube && solidCopies == 0) {

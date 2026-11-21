@@ -118,16 +118,26 @@ public final class ThrusterItem extends Item implements FuelTank {
 		Vec3 look = player.getLookAngle();
 
 		if (level.isClientSide()) {
-			// Never faster than a rocket can make you go, unless you were already.
+			// Under a ceiling never faster than a rocket can make you go, unless you were already; in space no limit.
 			Vec3 before = player.getDeltaMovement();
 			Vec3 after = before.add(look.scale(thrust(tier)));
-			double limit = Math.max(SpacePhysics.maxRocketSpeed(), before.length());
+			double limit = Math.max(SpacePhysics.speedLimit(player), before.length());
 
 			if (after.length() > limit) {
 				after = after.normalize().scale(limit);
 			}
 
 			player.setDeltaMovement(after);
+
+			// Out in space, how fast, how far it takes to stop (thrusting the other way) and what is ahead.
+			if (ticksRemaining % 5 == 0) {
+				net.minecraft.network.chat.Component readout = dev.outercraft.pack.FlightReadout.line(player, stack.getHoverName(), fuel / 20.0, thrust(tier));
+
+				if (readout != null) {
+					player.sendOverlayMessage(readout);
+				}
+			}
+
 			return;
 		}
 

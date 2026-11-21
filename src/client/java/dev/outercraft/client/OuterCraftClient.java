@@ -29,6 +29,12 @@ public final class OuterCraftClient implements ClientModInitializer {
 	@Override
 	public void onInitializeClient() {
 		ClientTickEvents.END_CLIENT_TICK.register(ClientHandoff::tick);
+		dev.outercraft.physics.SpacePhysics.crashReporter = damage -> {
+			if (ClientPlayNetworking.canSend(dev.outercraft.physics.CrashPayload.TYPE)) {
+				ClientPlayNetworking.send(new dev.outercraft.physics.CrashPayload(damage));
+			}
+		};
+		ClientTickEvents.END_CLIENT_TICK.register(dev.outercraft.client.pack.ReentryGlow::tick);
 		RocketPackControl.init();
 		ClientTickEvents.END_CLIENT_TICK.register(PlayerOrientation::tick);
 		LevelRenderEvents.COLLECT_SUBMITS.register(FOREIGN_FACES::submit);

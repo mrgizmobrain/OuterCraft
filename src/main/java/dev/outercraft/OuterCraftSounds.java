@@ -1,0 +1,27 @@
+package dev.outercraft;
+
+import net.minecraft.core.Registry;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.Identifier;
+import net.minecraft.sounds.SoundEvent;
+
+/**
+ * The mod's own sounds. Their files are the game's own, picked and pitched in
+ * {@code assets/outercraft/sounds.json}.
+ */
+public final class OuterCraftSounds {
+	/** A space suit losing air: what you hear, inside it, when you are out of air where there is none. */
+	public static final SoundEvent SUIT_LEAK = register("entity.player.suit_leak");
+
+	private OuterCraftSounds() {
+	}
+
+	private static SoundEvent register(String name) {
+		Identifier id = OuterCraft.id(name);
+		return Registry.register(BuiltInRegistries.SOUND_EVENT, id, SoundEvent.createVariableRangeEvent(id));
+	}
+
+	/** Loads the class, which registers the sounds. */
+	public static void init() {
+	}
+}
