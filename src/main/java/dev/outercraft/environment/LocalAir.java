@@ -35,7 +35,7 @@ public final class LocalAir {
 	public static boolean hasAir(double x, double z) {
 		Frame frame = Universe.layout().frameAt(x, z);
 		// The gaps between maps are never visited; give them the benefit of the doubt.
-		return frame == null || !frame.isSpace() && hasAir(frame.body());
+		return frame == null || frame.isFace() && hasAir(frame.body());
 	}
 
 	/** Whether an entity is somewhere it cannot breathe for want of air (water aside). */

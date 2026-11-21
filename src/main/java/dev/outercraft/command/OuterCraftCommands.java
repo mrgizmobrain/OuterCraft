@@ -1,6 +1,7 @@
 package dev.outercraft.command;
 
 import java.util.Arrays;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
@@ -30,9 +31,11 @@ import net.minecraft.world.phys.Vec3;
 import dev.outercraft.math.CubeFace;
 import dev.outercraft.math.FaceTransform;
 import dev.outercraft.physics.GravityField;
+import dev.outercraft.universe.Belt;
 import dev.outercraft.universe.BodySpec;
 import dev.outercraft.universe.Eclipses;
 import dev.outercraft.universe.Frame;
+import dev.outercraft.universe.OrbitingPlot;
 import dev.outercraft.universe.PlotLayout;
 import dev.outercraft.universe.SolarTime;
 import dev.outercraft.universe.Universe;
@@ -50,6 +53,7 @@ import dev.outercraft.worldgen.UniverseChunkGenerator;
  *   <li>{@code /oc where} — which body and frame you are in, your position relative to the body, and how orbital the physics is there</li>
  *   <li>{@code /oc system} — every body: what it circles, how far out, how long a lap takes, how far it is from you</li>
  *   <li>{@code /oc tp <body> [face [x z]|space]} — teleport to a face (its middle, or face coordinates as F3 shows them), or to just above the ceiling (operators only)</li>
+ *   <li>{@code /oc tp <cluster> [space]} — teleport into a cluster of the asteroid belt, near its edge, or to space just outside it, moving with it (operators only)</li>
  *   <li>{@code /oc orbit <body> [height]} — put yourself in a circular orbit that many blocks above the ceiling (operators only)</li>
  *   <li>{@code /oc time} — the time of day where you are; {@code /oc time skip <ticks>} and {@code /oc time until <sunrise|noon|sunset|midnight>} move the whole solar system forward (operators only)</li>
  *   <li>{@code /oc eclipse} — the next eclipse seen from where you are; {@code /oc eclipse until <start|peak>} moves the solar system forward to it (operators only)</li>
@@ -58,11 +62,15 @@ import dev.outercraft.worldgen.UniverseChunkGenerator;
 public final class OuterCraftCommands {
 	private static final String SPACE = "space";
 
+	/** How far outside a cluster's reach {@code /oc tp <cluster> space} puts you, in blocks. */
+	private static final int SPACE_GAP = 16;
+
 	/** Default height above the ceiling for {@code /oc orbit}. */
 	private static final double DEFAULT_ORBIT_HEIGHT = 32;
 
 	private static final SuggestionProvider<CommandSourceStack> BODY_NAMES = (context, builder) ->
-			SharedSuggestionProvider.suggest(universe(context.getSource()).bodies().stream().map(b -> b.name().toLowerCase(Locale.ROOT)), builder);
+			SharedSuggestionProvider.suggest(Stream.concat(universe(context.getSource()).bodies().stream().map(b -> b.name().toLowerCase(Locale.ROOT)),
+					universe(context.getSource()).plots().stream().map(p -> p.name().toLowerCase(Locale.ROOT))), builder);
 
 	private static final SuggestionProvider<CommandSourceStack> FACE_NAMES = (context, builder) ->
 			SharedSuggestionProvider.suggest(Stream.concat(Arrays.stream(CubeFace.values()).map(CubeFace::friendlyName), Stream.of(SPACE)), builder);
@@ -131,7 +139,7 @@ public final class OuterCraftCommands {
 		Vec3 at = source.getPosition();
 		Frame frame = universe.frameAt(at.x, at.z);
 
-		if (frame == null || frame.isSpace() || !frame.body().hasSurface()) {
+		if (frame == null || !frame.isFace() || !frame.body().hasSurface()) {
 			source.sendFailure(Component.literal("Eclipses are looked for from the ground of a body; in space it is always day."));
 			return 0;
 		}
@@ -203,7 +211,7 @@ public final class OuterCraftCommands {
 		Frame frame = universe.frameAt(at.x, at.z);
 		String clock = String.format(Locale.ROOT, " Universe time %d (%d of it skipped by sleeping or commands).", t, UniverseClock.skipped());
 
-		if (frame == null || frame.isSpace() || !frame.body().hasSurface()) {
+		if (frame == null || !frame.isFace() || !frame.body().hasSurface()) {
 			source.sendSuccess(() -> Component.literal("In space it is always day: nothing stands between you and the star." + clock), false);
 			return 1;
 		}
@@ -250,7 +258,7 @@ public final class OuterCraftCommands {
 		Vec3 at = source.getPosition();
 		Frame frame = universe.frameAt(at.x, at.z);
 
-		if (frame == null || frame.isSpace() || !frame.body().hasSurface()) {
+		if (frame == null || !frame.isFace() || !frame.body().hasSurface()) {
 			source.sendFailure(Component.literal("The time of day only changes on the ground; in space it is always day."));
 			return 0;
 		}
@@ -292,6 +300,34 @@ public final class OuterCraftCommands {
 		CommandSourceStack source = context.getSource();
 		ServerPlayer player = source.getPlayerOrException();
 		ServerLevel level = universeLevel(source);
+		OrbitingPlot cluster = level == null ? null : universe(source).plotByName(StringArgumentType.getString(context, "body")).orElse(null);
+
+		if (cluster != null && faceName.equalsIgnoreCase(SPACE)) {
+			// In the space of the body it goes round, a little outside its reach, moving with it, facing its middle.
+			BodySpec parent = universe(source).body(cluster.parent());
+			double t = UniverseClock.time(level);
+			Vector3d where = cluster.offset(parent, t, new Vector3d()).add(-(cluster.reach() + SPACE_GAP), 0, 0);
+			Vector3d speed = cluster.velocity(parent, t, new Vector3d());
+			parent.spaceTransform().bodyToPlot(where, where);
+			player.teleportTo(level, where.x, where.y, where.z, Set.of(), -90, 0, true);
+			player.setDeltaMovement(speed.x, speed.y, speed.z);
+			player.connection.send(new ClientboundSetEntityMotionPacket(player));
+			source.sendSuccess(() -> Component.literal(String.format(Locale.ROOT, "Teleported to space %d blocks from %s's reach, moving with it at %.2f blocks a tick.",
+					SPACE_GAP, cluster.name(), speed.length())), true);
+			return 1;
+		}
+
+		if (cluster != null) {
+			// Just inside its reach, at rest beside it, facing its middle.
+			FaceTransform middle = cluster.transform();
+			double out = (cluster.buildRadius() + cluster.reach()) / 2.0;
+			player.teleportTo(level, middle.originX() - out + 0.5, middle.originY() + 0.5, middle.originZ() + 0.5, Set.of(), -90, 0, true);
+			player.setDeltaMovement(Vec3.ZERO);
+			player.connection.send(new ClientboundSetEntityMotionPacket(player));
+			source.sendSuccess(() -> Component.literal("Teleported to " + cluster.name() + ", a cluster of the asteroid belt (weightless)."), true);
+			return 1;
+		}
+
 		BodySpec body = level == null ? null : bodyArgument(context);
 
 		if (body == null) {
@@ -423,6 +459,29 @@ public final class OuterCraftCommands {
 			source.sendSuccess(() -> Component.literal(line), false);
 		}
 
+		for (Belt belt : universe.belts()) {
+			BodySpec star = universe.body(belt.parent());
+			List<OrbitingPlot> clusters = universe.plots().stream().filter(p -> p.name().startsWith(belt.name() + "-")).toList();
+			OrbitingPlot nearest = null;
+			double nearestDistance = Double.POSITIVE_INFINITY;
+
+			for (OrbitingPlot cluster : clusters) {
+				Vector3d where = new Vector3d();
+				universe.stateOf(cluster, t, where, null);
+
+				if (here != null && where.distance(you) < nearestDistance) {
+					nearestDistance = where.distance(you);
+					nearest = cluster;
+				}
+			}
+
+			String near = nearest == null ? "" : String.format(Locale.ROOT, "; the nearest, %s, is %.0f blocks from you", nearest.name(), nearestDistance);
+			String line = String.format(Locale.ROOT, "%s Belt: asteroids round %s, %d clusters of rock in %d %s, %.0f blocks out, a lap every %s%s",
+					belt.name(), star.name(), clusters.size(), belt.lanes(), belt.lanes() == 1 ? "lane" : "lanes", belt.radius(),
+					duration(2 * Math.PI * Math.sqrt(Math.pow(belt.radius(), 3) / GravityField.mu(star))), near);
+			source.sendSuccess(() -> Component.literal(line), false);
+		}
+
 		return universe.bodies().size();
 	}
 
@@ -447,6 +506,14 @@ public final class OuterCraftCommands {
 
 		if (frame == null) {
 			source.sendSuccess(() -> Component.literal("You are in empty space (no body's plot here)."), false);
+			return 1;
+		}
+
+		if (frame.isPlot()) {
+			Vector3d fromMiddle = frame.transform().plotToBody(plot, new Vector3d());
+			String message = String.format(Locale.ROOT, "%s, a cluster of rock in the asteroid belt round %s: weightless. Position %.1f %.1f %.1f from its middle, %.0f blocks out (its reach ends at %d).",
+					frame.plot().name(), frame.body().name(), fromMiddle.x, fromMiddle.y, fromMiddle.z, fromMiddle.length(), frame.plot().reach());
+			source.sendSuccess(() -> Component.literal(message), false);
 			return 1;
 		}
 

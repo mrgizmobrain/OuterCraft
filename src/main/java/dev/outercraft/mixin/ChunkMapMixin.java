@@ -65,15 +65,16 @@ abstract class ChunkMapMixin {
 
 		ChunkPos center = player.chunkPosition();
 		Universe universe = UniverseDimension.universe(level);
-		int viewDistance = getPlayerViewDistance(player);
+		int fullViewDistance = getPlayerViewDistance(player), viewDistance = fullViewDistance;
 
 		// Space plots hold no blocks. A few chunks around the player are enough to keep them ticking,
 		// and anyone moving at orbital speed crosses chunks too fast to be sent a full view of nothing.
+		// (An orbiting plot they are coming up to is sent as far as they can see; see ForeignViews.)
 		if (universe.spaceBodyAt(player.getBlockX(), player.getBlockZ()) != null) {
 			viewDistance = Math.min(viewDistance, SPACE_VIEW_DISTANCE);
 		}
 
-		LongSet extra = ForeignViews.compute(universe, player.getX(), player.getY(), player.getZ(), viewDistance);
+		LongSet extra = ForeignViews.compute(universe, player.getX(), player.getY(), player.getZ(), fullViewDistance, dev.outercraft.universe.UniverseClock.time(level));
 		CompositeTrackingView next = new CompositeTrackingView((ChunkTrackingView.Positioned) ChunkTrackingView.of(center, viewDistance), extra);
 		ChunkTrackingView previous = player.getChunkTrackingView();
 

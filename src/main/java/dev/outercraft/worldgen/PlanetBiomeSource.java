@@ -74,7 +74,7 @@ public final class PlanetBiomeSource extends BiomeSource {
 		Universe u = universe();
 		Frame frame = u.frameAt(x, z);
 
-		if (frame == null || frame.isSpace() || !frame.body().hasSurface()) {
+		if (frame == null || !frame.isFace() || !frame.body().hasSurface()) {
 			return null;
 		}
 

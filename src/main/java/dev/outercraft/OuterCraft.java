@@ -5,6 +5,8 @@ import java.util.Locale;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
+import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerEntityEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLevelEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
@@ -21,10 +23,14 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import dev.outercraft.command.OuterCraftCommands;
+import dev.outercraft.environment.EclipseWatchers;
 import dev.outercraft.handoff.HandoffPayload;
 import dev.outercraft.handoff.HandoffService;
 import dev.outercraft.item.OuterCraftItems;
+import dev.outercraft.pack.RocketPackPayload;
+import dev.outercraft.pack.RocketPackService;
 import dev.outercraft.universe.BodySpec;
+import dev.outercraft.universe.OrbitingPlot;
 import dev.outercraft.universe.PlotLayout;
 import dev.outercraft.universe.Universe;
 import dev.outercraft.universe.UniverseDimension;
@@ -62,13 +68,25 @@ public final class OuterCraft implements ModInitializer {
 				context.server().execute(() -> HandoffService.onPlayerHandoff(context.player(), payload)));
 		ServerTickEvents.END_LEVEL_TICK.register(HandoffService::tick);
 
+		// Rocket packs: the client pushes, the server burns the fuel (and is told about the brake).
+		PayloadTypeRegistry.serverboundPlay().register(RocketPackPayload.TYPE, RocketPackPayload.CODEC);
+		ServerPlayNetworking.registerGlobalReceiver(RocketPackPayload.TYPE, (payload, context) ->
+				context.server().execute(() -> RocketPackService.onBrake(context.player(), payload)));
+		ServerTickEvents.END_LEVEL_TICK.register(RocketPackService::tick);
+		ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> RocketPackService.forget(handler.player));
+
+		// The eclipse Watchers: gathered while an eclipse is total, gone when it ends.
+		ServerTickEvents.END_LEVEL_TICK.register(EclipseWatchers::tick);
+		ServerLivingEntityEvents.AFTER_DAMAGE.register((entity, source, base, taken, blocked) -> EclipseWatchers.afterDamage(entity, source));
+		ServerEntityEvents.ENTITY_LOAD.register(EclipseWatchers::onLoad);
+
 		// Tell each arriving client what the bodies are, so it can draw the ones it has no chunks for,
 		// and how far the universe's clock has been fast-forwarded, so it puts them in the right place.
 		PayloadTypeRegistry.clientboundPlay().register(UniversePayload.TYPE, UniversePayload.CODEC);
 		PayloadTypeRegistry.clientboundPlay().register(UniverseClockPayload.TYPE, UniverseClockPayload.CODEC);
 		ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> {
 			if (server.overworld().getChunkSource().getGenerator() instanceof UniverseChunkGenerator) {
-				sender.sendPacket(new UniversePayload(UniverseDimension.universe(server.overworld()).bodies()));
+				sender.sendPacket(new UniversePayload(UniverseDimension.universe(server.overworld())));
 				sender.sendPacket(new UniverseClockPayload(UniverseClock.skipped()));
 			}
 		});
@@ -78,7 +96,10 @@ public final class OuterCraft implements ModInitializer {
 			}
 		});
 		ServerLifecycleEvents.SERVER_STARTED.register(UniverseClock::load);
-		ServerLifecycleEvents.SERVER_STOPPED.register(server -> UniverseClock.setSkipped(0));
+		ServerLifecycleEvents.SERVER_STOPPED.register(server -> {
+			UniverseClock.setSkipped(0);
+			EclipseWatchers.clear();
+		});
 
 		CommandRegistrationCallback.EVENT.register((dispatcher, buildContext, selection) -> OuterCraftCommands.register(dispatcher));
 
@@ -101,6 +122,15 @@ public final class OuterCraft implements ModInitializer {
 								+ "Its dimension type should be outercraft:%s.",
 						universe.scale(), body.name(), PlotLayout.SURFACE_Y - body.halfWidth(), PlotLayout.SURFACE_Y - body.halfWidth() + body.ceilingRadius(),
 						height.minY(), height.maxY() - 1, WorldScale.band(universe.scale()).id()));
+			}
+		}
+
+		for (OrbitingPlot plot : universe.plots()) {
+			int middle = plot.transform().originY();
+
+			if (middle - plot.reach() < height.minY() || middle + plot.reach() >= height.maxY()) {
+				throw new IllegalStateException(String.format(Locale.ROOT, "This OuterCraft world is too short for its size (%.2fx): %s needs blocks from y %d to %d.",
+						universe.scale(), plot.name(), middle - plot.reach(), middle + plot.reach()));
 			}
 		}
 	}

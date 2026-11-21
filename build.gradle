@@ -59,6 +59,11 @@ dependencies {
 
 test {
 	useJUnitPlatform()
+	// Tests that start Minecraft's registries also start its logging, which writes a logs folder into
+	// the working directory: keep that out of the project.
+	def runDir = file("build/unit-test-run")
+	workingDir = runDir
+	doFirst { runDir.mkdirs() }
 }
 
 processResources {

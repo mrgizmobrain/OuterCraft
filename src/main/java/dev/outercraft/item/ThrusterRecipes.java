@@ -10,28 +10,32 @@ import net.minecraft.world.item.crafting.CustomRecipe;
 import net.minecraft.world.item.crafting.RecipeSerializer;
 import net.minecraft.world.level.Level;
 
-/** Refueling a thruster, which works out its result from what goes in. (Making one is an ordinary shaped recipe per tier, in the data files.) */
+/**
+ * Refueling a thruster or a rocket pack, which works out its result from what goes in. (Making either
+ * is an ordinary shaped recipe, in the data files.)
+ */
 public final class ThrusterRecipes {
 	private ThrusterRecipes() {
 	}
 
-	/** A thruster and up to eight gunpowder: each gunpowder adds {@link ThrusterItem#FUEL_PER_GUNPOWDER}. */
+	/** One fuel tank (a thruster or a rocket pack) and up to eight gunpowder: each gunpowder adds {@link FuelTank#fuelPerGunpowder}. */
 	public static final class Refuel extends CustomRecipe {
 		public static final Refuel INSTANCE = new Refuel();
 		public static final RecipeSerializer<Refuel> SERIALIZER = new RecipeSerializer<>(MapCodec.unit(INSTANCE), StreamCodec.unit(INSTANCE));
 
 		@Override
 		public boolean matches(CraftingInput input, Level level) {
-			ItemStack thruster = find(input, OuterCraftItems.THRUSTER);
+			ItemStack tank = findTank(input);
 			int gunpowder = count(input, Items.GUNPOWDER);
-			return thruster != null && gunpowder >= 1 && gunpowder + 1 == input.ingredientCount() && ThrusterItem.fuel(thruster) < ThrusterItem.CAPACITY;
+			return tank != null && gunpowder >= 1 && gunpowder + 1 == input.ingredientCount() && FuelTank.fuel(tank) < ((FuelTank) tank.getItem()).capacity();
 		}
 
 		@Override
 		public ItemStack assemble(CraftingInput input) {
-			ItemStack refueled = find(input, OuterCraftItems.THRUSTER).copyWithCount(1);
-			int fuel = ThrusterItem.fuel(refueled) + count(input, Items.GUNPOWDER) * ThrusterItem.FUEL_PER_GUNPOWDER;
-			refueled.set(OuterCraftItems.FUEL, Math.min(ThrusterItem.CAPACITY, fuel));
+			ItemStack refueled = findTank(input).copyWithCount(1);
+			FuelTank tank = (FuelTank) refueled.getItem();
+			int fuel = FuelTank.fuel(refueled) + count(input, Items.GUNPOWDER) * tank.fuelPerGunpowder();
+			refueled.set(OuterCraftItems.FUEL, Math.min(tank.capacity(), fuel));
 			return refueled;
 		}
 
@@ -41,14 +45,14 @@ public final class ThrusterRecipes {
 		}
 	}
 
-	/** The one stack of an item in the grid, or null if there is none or more than one. */
-	private static ItemStack find(CraftingInput input, net.minecraft.world.item.Item item) {
+	/** The one fuel tank in the grid, or null if there is none or more than one. */
+	private static ItemStack findTank(CraftingInput input) {
 		ItemStack found = null;
 
 		for (int slot = 0; slot < input.size(); slot++) {
 			ItemStack stack = input.getItem(slot);
 
-			if (stack.is(item)) {
+			if (stack.getItem() instanceof FuelTank) {
 				if (found != null) {
 					return null;
 				}

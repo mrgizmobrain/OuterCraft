@@ -1,5 +1,8 @@
 package dev.outercraft.physics;
 
+import org.joml.Vector3d;
+import org.jspecify.annotations.Nullable;
+
 import net.minecraft.world.level.Level;
 
 import dev.outercraft.universe.BodySpec;
@@ -26,13 +29,56 @@ public final class BodyGravity {
 		return Math.clamp(body.halfWidth() / (128.0 * body.scale()), MIN, MAX);
 	}
 
-	/** The multiple at a place: that of the body whose face map it is in, 1 anywhere else. */
+	/** Planets up to this heavy leave a normal jump able to clear a block (it peaks at about 1.06 blocks here). */
+	public static final double JUMPS_A_BLOCK_UP_TO = 1.25;
+
+	/**
+	 * How much stronger than normal a jump is on a body of this gravity: not at all up to
+	 * {@link #JUMPS_A_BLOCK_UP_TO}, and above it just enough to clear a block, the same height as
+	 * there, so heavy planets have no one-block ruts that players and mobs cannot get out of. Gravity
+	 * still feels heavy: the jump is quicker and falls hurt more.
+	 */
+	public static double jumpBoost(double factor) {
+		return factor > JUMPS_A_BLOCK_UP_TO ? Math.sqrt(factor / JUMPS_A_BLOCK_UP_TO) : 1;
+	}
+
+	/** The multiple at a place: that of the body whose face map it is in, none at all in weightless places (an asteroid cluster), 1 anywhere else. */
 	public static double factorAt(Level level, double x, double z) {
 		if (!UniverseDimension.is(level)) {
 			return 1;
 		}
 
 		Frame frame = Universe.layout().frameAt(x, z);
-		return frame == null || frame.isSpace() || !frame.body().hasSurface() ? 1 : factor(frame.body());
+		if (frame != null && frame.isWeightless()) {
+			return 0;
+		}
+
+		return frame == null || !frame.isFace() || !frame.body().hasSurface() ? 1 : factor(frame.body());
+	}
+
+	/**
+	 * How hard loose bits that are only drawn (particles, such as the chips off a broken block) fall at
+	 * a place, as a multiple of the game's own. On and over a body's faces it is that body's pull
+	 * ({@link #factorAt}), less with height as orbital motion takes over. In space and in weightless
+	 * places it is nothing: there everything near the player falls along with them, or floats, so to
+	 * their eyes the bits drift off in straight lines.
+	 */
+	public static double looseFactorAt(Level level, double x, double y, double z) {
+		return UniverseDimension.is(level) ? looseFactorIn(Universe.layout().frameAt(x, z), x, y, z) : 1;
+	}
+
+	/** {@link #looseFactorAt} for a place in this frame's map (or in none, the gaps between maps). */
+	public static double looseFactorIn(@Nullable Frame frame, double x, double y, double z) {
+		if (frame == null) {
+			return 1;
+		}
+
+		if (!frame.isFace()) {
+			return 0;
+		}
+
+		BodySpec body = frame.body();
+		Vector3d p = frame.transform().plotToBody(new Vector3d(x, y, z), new Vector3d());
+		return (body.hasSurface() ? factor(body) : 1) * (1 - GravityField.blend(body, p.x, p.y, p.z));
 	}
 }

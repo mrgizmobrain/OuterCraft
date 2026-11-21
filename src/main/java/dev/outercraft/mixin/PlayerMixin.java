@@ -3,12 +3,16 @@ package dev.outercraft.mixin;
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 import net.minecraft.core.BlockPos;
+import net.minecraft.world.entity.Pose;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.Vec3;
 
 import dev.outercraft.environment.LocalAir;
+import dev.outercraft.physics.Weightless;
 import dev.outercraft.universe.Seams;
 import dev.outercraft.universe.UniverseDimension;
 
@@ -33,5 +37,24 @@ abstract class PlayerMixin {
 	@ModifyExpressionValue(method = "tick", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/player/Player;isEyeInFluid(Lnet/minecraft/tags/TagKey;)Z"))
 	private boolean outercraft$noTurtleAirInSpace(boolean underwater) {
 		return underwater || LocalAir.isAirless((Player) (Object) this);
+	}
+
+	/** Weightless, there is nothing to stand on, so mining is not slowed for being off the ground. */
+	@ModifyExpressionValue(method = "getDestroySpeed", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/player/Player;onGround()Z"))
+	private boolean outercraft$noSlowMiningWhereWeightless(boolean onGround) {
+		return onGround || Weightless.of((Player) (Object) this);
+	}
+
+	/**
+	 * Weightless, a player floats curled up small: the game's crawling body, a cube 0.6 blocks across,
+	 * which fits however they are turned.
+	 */
+	@Inject(method = "getDesiredPose", at = @At("HEAD"), cancellable = true)
+	private void outercraft$floatWhereWeightless(CallbackInfoReturnable<Pose> cir) {
+		Player self = (Player) (Object) this;
+
+		if (!self.isSleeping() && !self.isFallFlying() && !self.getAbilities().flying && !self.isSpectator() && Weightless.of(self)) {
+			cir.setReturnValue(Pose.SWIMMING);
+		}
 	}
 }

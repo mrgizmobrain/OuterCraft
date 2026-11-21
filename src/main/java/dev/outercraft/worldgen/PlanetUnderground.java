@@ -212,7 +212,7 @@ public final class PlanetUnderground {
 	}
 
 	/** A well-mixed 64-bit hash of a seed and a cell. */
-	static long hash(long seed, int x, int y, int z) {
+	public static long hash(long seed, int x, int y, int z) {
 		long h = seed ^ (x * 0x9E3779B97F4A7C15L) ^ (y * 0xC2B2AE3D27D4EB4FL) ^ (z * 0x165667B19E3779F9L);
 		h = (h ^ (h >>> 30)) * 0xBF58476D1CE4E5B9L;
 		h = (h ^ (h >>> 27)) * 0x94D049BB133111EBL;
@@ -220,7 +220,7 @@ public final class PlanetUnderground {
 	}
 
 	/** A number in [0, 1) from a hash. */
-	static double unit(long h) {
+	public static double unit(long h) {
 		h = (h ^ (h >>> 33)) * 0xFF51AFD7ED558CCDL;
 		h ^= h >>> 33;
 		return (h >>> 11) * 0x1.0p-53;

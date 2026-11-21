@@ -1,5 +1,7 @@
 package dev.outercraft.physics;
 
+import java.util.function.Consumer;
+
 import org.joml.Vector3d;
 import org.jspecify.annotations.Nullable;
 
@@ -10,6 +12,7 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.Vec3;
 
 import dev.outercraft.math.FaceTransform;
+import dev.outercraft.pack.RocketPack;
 import dev.outercraft.universe.BodySpec;
 import dev.outercraft.universe.Frame;
 import dev.outercraft.universe.Universe;
@@ -57,15 +60,20 @@ public final class SpacePhysics {
 
 		Frame frame = Universe.layout().frameAt(entity.getBlockX(), entity.getBlockZ());
 
+		// Weightless: free flight with nothing pulling, touching rock or not.
+		if (frame != null && frame.isWeightless()) {
+			return new Pull(1, Vec3.ZERO);
+		}
+
 		// Anything standing on something is left to the game, however high up it is.
-		if (frame == null || (!frame.isSpace() && entity.onGround())) {
+		if (frame == null || (frame.isFace() && entity.onGround())) {
 			return null;
 		}
 
 		BodySpec body = frame.body();
 		FaceTransform transform = frame.transform();
 		Vector3d p = transform.plotToBody(new Vector3d(entity.getX(), entity.getY(), entity.getZ()), new Vector3d());
-		double blend = frame.isSpace() ? 1 : GravityField.blend(body, p.x, p.y, p.z);
+		double blend = frame.isFace() ? GravityField.blend(body, p.x, p.y, p.z) : 1;
 
 		if (blend <= 0) {
 			return null;
@@ -73,7 +81,7 @@ public final class SpacePhysics {
 
 		Vector3d a = GravityField.acceleration(body, p, new Vector3d());
 
-		if (!frame.isSpace()) {
+		if (frame.isFace()) {
 			// A face map turns with its body, so things flying freely over it drift as they would over a
 			// turning planet; by the ceiling this matches space exactly, where nothing turns.
 			Vec3 motion = entity.getDeltaMovement();
@@ -97,12 +105,25 @@ public final class SpacePhysics {
 				|| (entity instanceof Player player && player.getAbilities().flying);
 	}
 
-	/** One tick of movement for a mob or player; {@code vanilla} is the game's own version of it. */
-	public static void travel(LivingEntity entity, Runnable vanilla) {
+	/**
+	 * One tick of movement for a mob or player; {@code vanilla} is the game's own version of it, given
+	 * the movement keys to use. A rocket pack being fired ({@link RocketPack#fire}) pushes first, and
+	 * then has the keys to itself.
+	 *
+	 * @param input the movement keys, or a mob's wish to move
+	 */
+	public static void travel(LivingEntity entity, Vec3 input, Consumer<Vec3> vanilla) {
+		boolean firing = RocketPack.fire(entity);
+
+		if (!exempt(entity) && Weightless.of(entity)) {
+			Weightless.move(entity, firing ? Vec3.ZERO : input, !firing && ((dev.outercraft.mixin.LivingEntityAccessor) entity).outercraft$jumping(), firing);
+			return;
+		}
+
 		Pull pull = exempt(entity) ? null : pullOn(entity);
 
 		if (pull == null) {
-			vanilla.run();
+			vanilla.accept(firing ? Vec3.ZERO : input);
 			return;
 		}
 
@@ -113,7 +134,7 @@ public final class SpacePhysics {
 			entity.move(MoverType.SELF, freeFlight);
 			entity.resetFallDistance();
 		} else {
-			vanilla.run();
+			vanilla.accept(firing ? Vec3.ZERO : input);
 			entity.setDeltaMovement(entity.getDeltaMovement().lerp(freeFlight, pull.blend()));
 		}
 	}

@@ -1,0 +1,21 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "equipment",
+  "key": {
+    "C": "minecraft:copper_ingot",
+    "L": "minecraft:leather_chestplate",
+    "R": "minecraft:redstone",
+    "T": "outercraft:thruster"
+  },
+  "pattern": [
+    "TLT",
+    "CRC",
+    " C "
+  ],
+  "result": {
+    "id": "outercraft:rocket_pack",
+    "components": {
+      "outercraft:fuel": 1200
+    }
+  }
+}

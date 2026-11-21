@@ -20,13 +20,23 @@ public final class Seams {
 	/**
 	 * Whether a block may exist in this cell. Every planet cell is stored in exactly one face's map;
 	 * the same cell in the other maps must stay empty, and so must anything too high above the planet
-	 * (see {@link BodySpec#buildRadius()}). Cells outside any planet's maps are not restricted.
+	 * (see {@link BodySpec#buildRadius()}); an orbiting plot's cells only near its middle
+	 * ({@link OrbitingPlot#buildRadius()}). Cells anywhere else are not restricted.
 	 */
 	public static boolean ownsCell(int x, int y, int z) {
 		BodySpec body = Universe.layout().bodyAt(x, z);
 
 		if (body == null) {
-			return true;
+			OrbitingPlot plot = Universe.layout().plotAt(x, z);
+
+			if (plot == null) {
+				return true;
+			}
+
+			// An orbiting plot holds blocks only well inside its reach, leaving room to come and go.
+			FaceTransform middle = plot.transform();
+			double dx = x + 0.5 - middle.originX(), dy = y + 0.5 - middle.originY(), dz = z + 0.5 - middle.originZ();
+			return dx * dx + dy * dy + dz * dz < (double) plot.buildRadius() * plot.buildRadius();
 		}
 
 		FaceTransform map = body.faceTransform(PlotLayout.faceAt(x));

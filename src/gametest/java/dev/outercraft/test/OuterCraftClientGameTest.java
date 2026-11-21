@@ -52,7 +52,7 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 	 * {@code gradlew runClientGameTest -Ptests=survival,fixes}. With no {@code -Ptests}, all of them.
 	 * Starting the game and making the world (about a minute) happens either way.
 	 */
-	private static final String[] SECTIONS = {"faces", "edges", "space", "system", "day", "eclipses", "fixes", "survival", "planets", "performance", "moon", "sizes", "memory", "bigworld"};
+	private static final String[] SECTIONS = {"faces", "edges", "climb", "space", "system", "belt", "pack", "day", "eclipses", "fixes", "survival", "planets", "performance", "moon", "sizes", "memory", "bigworld"};
 
 	/** Sections too slow for every run: only when asked for by name. */
 	private static final java.util.Set<String> ONLY_WHEN_ASKED = java.util.Set.of("bigworld");
@@ -107,6 +107,11 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 				checkDiggingDownIntoAnEdge(context, server, connection, universe.home());
 			}
 
+			if (wanted("climb")) {
+				checkClimbingOverAnEdge(context, server, connection, universe.home());
+				checkJumpingOnAHeavyPlanet(context, server, connection, universe);
+			}
+
 			if (wanted("space")) {
 				checkSpaceFlight(context, server);
 				server.runOnServer(OuterCraftClientGameTest::letPlayerHover);
@@ -115,6 +120,14 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 
 			if (wanted("system")) {
 				checkTheSolarSystem(context, server, connection);
+			}
+
+			if (wanted("belt")) {
+				checkAsteroidCluster(context, server, connection, universe);
+			}
+
+			if (wanted("pack")) {
+				checkRocketPack(context, server, connection, universe);
 			}
 
 			if (wanted("day")) {
@@ -663,6 +676,199 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 				"after standing up in the shaft the player should drop back into the tunnel and stay there: " + after);
 	}
 
+	/**
+	 * Ladders and vines that start as low as they can on a face's wall, right at an edge, reached by
+	 * walking off the neighboring face: the player must take hold and climb them, and climbing back
+	 * down must set them on the face they came from. Both orders of the two faces are tried, since
+	 * which face a cell exactly on the edge belongs to depends on the order.
+	 */
+	private static void checkClimbingOverAnEdge(ClientGameTestContext context, TestServerContext server, TestServerConnection connection, BodySpec home) {
+		server.runCommand("gamemode creative @p");
+		server.runOnServer(s -> {
+			ServerPlayer player = s.getPlayerList().getPlayers().get(0);
+			player.getAbilities().flying = false;
+			player.onUpdateAbilities();
+		});
+		climbOverAnEdge(context, server, connection, home, CubeFace.POS_Y, CubeFace.POS_X, Blocks.LADDER, 24, 15);
+		climbOverAnEdge(context, server, connection, home, CubeFace.POS_Y, CubeFace.POS_X, Blocks.VINE, 34, 15);
+		climbOverAnEdge(context, server, connection, home, CubeFace.POS_X, CubeFace.POS_Y, Blocks.LADDER, 44, 15);
+		climbOverAnEdge(context, server, connection, home, CubeFace.POS_X, CubeFace.POS_Y, Blocks.VINE, 54, 15);
+		// Looking up while walking, the quarter turn leaves the view facing away from the wall.
+		climbOverAnEdge(context, server, connection, home, CubeFace.POS_Y, CubeFace.POS_X, Blocks.LADDER, 64, -20);
+	}
+
+	/**
+	 * Builds a stone pillar on face {@code onto}, rising from its edge with face {@code from}, with
+	 * {@code climbable} on its side toward {@code from} from as low as it can be; then walks the player
+	 * off {@code from} toward it, holding forward only, and checks that they climb it and come back down.
+	 */
+	private static void climbOverAnEdge(ClientGameTestContext context, TestServerContext server, TestServerConnection connection, BodySpec home, CubeFace from, CubeFace onto,
+			Block climbable, int bz, float pitch) {
+		int r = home.halfWidth();
+		Frame fromFrame = home.frame(from), ontoFrame = home.frame(onto);
+		String what = climbable.getName().getString() + " from the " + from.friendlyName() + " face onto the " + onto.friendlyName() + " face" + (pitch < 0 ? ", looking up" : "");
+		// Cells are given by a height along from's axis (u), one along onto's axis (w), and z.
+		server.runOnServer(s -> {
+			ServerLevel level = s.overworld();
+			Vector3i plot = new Vector3i();
+
+			for (int u = r - 6; u <= r + 10; u++) {
+				for (int w = r - 6; w <= r + 10; w++) {
+					for (int z = bz - 3; z <= bz + 3; z++) {
+						int[] b = bodyCell(from, onto, u, w, z);
+						boolean outside = u >= r || w >= r;
+						boolean ground = (u == r - 1 && w < r) || (w == r - 1 && u < r);
+						boolean pillar = z == bz && u == r - 1 && w >= r && w <= r + 7;
+
+						if (outside || ground) {
+							CubeFace owner = CubeFace.ownerOfCell(b[0], b[1], b[2]);
+							home.faceTransform(owner).bodyCellToPlot(b[0], b[1], b[2], plot);
+							level.setBlock(new BlockPos(plot.x, plot.y, plot.z), ground || pillar ? Blocks.STONE.defaultBlockState() : Blocks.AIR.defaultBlockState(), 2);
+						}
+					}
+				}
+			}
+
+			// On the pillar's side toward the other face, in every cell the pillar's face owns.
+			FaceTransform map = home.faceTransform(onto);
+			org.joml.Vector3d away = map.directionToPlot(new org.joml.Vector3d(from.normalX(), from.normalY(), from.normalZ()), new org.joml.Vector3d());
+			net.minecraft.core.Direction outward = net.minecraft.core.Direction.getApproximateNearest(away.x, away.y, away.z);
+			BlockState state = climbable == Blocks.LADDER
+					? Blocks.LADDER.defaultBlockState().setValue(net.minecraft.world.level.block.LadderBlock.FACING, outward)
+					: Blocks.VINE.defaultBlockState().setValue(net.minecraft.world.level.block.VineBlock.PROPERTY_BY_DIRECTION.get(outward.getOpposite()), true);
+
+			for (int w = r; w <= r + 7; w++) {
+				int[] b = bodyCell(from, onto, r, w, bz);
+
+				if (CubeFace.ownerOfCell(b[0], b[1], b[2]) == onto) {
+					map.bodyCellToPlot(b[0], b[1], b[2], plot);
+					level.setBlock(new BlockPos(plot.x, plot.y, plot.z), state, 2);
+				}
+			}
+		});
+
+		// Stand on the first face a few blocks from the edge, facing it, looking a little down as one does walking.
+		int[] startCell = bodyCell(from, onto, r, r - 4, bz);
+		org.joml.Vector3d start = fromFrame.transform().bodyToPlot(new org.joml.Vector3d(startCell[0] + 0.5, startCell[1] + 0.5, startCell[2] + 0.5), new org.joml.Vector3d());
+		org.joml.Vector3d toward = fromFrame.transform().directionToPlot(new org.joml.Vector3d(onto.normalX(), onto.normalY(), onto.normalZ()), new org.joml.Vector3d());
+		teleport(server, start.x, Math.floor(start.y), start.z, dev.outercraft.handoff.Handoff.yawOf(toward), pitch);
+		settle(context, connection);
+		context.waitFor(mc -> mc.player.onGround(), 60);
+		context.takeScreenshot("phase6c2-climb-" + climbable.getName().getString().toLowerCase(java.util.Locale.ROOT) + "-from-" + from.friendlyName() + (pitch < 0 ? "-looking-up" : ""));
+
+		context.getInput().holdKey(options -> options.keyUp);
+		double highest = Double.NEGATIVE_INFINITY;
+		int crossings = 0;
+		boolean wasOnto = false;
+		StringBuilder trace = new StringBuilder();
+
+		for (int tick = 0; tick < 160 && highest < r + 4; tick++) {
+			context.waitTick();
+			boolean onOnto = context.computeOnClient(mc -> isIn(mc.player.getX(), mc.player.getZ(), ontoFrame));
+
+			if (onOnto != wasOnto) {
+				crossings++;
+				wasOnto = onOnto;
+			}
+
+			if (onOnto) {
+				double height = context.computeOnClient(mc -> axisOf(ontoFrame.transform().plotToBody(new org.joml.Vector3d(mc.player.getX(), mc.player.getY(), mc.player.getZ()),
+						new org.joml.Vector3d()), onto));
+				highest = Math.max(highest, height);
+			}
+
+			if (tick % 10 == 0) {
+				trace.append(context.<String, RuntimeException>computeOnClient(mc -> " | " + (isIn(mc.player.getX(), mc.player.getZ(), ontoFrame) ? onto.friendlyName() : from.friendlyName())
+						+ (mc.player.onClimbable() ? " climbing" : "") + " " + bodyPosition(mc, isIn(mc.player.getX(), mc.player.getZ(), ontoFrame) ? ontoFrame : fromFrame)
+						+ " " + mc.player.getPose() + (mc.player.horizontalCollision ? " against" : "") + (mc.player.onGround() ? " grounded" : "") + " v " + mc.player.getDeltaMovement()
+						+ " yaw " + mc.player.getYRot()));
+			}
+		}
+
+		context.getInput().releaseKey(options -> options.keyUp);
+		OuterCraft.LOGGER.info("Climbing {}: highest {} above the ground on the far face, {} crossings{}", what, highest - r, crossings, trace);
+		check(highest >= r + 4, "walking into " + what + " the player should climb at least 4 blocks: got to " + (highest - r) + trace);
+
+		// Let go and slide down: off the bottom of the climbable, the player must end up standing on the first face.
+		context.waitFor(mc -> mc.player.onGround() && isIn(mc.player.getX(), mc.player.getZ(), fromFrame), 160);
+		context.waitTicks(20);
+		String after = context.computeOnClient(mc -> (isIn(mc.player.getX(), mc.player.getZ(), fromFrame) ? from.friendlyName() : "elsewhere") + (mc.player.onGround() ? " grounded" : " airborne")
+				+ " at " + bodyPosition(mc, fromFrame));
+		OuterCraft.LOGGER.info("Climbing back down {}: {}", what, after);
+		check(after.startsWith(from.friendlyName() + " grounded"), "sliding down " + what + " the player should land on the " + from.friendlyName() + " face: " + after);
+		checkServerAgrees(context, server, fromFrame, 6);
+	}
+
+	/** A body cell given by its height along one face's axis, along another's, and z. */
+	private static int[] bodyCell(CubeFace first, CubeFace second, int alongFirst, int alongSecond, int z) {
+		int[] cell = {0, 0, 0};
+		cell[first.axis()] = alongFirst;
+		cell[second.axis()] = alongSecond;
+		cell[3 - first.axis() - second.axis()] = z;
+		return cell;
+	}
+
+	private static double axisOf(org.joml.Vector3d bodyPosition, CubeFace face) {
+		return bodyPosition.get(face.axis()) * face.sign();
+	}
+
+	/**
+	 * On the heaviest planet in the system, a jump must still clear one block, so a one-block step can be
+	 * walked up by jumping.
+	 */
+	private static void checkJumpingOnAHeavyPlanet(ClientGameTestContext context, TestServerContext server, TestServerConnection connection, Universe universe) {
+		BodySpec heavy = universe.bodies().stream().filter(b -> b.kind() == BodySpec.Kind.PLANET)
+				.max(java.util.Comparator.comparingDouble(dev.outercraft.physics.BodyGravity::factor)).orElseThrow();
+		double factor = dev.outercraft.physics.BodyGravity.factor(heavy);
+		int r = heavy.halfWidth(), floor = r + heavy.terrainAmplitude() + 4;
+		FaceTransform top = heavy.faceTransform(CubeFace.POS_Y);
+		server.runOnServer(s -> {
+			ServerLevel level = s.overworld();
+			Vector3i plot = new Vector3i();
+
+			for (int bx = -4; bx <= 4; bx++) {
+				for (int bz = -3; bz <= 3; bz++) {
+					for (int by = floor; by <= floor + 6; by++) {
+						boolean stone = by == floor || (by == floor + 1 && bx == 2);
+						top.bodyCellToPlot(bx, by, bz, plot);
+						level.setBlock(new BlockPos(plot.x, plot.y, plot.z), stone ? Blocks.STONE.defaultBlockState() : Blocks.AIR.defaultBlockState(), 2);
+					}
+				}
+			}
+		});
+		server.runCommand("gamemode survival @p");
+		org.joml.Vector3d start = top.bodyToPlot(new org.joml.Vector3d(-2.5, floor + 1, 0.5), new org.joml.Vector3d());
+		org.joml.Vector3d toward = top.directionToPlot(new org.joml.Vector3d(1, 0, 0), new org.joml.Vector3d());
+		teleport(server, start.x, start.y, start.z, dev.outercraft.handoff.Handoff.yawOf(toward), 0);
+		settle(context, connection);
+		context.waitFor(mc -> mc.player.onGround(), 60);
+
+		// One standing jump: how high do the feet get?
+		double ground = context.computeOnClient(mc -> mc.player.getY());
+		context.getInput().holdKey(options -> options.keyJump);
+		context.waitTicks(2);
+		context.getInput().releaseKey(options -> options.keyJump);
+		double peak = ground;
+
+		for (int tick = 0; tick < 30; tick++) {
+			context.waitTick();
+			peak = Math.max(peak, context.computeOnClient(mc -> mc.player.getY()));
+		}
+
+		// Then walk into the step while jumping.
+		context.getInput().holdKey(options -> options.keyUp);
+		context.getInput().holdKey(options -> options.keyJump);
+		context.waitTicks(40);
+		context.getInput().releaseKey(options -> options.keyJump);
+		context.getInput().releaseKey(options -> options.keyUp);
+		context.waitTicks(20);
+		double onStep = context.computeOnClient(mc -> mc.player.getY()) - ground;
+		OuterCraft.LOGGER.info("On {} (gravity {}x) a jump lifts the feet {} blocks; after jumping at a one-block step the feet are {} up", heavy.name(), factor, peak - ground, onStep);
+		check(peak - ground >= 1.03, "a jump on " + heavy.name() + " at " + factor + "x gravity should clear a block: " + (peak - ground));
+		check(Math.abs(onStep - 1) < 0.01, "jumping at a one-block step on " + heavy.name() + " should get the player on top of it: " + onStep);
+		server.runCommand("gamemode creative @p");
+	}
+
 	/** Where the client player's feet are, in the body's coordinates, as seen from a frame's map. */
 	private static String bodyPosition(net.minecraft.client.Minecraft mc, Frame frame) {
 		return frame.transform().plotToBody(new org.joml.Vector3d(mc.player.getX(), mc.player.getY(), mc.player.getZ()), new org.joml.Vector3d())
@@ -742,7 +948,7 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 		launch(server, homeSpace.originX() + home.ceilingRadius() + 40, homeSpace.originY() + 20, homeSpace.originZ() - 30, -1, 0, 0);
 		context.waitFor(mc -> {
 			Frame f = Universe.layout().frameAt(mc.player.getX(), mc.player.getZ());
-			return f != null && f.body().index() == home.index() && !f.isSpace();
+			return f != null && f.body().index() == home.index() && f.isFace();
 		}, 200);
 		Frame landedIn = context.computeOnClient(mc -> Universe.layout().frameAt(mc.player.getX(), mc.player.getZ()));
 		double[] fell = spaceState(context);
@@ -846,7 +1052,8 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 
 	/** Points the client player's view along a direction given in their map's axes, allowing for their tilt. */
 	private static void aim(net.minecraft.client.Minecraft mc, net.minecraft.world.phys.Vec3 direction) {
-		net.minecraft.world.phys.Vec3 local = dev.outercraft.client.view.PlayerOrientation.toLocal(direction);
+		// Turning freely (weightless), the yaw and pitch are where the player really looks.
+		net.minecraft.world.phys.Vec3 local = dev.outercraft.client.view.PlayerOrientation.isFree() ? direction : dev.outercraft.client.view.PlayerOrientation.toLocal(direction);
 		float yaw = (float) Math.toDegrees(Math.atan2(-local.x, local.z));
 		float pitch = (float) -Math.toDegrees(Math.asin(Math.clamp(local.y, -1, 1)));
 		mc.player.setYRot(yaw);
@@ -1335,6 +1542,7 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 		closeUpScreenshot(context, "phase6c-total-solar-eclipse-close-up");
 		OuterCraft.LOGGER.info("Sky near the eclipsed star: {}", java.util.Arrays.toString(skyNearTheStar));
 		check(skyNearTheStar[0] + skyNearTheStar[1] + skyNearTheStar[2] < 150, "the sky should be dark in a total eclipse: " + java.util.Arrays.toString(skyNearTheStar));
+		checkEclipseWatchers(context, server, cradle, face, before[3]);
 
 		// Pebble right through Cradle's shadow: a total lunar eclipse, seen from a face of Cradle in the
 		// night with Pebble well up.
@@ -1380,6 +1588,601 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 		server.runCommand("execute as @p run oc tp cradle top");
 		server.runCommand("execute as @p at @s run oc time until noon");
 		settle(context, connection);
+	}
+
+	/**
+	 * A cluster of the asteroid belt, reached by teleport: its rocks are where the generator says, and
+	 * nothing pulls on anything there. A player at rest stays at rest and one moving keeps moving; mining
+	 * is not slowed for being off the ground; a mined block's item floats off and slows without falling;
+	 * sand stays where it is put; water boils away.
+	 */
+	private static void checkAsteroidCluster(ClientGameTestContext context, TestServerContext server, TestServerConnection connection, Universe universe) {
+		check(universe.belts().size() == 1 && universe.plots().size() >= 12, "the system should have a belt of clusters: " + universe.plots().size());
+		dev.outercraft.universe.OrbitingPlot plot = universe.plots().get(0);
+		Frame frame = Frame.of(universe.star(), plot);
+		FaceTransform middle = plot.transform();
+		dev.outercraft.worldgen.AsteroidField field = dev.outercraft.worldgen.AsteroidField.of(plot);
+		OuterCraft.LOGGER.info("Belt {}: {} clusters, {} rocks in {}, reach {}", universe.belts().get(0).name(), universe.plots().size(), field.rocks().size(), plot.name(),
+				plot.reach());
+
+		server.runCommand("gamemode survival @p");
+		server.runCommand("execute as @p run oc tp " + plot.name());
+		settle(context, connection);
+		context.waitTicks(20);
+		context.runOnClient(mc -> mc.gui.hud.getChat().clearMessages(false));
+		context.takeScreenshot("phase6c2-asteroid-cluster-from-its-edge");
+		String state = context.computeOnClient(mc -> (isIn(mc.player.getX(), mc.player.getZ(), frame) ? "in the cluster" : "elsewhere") + " " + mc.player.getPose()
+				+ " gravity " + mc.player.getGravity());
+		OuterCraft.LOGGER.info("After teleporting to {}: {}", plot.name(), state);
+		check(state.startsWith("in the cluster SWIMMING gravity 0.0"), "the player should float curled up with no gravity in a cluster: " + state);
+
+		// At rest, they stay at rest.
+		double[] before = context.computeOnClient(mc -> new double[] {mc.player.getX(), mc.player.getY(), mc.player.getZ()});
+		context.waitTicks(20);
+		double[] after = context.computeOnClient(mc -> new double[] {mc.player.getX(), mc.player.getY(), mc.player.getZ()});
+		double moved = Math.sqrt(Math.pow(after[0] - before[0], 2) + Math.pow(after[1] - before[1], 2) + Math.pow(after[2] - before[2], 2));
+		check(moved < 0.01, "a player at rest in a cluster should stay where they are, moved " + moved);
+
+		// The generated rocks are where the field says: the middle of the biggest is solid.
+		dev.outercraft.worldgen.AsteroidField.Rock big = field.rocks().stream().max(java.util.Comparator.comparingDouble(dev.outercraft.worldgen.AsteroidField.Rock::radius)).orElseThrow();
+		int[] center = {(int) Math.floor(big.x()), (int) Math.floor(big.y()), (int) Math.floor(big.z())};
+		dev.outercraft.worldgen.AsteroidField.Material expected = field.at(center[0], center[1], center[2]);
+
+		// Go to the near side of it, just off its surface, facing it.
+		org.joml.Vector3d outward = new org.joml.Vector3d(-1, 0.2, 0.3).normalize();
+		double surface = field.surface(big, outward.x, outward.y, outward.z);
+		org.joml.Vector3d stand = new org.joml.Vector3d(outward).mul(surface + 2.5).add(big.x(), big.y(), big.z()).add(middle.originX(), middle.originY(), middle.originZ());
+		org.joml.Vector3d toRock = new org.joml.Vector3d(outward).negate();
+		teleport(server, stand.x, stand.y, stand.z, dev.outercraft.handoff.Handoff.yawOf(toRock), dev.outercraft.handoff.Handoff.pitchOf(toRock));
+		settle(context, connection);
+		context.waitTicks(10);
+		context.takeScreenshot("phase6c2-asteroid-cluster");
+
+		String atCenter = server.computeOnServer(s -> s.overworld().getBlockState(new BlockPos(middle.originX() + center[0], middle.originY() + center[1], middle.originZ() + center[2]))
+				.getBlock().getName().getString());
+		OuterCraft.LOGGER.info("The middle of {}'s biggest rock ({} across, {}): {} (expected {})", plot.name(), Math.round(2 * big.radius()), big.type(), atCenter, expected);
+		check(expected == dev.outercraft.worldgen.AsteroidField.Material.HOLLOW ? atCenter.equals("Air") : !atCenter.equals("Air"), "the rock should be generated: " + atCenter);
+		boolean emptyOutside = server.computeOnServer(s -> s.overworld().getBlockState(new BlockPos(middle.originX() + plot.buildRadius() + 1, middle.originY(), middle.originZ())).isAir());
+		check(emptyOutside, "nothing should be outside a cluster's build sphere");
+
+		// Mining is not slowed for being off the ground; a mined block's item floats off without falling.
+		BlockPos target = context.computeOnClient(mc -> mc.hitResult instanceof BlockHitResult hit && hit.getType() == HitResult.Type.BLOCK ? hit.getBlockPos() : null);
+		check(target != null, "the player should be looking at the rock");
+		float[] speeds = server.computeOnServer(s -> {
+			ServerPlayer player = s.getPlayerList().getPlayers().get(0);
+			BlockState rock = s.overworld().getBlockState(target);
+			return new float[] {player.getDestroySpeed(rock), player.getInventory().getSelectedItem().getDestroySpeed(rock), player.onGround() ? 1 : 0};
+		});
+		check(speeds[2] == 0 && speeds[0] == speeds[1], "mining off the ground in a cluster should not be slowed: " + speeds[0] + " against " + speeds[1]);
+		java.util.UUID item = server.computeOnServer(s -> {
+			ServerLevel level = s.overworld();
+			level.setBlock(target, Blocks.IRON_ORE.defaultBlockState(), 3);
+			level.destroyBlock(target, true, s.getPlayerList().getPlayers().get(0));
+			java.util.List<net.minecraft.world.entity.item.ItemEntity> drops = level.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class,
+					new net.minecraft.world.phys.AABB(target).inflate(2));
+			return drops.isEmpty() ? null : drops.get(0).getUUID();
+		});
+		check(item != null, "mining should drop an item");
+		// Its speed only fades with the item's own air drag (2% a tick, every way alike); nothing pulls it down.
+		double[] start = itemState(server, item);
+		long startTick = server.computeOnServer(s -> s.overworld().getGameTime());
+		context.waitTicks(40);
+		double[] end = itemState(server, item);
+		long ticks = server.computeOnServer(s -> s.overworld().getGameTime()) - startTick;
+		double dragOnly = start[4] * Math.pow(0.98, ticks);
+		double drift = Math.sqrt(Math.pow(end[0] - start[0], 2) + Math.pow(end[1] - start[1], 2) + Math.pow(end[2] - start[2], 2));
+		OuterCraft.LOGGER.info("A mined item in {} over {} ticks: vertical speed from {} to {} (drag alone would leave {}), drifted {} blocks", plot.name(), ticks, start[4], end[4],
+				dragOnly, drift);
+		check(Math.abs(end[4] - dragOnly) < 0.01, "a mined item should not fall: vertical speed " + end[4] + ", drag alone would leave " + dragOnly);
+		check(drift > 1 && isIn(end[0], end[2], frame), "the item should drift off and stay in the cluster: " + drift);
+
+		// Sand stays where it is put, with nothing under it.
+		BlockPos sand = new BlockPos((int) Math.floor(stand.x), (int) Math.floor(stand.y) + 3, (int) Math.floor(stand.z));
+		server.runOnServer(s -> {
+			s.overworld().setBlock(sand.below(), Blocks.AIR.defaultBlockState(), 3);
+			s.overworld().setBlock(sand, Blocks.SAND.defaultBlockState(), 3);
+		});
+		context.waitTicks(10);
+		boolean stayed = server.computeOnServer(s -> s.overworld().getBlockState(sand).is(Blocks.SAND));
+		boolean[] boils = server.computeOnServer(s -> new boolean[] {
+				s.overworld().environmentAttributes().getValue(net.minecraft.world.attribute.EnvironmentAttributes.WATER_EVAPORATES, net.minecraft.world.phys.Vec3.atCenterOf(sand)),
+				s.overworld().environmentAttributes().getValue(net.minecraft.world.attribute.EnvironmentAttributes.WATER_EVAPORATES,
+						new net.minecraft.world.phys.Vec3(universe.home().faceTransform(CubeFace.POS_Y).originX(), PlotLayout.SURFACE_Y, universe.home().faceTransform(CubeFace.POS_Y).originZ()))});
+		OuterCraft.LOGGER.info("In {}: sand stayed {}, water boils away {} (on Cradle {})", plot.name(), stayed, boils[0], boils[1]);
+		check(stayed, "sand should not fall in a cluster");
+		check(boils[0] && !boils[1], "water should boil away in a cluster and not on Cradle");
+
+		server.runCommand("gamemode creative @p");
+		checkFlyingToAndFromACluster(context, server, connection, universe, universe.plots().get(1));
+		server.runCommand("execute as @p run oc tp cradle top");
+		server.runOnServer(OuterCraftClientGameTest::letPlayerHover);
+		settle(context, connection);
+	}
+
+	/**
+	 * Out in the star's space beside a cluster, moving with it: its near side has been sent ahead. Drift
+	 * in, and it takes over (weightless, at rest relative to it but for the push in, the server agreeing,
+	 * drawn against black space). Then out again past its reach, back into the star's space at the
+	 * cluster's speed plus the push out, where "up" turns to point away from the star.
+	 */
+	private static void checkFlyingToAndFromACluster(ClientGameTestContext context, TestServerContext server, TestServerConnection connection, Universe universe,
+			dev.outercraft.universe.OrbitingPlot plot) {
+		BodySpec star = universe.star();
+		Frame inside = Frame.of(star, plot), space = star.spaceFrame();
+		FaceTransform middle = plot.transform();
+		server.runOnServer(s -> {
+			ServerPlayer player = s.getPlayerList().getPlayers().get(0);
+			player.getAbilities().flying = false;
+			player.onUpdateAbilities();
+		});
+		server.runCommand("execute as @p run oc tp " + plot.name() + " space");
+		context.waitFor(mc -> isIn(mc.player.getX(), mc.player.getZ(), space), 100);
+		context.waitTicks(10);
+
+		// Moving with it, out in the star's space, a little outside its reach.
+		double[] alongside = relativeToCluster(context, plot);
+		OuterCraft.LOGGER.info("Beside {} in {}'s space: {} blocks from its middle (reach {}), moving {} a tick relative to it ({} a tick in all)", plot.name(), star.name(),
+				len(alongside), plot.reach(), Math.sqrt(alongside[3] * alongside[3] + alongside[4] * alongside[4] + alongside[5] * alongside[5]),
+				len(java.util.Arrays.copyOfRange(spaceState(context), 3, 6)));
+		check(len(alongside) > plot.reach() && len(alongside) < plot.reach() + 40, "the player should be just outside the cluster's reach: " + len(alongside));
+		check(Math.abs(alongside[3]) + Math.abs(alongside[4]) + Math.abs(alongside[5]) < 0.05, "the player should be moving with the cluster");
+
+		// The near side of the cluster has been sent ahead, before going in.
+		int sentX = Math.floorDiv(middle.originX() - plot.buildRadius() + 24, 16), sentZ = Math.floorDiv(middle.originZ(), 16);
+		boolean sentAhead = false;
+
+		for (int tick = 0; tick < 100 && !sentAhead; tick++) {
+			context.waitTick();
+			sentAhead = context.computeOnClient(mc -> mc.level.getChunkSource().hasChunk(sentX, sentZ));
+		}
+
+		check(sentAhead, "the cluster's near side should be sent before going in");
+
+		// Drift in at a block a tick relative to it.
+		push(server, space, plot, 1, 0, 0);
+		dev.outercraft.client.handoff.ClientHandoff.lastGravityNotice = "";
+		context.waitFor(mc -> isIn(mc.player.getX(), mc.player.getZ(), inside), 200);
+		String notice = dev.outercraft.client.handoff.ClientHandoff.lastGravityNotice;
+		double[] arrived = context.computeOnClient(mc -> {
+			org.joml.Vector3d p = middle.plotToBody(new org.joml.Vector3d(mc.player.getX(), mc.player.getY(), mc.player.getZ()), new org.joml.Vector3d());
+			net.minecraft.world.phys.Vec3 v = mc.player.getDeltaMovement();
+			return new double[] {p.x, p.y, p.z, v.x, v.y, v.z, mc.player.getGravity(), mc.player.getPose() == net.minecraft.world.entity.Pose.SWIMMING ? 1 : 0};
+		});
+		OuterCraft.LOGGER.info("Drifted into {}: \"{}\", {} blocks from its middle, moving {} {} {} in it, gravity {}", plot.name(), notice, len(arrived), arrived[3], arrived[4],
+				arrived[5], arrived[6]);
+		check(notice.equals("Entering " + plot.name() + " · weightless"), "going in should say so: " + notice);
+		check(len(arrived) < plot.reach() && len(arrived) > plot.reach() - 8, "the player should arrive just inside the reach: " + len(arrived));
+		check(Math.abs(arrived[3] - 1) < 0.05 && Math.abs(arrived[4]) < 0.05 && Math.abs(arrived[5]) < 0.05, "only the push in should be left over: " + arrived[3] + " " + arrived[4] + " " + arrived[5]);
+		check(arrived[6] == 0, "nothing should pull on the player in the cluster");
+		context.waitTicks(10);
+		checkServerAgrees(context, server, inside, 8);
+		boolean curledUp = context.computeOnClient(mc -> mc.player.getPose() == net.minecraft.world.entity.Pose.SWIMMING);
+		check(curledUp, "the player should float curled up in the cluster");
+
+		// Seen inside: the cluster's rocks (those beyond its loaded chunks from their model) against black space.
+		context.runOnClient(mc -> aim(mc, new net.minecraft.world.phys.Vec3(1, -0.1, 0.05).normalize()));
+		connection.waitForChunksRender();
+		context.waitTicks(5);
+		context.takeScreenshot("phase6c2-drifting-into-a-cluster");
+		int[] drawn = context.computeOnClient(mc -> new int[] {dev.outercraft.client.render.DistantBodies.clustersDrawn, dev.outercraft.client.render.DistantBodies.rocksLeftToBlocks,
+				Math.round(dev.outercraft.client.render.DistantBodies.spaceness(mc.level, mc.gameRenderer.mainCamera()) * 100)});
+		OuterCraft.LOGGER.info("Inside {}: {} clusters drawn, {} of its {} rocks left to their blocks, spaceness {}%", plot.name(), drawn[0], drawn[1],
+				dev.outercraft.worldgen.AsteroidField.of(plot).rocks().size(), drawn[2]);
+		check(drawn[0] >= 1 && drawn[2] == 100, "inside a cluster it and the others in sight should be drawn against black space");
+
+		// Out again the way it came, faster.
+		server.runOnServer(s -> {
+			ServerPlayer player = s.getPlayerList().getPlayers().get(0);
+			player.setDeltaMovement(-2, 0, 0);
+			player.connection.send(new net.minecraft.network.protocol.game.ClientboundSetEntityMotionPacket(player));
+		});
+		dev.outercraft.client.handoff.ClientHandoff.lastGravityNotice = "";
+		context.waitFor(mc -> isIn(mc.player.getX(), mc.player.getZ(), space), 300);
+		notice = dev.outercraft.client.handoff.ClientHandoff.lastGravityNotice;
+		double[] left = relativeToCluster(context, plot);
+		OuterCraft.LOGGER.info("Drifted out of {}: \"{}\", {} blocks from its middle, moving {} {} {} relative to it", plot.name(), notice, len(left), left[3], left[4], left[5]);
+		check(notice.equals("Leaving " + plot.name()), "coming out should say so: " + notice);
+		check(Math.abs(left[3] + 2) < 0.05 && Math.abs(left[4]) < 0.05 && Math.abs(left[5]) < 0.05, "the cluster's own speed should come along: " + left[3] + " " + left[4] + " " + left[5]);
+		context.waitTicks(10);
+		checkServerAgrees(context, server, space, 24);
+
+		// The player's "up" (not the camera's, which also leans with the pitch) turns to point away from the star again.
+		double away = 0;
+		FaceTransform starSpace = star.spaceTransform();
+
+		for (int tick = 0; tick < 40 && away < 0.99; tick++) {
+			context.waitTick();
+			away = context.computeOnClient(mc -> {
+				org.joml.Vector3f up = dev.outercraft.client.view.PlayerOrientation.up(new org.joml.Vector3f());
+				org.joml.Vector3d out = new org.joml.Vector3d(mc.player.getX() - starSpace.originX(), mc.player.getY() - starSpace.originY(), mc.player.getZ() - starSpace.originZ())
+						.normalize();
+				return up.x * out.x + up.y * out.y + up.z * out.z;
+			});
+		}
+
+		check(away > 0.99, "out in the star's space, up should turn to point away from it: " + away);
+
+		// From out here, the cluster.
+		context.runOnClient(mc -> {
+			double t = dev.outercraft.universe.UniverseClock.time(mc.level);
+			org.joml.Vector3d toMiddle = plot.offset(star, t, new org.joml.Vector3d()).sub(star.spaceTransform().plotToBody(
+					new org.joml.Vector3d(mc.player.getX(), mc.player.getEyeY(), mc.player.getZ()), new org.joml.Vector3d()));
+			aim(mc, new net.minecraft.world.phys.Vec3(toMiddle.x, toMiddle.y, toMiddle.z).normalize());
+		});
+		context.waitTicks(10);
+		context.takeScreenshot("phase6c2-cluster-from-space");
+		check(context.computeOnClient(mc -> dev.outercraft.client.render.DistantBodies.clustersDrawn) >= 1, "the cluster should be drawn from space");
+	}
+
+	/** Sets the player moving relative to a cluster: its own speed plus this, in the star's space. */
+	private static void push(TestServerContext server, Frame space, dev.outercraft.universe.OrbitingPlot plot, double vx, double vy, double vz) {
+		server.runOnServer(s -> {
+			double t = dev.outercraft.universe.UniverseClock.time(s.overworld());
+			org.joml.Vector3d v = plot.velocity(space.body(), t, new org.joml.Vector3d()).add(vx, vy, vz);
+			ServerPlayer player = s.getPlayerList().getPlayers().get(0);
+			player.setDeltaMovement(v.x, v.y, v.z);
+			player.connection.send(new net.minecraft.network.protocol.game.ClientboundSetEntityMotionPacket(player));
+		});
+	}
+
+	/** Where the client player is from a cluster's middle and how fast they move relative to it, in space's axes, from either side of its reach. */
+	private static double[] relativeToCluster(ClientGameTestContext context, dev.outercraft.universe.OrbitingPlot plot) {
+		double[] state = spaceState(context);
+		return context.computeOnClient(mc -> {
+			double t = dev.outercraft.universe.UniverseClock.time(mc.level);
+			BodySpec star = Universe.layout().star();
+			org.joml.Vector3d p = plot.offset(star, t, new org.joml.Vector3d()), v = plot.velocity(star, t, new org.joml.Vector3d());
+			return new double[] {state[0] - p.x, state[1] - p.y, state[2] - p.z, state[3] - v.x, state[4] - v.y, state[5] - v.z};
+		});
+	}
+
+	/**
+	 * The rocket pack, weightless in a cluster: a second of forward thrust gives the speed it should and
+	 * the server burns that much fuel; the brake stops it; the mouse turns the view on over the top, and
+	 * the server sees the same look; the roll key rolls it; upside down the crosshair still finds the
+	 * rock in front, and breaking it works; drifting out, the view levels with no jump.
+	 */
+	private static void checkRocketPack(ClientGameTestContext context, TestServerContext server, TestServerConnection connection, Universe universe) {
+		// Crafting: two thrusters, a leather chestplate, copper and redstone make a full pack; gunpowder refuels it as it does a thruster.
+		int[] made = server.computeOnServer(s -> {
+			ServerLevel level = s.overworld();
+			net.minecraft.world.item.ItemStack none = net.minecraft.world.item.ItemStack.EMPTY, copper = new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.COPPER_INGOT);
+			var grid = net.minecraft.world.item.crafting.CraftingInput.of(3, 3, java.util.List.of(dev.outercraft.item.ThrusterItem.full(1),
+					new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.LEATHER_CHESTPLATE), dev.outercraft.item.ThrusterItem.full(3), copper,
+					new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.REDSTONE), copper, none, copper, none));
+			net.minecraft.world.item.ItemStack pack = s.getRecipeManager().getRecipeFor(net.minecraft.world.item.crafting.RecipeType.CRAFTING, grid, level)
+					.map(recipe -> recipe.value().assemble(grid)).orElse(none);
+			net.minecraft.world.item.ItemStack gunpowder = new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.GUNPOWDER);
+			var refuel = net.minecraft.world.item.crafting.CraftingInput.of(2, 2, java.util.List.of(new net.minecraft.world.item.ItemStack(dev.outercraft.item.OuterCraftItems.ROCKET_PACK),
+					gunpowder, gunpowder.copy(), none));
+			net.minecraft.world.item.ItemStack refueled = s.getRecipeManager().getRecipeFor(net.minecraft.world.item.crafting.RecipeType.CRAFTING, refuel, level)
+					.map(recipe -> recipe.value().assemble(refuel)).orElse(none);
+			return new int[] {pack.is(dev.outercraft.item.OuterCraftItems.ROCKET_PACK) ? 1 : 0, dev.outercraft.item.FuelTank.fuel(pack), dev.outercraft.item.FuelTank.fuel(refueled)};
+		});
+		OuterCraft.LOGGER.info("Crafted a rocket pack: {} with {} ticks of fuel; an empty one with 2 gunpowder has {}", made[0] == 1, made[1], made[2]);
+		check(made[0] == 1 && made[1] == dev.outercraft.item.RocketPackItem.CAPACITY && made[2] == 2 * dev.outercraft.item.RocketPackItem.FUEL_PER_GUNPOWDER,
+				"rocket pack crafting is wrong: " + java.util.Arrays.toString(made));
+
+		dev.outercraft.universe.OrbitingPlot plot = universe.plots().get(2);
+		Frame inside = Frame.of(universe.star(), plot);
+		server.runCommand("gamemode survival @p");
+		server.runCommand("effect give @p water_breathing 600 0 true");
+		server.runCommand("effect give @p resistance 600 4 true");
+		server.runCommand("item replace entity @p armor.chest with outercraft:rocket_pack[outercraft:fuel=1200]");
+		server.runCommand("execute as @p run oc tp " + plot.name());
+		settle(context, connection);
+		context.waitTicks(10);
+		boolean free = context.computeOnClient(mc -> dev.outercraft.client.view.PlayerOrientation.isFree() && isIn(mc.player.getX(), mc.player.getZ(), inside));
+		check(free, "the view should be free in a cluster");
+
+		// A second of forward thrust: 20 ticks of THRUST, burning a tick of fuel each.
+		int fuelBefore = packFuel(server);
+		context.getInput().holdKey(options -> options.keyUp);
+		context.waitTicks(20);
+		context.getInput().releaseKey(options -> options.keyUp);
+		context.waitTicks(3);
+		double[] moving = context.computeOnClient(mc -> {
+			net.minecraft.world.phys.Vec3 v = mc.player.getDeltaMovement();
+			return new double[] {v.length(), v.normalize().dot(mc.player.getLookAngle())};
+		});
+		int burned = fuelBefore - packFuel(server);
+		OuterCraft.LOGGER.info("A second of the rocket pack: {} blocks a tick along the look ({}), {} ticks of fuel burned", moving[0], moving[1], burned);
+		check(Math.abs(moving[0] - 20 * dev.outercraft.pack.RocketPack.THRUST) < 3 * dev.outercraft.pack.RocketPack.THRUST && moving[1] > 0.99,
+				"a second of thrust should give about 0.4 blocks a tick forward: " + moving[0]);
+		check(burned >= 17 && burned <= 24, "the server should burn about a tick of fuel per tick of thrust: " + burned);
+
+		// The brake stops it.
+		context.getInput().holdKey(dev.outercraft.client.pack.RocketPackControl.BRAKE);
+		context.waitTicks(15);
+		context.getInput().releaseKey(dev.outercraft.client.pack.RocketPackControl.BRAKE);
+		double stopped = context.computeOnClient(mc -> mc.player.getDeltaMovement().length());
+		check(stopped < 1e-3, "the brake should bring the player to rest: " + stopped);
+
+		// Looking up 120 degrees in one go carries on over the top: looking up and back, upside down by half.
+		float[][] before = context.computeOnClient(OuterCraftClientGameTest::clientView);
+		context.runOnClient(mc -> mc.player.turn(0, -800));
+		context.waitTicks(5);
+		float[][] over = context.computeOnClient(OuterCraftClientGameTest::clientView);
+		double turned = Math.toDegrees(Math.acos(Math.clamp(dot(before[0], over[0]), -1, 1)));
+		double[] serverLook = server.computeOnServer(s -> {
+			net.minecraft.world.phys.Vec3 look = s.getPlayerList().getPlayers().get(0).getLookAngle();
+			return new double[] {look.x, look.y, look.z};
+		});
+		double agree = serverLook[0] * over[0][0] + serverLook[1] * over[0][1] + serverLook[2] * over[0][2];
+		OuterCraft.LOGGER.info("Looked up 120 degrees: turned {}, now looking {} {} {} with up {} {} {}; the server's look agrees by {}", turned, over[0][0], over[0][1],
+				over[0][2], over[1][0], over[1][1], over[1][2], agree);
+		check(Math.abs(turned - 120) < 2 && over[1][1] < -0.4, "the view should go on over the top: turned " + turned + ", up " + over[1][1]);
+		check(agree > 0.99, "the server should see the same look: " + agree);
+
+		// The roll key: a second of it is 80 degrees about the look.
+		context.getInput().holdKey(dev.outercraft.client.pack.RocketPackControl.ROLL_RIGHT);
+		context.waitTicks(20);
+		context.getInput().releaseKey(dev.outercraft.client.pack.RocketPackControl.ROLL_RIGHT);
+		context.waitTicks(2);
+		float[][] rolled = context.computeOnClient(OuterCraftClientGameTest::clientView);
+		double rollAngle = Math.toDegrees(Math.acos(Math.clamp(dot(over[1], rolled[1]), -1, 1)));
+		OuterCraft.LOGGER.info("Rolled {} degrees; the look moved by {}", rollAngle, Math.toDegrees(Math.acos(Math.clamp(dot(over[0], rolled[0]), -1, 1))));
+		check(Math.abs(rollAngle - 80) < 9 && dot(over[0], rolled[0]) > 0.9999, "a second of rolling should roll about 80 degrees about the look: " + rollAngle);
+
+		// Upside down beside a rock, facing it: the crosshair is on it, and it can be broken.
+		dev.outercraft.worldgen.AsteroidField field = dev.outercraft.worldgen.AsteroidField.of(plot);
+		dev.outercraft.worldgen.AsteroidField.Rock big = field.rocks().stream().max(java.util.Comparator.comparingDouble(dev.outercraft.worldgen.AsteroidField.Rock::radius)).orElseThrow();
+		FaceTransform middle = plot.transform();
+		org.joml.Vector3d outward = new org.joml.Vector3d(0.3, -0.2, -1).normalize();
+		double surface = field.surface(big, outward.x, outward.y, outward.z);
+		org.joml.Vector3d stand = new org.joml.Vector3d(outward).mul(surface + 2.5).add(big.x(), big.y(), big.z()).add(middle.originX(), middle.originY(), middle.originZ());
+		org.joml.Vector3d toRock = new org.joml.Vector3d(outward).negate();
+		server.runCommand("gamemode creative @p");
+		teleport(server, stand.x, stand.y, stand.z, dev.outercraft.handoff.Handoff.yawOf(toRock), dev.outercraft.handoff.Handoff.pitchOf(toRock));
+		settle(context, connection);
+		context.runOnClient(mc -> {
+			for (int i = 0; i < 72 && clientView(mc)[1][1] > -0.9f; i++) {
+				dev.outercraft.client.view.PlayerOrientation.roll(mc.player, 5);
+			}
+		});
+		context.waitTicks(5);
+		Object[] aimed = context.computeOnClient(mc -> new Object[] {clientView(mc), mc.hitResult instanceof BlockHitResult hit && hit.getType() == HitResult.Type.BLOCK ? hit : null});
+		float[][] upsideDown = (float[][]) aimed[0];
+		BlockHitResult hit = (BlockHitResult) aimed[1];
+		context.takeScreenshot("phase6c2-upside-down-at-a-rock");
+		check(upsideDown[1][1] < -0.9f, "the view should be upside down: up " + upsideDown[1][1]);
+		check(hit != null, "upside down, the crosshair should be on the rock in front");
+		BlockPos broken = hit.getBlockPos();
+		String was = server.computeOnServer(s -> s.overworld().getBlockState(broken).getBlock().getName().getString());
+		context.runOnClient(mc -> mc.gameMode.startDestroyBlock(broken, hit.getDirection()));
+		context.waitTicks(5);
+		boolean gone = server.computeOnServer(s -> s.overworld().getBlockState(broken).isAir());
+		OuterCraft.LOGGER.info("Upside down, broke the {} at {}: gone on the server {}", was, broken, gone);
+		check(gone, "breaking the block in front, upside down, should work: " + was);
+
+		// Chips off a block float here: no hop and no fall, so on average they go nowhere.
+		double drift = particleDrift(context, 0);
+		OuterCraft.LOGGER.info("Block particles in the cluster rose {} blocks on average in 10 ticks", drift);
+		check(Math.abs(drift) < 0.1, "particles should float in a weightless cluster, but rose " + drift);
+
+		// Running out of air while drifting away from the rock keeps the drift: no knockback, no stop.
+		server.runCommand("gamemode survival @p");
+		server.runCommand("effect clear @p");
+		float healthBefore = context.computeOnClient(mc -> mc.player.getHealth());
+		context.runOnClient(mc -> mc.player.setDeltaMovement(outward.x * 0.2, outward.y * 0.2, outward.z * 0.2));
+		server.runOnServer(s -> s.getPlayerList().getPlayers().get(0).setAirSupply(-15));
+		context.waitTicks(15);
+		double[] drowning = context.computeOnClient(mc -> {
+			net.minecraft.world.phys.Vec3 v = mc.player.getDeltaMovement();
+			return new double[] {v.x, v.y, v.z, mc.player.getHealth()};
+		});
+		double outwardSpeed = drowning[0] * outward.x + drowning[1] * outward.y + drowning[2] * outward.z;
+		double sideways = Math.sqrt(Math.max(0, drowning[0] * drowning[0] + drowning[1] * drowning[1] + drowning[2] * drowning[2] - outwardSpeed * outwardSpeed));
+		OuterCraft.LOGGER.info("Out of air while drifting at 0.2: health {} -> {}, now drifting {} away and {} sideways", healthBefore, drowning[3], outwardSpeed, sideways);
+		check(drowning[3] < healthBefore, "running out of air should hurt");
+		check(Math.abs(outwardSpeed - 0.2) < 0.005 && sideways < 0.005, "running out of air should not change the drift: " + outwardSpeed + " away, " + sideways + " sideways");
+		server.runCommand("gamemode creative @p");
+
+		// The star from the belt: its glare stands out from the band of specks behind it.
+		context.runOnClient(mc -> {
+			Frame here = Universe.layout().frameAt(mc.player.getX(), mc.player.getZ());
+			double t = dev.outercraft.universe.UniverseClock.time(mc.level);
+			org.joml.Vector3d toStar = here.plotToSpace(new org.joml.Vector3d(mc.player.getX(), mc.player.getY(), mc.player.getZ()), t, new org.joml.Vector3d()).negate().normalize();
+			here.fromSpace(t, new org.joml.Matrix3d()).transform(toStar);
+			aim(mc, new net.minecraft.world.phys.Vec3(toStar.x, toStar.y, toStar.z));
+			mc.gui.hud.getChat().clearMessages(false);
+		});
+		context.waitTicks(5);
+		context.takeScreenshot("phase6c2-the-star-from-the-belt");
+
+		// Out of the cluster: looking along its orbit with up rolled 30 degrees off pointing away from the
+		// star, drift out. The view is kept whole across the crossing, then levels a little each tick.
+		server.runCommand("execute as @p run oc tp " + plot.name());
+		settle(context, connection);
+		double[] at = spaceState(context);
+		org.joml.Vector3f away = new org.joml.Vector3f((float) at[0], (float) at[1], (float) at[2]).normalize();
+		org.joml.Vector3d along = plot.velocity(universe.star(), clientTime(context), new org.joml.Vector3d()).normalize();
+		context.runOnClient(mc -> {
+			aim(mc, new net.minecraft.world.phys.Vec3(along.x, along.y, along.z));
+			mc.player.yRotO = mc.player.getYRot();
+			mc.player.xRotO = mc.player.getXRot();
+		});
+		context.waitTick();
+		context.runOnClient(mc -> {
+			float[][] view = clientView(mc);
+			org.joml.Vector3f forward = new org.joml.Vector3f(view[0][0], view[0][1], view[0][2]), up = new org.joml.Vector3f(view[1][0], view[1][1], view[1][2]);
+			org.joml.Vector3f level = new org.joml.Vector3f(away).sub(new org.joml.Vector3f(forward).mul(away.dot(forward))).normalize();
+			float toLevel = (float) Math.toDegrees(Math.atan2(new org.joml.Vector3f(up).cross(level).dot(forward), up.dot(level)));
+			dev.outercraft.client.view.PlayerOrientation.roll(mc.player, toLevel + 30);
+		});
+		context.waitTick();
+		server.runOnServer(s -> {
+			ServerPlayer player = s.getPlayerList().getPlayers().get(0);
+			player.setDeltaMovement(-1.5, 0, 0);
+			player.connection.send(new net.minecraft.network.protocol.game.ClientboundSetEntityMotionPacket(player));
+		});
+		float[][] last = context.computeOnClient(OuterCraftClientGameTest::clientView);
+		double biggestStep = 0;
+		int outFor = 0;
+
+		for (int tick = 0; tick < 200 && outFor < 40; tick++) {
+			context.waitTick();
+			float[][] now = context.computeOnClient(OuterCraftClientGameTest::clientView);
+			biggestStep = Math.max(biggestStep, Math.toDegrees(Math.max(Math.acos(Math.clamp(dot(last[0], now[0]), -1, 1)), Math.acos(Math.clamp(dot(last[1], now[1]), -1, 1)))));
+			last = now;
+			outFor += context.computeOnClient(mc -> dev.outercraft.client.view.PlayerOrientation.isFree()) ? 0 : 1;
+		}
+
+		double level = context.computeOnClient(mc -> {
+			FaceTransform starSpace = universe.star().spaceTransform();
+			org.joml.Vector3f up = dev.outercraft.client.view.PlayerOrientation.up(new org.joml.Vector3f());
+			org.joml.Vector3d out = new org.joml.Vector3d(mc.player.getX() - starSpace.originX(), mc.player.getY() - starSpace.originY(), mc.player.getZ() - starSpace.originZ()).normalize();
+			return up.x * out.x + up.y * out.y + up.z * out.z;
+		});
+		OuterCraft.LOGGER.info("Drifted out of {} rolled 30 degrees: the view turned at most {} degrees in a tick, and is now level by {}", plot.name(), biggestStep, level);
+		check(outFor >= 40, "the player should have drifted out of the cluster");
+		check(biggestStep < 10, "the view should level without jumping: " + biggestStep + " degrees in one tick");
+		check(level > 0.99, "out in the star's space the view should level, up away from the star: " + level);
+
+		server.runCommand("item replace entity @p armor.chest with air");
+		server.runCommand("effect clear @p");
+	}
+
+	/** The client player's whole view: which way it looks (its forward) and its up, in their map's axes. */
+	private static float[][] clientView(net.minecraft.client.Minecraft mc) {
+		org.joml.Quaternionf view = dev.outercraft.client.view.PlayerOrientation.tilt(new org.joml.Quaternionf())
+				.mul(dev.outercraft.physics.Orientation.cameraRotation(mc.player.getYRot(), mc.player.getXRot(), new org.joml.Quaternionf()));
+		org.joml.Vector3f forward = dev.outercraft.physics.Orientation.forwardOf(view, new org.joml.Vector3f()), up = dev.outercraft.physics.Orientation.upOf(view, new org.joml.Vector3f());
+		return new float[][] {{forward.x, forward.y, forward.z}, {up.x, up.y, up.z}};
+	}
+
+	private static double dot(float[] a, float[] b) {
+		return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+	}
+
+	/** Ticks of fuel left in the rocket pack the player wears, on the server. */
+	private static int packFuel(TestServerContext server) {
+		return server.computeOnServer(s -> dev.outercraft.item.FuelTank.fuel(dev.outercraft.item.RocketPackItem.worn(s.getPlayerList().getPlayers().get(0))));
+	}
+
+	/** An item's position (x, y, z) and speed (vx, vy, vz) on the server, or nothing once it is gone. */
+	private static double[] itemState(TestServerContext server, java.util.UUID id) {
+		return server.computeOnServer(s -> s.overworld().getEntity(id) instanceof net.minecraft.world.entity.item.ItemEntity item && item.isAlive()
+				? new double[] {item.getX(), item.getY(), item.getZ(), item.getDeltaMovement().x, item.getDeltaMovement().y, item.getDeltaMovement().z}
+				: new double[0]);
+	}
+
+	/**
+	 * In totality, Endermen have gathered round, jaws open, all staring at the eclipse. Looking at one
+	 * turns every head to the player; hitting one wakes it up; when totality ends the rest teleport
+	 * away, leaving Ender Pearls.
+	 */
+	private static void checkEclipseWatchers(ClientGameTestContext context, TestServerContext server, BodySpec cradle, CubeFace face, double totalTo) {
+		OuterCraft.LOGGER.info("Watchers: {} ticks of totality left", totalTo - clientTime(context));
+		int gathered = 0;
+
+		for (int tick = 0; tick < 40 && gathered < 8; tick++) {
+			gathered = server.computeOnServer(s -> watchers(s).size());
+			context.waitTick();
+		}
+
+		Frame frame = cradle.frame(face);
+		double[] staringAtTheStar = server.computeOnServer(s -> {
+			Universe universe = Universe.layout();
+			double t = dev.outercraft.universe.UniverseClock.time(s.overworld());
+			org.joml.Vector3d star = new org.joml.Vector3d(), eyes = new org.joml.Vector3d();
+			universe.relativeState(universe.star(), cradle, t, star, null);
+			double worst = 1;
+
+			for (net.minecraft.world.entity.monster.Enderman watcher : watchers(s)) {
+				frame.plotToSpace(eyes.set(watcher.getX(), watcher.getEyeY(), watcher.getZ()), t, eyes);
+				org.joml.Vector3d toStar = frame.directionFromSpace(new org.joml.Vector3d(star).sub(eyes), t, new org.joml.Vector3d()).normalize();
+				net.minecraft.world.phys.Vec3 look = watcher.getLookAngle();
+				worst = Math.min(worst, look.x * toStar.x + look.y * toStar.y + look.z * toStar.z);
+				check(watcher.isNoAi(), "a Watcher should stand still");
+			}
+
+			return new double[] {watchers(s).size(), worst};
+		});
+		long creepy = context.computeOnClient(mc -> java.util.stream.StreamSupport.stream(mc.level.entitiesForRendering().spliterator(), false)
+				.filter(e -> e instanceof net.minecraft.world.entity.monster.Enderman enderman && enderman.isCreepy() && e.distanceTo(mc.player) < 64).count());
+		OuterCraft.LOGGER.info("Watchers: {} gathered, {} seen with open jaws, the one looking furthest off the star at {}", staringAtTheStar[0], creepy, staringAtTheStar[1]);
+		check(staringAtTheStar[0] >= 8, "at least 8 Watchers should gather in totality: " + staringAtTheStar[0]);
+		check(creepy >= staringAtTheStar[0], "every Watcher should have its jaw open: " + creepy);
+		check(staringAtTheStar[1] > 0.95, "every Watcher should stare at the eclipse: " + staringAtTheStar[1]);
+
+		// Look down at the ring (at a Watcher's feet, not its eyes), at one the player can see.
+		double[] one = server.computeOnServer(s -> {
+			ServerPlayer player = s.getPlayerList().getPlayers().get(0);
+			net.minecraft.world.entity.monster.Enderman watcher = watchers(s).stream().filter(player::hasLineOfSight).findFirst().orElse(watchers(s).get(0));
+			return new double[] {watcher.getX(), watcher.getY(), watcher.getZ(), watcher.getEyeY(), player.hasLineOfSight(watcher) ? 1 : 0};
+		});
+		check(one[4] > 0, "the player should be able to see at least one Watcher");
+		context.runOnClient(mc -> aim(mc, new net.minecraft.world.phys.Vec3(one[0], one[1], one[2]).subtract(mc.player.getEyePosition()).normalize()));
+		context.waitTicks(3);
+		context.takeScreenshot("phase6c2-watchers");
+
+		// Look one in the eyes: they all turn to look back.
+		context.runOnClient(mc -> aim(mc, new net.minecraft.world.phys.Vec3(one[0], one[3], one[2]).subtract(mc.player.getEyePosition()).normalize()));
+		double atPlayer = -1;
+
+		for (int tick = 0; tick < 80 && atPlayer < 0.9; tick++) {
+			context.waitTick();
+			atPlayer = server.computeOnServer(s -> {
+				ServerPlayer player = s.getPlayerList().getPlayers().get(0);
+				double worst = 1;
+
+				for (net.minecraft.world.entity.monster.Enderman watcher : watchers(s)) {
+					net.minecraft.world.phys.Vec3 toPlayer = player.getEyePosition().subtract(watcher.getEyePosition()).normalize();
+					worst = Math.min(worst, watcher.getLookAngle().dot(toPlayer));
+				}
+
+				return worst;
+			});
+		}
+
+		OuterCraft.LOGGER.info("Watchers: after being looked at (noticed: {}), the one looking furthest off the player at {}", dev.outercraft.environment.EclipseWatchers.noticed(), atPlayer);
+		check(atPlayer > 0.9, "looked at, every Watcher should turn to look at the player: " + atPlayer);
+		context.runOnClient(mc -> aim(mc, new net.minecraft.world.phys.Vec3(one[0], one[1] + 1.5, one[2]).subtract(mc.player.getEyePosition()).normalize()));
+		context.waitTicks(3);
+		context.takeScreenshot("phase6c2-watchers-looking-back");
+
+		// Hit one: it wakes up, an ordinary angry Enderman (one that will not go for a player in creative, as ever).
+		String woken = server.computeOnServer(s -> {
+			ServerPlayer player = s.getPlayerList().getPlayers().get(0);
+			net.minecraft.world.entity.monster.Enderman watcher = watchers(s).get(0);
+			watcher.hurtServer(s.overworld(), s.overworld().damageSources().playerAttack(player), 1);
+			String state = (watcher.isNoAi() ? "still" : "awake") + (watcher.entityTags().contains(dev.outercraft.environment.EclipseWatchers.TAG) ? " watcher" : "")
+					+ (watcher.getLastHurtByMob() == player ? " after the player" : "");
+			watcher.discard();
+			return state;
+		});
+		check(woken.equals("awake after the player"), "a Watcher that is hit should fight back: " + woken);
+
+		// When totality ends they all go, leaving pearls.
+		double[] ring = server.computeOnServer(s -> {
+			ServerPlayer player = s.getPlayerList().getPlayers().get(0);
+			return new double[] {player.getX(), player.getY(), player.getZ()};
+		});
+		server.runCommand("oc time skip " + (long) Math.ceil(totalTo + 40 - clientTime(context)));
+		context.waitTicks(25);
+		int[] after = server.computeOnServer(s -> {
+			net.minecraft.world.phys.AABB around = new net.minecraft.world.phys.AABB(ring[0] - 48, ring[1] - 64, ring[2] - 48, ring[0] + 48, ring[1] + 32, ring[2] + 48);
+			int pearls = s.overworld().getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class, around, item -> item.getItem().is(net.minecraft.world.item.Items.ENDER_PEARL))
+					.size();
+			return new int[] {watchers(s).size(), pearls, dev.outercraft.environment.EclipseWatchers.rings()};
+		});
+		OuterCraft.LOGGER.info("Watchers: after totality {} left, {} Ender Pearls on the ground, {} rings", after[0], after[1], after[2]);
+		check(after[0] == 0 && after[2] == 0, "every Watcher should be gone when totality ends: " + after[0]);
+		check(after[1] >= 1, "the Watchers should leave Ender Pearls behind");
+	}
+
+	private static java.util.List<net.minecraft.world.entity.monster.Enderman> watchers(MinecraftServer server) {
+		java.util.List<net.minecraft.world.entity.monster.Enderman> found = new java.util.ArrayList<>();
+
+		for (net.minecraft.world.entity.Entity entity : server.overworld().getAllEntities()) {
+			if (entity instanceof net.minecraft.world.entity.monster.Enderman enderman && entity.isAlive()
+					&& entity.entityTags().contains(dev.outercraft.environment.EclipseWatchers.TAG)) {
+				found.add(enderman);
+			}
+		}
+
+		return found;
 	}
 
 	/**
@@ -1662,6 +2465,12 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 		// Open sky overhead (a tree there would stop the leap).
 		int hx = (int) Math.floor(here[0]), hy = (int) Math.floor(here[1]), hz = (int) Math.floor(here[2]);
 		server.runCommand("fill " + (hx - 2) + " " + hy + " " + (hz - 2) + " " + (hx + 2) + " " + (hy + 30) + " " + (hz + 2) + " minecraft:air");
+		context.waitTicks(3);
+
+		// Here chips off a block still hop and fall, as hard as the planet pulls.
+		double fall = particleDrift(context, 10);
+		OuterCraft.LOGGER.info("Block particles over Cradle rose {} blocks on average in 10 ticks", fall);
+		check(fall < -0.4, "particles should fall on Cradle, but rose " + fall);
 		launch(server, here[0], here[1], here[2], 0, 0, 0);
 		context.waitFor(mc -> mc.player.onGround(), 100);
 		double groundY = context.computeOnClient(mc -> mc.player.getY());
@@ -2075,6 +2884,33 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 	}
 
 	/** Teleports the (non-flying) player and sets them moving, in one server step. */
+	/**
+	 * Makes 2000 stone-chip particles this far above the client player and returns how far up the map
+	 * they have moved on average 10 ticks later, among those still there.
+	 */
+	private static double particleDrift(ClientGameTestContext context, double above) {
+		// Each particle with the middle of its box as it starts (the box sits on the point it is made at).
+		java.util.Map<net.minecraft.client.particle.Particle, Double> made = context.computeOnClient(mc -> {
+			java.util.Map<net.minecraft.client.particle.Particle, Double> starts = new java.util.IdentityHashMap<>();
+			net.minecraft.core.particles.BlockParticleOption chips = new net.minecraft.core.particles.BlockParticleOption(net.minecraft.core.particles.ParticleTypes.BLOCK,
+					net.minecraft.world.level.block.Blocks.STONE.defaultBlockState());
+			double y = mc.player.getY() + above;
+
+			for (int i = 0; i < 2000; i++) {
+				net.minecraft.client.particle.Particle particle = mc.particleEngine.createParticle(chips, mc.player.getX(), y, mc.player.getZ(), 0, 0, 0);
+
+				if (particle != null) {
+					starts.put(particle, particle.getBoundingBox().getCenter().y);
+				}
+			}
+
+			return starts;
+		});
+		context.waitTicks(10);
+		return context.computeOnClient(mc -> made.entrySet().stream().filter(e -> e.getKey().isAlive())
+				.mapToDouble(e -> e.getKey().getBoundingBox().getCenter().y - e.getValue()).average().orElse(Double.NaN));
+	}
+
 	private static void launch(TestServerContext server, double x, double y, double z, double vx, double vy, double vz) {
 		server.runOnServer(s -> {
 			ServerPlayer player = s.getPlayerList().getPlayers().get(0);
@@ -2107,8 +2943,10 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 			net.minecraft.world.phys.Vec3 m = mc.player.getDeltaMovement();
 			org.joml.Vector3d v = frame.directionToSpace(new org.joml.Vector3d(m.x, m.y, m.z), t, new org.joml.Vector3d());
 
-			if (!frame.isSpace()) {
+			if (frame.isFace()) {
 				v.add(frame.body().spin().groundVelocity(p, new org.joml.Vector3d()));
+			} else if (frame.isPlot()) {
+				v.add(frame.plot().velocity(frame.body(), t, new org.joml.Vector3d()));
 			}
 
 			return new double[] {p.x, p.y, p.z, v.x, v.y, v.z};

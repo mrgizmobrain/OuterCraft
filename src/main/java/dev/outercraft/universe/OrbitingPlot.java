@@ -1,0 +1,73 @@
+package dev.outercraft.universe;
+
+import org.joml.Vector3d;
+
+import dev.outercraft.math.CubeFace;
+import dev.outercraft.math.FaceTransform;
+import dev.outercraft.physics.GravityField;
+
+/**
+ * A block frame in orbit: a patch of blocks that goes round a body on a fixed orbit, without turning,
+ * with nothing pulling on what is inside it. The first ones are the asteroid belt's clusters of rock;
+ * satellites and space stations are to be made the same way.
+ *
+ * <p>Each has a plot of its own in the world at normal block heights (see {@link PlotLayout}), with
+ * the same axes as every body's space, centered on the middle of the dimension's height. Anything
+ * within {@link #reach} of its middle belongs to it; blocks can only be within {@link #buildRadius}.
+ *
+ * @param index which one it is, which also places its plot
+ * @param name what it is called, as it is typed in commands
+ * @param orbit its path round the body it orbits ({@link Orbit#parent})
+ * @param reach how far from its middle it holds things, in blocks
+ * @param seed where its contents come from
+ * @param scale the world's size
+ */
+public record OrbitingPlot(int index, String name, Kind kind, Orbit orbit, int reach, long seed, double scale) {
+	public enum Kind {
+		/** One of an asteroid belt's clusters of rock. */
+		ASTEROIDS
+	}
+
+	public OrbitingPlot {
+		if (index < 0 || reach < 16) {
+			throw new IllegalArgumentException("Not an orbiting plot: index " + index + ", reach " + reach);
+		}
+	}
+
+	/** How far from its middle a cluster reaches at a world size: 160 blocks at 1x, in proportion, kept inside the world's height. */
+	public static int reachFor(double scale) {
+		return (int) Math.clamp(16 * Math.round(10 * scale), 96, PlotLayout.Geometry.of(scale).maxOrbitingReach());
+	}
+
+	/** The body it goes round. */
+	public int parent() {
+		return orbit.parent();
+	}
+
+	/** How far from its middle blocks may be: the rest of its reach is room to come and go. */
+	public int buildRadius() {
+		return reach - Math.max(32, reach / 4);
+	}
+
+	/** Whether nothing pulls on what is inside it. A turning station might one day not be. */
+	public boolean isWeightless() {
+		return true;
+	}
+
+	/** Between its plot's coordinates and offsets from its middle, in space's axes (it does not turn). */
+	public FaceTransform transform() {
+		return new FaceTransform(CubeFace.POS_Y, PlotLayout.orbitingOriginX(index), PlotLayout.orbitingOriginY(), PlotLayout.orbitingOriginZ(index));
+	}
+
+	/** Where its middle is relative to the body it orbits at time {@code t}. */
+	public Vector3d offset(BodySpec parent, double t, Vector3d out) {
+		orbit.stateAt(GravityField.mu(parent), t, out, null);
+		return out;
+	}
+
+	/** How fast it moves relative to the body it orbits at time {@code t}. */
+	public Vector3d velocity(BodySpec parent, double t, Vector3d out) {
+		orbit.stateAt(GravityField.mu(parent), t, null, out);
+		return out;
+	}
+}

@@ -17,6 +17,7 @@
 		"MultiPlayerGameModeMixin",
 		"PlayerFlightMixin",
 		"ParticleEngineMixin",
+		"ParticleMixin",
 		"RenderRegionCacheMixin",
 		"RenderSectionRegionMixin",
 		"SectionCompilerMixin",

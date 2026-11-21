@@ -33,7 +33,7 @@ public final class LocalDay {
 		Universe universe = Universe.layout();
 		Frame frame = universe.frameAt(x, z);
 
-		if (frame == null || frame.isSpace() || !frame.body().hasSurface()) {
+		if (frame == null || !frame.isFace() || !frame.body().hasSurface()) {
 			return SolarTime.NOON;
 		}
 

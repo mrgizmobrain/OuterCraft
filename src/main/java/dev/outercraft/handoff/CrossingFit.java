@@ -63,9 +63,30 @@ public final class CrossingFit {
 
 	/** {@link #find(Player, Vec3)} for a player imagined in the given pose, which is tried first. */
 	public static @Nullable Placement find(Player player, Vec3 at, Pose preferred) {
+		return find(player, at, preferred, false);
+	}
+
+	/**
+	 * {@link #find(Player, Vec3, Pose)}; with {@code keepPose}, the pose matters more than the nudge:
+	 * every nudge is tried in the given pose before any other pose. Someone taking hold of a ladder
+	 * should stand beside it, not crawl under its bottom rung.
+	 */
+	public static @Nullable Placement find(Player player, Vec3 at, Pose preferred, boolean keepPose) {
 		Pose[] poses = posesStartingWith(preferred);
 		List<AABB> solids = solidsAround(player, box(player, Pose.STANDING, at).inflate(MOST_SIDEWAYS, 0, MOST_SIDEWAYS).expandTowards(0, -MOST_DOWN, 0)
 				.expandTowards(0, MOST_UP, 0));
+
+		if (keepPose) {
+			for (Pose pose : poses) {
+				for (Vec3 nudge : NUDGES) {
+					if (clear(solids, box(player, pose, at.add(nudge)))) {
+						return new Placement(at.add(nudge), pose);
+					}
+				}
+			}
+
+			return null;
+		}
 
 		for (Vec3 nudge : NUDGES) {
 			Vec3 there = at.add(nudge);

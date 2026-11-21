@@ -134,6 +134,137 @@ public final class SystemGenerator {
 		return List.copyOf(bodies);
 	}
 
+	/** A whole system: its bodies, and its asteroid belt with the clusters of rock it is made of. */
+	public record Generated(List<BodySpec> bodies, List<Belt> belts, List<OrbitingPlot> plots) {
+	}
+
+	/** Fewest and most clusters of rock in a belt. */
+	static final int FEWEST_CLUSTERS = 12, MOST_CLUSTERS = 24;
+
+	/** At most this many lanes of clusters side by side. */
+	static final int MOST_LANES = 3;
+
+	/** How far a cluster may sit from even spacing round its lane, as a share of half the spacing. */
+	private static final double CLUSTER_JITTER = 0.3;
+
+	private static final long BELT_SALT = 0x6265_6C74_6265_6C74L;
+
+	/**
+	 * The home system of a world: {@link #generate(long, double)}'s bodies, exactly as they are, and an
+	 * asteroid belt round the star in a gap between two planets' orbits. The belt draws from a random
+	 * sequence of its own, so adding it changed nothing else.
+	 */
+	public static Generated system(long worldSeed, double scale) {
+		List<BodySpec> bodies = generate(worldSeed, scale);
+		Random random = new Random(worldSeed ^ BELT_SALT);
+		BodySpec star = bodies.get(STAR);
+		double clearance = CLEARANCE * scale;
+		int reach = OrbitingPlot.reachFor(scale);
+		double spacing = 2 * reach + clearance;
+
+		// The rings round the star that its planets' regions sweep, kept clear, merged where they touch.
+		List<double[]> zones = new ArrayList<>();
+
+		for (BodySpec body : bodies) {
+			if (body.orbit() != null && body.orbit().parent() == STAR) {
+				double influence = Universe.influenceRadius(body);
+				zones.add(new double[] {body.orbit().periapsis() - influence - clearance, body.orbit().apoapsis() + influence + clearance});
+			}
+		}
+
+		zones.sort((a, b) -> Double.compare(a[0], b[0]));
+		List<double[]> merged = new ArrayList<>();
+
+		for (double[] zone : zones) {
+			if (!merged.isEmpty() && zone[0] <= merged.getLast()[1]) {
+				merged.getLast()[1] = Math.max(merged.getLast()[1], zone[1]);
+			} else {
+				merged.add(zone.clone());
+			}
+		}
+
+		// A gap with a planet either side, wide enough for one lane at least; wider ones more likely.
+		double inner = Math.max(3 * star.scorchRadius(), INNERMOST * scale), least = 2 * reach + 2 * clearance;
+		List<double[]> gaps = new ArrayList<>();
+		double total = 0;
+
+		for (int i = 0; i + 1 < merged.size(); i++) {
+			double from = Math.max(merged.get(i)[1], inner), to = merged.get(i + 1)[0];
+
+			if (to - from >= least) {
+				gaps.add(new double[] {from, to});
+				total += to - from;
+			}
+		}
+
+		double[] gap = null;
+		double roll = random.nextDouble() * total;
+
+		for (double[] g : gaps) {
+			roll -= g[1] - g[0];
+
+			if (roll < 0 || g == gaps.getLast()) {
+				gap = g;
+				break;
+			}
+		}
+
+		if (gap == null) {
+			// Nowhere between planets: just outside the outermost, which space always has room for.
+			double from = merged.isEmpty() ? inner : Math.max(inner, merged.getLast()[1]);
+			gap = new double[] {from, from + least + (MOST_LANES - 1) * spacing};
+		}
+
+		int lanes = (int) Math.clamp(Math.floor((gap[1] - gap[0] - least) / spacing) + 1, 1, MOST_LANES);
+		double middle = (gap[0] + gap[1]) / 2;
+		Set<String> names = new HashSet<>();
+		bodies.forEach(b -> names.add(b.name().toLowerCase(Locale.ROOT)));
+		String beltName = name(random, names);
+		Belt belt = new Belt(beltName, STAR, middle, (lanes - 1) * spacing / 2 + reach, lanes, bodySeed(worldSeed, 9_999));
+
+		// Clusters spread round each lane, all on the lane's one circular orbit, so they never meet.
+		int count = FEWEST_CLUSTERS + random.nextInt(MOST_CLUSTERS - FEWEST_CLUSTERS + 1);
+		List<OrbitingPlot> plots = new ArrayList<>();
+
+		for (int lane = 0; lane < lanes; lane++) {
+			double radius = middle + (lane - (lanes - 1) / 2.0) * spacing;
+			int inLane = count / lanes + (lane < count % lanes ? 1 : 0);
+
+			// Fewer if there is not room round a small lane for them all.
+			while (inLane > 1 && 2 * radius * Math.sin(Math.PI / inLane) < spacing) {
+				inLane--;
+			}
+
+			double start = random.nextDouble() * 2 * Math.PI, step = 2 * Math.PI / inLane;
+			double[] phases = new double[inLane];
+
+			for (int k = 0; k < inLane; k++) {
+				phases[k] = start + k * step + (random.nextDouble() * 2 - 1) * CLUSTER_JITTER * step / 2;
+			}
+
+			for (int k = 0; k < inLane; k++) {
+				double apart = phases[(k + 1) % inLane] + (k + 1 == inLane ? 2 * Math.PI : 0) - phases[k];
+
+				if (inLane > 1 && 2 * radius * Math.sin(apart / 2) < spacing) {
+					// Too close after the jitter: evenly spaced instead.
+					for (int j = 0; j < inLane; j++) {
+						phases[j] = start + j * step;
+					}
+
+					break;
+				}
+			}
+
+			for (int k = 0; k < inLane; k++) {
+				int index = plots.size();
+				Orbit orbit = new Orbit(STAR, radius, 0, 0, 0, 0, phases[k] - 2 * Math.PI * Math.floor(phases[k] / (2 * Math.PI)));
+				plots.add(new OrbitingPlot(index, beltName + "-" + (index + 1), OrbitingPlot.Kind.ASTEROIDS, orbit, reach, bodySeed(worldSeed, 10_000 + index), scale));
+			}
+		}
+
+		return new Generated(bodies, List.of(belt), List.copyOf(plots));
+	}
+
 	/**
 	 * Tries to add one generated planet with its moons: picks its size, day and moons, works out how
 	 * far its region of influence must reach to hold them, then looks for an orbit where it fits.

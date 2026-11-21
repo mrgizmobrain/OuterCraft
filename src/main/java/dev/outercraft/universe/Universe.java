@@ -36,11 +36,33 @@ public final class Universe {
 	private final double scale;
 	private final List<BodySpec> bodies;
 	private final List<List<BodySpec>> children;
+	private final List<Belt> belts;
+	private final List<OrbitingPlot> plots;
+	private final List<List<OrbitingPlot>> plotsAround;
 
-	private Universe(long seed, List<BodySpec> bodies) {
+	private Universe(long seed, List<BodySpec> bodies, List<Belt> belts, List<OrbitingPlot> plots) {
 		this.seed = seed;
 		this.bodies = List.copyOf(bodies);
+		this.belts = List.copyOf(belts);
+		this.plots = List.copyOf(plots);
 		this.scale = bodies.isEmpty() ? 1 : bodies.get(0).scale();
+		List<List<OrbitingPlot>> around = new ArrayList<>();
+
+		for (int i = 0; i < bodies.size(); i++) {
+			around.add(new ArrayList<>());
+		}
+
+		for (int i = 0; i < plots.size(); i++) {
+			OrbitingPlot plot = plots.get(i);
+
+			if (plot.index() != i || plot.parent() >= bodies.size()) {
+				throw new IllegalArgumentException("Orbiting plot " + plot.name() + " is listed at the wrong index or goes round no body");
+			}
+
+			around.get(plot.parent()).add(plot);
+		}
+
+		this.plotsAround = around.stream().map(List::copyOf).toList();
 
 		if (bodies.stream().anyMatch(b -> b.scale() != scale)) {
 			throw new IllegalArgumentException("Every body in a universe must be of the same world size");
@@ -75,12 +97,20 @@ public final class Universe {
 
 	/** The universe for a world seed and world size (see {@link WorldScale}). Cached like {@link #forSeed(long)}. */
 	public static Universe forSeed(long seed, double scale) {
-		return CACHE.computeIfAbsent(new Key(seed, scale), k -> new Universe(k.seed(), SystemGenerator.generate(k.seed(), k.scale())));
+		return CACHE.computeIfAbsent(new Key(seed, scale), k -> {
+			SystemGenerator.Generated system = SystemGenerator.system(k.seed(), k.scale());
+			return new Universe(k.seed(), system.bodies(), system.belts(), system.plots());
+		});
 	}
 
-	/** A universe made of bodies someone else worked out (what a client is sent). Its seed is unknown, so 0. */
+	/** A universe made of bodies someone else worked out, with nothing else in orbit. Its seed is unknown, so 0. */
 	public static Universe of(List<BodySpec> bodies) {
-		return new Universe(0, bodies);
+		return new Universe(0, bodies, List.of(), List.of());
+	}
+
+	/** A universe someone else worked out (what a client is sent). Its seed is unknown, so 0. */
+	public static Universe of(List<BodySpec> bodies, List<Belt> belts, List<OrbitingPlot> plots) {
+		return new Universe(0, bodies, belts, plots);
 	}
 
 	/** Makes this the universe that {@link #layout()} returns, and its world size the one {@link PlotLayout} lays out. */
@@ -156,7 +186,56 @@ public final class Universe {
 		}
 
 		body = spaceBodyAt(blockX, blockZ);
-		return body == null ? null : new Frame(body, null);
+
+		if (body != null) {
+			return new Frame(body, null);
+		}
+
+		OrbitingPlot plot = plotAt(blockX, blockZ);
+		return plot == null ? null : Frame.of(bodies.get(plot.parent()), plot);
+	}
+
+	/** The asteroid belts. */
+	public List<Belt> belts() {
+		return belts;
+	}
+
+	/** Everything in orbit with blocks of its own: the belts' clusters. */
+	public List<OrbitingPlot> plots() {
+		return plots;
+	}
+
+	/** The orbiting plot with this index, or null. */
+	public @Nullable OrbitingPlot plot(int index) {
+		return index >= 0 && index < plots.size() ? plots.get(index) : null;
+	}
+
+	/** The orbiting plots that go round a body. */
+	public List<OrbitingPlot> plotsAround(BodySpec body) {
+		return body.index() < plotsAround.size() && bodies.get(body.index()) == body ? plotsAround.get(body.index()) : List.of();
+	}
+
+	/** The orbiting plot whose part of the world contains this block column, or null. */
+	public @Nullable OrbitingPlot plotAt(int blockX, int blockZ) {
+		return plot(PlotLayout.orbitingIndexAt(blockX, blockZ));
+	}
+
+	public Optional<OrbitingPlot> plotByName(String name) {
+		return plots.stream().filter(p -> p.name().equalsIgnoreCase(name)).findFirst();
+	}
+
+	/** Where an orbiting plot's middle is relative to the star, and how fast it moves, at time {@code t}. Either output may be null. */
+	public void stateOf(OrbitingPlot plot, double t, @Nullable Vector3d position, @Nullable Vector3d velocity) {
+		BodySpec parent = bodies.get(plot.parent());
+		stateOf(parent, t, position, velocity);
+
+		if (position != null) {
+			position.add(plot.offset(parent, t, new Vector3d()));
+		}
+
+		if (velocity != null) {
+			velocity.add(plot.velocity(parent, t, new Vector3d()));
+		}
 	}
 
 	public Frame frameAt(double x, double z) {

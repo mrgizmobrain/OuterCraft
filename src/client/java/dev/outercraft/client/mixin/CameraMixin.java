@@ -14,6 +14,7 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 import net.minecraft.client.Camera;
+import net.minecraft.client.Minecraft;
 import net.minecraft.util.Mth;
 
 import dev.outercraft.client.view.CameraRoll;
@@ -41,6 +42,9 @@ abstract class CameraMixin {
 	@Shadow
 	@Final
 	private Vector3f left;
+
+	@Shadow
+	private net.minecraft.world.entity.Entity entity;
 
 	@Shadow
 	private float eyeHeight;
@@ -77,7 +81,12 @@ abstract class CameraMixin {
 
 	@WrapOperation(method = "alignWithEntity", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/Camera;setPosition(DDD)V"))
 	private void outercraft$eyesAlongOwnUp(Camera self, double x, double y, double z, Operation<Void> original, @Local(argsOnly = true) float partialTicks) {
-		if (PlayerOrientation.eyeDirection(outercraft$eyes)) {
+		if (PlayerOrientation.isFree() && entity == Minecraft.getInstance().player) {
+			// Turning freely, the eyes turn with the view about the middle of the body (see PlayerOrientation.eyePosition).
+			float eye = Mth.lerp(partialTicks, eyeHeightOld, eyeHeight);
+			double half = entity.getBbHeight() / 2, out = eye - half;
+			original.call(self, x + up.x * out, y - eye + half + up.y * out, z + up.z * out);
+		} else if (PlayerOrientation.eyeDirection(outercraft$eyes)) {
 			// Vanilla has already added the eye height straight up the map; move it to where the eyes really are.
 			float eye = Mth.lerp(partialTicks, eyeHeightOld, eyeHeight);
 			original.call(self, x + outercraft$eyes.x * eye, y - eye + outercraft$eyes.y * eye, z + outercraft$eyes.z * eye);

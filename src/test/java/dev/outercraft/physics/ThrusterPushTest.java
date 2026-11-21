@@ -23,7 +23,7 @@ class ThrusterPushTest {
 	 */
 	private static double climb(BodySpec body, int tier, double start) {
 		double gravity = 0.08 * BodyGravity.factor(body), push = ThrusterPush.perTick(tier);
-		double r = start, v = JUMP, highest = r;
+		double r = start, v = JUMP * BodyGravity.jumpBoost(BodyGravity.factor(body)), highest = r;
 
 		for (int tick = 0; tick < ThrusterItem.CAPACITY && r >= start; tick++) {
 			double blend = GravityField.blend(body, 0, r, 0), orbital = -GravityField.mu(body) / (r * r);

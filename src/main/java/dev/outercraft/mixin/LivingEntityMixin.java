@@ -18,7 +18,7 @@ import dev.outercraft.physics.SpacePhysics;
 abstract class LivingEntityMixin {
 	@WrapMethod(method = "travel")
 	private void outercraft$travelInSpace(Vec3 input, Operation<Void> original) {
-		SpacePhysics.travel((LivingEntity) (Object) this, () -> original.call(input));
+		SpacePhysics.travel((LivingEntity) (Object) this, input, keys -> original.call(keys));
 	}
 
 	/** Gliding wears an elytra out; coasting through space with it open (needed to fire rockets) does not. */

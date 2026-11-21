@@ -34,13 +34,23 @@ import dev.outercraft.physics.ThrusterPush;
  * <p>Players move themselves, so the thrust is applied on the player's own client (with the view's
  * tilt in space); the server burns the fuel and makes the noise.
  */
-public final class ThrusterItem extends Item {
+public final class ThrusterItem extends Item implements FuelTank {
 	/** Ticks of burn in a full tank: 30 seconds. */
 	public static final int CAPACITY = 600;
 	/** Ticks of burn one piece of gunpowder adds. */
 	public static final int FUEL_PER_GUNPOWDER = 75;
 	public ThrusterItem(Properties properties) {
 		super(properties);
+	}
+
+	@Override
+	public int capacity() {
+		return CAPACITY;
+	}
+
+	@Override
+	public int fuelPerGunpowder() {
+		return FUEL_PER_GUNPOWDER;
 	}
 
 	public static int tier(ItemStack stack) {

@@ -20,12 +20,12 @@ public record HandoffPayload(int toBody, int toFrame, double x, double y, double
 	public static final StreamCodec<FriendlyByteBuf, HandoffPayload> CODEC = StreamCodec.ofMember(HandoffPayload::write, HandoffPayload::new);
 
 	private HandoffPayload(FriendlyByteBuf buf) {
-		this(buf.readVarInt(), buf.readByte(), buf.readDouble(), buf.readDouble(), buf.readDouble(), buf.readDouble(), buf.readDouble(), buf.readDouble(), buf.readFloat(), buf.readFloat());
+		this(buf.readVarInt(), buf.readVarInt(), buf.readDouble(), buf.readDouble(), buf.readDouble(), buf.readDouble(), buf.readDouble(), buf.readDouble(), buf.readFloat(), buf.readFloat());
 	}
 
 	private void write(FriendlyByteBuf buf) {
 		buf.writeVarInt(toBody);
-		buf.writeByte(toFrame);
+		buf.writeVarInt(toFrame);
 		buf.writeDouble(x).writeDouble(y).writeDouble(z);
 		buf.writeDouble(vx).writeDouble(vy).writeDouble(vz);
 		buf.writeFloat(yaw).writeFloat(pitch);

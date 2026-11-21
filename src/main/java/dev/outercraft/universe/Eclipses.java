@@ -369,7 +369,7 @@ public final class Eclipses {
 	public static double hiddenAt(Universe universe, double x, double y, double z, double t) {
 		Frame frame = universe.frameAt(x, z);
 
-		if (frame == null || frame.isSpace() || !frame.body().hasSurface()) {
+		if (frame == null || !frame.isFace() || !frame.body().hasSurface()) {
 			return 0;
 		}
 

@@ -44,9 +44,9 @@ public final class HandoffService {
 		Universe universe = UniverseDimension.universe(level);
 		Frame from = universe.frameAt(player.getBlockX(), player.getBlockZ());
 		BodySpec toBody = universe.body(payload.toBody());
-		Frame to = from == null || toBody == null ? null : Frame.byId(toBody, payload.toFrame());
+		Frame to = from == null || toBody == null ? null : Frame.byId(universe, toBody, payload.toFrame());
 
-		if (to != null && plausible(universe, from, to)) {
+		if (to != null && Handoff.plausible(universe, from, to)) {
 			Handoff.Result expected = Handoff.compute(universe, from, to, player.getX(), player.getY(), player.getZ(), 0, 0, 0, 0, 0, UniverseClock.time(level));
 			double dx = expected.x() - payload.x(), dy = expected.y() - payload.y(), dz = expected.z() - payload.z();
 			double tolerance = from.isSpace() || to.isSpace() ? SPACE_TOLERANCE : PLAYER_TOLERANCE;
@@ -69,22 +69,6 @@ public final class HandoffService {
 	}
 
 	/**
-	 * Neighboring faces, a face and its own body's space, or a body's space and its parent's or
-	 * child's space. Never a face and the one on the far side of the planet.
-	 */
-	private static boolean plausible(Universe universe, Frame from, Frame to) {
-		if (from.body() != to.body()) {
-			return from.isSpace() && to.isSpace() && (universe.parent(from.body()) == to.body() || universe.parent(to.body()) == from.body());
-		}
-
-		if (from.id() == to.id() || from.body().isStar()) {
-			return false;
-		}
-
-		return from.isSpace() || to.isSpace() || from.face() != to.face().opposite();
-	}
-
-	/**
 	 * Once per tick: moves mobs, items and other non-player entities that have left their frame's
 	 * region, and sets fire to anything, players included, that is too close to the star.
 	 */
@@ -104,7 +88,8 @@ public final class HandoffService {
 				continue;
 			}
 
-			if (from.body().isStar()) {
+			// In the star's own space (its orbiting plots are well clear of its heat).
+			if (from.body().isStar() && from.isSpace()) {
 				StarHeat.tick(level, from.body(), entity);
 			}
 

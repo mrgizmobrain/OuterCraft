@@ -1,0 +1,111 @@
+package dev.outercraft.client.pack;
+
+import java.util.Locale;
+
+import com.mojang.blaze3d.platform.InputConstants;
+import org.jspecify.annotations.Nullable;
+
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
+
+import net.minecraft.ChatFormatting;
+import net.minecraft.client.KeyMapping;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.network.chat.Component;
+import net.minecraft.world.entity.player.Input;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.ItemStack;
+
+import dev.outercraft.OuterCraft;
+import dev.outercraft.client.view.PlayerOrientation;
+import dev.outercraft.item.FuelTank;
+import dev.outercraft.item.RocketPackItem;
+import dev.outercraft.pack.RocketPack;
+import dev.outercraft.pack.RocketPackPayload;
+
+/**
+ * The client's side of flying with a rocket pack and turning freely: the keys (roll left and right,
+ * brake; under "OuterCraft" in Controls, where they can be changed), the local player's pack keys for
+ * {@link RocketPack#fire}, telling the server about the brake, and the fuel and speed shown above the
+ * hotbar while firing.
+ *
+ * <p>Z, R and B are free in the game's own controls (Q and E, the usual roll keys in other games, drop
+ * an item and open the inventory).
+ */
+public final class RocketPackControl {
+	private static final KeyMapping.Category CATEGORY = KeyMapping.Category.register(OuterCraft.id("controls"));
+
+	public static final KeyMapping ROLL_LEFT = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.outercraft.roll_left", InputConstants.KEY_Z, CATEGORY));
+	public static final KeyMapping ROLL_RIGHT = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.outercraft.roll_right", InputConstants.KEY_R, CATEGORY));
+	public static final KeyMapping BRAKE = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.outercraft.brake", InputConstants.KEY_B, CATEGORY));
+
+	/** How fast the roll keys turn the view, degrees a tick. */
+	public static final float ROLL_SPEED = 4;
+
+	/** Show the fuel and speed above the hotbar every this many ticks while firing. */
+	private static final int READOUT_EVERY = 5;
+
+	private static boolean brakeSent;
+	private static int readoutIn;
+
+	private RocketPackControl() {
+	}
+
+	/** Called once when the client starts. */
+	public static void init() {
+		RocketPack.clientKeys = RocketPackControl::keys;
+		ClientTickEvents.END_CLIENT_TICK.register(RocketPackControl::tick);
+	}
+
+	/** What the local player is asking of their pack, from the keys held down; null for anyone else. */
+	private static RocketPack.@Nullable Keys keys(Player player) {
+		if (player != Minecraft.getInstance().player || !(player instanceof LocalPlayer local)) {
+			return null;
+		}
+
+		Input held = local.input.keyPresses;
+		return new RocketPack.Keys(axis(held.forward(), held.backward()), axis(held.left(), held.right()), axis(held.jump(), held.shift()), held.sprint(), BRAKE.isDown());
+	}
+
+	private static double axis(boolean plus, boolean minus) {
+		return (plus ? 1 : 0) - (minus ? 1 : 0);
+	}
+
+	private static void tick(Minecraft minecraft) {
+		LocalPlayer player = minecraft.player;
+
+		if (player == null) {
+			brakeSent = false;
+			return;
+		}
+
+		PlayerOrientation.roll(player, (ROLL_RIGHT.isDown() ? ROLL_SPEED : 0) - (ROLL_LEFT.isDown() ? ROLL_SPEED : 0));
+		boolean braking = BRAKE.isDown();
+
+		if (braking != brakeSent && ClientPlayNetworking.canSend(RocketPackPayload.TYPE)) {
+			ClientPlayNetworking.send(new RocketPackPayload(braking));
+			brakeSent = braking;
+		}
+
+		RocketPack.Keys keys = keys(player);
+		ItemStack pack = RocketPackItem.worn(player);
+
+		if (pack.isEmpty() || keys == null || !keys.firing() || !RocketPack.placeAllows(player)) {
+			readoutIn = 0;
+			return;
+		}
+
+		if (readoutIn-- > 0) {
+			return;
+		}
+
+		readoutIn = READOUT_EVERY;
+		int fuel = FuelTank.fuel(pack);
+		Component readout = fuel <= 0 ? Component.translatable("outercraft.rocket_pack.empty").withStyle(ChatFormatting.RED)
+				: Component.translatable("outercraft.rocket_pack.firing", String.format(Locale.ROOT, "%.1f", fuel / 20.0),
+						String.format(Locale.ROOT, "%.2f", player.getDeltaMovement().length())).withStyle(ChatFormatting.GOLD);
+		player.sendOverlayMessage(readout);
+	}
+}

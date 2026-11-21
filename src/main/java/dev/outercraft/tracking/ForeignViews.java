@@ -7,6 +7,7 @@ import org.joml.Vector3d;
 import dev.outercraft.math.CubeFace;
 import dev.outercraft.math.FaceTransform;
 import dev.outercraft.universe.BodySpec;
+import dev.outercraft.universe.OrbitingPlot;
 import dev.outercraft.universe.PlotLayout;
 import dev.outercraft.universe.Universe;
 
@@ -33,16 +34,35 @@ public final class ForeignViews {
 	}
 
 	/**
+	 * How far outside an orbiting plot's reach, in blocks, a player in space starts being sent its
+	 * chunks: enough that its rock is there and solid by the time they arrive, even at rocket speed.
+	 */
+	public static final int PLOT_PRELOAD = 160;
+
+	/** {@link #compute(Universe, double, double, double, int, double)} at time 0 (orbiting plots are wherever they are then). */
+	public static LongSet compute(Universe universe, double x, double y, double z, int radiusChunks) {
+		return compute(universe, x, y, z, radiusChunks, 0);
+	}
+
+	/**
 	 * @param x player position in world (plot) coordinates
 	 * @param radiusChunks how far around the player to include, in chunks
-	 * @return packed positions of the chunks of other faces of the same body that are within range
+	 * @param t universe time in game ticks, which places orbiting plots
+	 * @return packed positions of the chunks of other faces of the same body that are within range, or
+	 *     for a player in a body's space, of the part of any orbiting plot they are coming up to
 	 */
-	public static LongSet compute(Universe universe, double x, double y, double z, int radiusChunks) {
+	public static LongSet compute(Universe universe, double x, double y, double z, int radiusChunks, double t) {
 		LongSet result = new LongOpenHashSet();
 		int blockX = (int) Math.floor(x), blockZ = (int) Math.floor(z);
 		BodySpec body = universe.bodyAt(blockX, blockZ);
 
 		if (body == null) {
+			BodySpec around = universe.spaceBodyAt(blockX, blockZ);
+
+			if (around != null) {
+				approachingPlots(universe, around, x, y, z, Math.min(radiusChunks, MAX_RADIUS_CHUNKS), t, result);
+			}
+
 			return result;
 		}
 
@@ -87,5 +107,46 @@ public final class ForeignViews {
 		}
 
 		return result;
+	}
+
+	/**
+	 * For a player in a body's space within {@link #PLOT_PRELOAD} of an orbiting plot's reach: the
+	 * plot's chunks around where they would come in (the point of its reach nearest them), as far as
+	 * it has blocks.
+	 */
+	private static void approachingPlots(Universe universe, BodySpec body, double x, double y, double z, int radiusChunks, double t, LongSet result) {
+		Vector3d player = body.spaceTransform().plotToBody(new Vector3d(x, y, z), new Vector3d());
+		Vector3d fromMiddle = new Vector3d();
+
+		for (OrbitingPlot plot : universe.plotsAround(body)) {
+			player.sub(plot.offset(body, t, fromMiddle), fromMiddle);
+			double distance = fromMiddle.length();
+
+			if (distance > plot.reach() + PLOT_PRELOAD) {
+				continue;
+			}
+
+			if (distance > plot.reach()) {
+				fromMiddle.mul(plot.reach() / distance);
+			}
+
+			FaceTransform middle = plot.transform();
+			double entryX = middle.originX() + fromMiddle.x, entryZ = middle.originZ() + fromMiddle.z;
+			int reach = radiusChunks * 16, built = plot.buildRadius() + 16;
+			int minCx = Math.floorDiv((int) Math.floor(entryX) - reach, 16), maxCx = Math.floorDiv((int) Math.floor(entryX) + reach, 16);
+			int minCz = Math.floorDiv((int) Math.floor(entryZ) - reach, 16), maxCz = Math.floorDiv((int) Math.floor(entryZ) + reach, 16);
+
+			for (int cx = minCx; cx <= maxCx; cx++) {
+				for (int cz = minCz; cz <= maxCz; cz++) {
+					// Only columns that can hold any of its blocks.
+					double dx = Math.clamp(middle.originX(), cx * 16, cx * 16 + 16) - middle.originX();
+					double dz = Math.clamp(middle.originZ(), cz * 16, cz * 16 + 16) - middle.originZ();
+
+					if (dx * dx + dz * dz < (double) built * built) {
+						result.add(pack(cx, cz));
+					}
+				}
+			}
+		}
 	}
 }

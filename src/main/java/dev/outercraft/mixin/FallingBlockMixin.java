@@ -1,0 +1,25 @@
+package dev.outercraft.mixin;
+
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+
+import net.minecraft.core.BlockPos;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.util.RandomSource;
+import net.minecraft.world.level.block.FallingBlock;
+import net.minecraft.world.level.block.state.BlockState;
+
+import dev.outercraft.physics.Weightless;
+
+/** Sand, gravel, concrete powder and anvils stay where they are put when nothing pulls on them. */
+@Mixin(FallingBlock.class)
+abstract class FallingBlockMixin {
+	@Inject(method = "tick", at = @At("HEAD"), cancellable = true)
+	private void outercraft$noFallingWhereWeightless(BlockState state, ServerLevel level, BlockPos pos, RandomSource random, CallbackInfo ci) {
+		if (Weightless.at(level, pos.getX(), pos.getZ())) {
+			ci.cancel();
+		}
+	}
+}

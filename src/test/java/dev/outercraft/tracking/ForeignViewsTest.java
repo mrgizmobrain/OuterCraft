@@ -34,6 +34,34 @@ class ForeignViewsTest {
 	}
 
 	@Test
+	void comingUpToAClusterOfTheBeltLoadsTheSideOfItBeingComeUpTo() {
+		BodySpec star = UNIVERSE.star();
+		dev.outercraft.universe.OrbitingPlot cluster = UNIVERSE.plots().get(0);
+		double t = 5000;
+		FaceTransform space = star.spaceTransform(), middle = cluster.transform();
+		org.joml.Vector3d where = cluster.offset(star, t, new org.joml.Vector3d());
+
+		// Coming in along -x, from well outside its reach: nothing yet.
+		org.joml.Vector3d far = space.bodyToPlot(new org.joml.Vector3d(where).add(-(cluster.reach() + ForeignViews.PLOT_PRELOAD + 20), 0, 0), new org.joml.Vector3d());
+		assertTrue(ForeignViews.compute(UNIVERSE, far.x, far.y, far.z, 8, t).isEmpty());
+
+		// Closer: chunks of the cluster's own plot, all on the side being come up to and all where it can have blocks.
+		org.joml.Vector3d near = space.bodyToPlot(new org.joml.Vector3d(where).add(-(cluster.reach() + 40), 0, 0), new org.joml.Vector3d());
+		LongSet chunks = ForeignViews.compute(UNIVERSE, near.x, near.y, near.z, 8, t);
+		assertFalse(chunks.isEmpty());
+
+		for (long packed : chunks) {
+			int cx = (int) packed, cz = (int) (packed >> 32);
+			double x = cx * 16 + 8 - middle.originX(), z = cz * 16 + 8 - middle.originZ();
+			assertTrue(x < -cluster.reach() + 8 * 16 + 16, "on the near side: " + x);
+			assertTrue(Math.sqrt(x * x + z * z) < cluster.buildRadius() + 16 + 12, "where there can be rock: " + x + ", " + z);
+		}
+
+		// Its middle is not among them: that comes in once inside, with the normal view.
+		assertFalse(chunks.contains(ForeignViews.pack(Math.floorDiv(middle.originX(), 16), Math.floorDiv(middle.originZ(), 16))));
+	}
+
+	@Test
 	void nearAnEdgeTheNeighboringFaceIsIncludedAndOnlyThatOne() {
 		FaceTransform top = HOME.faceTransform(CubeFace.POS_Y);
 		FaceTransform east = HOME.faceTransform(CubeFace.POS_X);

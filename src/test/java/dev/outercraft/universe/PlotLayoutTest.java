@@ -35,6 +35,30 @@ class PlotLayoutTest {
 	}
 
 	@Test
+	void orbitingPlotsHaveARegionOfTheirOwnInsideTheWorld() {
+		atEverySize(scale -> {
+			PlotLayout.Geometry g = PlotLayout.geometry();
+			int reach = OrbitingPlot.reachFor(scale);
+			assertTrue(g.orbitingCenterY() - reach >= g.minY() && g.orbitingCenterY() + reach < g.maxY(), "a cluster fits the world's height at " + scale + "x");
+			assertTrue(PlotLayout.plotSize() >= 2 * reach + 1024, "clusters are a render distance apart at " + scale + "x");
+
+			for (int index : new int[] {0, 1, 63, 64, 65, 200, 4000}) {
+				int x = PlotLayout.orbitingOriginX(index), z = PlotLayout.orbitingOriginZ(index);
+				assertEquals(index, PlotLayout.orbitingIndexAt(x, z));
+				// Nothing else claims any of it.
+				for (int[] corner : new int[][] {{x - reach, z - reach}, {x + reach, z + reach}, {x - reach, z + reach}, {x + reach, z - reach}}) {
+					assertEquals(index, PlotLayout.orbitingIndexAt(corner[0], corner[1]), "corner of plot " + index);
+					assertEquals(-1, PlotLayout.bodyIndexAt(corner[0], corner[1]));
+					assertEquals(-1, PlotLayout.spaceBodyIndexAt(corner[0], corner[1]));
+				}
+			}
+		});
+
+		assertEquals(-1, PlotLayout.orbitingIndexAt(5, 5));
+		assertEquals(-1, PlotLayout.orbitingIndexAt(-5, -5));
+	}
+
+	@Test
 	void theOriginalSizeKeepsTheLayoutWorldsAlwaysHad() {
 		PlotLayout.Geometry g = PlotLayout.Geometry.of(1);
 		assertEquals(new PlotLayout.Geometry(4096, -448, 384, 262144, 196608, 120000, 64), g);

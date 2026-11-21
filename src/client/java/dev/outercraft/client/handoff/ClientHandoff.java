@@ -21,6 +21,7 @@ import dev.outercraft.handoff.CrossingFit;
 import dev.outercraft.handoff.Handoff;
 import dev.outercraft.handoff.HandoffPayload;
 import dev.outercraft.math.CubeFace;
+import dev.outercraft.physics.EdgeClimbing;
 import dev.outercraft.physics.Orientation;
 import dev.outercraft.universe.BodySpec;
 import dev.outercraft.universe.Frame;
@@ -29,8 +30,8 @@ import dev.outercraft.universe.UniverseClock;
 import dev.outercraft.universe.UniverseDimension;
 
 /**
- * Client side of changing frame: crossing a cube edge, or passing through the ceiling into or out
- * of space. The client notices the crossing itself and moves its own player at once (position, speed,
+ * Client side of changing frame: crossing a cube edge, passing through the ceiling into or out of
+ * space, or drifting into or out of one of the asteroid belt's clusters. The client notices the crossing itself and moves its own player at once (position, speed,
  * view, chunk storage), then tells the server, which checks the claim. Waiting for the server
  * instead would mean a visible stutter.
  *
@@ -82,7 +83,7 @@ public final class ClientHandoff {
 		Handoff.Result r = Handoff.compute(universe, from, to, player.getX(), player.getY(), player.getZ(), v.x, v.y, v.z, oldYaw, oldPitch, t);
 		CrossingFit.Placement placement = null;
 
-		if (!from.isSpace() && !to.isSpace() && from.body() == to.body() && !player.isSpectator()) {
+		if (from.isFace() && to.isFace() && from.body() == to.body() && !player.isSpectator()) {
 			placement = faceCrossing(player, to, r);
 
 			if (placement == null) {
@@ -95,6 +96,16 @@ public final class ClientHandoff {
 		Vector3f upThere = Orientation.targetUp(to, r.x(), r.y(), r.z(), player.onGround(), new Vector3f());
 		boolean upright = PlayerOrientation.isUpright() && upThere.y > 0.99999f;
 		float yaw = upright ? r.yaw() : oldYaw, pitch = upright ? r.pitch() : oldPitch;
+
+		// Taking hold of a ladder or vine over the edge: face the wall it hangs on, so that walking on
+		// climbs it, whichever way the quarter turn left the view. (The camera roll smooths this too.)
+		if (upright && placement != null) {
+			Float wall = EdgeClimbing.wallYaw(level, placement.position().x, placement.position().y, placement.position().z);
+
+			if (wall != null) {
+				yaw = wall;
+			}
+		}
 
 		player.snapTo(r.x(), r.y(), r.z(), yaw, pitch);
 		player.setDeltaMovement(r.vx(), r.vy(), r.vz());
@@ -132,22 +143,30 @@ public final class ClientHandoff {
 
 		if (from.body() != to.body()) {
 			announceGravity(universe, player, from.body(), to.body());
+		} else if (from.isPlot() != to.isPlot()) {
+			Component notice = to.isPlot()
+					? Component.translatable(to.isWeightless() ? "outercraft.plot.enter" : "outercraft.plot.enter.plain", to.plot().name())
+					: Component.translatable("outercraft.plot.leave", from.plot().name());
+			announce(player, notice);
 		}
 	}
 
-	/** For tests: the last gravity notice shown, as text. */
+	/** For tests: the last gravity notice shown (whose gravity, or entering or leaving a weightless cluster), as text. */
 	public static volatile String lastGravityNotice = "";
+
+	private static void announce(LocalPlayer player, Component notice) {
+		lastGravityNotice = notice.getString();
+		player.sendOverlayMessage(notice.copy().withStyle(ChatFormatting.AQUA));
+	}
 
 	/**
 	 * Says above the hotbar whose gravity the player has just come under: "Entering Pebble's gravity"
 	 * on the way in to a moon or planet, "Leaving Pebble's gravity for Cradle's" on the way out.
 	 */
 	private static void announceGravity(Universe universe, LocalPlayer player, BodySpec from, BodySpec to) {
-		Component notice = universe.parent(to) == from
+		announce(player, universe.parent(to) == from
 				? Component.translatable("outercraft.gravity.enter", to.name())
-				: Component.translatable("outercraft.gravity.leave", from.name(), to.name());
-		lastGravityNotice = notice.getString();
-		player.sendOverlayMessage(notice.copy().withStyle(ChatFormatting.AQUA));
+				: Component.translatable("outercraft.gravity.leave", from.name(), to.name()));
 	}
 
 	/**
@@ -166,7 +185,24 @@ public final class ClientHandoff {
 	 * Also null if there is nowhere to be on the far side at all.
 	 */
 	private static CrossingFit.@Nullable Placement faceCrossing(LocalPlayer player, Frame to, Handoff.Result r) {
-		boolean falls = !player.getAbilities().flying && !player.isFallFlying() && !player.isInWater() && !player.onClimbable();
+		boolean free = player.getAbilities().flying || player.isFallFlying();
+
+		// Taking hold of a ladder or vine on the far side (it is not in this map, so it is looked for
+		// there): standing beside it, they hang on rather than come to rest anywhere, so they only need
+		// to be clear of being handed straight back.
+		if (!free && EdgeClimbing.near(player.level(), r.x(), r.y(), r.z())) {
+			CrossingFit.Placement holding = CrossingFit.find(player, new Vec3(r.x(), r.y(), r.z()), player.getPose(), true);
+
+			if (holding != null) {
+				Vec3 p = holding.position();
+
+				if (EdgeClimbing.climbableAt(player.level(), p.x, p.y, p.z) && Handoff.targetFace(to.body(), to.face(), p.x, p.y, p.z) == to.face()) {
+					return holding;
+				}
+			}
+		}
+
+		boolean falls = !free && !player.isInWater();
 		Rest there = rest(player, new Vec3(r.x(), r.y(), r.z()), player.getPose(), falls);
 
 		if (there == null) {

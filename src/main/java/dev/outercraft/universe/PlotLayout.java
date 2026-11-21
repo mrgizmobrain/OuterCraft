@@ -22,6 +22,9 @@ import dev.outercraft.math.FaceTransform;
  * plot's coordinates are simply the body's own coordinates plus the plot's origin, and that origin
  * sits far above the top of the world, so nothing in space is ever below the void or in shadow.
  *
+ * <p>Negative x (with non-negative z) holds <b>orbiting plots</b> ({@link OrbitingPlot}): blocks that go
+ * round a body on an orbit of their own, such as the asteroid belt's clusters, at normal block heights.
+ *
  * <p>How big plots are, and how tall the world is, depends on the world's size ({@link Geometry}).
  * Everything here uses the geometry of the universe being played in.
  */
@@ -78,7 +81,21 @@ public final class PlotLayout {
 			int spaceOriginY = Math.max(196608, Math.ceilDiv(spaceRadius + 65536, 4096) * 4096);
 			return new Geometry(plotSize, band.minY(), band.maxY(), spacePlotSize, spaceOriginY, spaceRadius, Math.min(64, WORLD_LIMIT / spacePlotSize));
 		}
+
+		/** World Y of an orbiting plot's middle: halfway up the world, on a sub-chunk boundary. */
+		public int orbitingCenterY() {
+			return Math.floorDiv((minY + maxY) / 2, 16) * 16;
+		}
+
+		/** The farthest an orbiting plot can reach from its middle and still be inside the world's height. */
+		public int maxOrbitingReach() {
+			int room = Math.min(orbitingCenterY() - minY, maxY - 1 - orbitingCenterY()) - 16;
+			return Math.floorDiv(room, 16) * 16;
+		}
 	}
+
+	/** Orbiting plots per row before wrapping to the next row further into positive z. */
+	private static final int ORBITING_COLUMNS = 64;
 
 	private static volatile Geometry geometry = Geometry.of(1);
 
@@ -191,6 +208,34 @@ public final class PlotLayout {
 		Geometry g = geometry;
 		int column = blockX / g.spacePlotSize();
 		return column >= g.spaceColumns() ? -1 : ((-blockZ - 1) / g.spacePlotSize()) * g.spaceColumns() + column;
+	}
+
+	/** World X of an orbiting plot's middle. Orbiting plots sit at negative x and non-negative z, which nothing else uses. */
+	public static int orbitingOriginX(int index) {
+		int size = plotSize();
+		return -(index % ORBITING_COLUMNS) * size - size / 2;
+	}
+
+	/** World Y of every orbiting plot's middle. */
+	public static int orbitingOriginY() {
+		return geometry.orbitingCenterY();
+	}
+
+	/** World Z of an orbiting plot's middle. */
+	public static int orbitingOriginZ(int index) {
+		int size = plotSize();
+		return (index / ORBITING_COLUMNS) * size + size / 2;
+	}
+
+	/** Index of the orbiting plot containing this block column, or -1. As with {@link #bodyIndexAt}, it may not exist. */
+	public static int orbitingIndexAt(int blockX, int blockZ) {
+		if (blockX >= 0 || blockZ < 0) {
+			return -1;
+		}
+
+		int size = plotSize();
+		int column = (-blockX - 1) / size, row = blockZ / size;
+		return column >= ORBITING_COLUMNS || row >= ROWS ? -1 : row * ORBITING_COLUMNS + column;
 	}
 
 	public static void checkHalfWidth(int halfWidth) {

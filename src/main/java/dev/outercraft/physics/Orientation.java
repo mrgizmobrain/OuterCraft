@@ -40,8 +40,13 @@ public final class Orientation {
 	 * @param onGround things standing on something are always upright in the map, however high they are
 	 */
 	public static Vector3f targetUp(Frame frame, double x, double y, double z, boolean onGround, Vector3f out) {
+		if (frame.isPlot()) {
+			// Nothing to stand on or orbit: no up but the plot's own (and nothing steers toward it, see steers).
+			return out.set(0, 1, 0);
+		}
+
 		Vector3d p = frame.transform().plotToBody(new Vector3d(x, y, z), new Vector3d());
-		double blend = frame.isSpace() ? 1 : onGround ? 0 : GravityField.blend(frame.body(), p.x, p.y, p.z);
+		double blend = !frame.isFace() ? 1 : onGround ? 0 : GravityField.blend(frame.body(), p.x, p.y, p.z);
 
 		if (blend <= 0 || p.lengthSquared() < 1e-9) {
 			return out.set(0, 1, 0);
@@ -49,6 +54,11 @@ public final class Orientation {
 
 		frame.transform().directionToPlot(p.normalize(), p);
 		return out.set(p.x * blend, 1 - blend + p.y * blend, p.z * blend).normalize();
+	}
+
+	/** Whether anything turns a player's "up" in this frame: not where they are weightless, where whichever way they face is as good as any. */
+	public static boolean steers(Frame frame) {
+		return !frame.isWeightless();
 	}
 
 	/**
@@ -91,5 +101,73 @@ public final class Orientation {
 		double degrees = Math.toDegrees(2 * Math.atan2(tilt.y(), tilt.w()));
 		// A rotation and the same rotation plus a whole turn are stored differently; report the smaller.
 		return (float) (degrees - 360 * Math.round(degrees / 360));
+	}
+
+	// Free turning, while weightless. There the whole view is one rotation, the camera's (from its own
+	// axes, -x left, +y up and -z forward as the game's camera has them, to the map's), turned about its
+	// own axes with no limit. Yaw and pitch are then just the way it looks, for the game and the server,
+	// and the tilt is whatever is left over: a roll about the way it looks.
+
+	/** The camera's rotation for a yaw and pitch in degrees, as the game works it out (Camera.setRotation). */
+	public static Quaternionf cameraRotation(float yaw, float pitch, Quaternionf out) {
+		return out.rotationYXZ((float) Math.PI - (float) Math.toRadians(yaw), (float) -Math.toRadians(pitch), 0);
+	}
+
+	/** Which way a view looks: the camera's forward (its own -z), in the map's axes. */
+	public static Vector3f forwardOf(Quaternionfc view, Vector3f out) {
+		return view.transform(out.set(0, 0, -1));
+	}
+
+	/** A view's own up, in the map's axes. */
+	public static Vector3f upOf(Quaternionfc view, Vector3f out) {
+		return view.transform(out.set(0, 1, 0));
+	}
+
+	/**
+	 * Turns a view about its own axes, as the mouse does: right by {@code yaw} degrees about its own up,
+	 * then down by {@code pitch} degrees about its own left-right axis. Nothing stops at straight up or
+	 * down: carry on and the view goes over.
+	 */
+	public static Quaternionf turn(Quaternionf view, float yaw, float pitch) {
+		return view.rotateY((float) -Math.toRadians(yaw)).rotateX((float) -Math.toRadians(pitch)).normalize();
+	}
+
+	/** Rolls a view about the way it looks, to the right by {@code degrees} (to the left if negative). */
+	public static Quaternionf roll(Quaternionf view, float degrees) {
+		return view.rotateZ((float) -Math.toRadians(degrees)).normalize();
+	}
+
+	/** The yaw and pitch, in degrees, of a direction in the map, as the game measures them. */
+	public static float[] yawAndPitch(Vector3fc direction) {
+		double length = direction.length();
+		float yaw = (float) Math.toDegrees(Math.atan2(-direction.x(), direction.z()));
+		float pitch = (float) Math.toDegrees(-Math.asin(Math.clamp(direction.y() / length, -1, 1)));
+		return new float[] {yaw, pitch};
+	}
+
+	/** The tilt that, with this yaw and pitch, makes up exactly this view: {@code view} = tilt × camera rotation. */
+	public static Quaternionf tiltFor(Quaternionfc view, float yaw, float pitch, Quaternionf out) {
+		return out.set(view).mul(cameraRotation(yaw, pitch, new Quaternionf()).conjugate()).normalize();
+	}
+
+	/** The most a folded view's pitch is allowed: short of straight up or down, where yaw means nothing. */
+	public static final float FOLDED_PITCH = 89;
+
+	/**
+	 * Splits a freely turned view back into a tilt and a yaw and pitch, the way it is kept everywhere
+	 * but weightless, without changing what it shows. The yaw and pitch are measured from a frame whose
+	 * up is {@code up}, so the tilt left over is little more than a roll about the way it looks, which
+	 * steering ({@link #steer}) then levels out.
+	 *
+	 * @param tiltOut set to the tilt
+	 * @return the yaw and pitch, in degrees, the pitch within {@link #FOLDED_PITCH}
+	 */
+	public static float[] fold(Quaternionfc view, Vector3fc up, Quaternionf tiltOut) {
+		Quaternionf upright = new Quaternionf().rotationTo(new Vector3f(0, 1, 0), up);
+		Vector3f forward = upright.conjugate(new Quaternionf()).transform(forwardOf(view, new Vector3f()));
+		float[] look = yawAndPitch(forward);
+		look[1] = Math.clamp(look[1], -FOLDED_PITCH, FOLDED_PITCH);
+		tiltFor(view, look[0], look[1], tiltOut);
+		return look;
 	}
 }

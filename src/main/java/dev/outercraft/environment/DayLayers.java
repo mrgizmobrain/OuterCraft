@@ -19,6 +19,7 @@ import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.timeline.AttributeTrack;
 import net.minecraft.world.timeline.Timeline;
 
+import dev.outercraft.physics.Weightless;
 import dev.outercraft.universe.Eclipses;
 import dev.outercraft.universe.SolarTime;
 import dev.outercraft.universe.Universe;
@@ -73,6 +74,9 @@ public final class DayLayers {
 				builder.addTimelineLayer(holder, level.clockManager());
 			}
 		}
+
+		// Weightless places are open space: water there boils away (buckets pour nothing, broken ice leaves nothing).
+		builder.addPositionalLayer(EnvironmentAttributes.WATER_EVAPORATES, (value, pos, biomes) -> value || Weightless.at(level, pos.x, pos.z));
 
 		if (level.canHaveWeather()) {
 			Set<EnvironmentAttribute<?>> weathered = Sets.union(WeatherAttributes.RAIN.keySet(), WeatherAttributes.THUNDER.keySet());

@@ -9,6 +9,7 @@ import dev.outercraft.math.FaceTransform;
 import dev.outercraft.math.Rot90;
 import dev.outercraft.universe.BodySpec;
 import dev.outercraft.universe.Frame;
+import dev.outercraft.universe.OrbitingPlot;
 import dev.outercraft.universe.Universe;
 
 /**
@@ -44,7 +45,8 @@ public final class Handoff {
 		double ceiling = body.ceilingRadius();
 		double height = b.length();
 
-		if (body.isStar()) {
+		// Nothing crosses out of an orbiting plot here (only between its parent's space and it, by region).
+		if (body.isStar() || here.isPlot()) {
 			return here;
 		}
 
@@ -68,13 +70,23 @@ public final class Handoff {
 	/** Fraction of a region of influence by which it has to be crossed before the switch happens. */
 	public static final double INFLUENCE_HYSTERESIS = 0.01;
 
+	/** How far past an orbiting plot's reach, in blocks, something has to be to go in or come out. */
+	public static final double PLOT_HYSTERESIS = 2.0;
+
 	/**
 	 * {@link #target(Frame, double, double, double)}, plus moving between bodies: out of a body's
 	 * region of influence into its parent's space, or into a child's region from its parent's space.
+	 * Also into and out of orbiting plots: from a body's space into one going round it, within its
+	 * reach, and back out past it.
 	 *
 	 * @param t universe time in game ticks
 	 */
 	public static Frame target(Universe universe, Frame here, double x, double y, double z, double t) {
+		if (here.isPlot()) {
+			Vector3d fromMiddle = here.transform().plotToBody(new Vector3d(x, y, z), new Vector3d());
+			return fromMiddle.length() > here.plot().reach() + PLOT_HYSTERESIS ? here.body().spaceFrame() : here;
+		}
+
 		Frame next = target(here, x, y, z, t);
 
 		if (next.id() != here.id() || !here.isSpace()) {
@@ -89,6 +101,14 @@ public final class Handoff {
 			return parent.spaceFrame();
 		}
 
+		Vector3d middle = new Vector3d();
+
+		for (OrbitingPlot plot : universe.plotsAround(body)) {
+			if (p.distance(plot.offset(body, t, middle)) < plot.reach() - PLOT_HYSTERESIS) {
+				return Frame.of(body, plot);
+			}
+		}
+
 		Vector3d child = new Vector3d();
 
 		for (BodySpec moon : universe.children(body)) {
@@ -100,6 +120,28 @@ public final class Handoff {
 		}
 
 		return here;
+	}
+
+	/**
+	 * Whether something could have gone straight from one frame to the other: neighboring faces, a face
+	 * and its own body's space, a body's space and its parent's or child's space, or an orbiting plot
+	 * and the space of the body it goes round. Never a face and the one on the far side of the planet,
+	 * and never anything else and an orbiting plot.
+	 */
+	public static boolean plausible(Universe universe, Frame from, Frame to) {
+		if (from.isPlot() || to.isPlot()) {
+			return from.body() == to.body() && (from.isSpace() || to.isSpace());
+		}
+
+		if (from.body() != to.body()) {
+			return from.isSpace() && to.isSpace() && (universe.parent(from.body()) == to.body() || universe.parent(to.body()) == from.body());
+		}
+
+		if (from.id() == to.id() || from.body().isStar()) {
+			return false;
+		}
+
+		return from.isSpace() || to.isSpace() || from.face() != to.face().opposite();
 	}
 
 	/**
@@ -133,7 +175,7 @@ public final class Handoff {
 	 * a crossing player would come to rest on, before letting them cross (see the client's handoff).
 	 */
 	public static @Nullable CubeFace turnsBackTo(Frame here, double x, double y, double z) {
-		if (here.isSpace()) {
+		if (!here.isFace()) {
 			return null;
 		}
 
@@ -169,7 +211,7 @@ public final class Handoff {
 	 * face and space, use the version that takes the time.)
 	 */
 	public static Result compute(Frame from, Frame to, double x, double y, double z, double vx, double vy, double vz, float yaw, float pitch) {
-		if (from.isSpace() != to.isSpace()) {
+		if (from.isFace() != to.isFace()) {
 			throw new IllegalArgumentException("Moving between a face and space depends on the time: " + from + " to " + to);
 		}
 
@@ -188,7 +230,7 @@ public final class Handoff {
 	 * turning planet is really moving with it, and leaves it at that speed.
 	 */
 	public static Result compute(Frame from, Frame to, double x, double y, double z, double vx, double vy, double vz, float yaw, float pitch, double t) {
-		if (!from.isSpace() && !to.isSpace()) {
+		if (from.isFace() && to.isFace()) {
 			return compute(from, to, x, y, z, vx, vy, vz, yaw, pitch);
 		}
 
@@ -204,15 +246,19 @@ public final class Handoff {
 		frame.directionToSpace(velocity, t, velocity);
 		frame.directionToSpace(look, t, look);
 
-		if (!frame.isSpace()) {
+		if (frame.isFace()) {
 			velocity.add(frame.body().spin().groundVelocity(position, new Vector3d()));
+		} else if (frame.isPlot()) {
+			velocity.add(frame.plot().velocity(frame.body(), t, new Vector3d()));
 		}
 	}
 
 	/** The opposite of {@link #toSpace}. */
 	private static void fromSpace(Frame frame, Vector3d position, Vector3d velocity, Vector3d look, double t) {
-		if (!frame.isSpace()) {
+		if (frame.isFace()) {
 			velocity.sub(frame.body().spin().groundVelocity(position, new Vector3d()));
+		} else if (frame.isPlot()) {
+			velocity.sub(frame.plot().velocity(frame.body(), t, new Vector3d()));
 		}
 
 		frame.spaceToPlot(position, t, position);

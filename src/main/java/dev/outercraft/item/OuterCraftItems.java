@@ -11,18 +11,21 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.resources.ResourceKey;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.item.CreativeModeTabs;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.component.UseEffects;
+import net.minecraft.world.item.equipment.Equippable;
 
 import dev.outercraft.OuterCraft;
 
 /** OuterCraft's items, the data they carry, and their recipes. */
 public final class OuterCraftItems {
-	/** Ticks of burn left in a thruster's tank. */
+	/** Ticks of burn left in a fuel tank (see {@link FuelTank}): a thruster's or a rocket pack's. */
 	public static final DataComponentType<Integer> FUEL = Registry.register(BuiltInRegistries.DATA_COMPONENT_TYPE, OuterCraft.id("fuel"),
-			DataComponentType.<Integer>builder().persistent(Codec.intRange(0, ThrusterItem.CAPACITY)).networkSynchronized(ByteBufCodecs.VAR_INT).build());
+			DataComponentType.<Integer>builder().persistent(Codec.intRange(0, RocketPackItem.CAPACITY)).networkSynchronized(ByteBufCodecs.VAR_INT).build());
 
 	/** A thruster's strength, 1 to 3. */
 	public static final DataComponentType<Integer> THRUST = Registry.register(BuiltInRegistries.DATA_COMPONENT_TYPE, OuterCraft.id("thrust"),
@@ -31,6 +34,10 @@ public final class OuterCraftItems {
 	public static final Item THRUSTER = register("thruster", new ThrusterItem(properties("thruster").stacksTo(1).component(FUEL, 0).component(THRUST, 1)
 			// No slowing down while it fires, unlike drawing a bow or eating.
 			.component(DataComponents.USE_EFFECTS, new UseEffects(true, true, 1.0F))));
+
+	/** Worn in the chest slot, as an elytra is (and, like one, not worn out by being hit). Not drawn on the body yet. */
+	public static final Item ROCKET_PACK = register("rocket_pack", new RocketPackItem(properties("rocket_pack").stacksTo(1).component(FUEL, 0)
+			.component(DataComponents.EQUIPPABLE, Equippable.builder(EquipmentSlot.CHEST).setEquipSound(SoundEvents.ARMOR_EQUIP_ELYTRA).setDamageOnHurt(false).build())));
 
 	private OuterCraftItems() {
 	}
@@ -47,6 +54,6 @@ public final class OuterCraftItems {
 	public static void init() {
 		Registry.register(BuiltInRegistries.RECIPE_SERIALIZER, OuterCraft.id("thruster_refuel"), ThrusterRecipes.Refuel.SERIALIZER);
 		CreativeModeTabEvents.modifyOutputEvent(CreativeModeTabs.TOOLS_AND_UTILITIES)
-				.register(output -> output.insertAfter(Items.FIREWORK_ROCKET, ThrusterItem.full(1), ThrusterItem.full(2), ThrusterItem.full(3)));
+				.register(output -> output.insertAfter(Items.FIREWORK_ROCKET, ThrusterItem.full(1), ThrusterItem.full(2), ThrusterItem.full(3), RocketPackItem.full()));
 	}
 }

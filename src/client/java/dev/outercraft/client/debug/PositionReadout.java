@@ -55,7 +55,19 @@ public final class PositionReadout {
 		long t = UniverseClock.time(level);
 		double speed = entity.getDeltaMovement().length() * 20;
 
-		if (!frame.isSpace()) {
+		if (frame.isPlot()) {
+			Vector3d fromMiddle = new Vector3d(entity.getX() - transform.originX(), entity.getY() - transform.originY(), entity.getZ() - transform.originZ());
+			Vector3d fromStar = new Vector3d();
+			universe.stateOf(frame.plot(), t, fromStar, null);
+			fromStar.add(fromMiddle);
+			lines.add(String.format(Locale.ROOT, "%s (weightless): X %.1f  Y %.1f  Z %.1f  from its middle, %.0f blocks out (reach %d), moving %.1f blocks a second",
+					frame.plot().name(), fromMiddle.x, fromMiddle.y, fromMiddle.z, fromMiddle.length(), frame.plot().reach(), speed));
+			lines.add(String.format(Locale.ROOT, "Space: X %.0f  Y %.0f  Z %.0f  from %s (the star is 0, 0, 0)", fromStar.x, fromStar.y, fromStar.z,
+					universe.star().name()));
+			return lines;
+		}
+
+		if (frame.isFace()) {
 			double x = entity.getX() - transform.originX(), z = entity.getZ() - transform.originZ();
 			lines.add(String.format(Locale.ROOT, "%s, %s face: X %.1f  Y %.1f  Z %.1f  (face center is 0, 0; the face runs to ±%d)",
 					body.name(), frame.face().friendlyName(), x, entity.getY(), z, body.halfWidth()));

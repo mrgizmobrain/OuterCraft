@@ -52,6 +52,7 @@ import net.minecraft.world.level.levelgen.structure.StructureSet;
 import dev.outercraft.math.CubeFace;
 import dev.outercraft.math.FaceTransform;
 import dev.outercraft.universe.BodySpec;
+import dev.outercraft.universe.OrbitingPlot;
 import dev.outercraft.universe.PlotLayout;
 import dev.outercraft.universe.Universe;
 import dev.outercraft.universe.WorldScale;
@@ -291,6 +292,12 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 		Column column = Column.at(universe(randomState), x0, z0);
 
 		if (column == null) {
+			OrbitingPlot plot = universe(randomState).plotAt(x0, z0);
+
+			if (plot != null && plot.kind() == OrbitingPlot.Kind.ASTEROIDS) {
+				fillAsteroids(chunk, plot, x0, z0);
+			}
+
 			return CompletableFuture.completedFuture(chunk);
 		}
 
@@ -339,6 +346,66 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 		}
 
 		return CompletableFuture.completedFuture(chunk);
+	}
+
+	/** The rocks of an asteroid cluster that reach into a chunk, rock by rock (only their bounding boxes are visited). */
+	private static void fillAsteroids(ChunkAccess chunk, OrbitingPlot plot, int x0, int z0) {
+		AsteroidField field = AsteroidField.of(plot);
+		FaceTransform middle = plot.transform();
+		int ox = middle.originX(), oy = middle.originY(), oz = middle.originZ();
+		BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
+
+		for (AsteroidField.Rock rock : field.rocks()) {
+			double bound = rock.bound();
+			int minX = Math.max(x0, (int) Math.floor(ox + rock.x() - bound)), maxX = Math.min(x0 + 15, (int) Math.floor(ox + rock.x() + bound));
+			int minZ = Math.max(z0, (int) Math.floor(oz + rock.z() - bound)), maxZ = Math.min(z0 + 15, (int) Math.floor(oz + rock.z() + bound));
+			int minY = Math.max(chunk.getMinY(), (int) Math.floor(oy + rock.y() - bound)), maxY = Math.min(chunk.getMaxY(), (int) Math.floor(oy + rock.y() + bound));
+
+			for (int x = minX; x <= maxX; x++) {
+				for (int z = minZ; z <= maxZ; z++) {
+					for (int y = minY; y <= maxY; y++) {
+						int lx = x - ox, ly = y - oy, lz = z - oz;
+						AsteroidField.Material material = field.at(rock, lx, ly, lz, lx + 0.5 - rock.x(), ly + 0.5 - rock.y(), lz + 0.5 - rock.z());
+
+						// The first rock to claim a cell keeps it (rocks only touch at the edges).
+						if (material != null && material != AsteroidField.Material.HOLLOW && chunk.getBlockState(pos.set(x, y, z)).isAir()) {
+							chunk.setBlockState(pos, asteroid(material));
+						}
+					}
+				}
+			}
+		}
+	}
+
+	private static BlockState asteroid(AsteroidField.Material material) {
+		return switch (material) {
+			case STONE -> Blocks.STONE.defaultBlockState();
+			case ANDESITE -> Blocks.ANDESITE.defaultBlockState();
+			case TUFF -> Blocks.TUFF.defaultBlockState();
+			case BASALT -> Blocks.BASALT.defaultBlockState();
+			case SMOOTH_BASALT -> Blocks.SMOOTH_BASALT.defaultBlockState();
+			case DEEPSLATE -> Blocks.DEEPSLATE.defaultBlockState();
+			case PACKED_ICE -> Blocks.PACKED_ICE.defaultBlockState();
+			case BLUE_ICE -> Blocks.BLUE_ICE.defaultBlockState();
+			case CALCITE -> Blocks.CALCITE.defaultBlockState();
+			case AMETHYST -> Blocks.AMETHYST_BLOCK.defaultBlockState();
+			case BUDDING_AMETHYST -> Blocks.BUDDING_AMETHYST.defaultBlockState();
+			case HOLLOW -> AIR;
+			case COAL_ORE -> Blocks.COAL_ORE.defaultBlockState();
+			case IRON_ORE -> Blocks.IRON_ORE.defaultBlockState();
+			case COPPER_ORE -> Blocks.COPPER_ORE.defaultBlockState();
+			case GOLD_ORE -> Blocks.GOLD_ORE.defaultBlockState();
+			case REDSTONE_ORE -> Blocks.REDSTONE_ORE.defaultBlockState();
+			case LAPIS_ORE -> Blocks.LAPIS_ORE.defaultBlockState();
+			case DIAMOND_ORE -> Blocks.DIAMOND_ORE.defaultBlockState();
+			case DEEPSLATE_COAL_ORE -> Blocks.DEEPSLATE_COAL_ORE.defaultBlockState();
+			case DEEPSLATE_IRON_ORE -> Blocks.DEEPSLATE_IRON_ORE.defaultBlockState();
+			case DEEPSLATE_COPPER_ORE -> Blocks.DEEPSLATE_COPPER_ORE.defaultBlockState();
+			case DEEPSLATE_GOLD_ORE -> Blocks.DEEPSLATE_GOLD_ORE.defaultBlockState();
+			case DEEPSLATE_REDSTONE_ORE -> Blocks.DEEPSLATE_REDSTONE_ORE.defaultBlockState();
+			case DEEPSLATE_LAPIS_ORE -> Blocks.DEEPSLATE_LAPIS_ORE.defaultBlockState();
+			case DEEPSLATE_DIAMOND_ORE -> Blocks.DEEPSLATE_DIAMOND_ORE.defaultBlockState();
+		};
 	}
 
 	/** How the game stores block states, for sub-chunks this generator makes in one go. */
@@ -493,6 +560,16 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 		Column column = Column.at(universe(randomState), feetPos.getX(), feetPos.getZ());
 
 		if (column == null) {
+			OrbitingPlot plot = universe(randomState).plotAt(feetPos.getX(), feetPos.getZ());
+
+			if (plot != null) {
+				FaceTransform middle = plot.transform();
+				double x = feetPos.getX() - middle.originX(), y = feetPos.getY() - middle.originY(), z = feetPos.getZ() - middle.originZ();
+				result.add(String.format(java.util.Locale.ROOT, "OuterCraft: %s (weightless), at %.0f %.0f %.0f, %.0f from its middle", plot.name(), x, y, z,
+						Math.sqrt(x * x + y * y + z * z)));
+				return;
+			}
+
 			BodySpec orbited = universe(randomState).spaceBodyAt(feetPos.getX(), feetPos.getZ());
 
 			if (orbited == null) {

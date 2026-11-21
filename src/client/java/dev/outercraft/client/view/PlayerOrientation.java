@@ -5,6 +5,7 @@ import org.joml.Vector3f;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.phys.Vec3;
 
@@ -25,6 +26,22 @@ import dev.outercraft.universe.UniverseDimension;
 public final class PlayerOrientation {
 	private static final Quaternionf tilt = new Quaternionf(), previousTilt = new Quaternionf();
 
+	/**
+	 * While weightless the view is free: kept whole as one rotation, turned about its own axes by the
+	 * mouse and the roll keys with no limit (see {@link Orientation#turn}). The player's yaw and pitch
+	 * are then simply where it looks, so the server and the rest of the game see the right direction,
+	 * and the tilt is the rest of it, a roll about that direction.
+	 */
+	private static boolean free;
+	private static final Quaternionf freeView = new Quaternionf();
+	/** The yaw and pitch last given to the player while free, to notice anything else changing them. */
+	private static float freeYaw, freePitch;
+	/** How far the view was rolled at the last tick, in degrees, which is drawn spread over the time until the next. */
+	private static float lastRoll;
+
+	/** Mouse movement to degrees, as the game turns the player ({@code Entity.turn}). */
+	private static final float MOUSE_DEGREES = 0.15f;
+
 	private PlayerOrientation() {
 	}
 
@@ -36,12 +53,30 @@ public final class PlayerOrientation {
 		if (player == null || minecraft.level == null || !UniverseDimension.is(minecraft.level)) {
 			tilt.identity();
 			previousTilt.identity();
+			free = false;
 			return;
 		}
 
 		Frame frame = Universe.layout().frameAt(player.getBlockX(), player.getBlockZ());
+
+		// Weightless, the view is free and stays turned however it is.
+		if (frame != null && !Orientation.steers(frame)) {
+			if (!free) {
+				startFree(player);
+			} else {
+				follow(player);
+			}
+
+			return;
+		}
+
 		Vector3f targetUp = frame == null ? new Vector3f(0, 1, 0)
 				: Orientation.targetUp(frame, player.getX(), player.getY(), player.getZ(), player.onGround(), new Vector3f());
+
+		if (free) {
+			endFree(player, targetUp);
+		}
+
 		boolean aligned = Orientation.steer(tilt, targetUp);
 
 		// Back upright: whatever turn about the vertical is left over goes into the player's yaw, where
@@ -59,6 +94,113 @@ public final class PlayerOrientation {
 			tilt.identity();
 			previousTilt.identity();
 		}
+	}
+
+	/** Whether the view is free (the player is weightless): see {@link #free}. */
+	public static boolean isFree() {
+		return free;
+	}
+
+	/** Weightless from now on: the view as it is becomes the free view. */
+	private static void startFree(LocalPlayer player) {
+		Orientation.cameraRotation(player.getYRot(), player.getXRot(), freeView).premul(tilt).normalize();
+		free = true;
+		lastRoll = 0;
+		sync(player);
+	}
+
+	/**
+	 * Something other than the free view has turned the player (a teleport, say): while free, their yaw
+	 * and pitch are where they really look, so the view is turned the shortest way to look there,
+	 * keeping its roll.
+	 */
+	private static void follow(LocalPlayer player) {
+		if (Math.abs(player.getYRot() - freeYaw) > 1e-3f || Math.abs(player.getXRot() - freePitch) > 1e-3f) {
+			Vector3f was = Orientation.forwardOf(freeView, new Vector3f());
+			Vector3f now = Orientation.forwardOf(Orientation.cameraRotation(player.getYRot(), player.getXRot(), new Quaternionf()), new Vector3f());
+			freeView.premul(new Quaternionf().rotationTo(was, now)).normalize();
+			sync(player);
+		}
+	}
+
+	/** Gives the player the yaw and pitch the free view looks along, and the tilt that makes up the rest of it. */
+	private static void sync(LocalPlayer player) {
+		float[] look = Orientation.yawAndPitch(Orientation.forwardOf(freeView, new Vector3f()));
+		// The same direction as close as can be to the yaw it had, so it never spins round a whole turn.
+		float yaw = player.getYRot() + Mth.wrapDegrees(look[0] - player.getYRot()), pitch = Mth.clamp(look[1], -90, 90);
+		setLook(player, yaw, pitch);
+		freeYaw = player.getYRot();
+		freePitch = player.getXRot();
+		Orientation.tiltFor(freeView, freeYaw, freePitch, tilt);
+		previousTilt.set(tilt);
+	}
+
+	private static void setLook(LocalPlayer player, float yaw, float pitch) {
+		float turned = yaw - player.getYRot();
+		player.setYRot(yaw);
+		player.yRotO = yaw;
+		player.setXRot(pitch);
+		player.xRotO = pitch;
+		player.setYHeadRot(yaw);
+		player.yHeadRotO = yaw;
+		player.setYBodyRot(player.yBodyRot + turned);
+		player.yBodyRotO += turned;
+	}
+
+	/**
+	 * No longer weightless: the free view is split back into a tilt and a yaw and pitch measured from
+	 * {@code up}, the up steering is about to turn toward, without changing what it shows. Steering
+	 * then rolls it level.
+	 */
+	private static void endFree(LocalPlayer player, Vector3f up) {
+		float[] look = Orientation.fold(freeView, up, tilt);
+		setLook(player, player.getYRot() + Mth.wrapDegrees(look[0] - player.getYRot()), look[1]);
+		previousTilt.set(tilt);
+		free = false;
+		lastRoll = 0;
+	}
+
+	/**
+	 * The mouse has moved: while free, it turns the view about its own up and left-right axes, as far as
+	 * it goes. Returns false, doing nothing, for anything but the local player, or when not free.
+	 */
+	public static boolean turnFree(Entity entity, double xo, double yo) {
+		LocalPlayer player = Minecraft.getInstance().player;
+
+		if (!free || entity != player || player.isPassenger()) {
+			return false;
+		}
+
+		follow(player);
+		Orientation.turn(freeView, (float) xo * MOUSE_DEGREES, (float) yo * MOUSE_DEGREES);
+		sync(player);
+		return true;
+	}
+
+	/** Once a tick: rolls the free view to the right by this many degrees (to the left if negative; nothing unless free). */
+	public static void roll(LocalPlayer player, float degrees) {
+		lastRoll = free ? degrees : 0;
+
+		if (free && degrees != 0) {
+			follow(player);
+			Orientation.roll(freeView, degrees);
+			sync(player);
+		}
+	}
+
+	/**
+	 * Where the local player's eyes are while free: turned with the view about the middle of their
+	 * (small, cube-shaped) body, not about their feet, so they are always inside it whichever way they
+	 * face, close to where the server, which does not know the view's tilt, has them.
+	 */
+	public static Vec3 eyePosition(Entity entity, Vec3 eyes, float partialTick) {
+		if (!free || entity != Minecraft.getInstance().player) {
+			return eyes;
+		}
+
+		double eye = entity.getEyeHeight(), half = entity.getBbHeight() / 2;
+		Vec3 up = entity.getUpVector(partialTick);
+		return eyes.add(up.x * (eye - half), half - eye + up.y * (eye - half), up.z * (eye - half));
 	}
 
 	/** True when the player is simply upright in their map (the usual case). */
@@ -80,6 +222,7 @@ public final class PlayerOrientation {
 	public static void changeFrame(Quaternionf rotation) {
 		tilt.premul(rotation);
 		previousTilt.premul(rotation);
+		freeView.premul(rotation);
 	}
 
 	/** The tilt at a point between the last tick and this one. */
@@ -99,7 +242,19 @@ public final class PlayerOrientation {
 		out.identity();
 		Minecraft minecraft = Minecraft.getInstance();
 
-		if (isUpright() || minecraft.player == null || minecraft.getCameraEntity() != minecraft.player) {
+		if (minecraft.player == null || minecraft.getCameraEntity() != minecraft.player) {
+			return false;
+		}
+
+		if (free && lastRoll != 0) {
+			// Last tick's roll, drawn spread over the time until the next instead of all at once.
+			float partialTick = framePartialTick();
+			Quaternionf camera = Orientation.cameraRotation(minecraft.player.getViewYRot(partialTick), minecraft.player.getViewXRot(partialTick), new Quaternionf());
+			out.set(freeView).rotateZ((float) Math.toRadians(lastRoll) * (1 - partialTick)).mul(camera.conjugate());
+			return true;
+		}
+
+		if (isUpright()) {
 			return false;
 		}
 

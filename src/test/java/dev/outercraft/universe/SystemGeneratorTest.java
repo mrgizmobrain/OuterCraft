@@ -76,6 +76,72 @@ class SystemGeneratorTest {
 	}
 
 	@Test
+	void theBeltChangesNothingElse() {
+		for (long seed : new long[] {0, 1, 12345, -987654321}) {
+			assertEquals(SystemGenerator.generate(seed, 1.5), SystemGenerator.system(seed, 1.5).bodies());
+		}
+	}
+
+	@Test
+	void everyWorldHasABeltClearOfThePlanets() {
+		for (double scale : WorldScale.STEPS) {
+			for (int s = 0; s < 40; s++) {
+				long seed = SEEDS[s];
+				Universe u = Universe.forSeed(seed, scale);
+				assertEquals(1, u.belts().size(), seed + " at " + scale + "x");
+				Belt belt = u.belts().get(0);
+				int count = u.plots().size();
+				assertTrue(count >= SystemGenerator.FEWEST_CLUSTERS && count <= SystemGenerator.MOST_CLUSTERS, count + " clusters at " + scale + "x");
+				assertTrue(belt.lanes() >= 1 && belt.lanes() <= SystemGenerator.MOST_LANES);
+				Set<String> names = new HashSet<>();
+				u.bodies().forEach(b -> names.add(b.name().toLowerCase(Locale.ROOT)));
+				assertTrue(names.add(belt.name().toLowerCase(Locale.ROOT)), "the belt's name is its own: " + belt.name());
+
+				for (OrbitingPlot plot : u.plots()) {
+					assertEquals(SystemGenerator.STAR, plot.parent());
+					assertTrue(names.add(plot.name().toLowerCase(Locale.ROOT)));
+					double r = plot.orbit().semiMajorAxis(), clearance = SystemGenerator.CLEARANCE * scale;
+					assertTrue(r + plot.reach() < PlotLayout.Geometry.of(scale).spaceRadius(), "inside the star's space plot");
+					assertTrue(r - plot.reach() > 3 * u.star().scorchRadius(), "clear of the star's heat");
+
+					// Clear of every planet's region at every point of its orbit.
+					for (BodySpec body : u.bodies()) {
+						if (body.orbit() != null && body.orbit().parent() == SystemGenerator.STAR) {
+							double influence = Universe.influenceRadius(body);
+							boolean inside = r + plot.reach() + clearance <= body.orbit().periapsis() - influence + 1e-6;
+							boolean outside = r - plot.reach() - clearance >= body.orbit().apoapsis() + influence - 1e-6;
+							assertTrue(inside || outside, plot.name() + " runs into " + body.name() + " at " + scale + "x, seed " + seed);
+						}
+					}
+				}
+			}
+		}
+	}
+
+	@Test
+	void clustersNeverComeNearEachOther() {
+		for (double scale : new double[] {0.25, 1, 1.5, 10}) {
+			for (int s = 0; s < 20; s++) {
+				Universe u = Universe.forSeed(SEEDS[s], scale);
+				List<OrbitingPlot> plots = u.plots();
+				double period = plots.get(0).orbit().period(u.star().mu());
+				org.joml.Vector3d a = new org.joml.Vector3d(), b = new org.joml.Vector3d();
+
+				for (double t = 0; t < period; t += period / 64) {
+					for (int i = 0; i < plots.size(); i++) {
+						for (int j = i + 1; j < plots.size(); j++) {
+							u.stateOf(plots.get(i), t, a, null);
+							u.stateOf(plots.get(j), t, b, null);
+							double apart = a.distance(b), least = plots.get(i).reach() + plots.get(j).reach();
+							assertTrue(apart > least, plots.get(i).name() + " and " + plots.get(j).name() + " only " + apart + " apart at " + scale + "x");
+						}
+					}
+				}
+			}
+		}
+	}
+
+	@Test
 	void everythingFitsInTheSpacePlots() {
 		for (long seed : SEEDS) {
 			Universe u = Universe.forSeed(seed);

@@ -19,6 +19,6 @@ public final class LocalWeather {
 
 	public static boolean hasWeather(double x, double z) {
 		Frame frame = Universe.layout().frameAt(x, z);
-		return frame != null && !frame.isSpace() && frame.body().kind() == BodySpec.Kind.PLANET;
+		return frame != null && frame.isFace() && frame.body().kind() == BodySpec.Kind.PLANET;
 	}
 }
