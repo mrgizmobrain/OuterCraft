@@ -19,6 +19,16 @@ public enum PlanetBiome {
 	ICE_SPIKES("minecraft:ice_spikes", Surface.SNOW, 0xDCEAF7),
 	SNOWY_SLOPES("minecraft:snowy_slopes", Surface.SNOW, 0xF2F5F8),
 	MEADOW("minecraft:meadow", Surface.GRASS, 0x84B868),
+	/** Snowy spruce woods on cold mountainsides. */
+	GROVE("minecraft:grove", Surface.GRASS, 0xC4D3CA),
+	/** Steep grassy mountainsides between bare crags. */
+	WINDSWEPT_HILLS("minecraft:windswept_hills", Surface.GRASS, 0x7E9A70),
+	/** The highest, coldest peaks: snow and ice. */
+	FROZEN_PEAKS("minecraft:frozen_peaks", Surface.SNOW, 0xE4EEF8),
+	/** Sharp snowy crests. */
+	JAGGED_PEAKS("minecraft:jagged_peaks", Surface.SNOW, 0xF4F6F8),
+	/** Peaks too warm for snow: bare rock. */
+	STONY_PEAKS("minecraft:stony_peaks", Surface.ROCK, 0x8F8C88),
 	SAVANNA("minecraft:savanna", Surface.GRASS, 0xB2A957),
 	DESERT("minecraft:desert", Surface.SAND, 0xDCCF9E),
 	BADLANDS("minecraft:badlands", Surface.RED_SAND, 0xBE6A33),
@@ -43,7 +53,10 @@ public enum PlanetBiome {
 		SAND,
 		RED_SAND,
 		GRAVEL,
-		STONE
+		/** Bare rock strewn with gravel (moons). */
+		STONE,
+		/** Bare rock streaked with lighter stone (warm peaks). */
+		ROCK
 	}
 
 	private final String key;
@@ -79,5 +92,10 @@ public enum PlanetBiome {
 
 	public boolean isCave() {
 		return this == LUSH_CAVES || this == DRIPSTONE_CAVES;
+	}
+
+	/** The biomes of mountain peaks, only ranges reach. */
+	public boolean isPeak() {
+		return this == FROZEN_PEAKS || this == JAGGED_PEAKS || this == STONY_PEAKS;
 	}
 }

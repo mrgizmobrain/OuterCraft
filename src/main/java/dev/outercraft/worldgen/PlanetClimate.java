@@ -27,6 +27,10 @@ public final class PlanetClimate {
 	private static final int CAVE_BIOME_DEPTH = 16;
 	/** How much colder each block of height makes it. */
 	private static final double COOLING_PER_BLOCK = 0.02;
+	/** Above this many hills' heights the ground is mountainside, and above the second, peaks: only mountain ranges reach either. */
+	static final double SLOPES = 1.1, PEAKS = 1.9;
+	/** Ground rising or falling at least this much per block is steep. */
+	static final double STEEP = 1.0;
 	/** The home planet's distance from the star, where the climate is mild on average. */
 	private static final double MILD_DISTANCE = dev.outercraft.physics.GravityField.HOME_ORBIT_RADIUS;
 
@@ -117,7 +121,10 @@ public final class PlanetClimate {
 		}
 
 		double t = temperature(sx, sy, sz) - COOLING_PER_BLOCK / body.scale() * Math.max(0, ground);
-		return choose(t, humidity(sx, sy, sz), ground, body.terrainAmplitude());
+		int amplitude = body.terrainAmplitude();
+		// Only mountainsides ask how steep they are: it takes a few more samples of the ground.
+		boolean steep = amplitude > 0 && ground >= SLOPES * amplitude && terrain.steepness(sx, sy, sz) >= STEEP;
+		return choose(t, humidity(sx, sy, sz), ground, amplitude, steep);
 	}
 
 	/** The biome for any point of a body (body coordinates), including the cave biomes deep underground. */
@@ -151,8 +158,11 @@ public final class PlanetClimate {
 		return surface;
 	}
 
-	/** The biome for a temperature, humidity and height (relative to the nominal surface). */
-	static PlanetBiome choose(double t, double h, int ground, int amplitude) {
+	/**
+	 * The biome for a temperature (already cooled by height), humidity, height (relative to the
+	 * nominal surface) and whether the ground is steep there.
+	 */
+	static PlanetBiome choose(double t, double h, int ground, int amplitude, boolean steep) {
 		if (ground < PlanetTerrain.SEA_LEVEL_OFFSET - 2) {
 			if (t < -0.45) {
 				return PlanetBiome.FROZEN_OCEAN;
@@ -169,8 +179,37 @@ public final class PlanetClimate {
 			return t < 0.6 ? PlanetBiome.LUKEWARM_OCEAN : PlanetBiome.WARM_OCEAN;
 		}
 
+		// Mountain peaks: ice where it is coldest, snowy crests, or bare rock on warm worlds.
+		if (amplitude > 0 && ground >= PEAKS * amplitude) {
+			if (t < -0.85) {
+				return PlanetBiome.FROZEN_PEAKS;
+			}
+
+			if (t < 0.2) {
+				return steep ? PlanetBiome.JAGGED_PEAKS : PlanetBiome.SNOWY_SLOPES;
+			}
+
+			return PlanetBiome.STONY_PEAKS;
+		}
+
+		// Mountainsides: snowy woods or slopes up high, meadows or crags lower down.
+		if (amplitude > 0 && ground >= SLOPES * amplitude) {
+			if (t < -0.5) {
+				return steep ? PlanetBiome.SNOWY_SLOPES : PlanetBiome.GROVE;
+			}
+
+			if (t < 0.45) {
+				return steep ? PlanetBiome.WINDSWEPT_HILLS : PlanetBiome.MEADOW;
+			}
+
+			if (steep) {
+				return PlanetBiome.STONY_PEAKS;
+			}
+		}
+
+		// High hills.
 		if (ground >= Math.max(10, 0.7 * amplitude)) {
-			if (t < 0.0) {
+			if (t < -0.5) {
 				return PlanetBiome.SNOWY_SLOPES;
 			}
 

@@ -116,6 +116,7 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 
 			if (wanted("terrain")) {
 				checkGroundOverEdges(context, server, connection, universe.home());
+				checkLandforms(context, server, connection, universe.home());
 			}
 
 			if (wanted("space")) {
@@ -939,6 +940,25 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 		return true;
 	}
 
+	/**
+	 * The highest ground on that walk, as the faces' columns hold it. Near an edge a column's cells
+	 * lean outward, so the corner a walker crosses can be lower than the ground's height in the edge's
+	 * own direction where the ground climbs toward the edge.
+	 */
+	private static int pathTop(PlanetTerrain terrain, EdgeSpot spot, int from) {
+		int r = terrain.body().halfWidth(), top = Integer.MIN_VALUE;
+
+		for (int out = r - from; out <= r + terrain.maxRise(); out++) {
+			top = Math.max(top, columnGround(terrain, CubeFace.POS_Y, spot.cell(r, out, spot.t())));
+		}
+
+		for (int up = r + terrain.maxRise(); up >= r - from; up--) {
+			top = Math.max(top, columnGround(terrain, spot.side(), spot.cell(up, r, spot.t())));
+		}
+
+		return top;
+	}
+
 	/** Hovers at a body point of a body, in whichever face's map holds it, looking at another. */
 	private static void viewFrom(TestServerContext server, BodySpec body, org.joml.Vector3d from, org.joml.Vector3d at) {
 		FaceTransform map = body.faceTransform(CubeFace.owner(from.x, from.y, from.z));
@@ -969,7 +989,8 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 
 				EdgeSpot spot = EdgeSpot.of(terrain, side, t);
 
-				if (spot.height() >= 6 && (hill == null || spot.height() > hill.height()) && walkable(terrain, spot, 6)) {
+				// A hill, not a mountain: a few seconds' walk up.
+				if (spot.height() >= 6 && spot.height() <= 16 && (hill == null || spot.height() > hill.height()) && walkable(terrain, spot, 6)) {
 					hill = spot;
 				}
 
@@ -979,7 +1000,7 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 			}
 		}
 
-		check(hill != null, "no hill of 6 blocks or more on any edge of Cradle's top face that can be walked over");
+		check(hill != null, "no hill of 6 to 16 blocks on any edge of Cradle's top face that can be walked over");
 		EdgeSpot spot = hill;
 		CubeFace side = spot.side();
 		Frame topFrame = home.frame(CubeFace.POS_Y), sideFrame = home.frame(side);
@@ -1103,7 +1124,8 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 				+ " at " + bodyPosition(mc, isIn(mc.player.getX(), mc.player.getZ(), sideFrame) ? sideFrame : topFrame));
 		OuterCraft.LOGGER.info("Walking over the hill at the edge: highest {} above the nominal surface (the hill is {}), {} crossings, feet at most {} from the ground's top; now {}{}",
 				highest - r, spot.height(), crossings, worst, after, trace);
-		check(highest >= r + spot.height() - 1, "the walk should go over the top of the hill, got to " + (highest - r) + trace);
+		int top = pathTop(terrain, spot, 6);
+		check(highest >= r + top - 1, "the walk should go over the top of the hill (" + top + " up), got to " + (highest - r) + trace);
 		check(crossings == 1, "the player should cross onto the " + side.friendlyName() + " face once, crossed " + crossings + " times" + trace);
 		check(after.startsWith(side.friendlyName() + " grounded"), "after walking over the hill the player should stand on the " + side.friendlyName() + " face: " + after);
 		check(worst <= 1.6, "standing on the ground, the feet should be on its top, but were " + worst + " off" + trace);
@@ -1130,6 +1152,116 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 		} else {
 			OuterCraft.LOGGER.info("No lake on the edges of Cradle's top face this time (the lowest place is {} blocks)", lake.height());
 		}
+	}
+
+	/**
+	 * 6c.3 milestone 2: Cradle has continents, seas and mountain ranges. Its highest peak, found from
+	 * the ground's math, is built in the world as a peak biome, at the height the math says and under
+	 * the build limit. Screenshots of the range from beside it and of a coast from out at sea.
+	 */
+	private static void checkLandforms(ClientGameTestContext context, TestServerContext server, TestServerConnection connection, BodySpec home) {
+		PlanetTerrain terrain = PlanetTerrain.of(home);
+		int r = home.halfWidth(), hills = home.terrainAmplitude();
+		int[] peak = {Integer.MIN_VALUE, 0, 0, 0}; // height, face, x, z
+		int[] coast = null; // face, x, z, toward the sea x, z
+
+		for (CubeFace face : CubeFace.values()) {
+			for (int x = -r + 12; x < r - 12; x += 3) {
+				for (int z = -r + 12; z < r - 12; z += 3) {
+					int g = terrain.groundOffset(face, x, z);
+
+					if (g > peak[0]) {
+						peak = new int[] {g, face.ordinal(), x, z};
+					}
+
+					// A beach well inside the face, open sea one way and land the other.
+					if (coast == null && g >= 0 && g <= 2 && Math.max(Math.abs(x), Math.abs(z)) < r - 60) {
+						for (int[] d : new int[][] {{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) {
+							if (terrain.groundOffset(face, x + 30 * d[0], z + 30 * d[1]) <= -8 && terrain.groundOffset(face, x - 30 * d[0], z - 30 * d[1]) >= 2) {
+								coast = new int[] {face.ordinal(), x, z, d[0], d[1]};
+								break;
+							}
+						}
+					}
+				}
+			}
+		}
+
+		// The very top, near the best of the coarse search.
+		CubeFace peakFace = CubeFace.values()[peak[1]];
+
+		for (int x = peak[2] - 3; x <= peak[2] + 3; x++) {
+			for (int z = peak[3] - 3; z <= peak[3] + 3; z++) {
+				int g = terrain.groundOffset(peakFace, x, z);
+
+				if (g > peak[0]) {
+					peak = new int[] {g, peak[1], x, z};
+				}
+			}
+		}
+
+		int height = peak[0], peakX = peak[2], peakZ = peak[3];
+		OuterCraft.LOGGER.info("Cradle's highest peak: {} blocks on its {} face at {}, {} (hills {}, highest allowed {})", height, peakFace.friendlyName(), peakX, peakZ, hills,
+				terrain.maxRise());
+		check(height >= 2 * hills, "Cradle's mountains should rise at least twice its hills' height, the highest is " + height);
+
+		server.runCommand("gamemode creative @p");
+		server.runCommand("execute as @p run oc tp cradle " + peakFace.friendlyName() + " " + peakX + " " + peakZ);
+		settle(context, connection);
+		String[] there = server.computeOnServer(s -> {
+			ServerLevel level = s.overworld();
+			FaceTransform map = home.faceTransform(peakFace);
+			BlockPos top = new BlockPos(map.originX() + peakX, map.originY() + r + height - 1, map.originZ() + peakZ);
+			int limit = map.originY() + (int) Math.floor(home.buildRadius());
+			return new String[] {level.getBiome(top.above()).getRegisteredName(), String.valueOf(level.getBlockState(top).isSolid()), String.valueOf(level.getBlockState(top.above(2)).isAir()),
+					level.getBlockState(top).toString(), String.valueOf(top.getY()), String.valueOf(limit)};
+		});
+		OuterCraft.LOGGER.info("On the peak: biome {}, top block {} at y {} (solid {}, open above {}), build limit y {}", there[0], there[3], there[4], there[1], there[2], there[5]);
+		check(java.util.Set.of("minecraft:frozen_peaks", "minecraft:jagged_peaks", "minecraft:stony_peaks", "minecraft:snowy_slopes").contains(there[0]),
+				"the highest peak should be a peak biome, not " + there[0]);
+		check(there[1].equals("true") && there[2].equals("true"), "the peak's top should be solid ground at the height the ground's math says, open above: " + there[3]);
+		check(Integer.parseInt(there[4]) < Integer.parseInt(there[5]), "the peak should be under the build limit");
+
+		// The range, from a little lower down and some way off, in whichever direction the ground falls away most.
+		server.runOnServer(OuterCraftClientGameTest::letPlayerHover);
+		double[] best = {Double.MAX_VALUE, 1, 0};
+
+		for (int i = 0; i < 8; i++) {
+			double angle = i * Math.PI / 4, dx = Math.cos(angle), dz = Math.sin(angle);
+			int x = (int) Math.round(peakX + 90 * dx), z = (int) Math.round(peakZ + 90 * dz);
+
+			if (Math.max(Math.abs(x), Math.abs(z)) < r - 4 && terrain.groundOffset(peakFace, x, z) < best[0]) {
+				best = new double[] {terrain.groundOffset(peakFace, x, z), dx, dz};
+			}
+		}
+
+		org.joml.Vector3d from = peakFace.localToBody().apply(new org.joml.Vector3d(peakX + 90 * best[1], r + height - 6, peakZ + 90 * best[2]), new org.joml.Vector3d());
+		org.joml.Vector3d at = peakFace.localToBody().apply(new org.joml.Vector3d(peakX + 0.5, r + height - 18, peakZ + 0.5), new org.joml.Vector3d());
+		viewFrom(server, home, from, at);
+		settle(context, connection);
+		server.runCommand("execute as @p at @s run oc time until noon");
+		context.waitTicks(80);
+		context.runOnClient(mc -> mc.gui.hud.getChat().clearMessages(false));
+		context.takeScreenshot("phase6c3-a-mountain-range");
+
+		// A coast, from out at sea a little above the water.
+		check(coast != null, "Cradle should have a coast with open sea on one side and land on the other");
+		CubeFace coastFace = CubeFace.values()[coast[0]];
+		int[] c = coast;
+		from = coastFace.localToBody().apply(new org.joml.Vector3d(c[1] + 40 * c[3] + 0.5, r + 10, c[2] + 40 * c[4] + 0.5), new org.joml.Vector3d());
+		at = coastFace.localToBody().apply(new org.joml.Vector3d(c[1] - 10 * c[3] + 0.5, r + 2, c[2] - 10 * c[4] + 0.5), new org.joml.Vector3d());
+		OuterCraft.LOGGER.info("A coast on Cradle's {} face at {}, {}, the sea toward {}, {}", coastFace.friendlyName(), c[1], c[2], c[3], c[4]);
+		viewFrom(server, home, from, at);
+		settle(context, connection);
+		server.runCommand("execute as @p at @s run oc time until noon");
+		context.waitTicks(80);
+		context.runOnClient(mc -> mc.gui.hud.getChat().clearMessages(false));
+		context.takeScreenshot("phase6c3-a-coast");
+		String seaBlock = server.computeOnServer(s -> {
+			FaceTransform map = home.faceTransform(coastFace);
+			return s.overworld().getBlockState(new BlockPos(map.originX() + c[1] + 30 * c[3], map.originY() + r + PlanetTerrain.SEA_LEVEL_OFFSET - 1, map.originZ() + c[2] + 30 * c[4])).toString();
+		});
+		check(seaBlock.contains("water") || seaBlock.contains("ice"), "out from the coast should be sea, found " + seaBlock);
 	}
 
 	/**
@@ -3626,14 +3758,14 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 
 				// Solid ground or lake bed at the middle of the face (unless a cave comes up right there),
 				// with nothing solid above it but what the game's own features stand up (plants and snow,
-				// tree trunks, ice spikes and icebergs).
+				// tree trunks, ice spikes and icebergs, the mossy boulders of old taiga).
 				int ground = terrain.groundOffset(face, 0, 0);
 				BlockPos groundTop = new BlockPos(t.originX(), PlotLayout.SURFACE_Y + ground - 1, t.originZ());
 				BlockState surface = level.getBlockState(groundTop);
 				boolean caveMouth = generatedAt(level, groundTop).is(Blocks.CAVE_AIR);
 				check(surface.isCollisionShapeFullBlock(level, groundTop) || surface.is(Blocks.ICE) || caveMouth, body.name() + " " + face + " surface is " + surface);
 				BlockState above = level.getBlockState(groundTop.above());
-				boolean feature = above.is(net.minecraft.tags.BlockTags.LOGS) || above.is(net.minecraft.tags.BlockTags.ICE) || above.is(Blocks.SNOW_BLOCK);
+				boolean feature = above.is(net.minecraft.tags.BlockTags.LOGS) || above.is(net.minecraft.tags.BlockTags.ICE) || above.is(Blocks.SNOW_BLOCK) || above.is(Blocks.MOSSY_COBBLESTONE);
 				check(!above.isCollisionShapeFullBlock(level, groundTop.above()) || feature, body.name() + " " + face + " has " + above + " above the ground, in "
 						+ level.getBiome(groundTop.above()).getRegisteredName());
 			}

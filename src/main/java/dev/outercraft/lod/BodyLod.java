@@ -30,7 +30,7 @@ public record BodyLod(BodySpec body, float[] positions, int[] colors, double bou
 	private static final int STARLIGHT = 0xFFF4D6;
 
 	// Roughly what these look like from above. Land takes its biome's color.
-	private static final int SAND = 0xDBCFA3, RED_SAND = 0xBE6630, GRAVEL = 0x8A8580, ICE = 0xB8CCE6, SHALLOW_WATER = 0x4071D8, DEEP_WATER = 0x2A4BA6;
+	private static final int SAND = 0xDBCFA3, RED_SAND = 0xBE6630, GRAVEL = 0x8A8580, ICE = 0xB8CCE6, SHALLOW_WATER = 0x4071D8, DEEP_WATER = 0x2A4BA6, CRAG = 0x85827E;
 
 	public int tileCount() {
 		return colors.length;
@@ -124,14 +124,24 @@ public record BodyLod(BodySpec body, float[] positions, int[] colors, double bou
 			// The waterline: a beach of whatever the shore is made of.
 			return 0xFF000000 | switch (biome.surface()) {
 				case RED_SAND -> RED_SAND;
-				case GRAVEL, STONE -> GRAVEL;
+				case GRAVEL, STONE, ROCK -> GRAVEL;
 				default -> SAND;
 			};
 		}
 
 		// Higher ground a little lighter, so hills read as hills from above.
-		return 0xFF000000 | scale(biome.color(), 0.92 + 0.16 * Math.min(1, groundOffset / amplitude));
+		int color = scale(biome.color(), 0.92 + 0.16 * Math.min(1, groundOffset / amplitude));
+
+		// Mountain crags are bare rock, gray against snow and grass.
+		if (groundOffset >= amplitude && terrain.steepness(sx, sy, sz) >= CRAG_STEEPNESS) {
+			color = mix(color, CRAG, 0.65);
+		}
+
+		return 0xFF000000 | color;
 	}
+
+	/** Mountainsides at least this steep are drawn as {@link #CRAG}. */
+	private static final double CRAG_STEEPNESS = 1.5;
 
 	private static int mix(int a, int b, double t) {
 		int red = (int) Math.round(((a >> 16) & 0xFF) * (1 - t) + ((b >> 16) & 0xFF) * t);

@@ -25,8 +25,11 @@ import dev.outercraft.universe.BodySpec;
  * valley or lake as a locally smaller one.
  *
  * <p>The heights come from 3D noise sampled at the point on the cube's surface, so the pattern runs
- * on over the edges with no seam. Toward the cube's corners, which reach farthest from the center,
- * they are eased in under the build limit with room to spare.
+ * on over the edges with no seam. Moons have plain hills. Planets have landforms in layers:
+ * continents and ocean basins (a third of the surface ocean), the hills over them, and well inland
+ * mountain ranges, which stand lower toward the edges of faces (see {@link #RANGE_STEEPEST}). Toward
+ * the cube's corners, which reach farthest from the center, heights are eased in under the build
+ * limit with room to spare, and the highest peaks under {@link #PEAK_LIMIT} hills' heights.
  *
  * <p>Within one face's map the ground is kept as a heightfield: {@link #groundOffset} gives the top
  * of each column. Columns past the edge of the face's square, whose cells lean out over the
@@ -42,8 +45,61 @@ public final class PlanetTerrain {
 	/** How fine the hills are at 1x; in bigger worlds they are wider in proportion, so a planet looks the same, only bigger. */
 	private static final double BASE_FREQUENCY = 1.0 / 72.0;
 	private static final int OCTAVES = 4;
-	/** Lifts the average ground slightly so most of a face is land rather than lake. */
+	/** Moons: lifts the average ground slightly so most of a face is land rather than lake. */
 	private static final double LAND_BIAS = 0.18;
+
+	// Planets' landforms. Heights are in hills' heights (the body's terrain amplitude). How far inland a
+	// point is comes in units of the continent noise's spread over the planet, so the widths below
+	// read alike on every planet.
+	/** How far apart continents are, in the planet's own half-widths, so every planet has a few whatever its size. */
+	private static final double CONTINENT_SPACING = 1.5;
+	private static final int CONTINENT_OCTAVES = 5;
+	/** The share of a planet's surface that is ocean (6c.4's ocean and desert worlds will set their own). */
+	static final double OCEAN_SHARE = 1.0 / 3;
+	/** The continent noise is sampled at this many points along each side of each face to find the coast. */
+	private static final int COAST_SAMPLES = 48;
+	/** Below the coast: a shallow shelf, then a slope down to the basin floor. */
+	private static final double SHELF_WIDTH = 0.25, BASIN_WIDTH = 1.3, SHELF_DEPTH = 0.3, BASIN_DEPTH = 2.0;
+	/** Above it: land rises to its full height and full hills this far inland. */
+	private static final double INLAND = 0.6, LAND_RISE = 0.35;
+	/** How strong the hills are where the land meets the sea, and on the sea floor. */
+	private static final double COAST_HILLS = 0.45;
+	/** Mountain ranges start this far inland and are full height from the second value on. */
+	private static final double RANGES_FROM = 0.3, RANGES_FULL = 0.9;
+	/**
+	 * Ranges run in belts along the lines where a slow noise (as slow as the continents) crosses zero;
+	 * a belt reaches this far either side, in units of that noise's spread.
+	 */
+	private static final double BELT_WIDTH = 1.3;
+	/** How far apart the ridges within a range are at 1x, in blocks (wider in bigger worlds, like the hills). */
+	private static final double RIDGE_SPACING = 90;
+	/** How much ridges' crests are rounded off (the square of the noise value over which they round). */
+	private static final double CREST_ROUNDING = 0.0025;
+	/** The highest a range rises, and the share of that its whole belt is lifted before ridges and peaks. */
+	private static final double RANGE_HEIGHT = 2.8, MASSIF = 0.3;
+	/**
+	 * About the steepest a full-height range gets, rising per block. A face's columns lean outward from
+	 * the center (each cell is ground or not by the ground's height in its own direction), the more so
+	 * the farther from the face's middle: a block column {@code d} blocks out from it crosses the
+	 * ground's directions {@code d / halfWidth} blocks inward per block it rises. Ground rising inward
+	 * more steeply than that would come out as a sheer wall, or hang over air where no heightfield can
+	 * hold it. So ranges are lowered in proportion away from the middle of a face: full within about 0.4
+	 * of its half-width of it, about 0.4 as high at the edges, so their slopes stay within reach.
+	 */
+	private static final double RANGE_STEEPEST = 2.4;
+	/** Peaks are eased in under this many hills' heights; the deepest ocean floor is cut off at this many. */
+	static final double PEAK_LIMIT = 3.2, DEPTH_LIMIT = 2.4;
+
+	/**
+	 * On the home planet, the middle of its top face (where players first appear) is on a continent,
+	 * this far inland, and so is all the ground within the given share of the half-width of it: the
+	 * continents are shifted until that is so.
+	 */
+	private static final double SPAWN_LOW = 0.2, SPAWN_HIGH = 0.6, SPAWN_AREA = 0.12;
+	/** Mountains there rise no higher than this many hills' heights. */
+	private static final double SPAWN_FOOTHILLS = 0.4;
+	/** How many shifts of the continents are tried at most before settling for the best. */
+	private static final int SPAWN_TRIES = 128;
 
 	/** The ground stays at least this far inside the build limit, even at the cube's corners. */
 	static final double BUILD_MARGIN = 16;
@@ -53,8 +109,14 @@ public final class PlanetTerrain {
 	private static final Map<BodySpec, PlanetTerrain> CACHE = new ConcurrentHashMap<>();
 
 	private final BodySpec body;
-	private final Noise3 noise;
-	private final double frequency;
+	private final Noise3 noise, continents, ridges, belts;
+	private final double frequency, continentFrequency, ridgeFrequency;
+	/** The continent noise's value at the coast, and how much it spreads over the planet. */
+	private double coast, spread;
+	/** Where in the continent noise this planet's continents are taken from (in the noise's own units). */
+	private double shiftX, shiftY, shiftZ;
+	/** Moons and stars keep plain hills (craters come to moons instead); planets have continents, seas and mountains. */
+	private final boolean landforms, home;
 	private final int r;
 	/** How far from the center the top of the ground may reach. */
 	private final double reach;
@@ -69,11 +131,28 @@ public final class PlanetTerrain {
 	public PlanetTerrain(BodySpec body) {
 		this.body = body;
 		this.noise = new Noise3(body.seed());
+		this.continents = new Noise3(body.seed() ^ 0x5EA5_C0A5_7L);
+		this.ridges = new Noise3(body.seed() ^ 0x7177_E5L);
+		this.belts = new Noise3(body.seed() ^ 0x4A26_E5L);
 		this.frequency = BASE_FREQUENCY / body.scale();
 		this.r = body.halfWidth();
+		this.continentFrequency = 1 / (CONTINENT_SPACING * r);
+		this.ridgeFrequency = 1 / (RIDGE_SPACING * body.scale());
+		this.landforms = body.kind() == BodySpec.Kind.PLANET;
+		this.home = landforms && body.index() == dev.outercraft.universe.SystemGenerator.HOME;
+
+		if (landforms) {
+			placeContinents();
+		} else {
+			this.coast = 0;
+			this.spread = 1;
+		}
+
 		this.reach = body.buildRadius() - BUILD_MARGIN;
-		this.maxRise = (int) Math.min(body.terrainAmplitude(), Math.ceil(reach - r));
-		this.maxDepth = body.terrainAmplitude();
+		int amplitude = body.terrainAmplitude();
+		this.maxRise = (int) Math.min(Math.ceil((landforms ? PEAK_LIMIT : 1) * amplitude), Math.ceil(reach - r));
+		// The floor of the deepest ocean stays well clear of the core.
+		this.maxDepth = (int) Math.min(Math.ceil((landforms ? DEPTH_LIMIT : 1) * amplitude), r - body.coreHalfWidth() - 8);
 	}
 
 	public BodySpec body() {
@@ -95,18 +174,230 @@ public final class PlanetTerrain {
 	 * direction of the point (sx, sy, sz) on the cube's surface, in body coordinates.
 	 */
 	public int heightAt(double sx, double sy, double sz) {
-		double shape = noise.fbm(sx * frequency, sy * frequency, sz * frequency, OCTAVES) + LAND_BIAS;
-		double height = body.terrainAmplitude() * Math.max(-1, Math.min(1, shape));
+		double hills = noise.fbm(sx * frequency, sy * frequency, sz * frequency, OCTAVES);
+		int amplitude = body.terrainAmplitude();
+
+		if (!landforms) {
+			double height = amplitude * Math.max(-1, Math.min(1, hills + LAND_BIAS));
+			return (int) Math.round(eased(height, Math.sqrt(sx * sx + sy * sy + sz * sz)));
+		}
+
+		double inland = inland(sx, sy, sz);
+		double shape;
+
+		if (inland < 0) {
+			// The sea floor: a shelf off the coast, then down to the basin, with gentler hills.
+			shape = -SHELF_DEPTH * smoothstep(0, SHELF_WIDTH, -inland) - (BASIN_DEPTH - SHELF_DEPTH) * smoothstep(SHELF_WIDTH, BASIN_WIDTH, -inland) + COAST_HILLS * hills;
+		} else {
+			double up = smoothstep(0, INLAND, inland);
+			shape = LAND_RISE * up + (COAST_HILLS + (1 - COAST_HILLS) * up) * hills + ranges(sx, sy, sz, inland);
+		}
+
+		double height = Math.max(amplitude * shape, -maxDepth);
 		return (int) Math.round(eased(height, Math.sqrt(sx * sx + sy * sy + sz * sz)));
 	}
 
 	/**
+	 * How far inland a point of the cube's surface is, in continent-noise units: negative out at sea,
+	 * 0 at the coast.
+	 */
+	double inland(double sx, double sy, double sz) {
+		return (continent(sx, sy, sz) - coast) / spread;
+	}
+
+	private double continent(double sx, double sy, double sz) {
+		double f = continentFrequency;
+		return continents.fbm(sx * f + shiftX, sy * f + shiftY, sz * f + shiftZ, CONTINENT_OCTAVES);
+	}
+
+	/**
+	 * Finds the coast and the continent noise's spread; on the home planet, first shifts the continents
+	 * until the middle of the top face, and the ground around it, is land a little way inland (the
+	 * first shift that does, or the best of {@link #SPAWN_TRIES}).
+	 */
+	private void placeContinents() {
+		double bestScore = Double.NEGATIVE_INFINITY, bestX = 0, bestY = 0, bestZ = 0;
+
+		for (int attempt = 0; attempt < (home ? SPAWN_TRIES : 1); attempt++) {
+			// A fixed sequence of shifts, far apart in the noise, so the result depends only on the seed.
+			long h = body.seed() * 0x9E3779B97F4A7C15L + attempt * 0xBF58476D1CE4E5B9L;
+			shiftX = attempt == 0 ? 0 : (h & 0xFFFF) / 64.0;
+			shiftY = attempt == 0 ? 0 : ((h >>> 16) & 0xFFFF) / 64.0;
+			shiftZ = attempt == 0 ? 0 : ((h >>> 32) & 0xFFFF) / 64.0;
+			double[] coastAndSpread = coastAndSpread();
+			coast = coastAndSpread[0];
+			spread = coastAndSpread[1];
+
+			if (!home) {
+				return;
+			}
+
+			double score = spawnScore();
+
+			if (score >= 0) {
+				return;
+			}
+
+			if (score > bestScore) {
+				bestScore = score;
+				bestX = shiftX;
+				bestY = shiftY;
+				bestZ = shiftZ;
+			}
+		}
+
+		shiftX = bestX;
+		shiftY = bestY;
+		shiftZ = bestZ;
+		double[] coastAndSpread = coastAndSpread();
+		coast = coastAndSpread[0];
+		spread = coastAndSpread[1];
+	}
+
+	/**
+	 * How well the middle of the top face suits players' first steps: 0 or more when it is inland
+	 * between {@link #SPAWN_LOW} and {@link #SPAWN_HIGH} and the ground round it is land; otherwise
+	 * how far off that it is (negative).
+	 */
+	private double spawnScore() {
+		double middle = inland(0, r, 0);
+		// No more than the foothills of a range on it.
+		double score = Math.min(Math.min(middle - SPAWN_LOW, SPAWN_HIGH - middle), SPAWN_FOOTHILLS - ranges(0, r, 0, middle));
+		double around = SPAWN_AREA * r;
+
+		for (int i = 0; i < 8; i++) {
+			double angle = i * Math.PI / 4, x = around * Math.cos(angle), z = around * Math.sin(angle), inland = inland(x, r, z);
+			score = Math.min(score, Math.min(inland - 0.1, SPAWN_FOOTHILLS - ranges(x, r, z, inland)));
+		}
+
+		return score;
+	}
+
+	/**
+	 * The continent noise sampled evenly over the whole cube: the value below which {@link #OCEAN_SHARE}
+	 * of it lies, which is the coast, and how much it spreads.
+	 */
+	private double[] coastAndSpread() {
+		int n = COAST_SAMPLES;
+		double[] values = new double[6 * n * n];
+		double sum = 0, squares = 0;
+		int k = 0;
+
+		for (CubeFace face : CubeFace.values()) {
+			Rot90 toBody = face.localToBody();
+
+			for (int i = 0; i < n; i++) {
+				for (int j = 0; j < n; j++) {
+					double lx = r * (2 * (i + 0.5) / n - 1), lz = r * (2 * (j + 0.5) / n - 1);
+					double v = continent(toBody.applyX(lx, r, lz), toBody.applyY(lx, r, lz), toBody.applyZ(lx, r, lz));
+					values[k++] = v;
+					sum += v;
+					squares += v * v;
+				}
+			}
+		}
+
+		double mean = sum / values.length;
+		java.util.Arrays.sort(values);
+		return new double[] {values[(int) (OCEAN_SHARE * values.length)], Math.max(1e-6, Math.sqrt(squares / values.length - mean * mean))};
+	}
+
+	/**
+	 * Mountain ranges, in hills' heights. They run in long winding belts (where a slow noise is near
+	 * zero), only well inland; within a belt the ground is lifted into a massif, and ridged noise
+	 * raises ridges, spurs and peaks from it, highest along the belt's middle.
+	 */
+	private double ranges(double sx, double sy, double sz, double inland) {
+		double where = smoothstep(RANGES_FROM, RANGES_FULL, inland);
+
+		if (where <= 0) {
+			return 0;
+		}
+
+		// Lower away from the middle of the face (see RANGE_STEEPEST): how far out the point is on its face, in blocks.
+		double face = Math.max(Math.abs(sx), Math.max(Math.abs(sy), Math.abs(sz)));
+		double out = Math.sqrt(Math.max(0, sx * sx + sy * sy + sz * sz - face * face)) * r / face;
+		where *= Math.min(1, r / (RANGE_STEEPEST * out));
+
+		double fb = continentFrequency * 0.8;
+		double belt = 1 - Math.abs(belts.fbm(sx * fb, sy * fb, sz * fb, 3)) / (BELT_WIDTH * spread);
+
+		if (belt <= 0) {
+			return 0;
+		}
+
+		where *= smoothstep(0, 0.7, belt);
+		return RANGE_HEIGHT * where * (MASSIF + (1 - MASSIF) * where * ridged(sx, sy, sz));
+	}
+
+	/**
+	 * Ridged noise ("ridged multifractal"): each octave folds the noise about zero so its zero lines
+	 * become sharp crests, and the finer octaves count only where the coarser ones are already high, so
+	 * ridges branch off ridges and the valleys between stay smooth. Between 0 and about 1.
+	 */
+	private double ridged(double sx, double sy, double sz) {
+		double f = ridgeFrequency, sum = 0, weight = 1, amplitude = 1, total = 0;
+
+		for (int octave = 0; octave < 3; octave++) {
+			// Folded with a slightly rounded fold, so crests are sharp but not knife edges that leave lone columns standing.
+			double v = ridges.sample(sx * f + octave * 19.1, sy * f + octave * 7.3, sz * f + octave * 13.7);
+			double n = 1 - Math.sqrt(v * v + CREST_ROUNDING) * 2.2;
+			n = Math.max(0, n);
+			n *= n * weight;
+			weight = Math.min(1, n * 1.6);
+			sum += n * amplitude;
+			total += amplitude;
+			amplitude *= 0.5;
+			f *= 2.1;
+		}
+
+		return sum / total;
+	}
+
+	private static double smoothstep(double from, double to, double x) {
+		double t = Math.max(0, Math.min(1, (x - from) / (to - from)));
+		return t * t * (3 - 2 * t);
+	}
+
+	/**
+	 * How steep the ground is in the direction of the point (sx, sy, sz) on the cube's surface: the
+	 * most it rises or falls per block, over a few blocks either way along the face.
+	 */
+	public double steepness(double sx, double sy, double sz) {
+		double ax = Math.abs(sx), ay = Math.abs(sy), az = Math.abs(sz);
+		// Step along the two axes the point's face spans.
+		int normal = ax >= ay && ax >= az ? 0 : ay >= az ? 1 : 2;
+		double most = 0;
+
+		for (int axis = 0; axis < 3; axis++) {
+			if (axis == normal) {
+				continue;
+			}
+
+			double dx = axis == 0 ? STEEP_SPAN : 0, dy = axis == 1 ? STEEP_SPAN : 0, dz = axis == 2 ? STEEP_SPAN : 0;
+			int rise = heightAt(sx + dx, sy + dy, sz + dz) - heightAt(sx - dx, sy - dy, sz - dz);
+			most = Math.max(most, Math.abs(rise) / (2 * STEEP_SPAN));
+		}
+
+		return most;
+	}
+
+	/** {@link #steepness} is measured over this many blocks either side. */
+	private static final double STEEP_SPAN = 3;
+
+	/**
 	 * A height, eased in under the most the ground may rise at a point of the cube's surface this far
 	 * from the center: the top of the ground there is {@code distance * (r + height) / r} from the
-	 * center, and must stay within {@link #reach}.
+	 * center, and must stay within {@link #reach}; and, on planets, the highest peaks are eased in
+	 * under {@link #PEAK_LIMIT} hills' heights.
 	 */
 	private double eased(double height, double distance) {
 		double most = reach * r / distance - r;
+
+		if (landforms) {
+			most = Math.min(most, PEAK_LIMIT * body.terrainAmplitude());
+		}
+
 		double easeFrom = most * (1 - EASED_SHARE);
 
 		if (height <= easeFrom) {
@@ -208,8 +499,10 @@ public final class PlanetTerrain {
 
 	/** The ground's height in the direction of the point {@code y} above the center in a column, seen from the column's face. */
 	private int heightInColumn(Rot90 toBody, double cx, double y, double cz) {
-		// Along the line from the center through the point, out (or in) to the face's plane.
-		double k = r / y;
+		// Along the line from the center through the point, out (or in) to the cube's surface: the
+		// face's plane for the cells the face holds, a neighboring face's for those deep below them
+		// near an edge (projected onto this face's plane they would land far off the cube).
+		double k = r / Math.max(y, Math.max(Math.abs(cx), Math.abs(cz)));
 		double x = cx * k, z = cz * k;
 		return heightAt(toBody.applyX(x, r, z), toBody.applyY(x, r, z), toBody.applyZ(x, r, z));
 	}

@@ -18,6 +18,11 @@ class PlanetTerrainTest {
 	private static final BodySpec BODY = new BodySpec(0, "Test", R, 1234L, 16);
 	private static final PlanetTerrain TERRAIN = new PlanetTerrain(BODY);
 
+	/** A moon (plain hills, no seas or mountains) as hilly as moons can be. */
+	private static BodySpec tallMoon() {
+		return new BodySpec(1, "Tall", R, 5L, 32, BodySpec.Kind.MOON, new dev.outercraft.universe.Orbit(Integer.MAX_VALUE, 1e9, 0, 0, 0, 0, 0));
+	}
+
 	@Test
 	void noiseIsDeterministicBoundedAndSeedDependent() {
 		Noise3 a = new Noise3(42), b = new Noise3(42), c = new Noise3(43);
@@ -38,14 +43,16 @@ class PlanetTerrainTest {
 	 * Every cell near every edge, in the face's map that holds it (columns past the edge included),
 	 * is ground, water or air exactly as the one definition of the ground says. Each cell is held by
 	 * one face only, so neighboring faces then always agree. (A face's map keeps the ground as a
-	 * heightfield, so where the ground hangs over air in a column, as it can near the corners of a
-	 * planet as hilly as the "Tall" one here, the hanging sliver is left out: a few cells in millions.)
+	 * heightfield, so where the ground hangs over air or water in a column, as it can near the corners
+	 * of a moon as hilly as the "Tall" one here, or where a steep sea floor or coast meets an edge, the
+	 * hanging sliver is left out: a few cells in ten thousand, almost all under water.) The planets are
+	 * low ones, with seas and mountains but few enough cells to check them all.
 	 */
 	@Test
 	void everyFaceBuildsWhatTheGroundSaysRightOverItsEdges() {
-		for (BodySpec body : new BodySpec[] {BODY, new BodySpec(0, "Other", R, 77L, 16), new BodySpec(0, "Tall", R, 5L, 32)}) {
+		for (BodySpec body : new BodySpec[] {new BodySpec(0, "Low", R, 1234L, 6), new BodySpec(3, "Other", R, 77L, 6), tallMoon()}) {
 			PlanetTerrain terrain = new PlanetTerrain(body);
-			int checked = 0, wrong = 0, flaredGround = 0;
+			int checked = 0, wrong = 0, wrongInAir = 0, flaredGround = 0;
 			String first = null;
 
 			for (CubeFace face : CubeFace.values()) {
@@ -74,6 +81,8 @@ class PlanetTerrainTest {
 
 							if (ground != expectGround || (m == Material.WATER) != expectWater) {
 								wrong++;
+								// Above the sea, where a sliver left out would be in plain sight.
+								wrongInAir += m == Material.WATER || expectWater ? 0 : 1;
 
 								if (first == null) {
 									first = face + " column " + x + "," + z + " cell " + y + ": built " + m + ", but ground " + expectGround + " water " + expectWater;
@@ -88,9 +97,10 @@ class PlanetTerrainTest {
 				}
 			}
 
-			System.out.println(body.name() + ": " + checked + " cells near edges, " + wrong + " built otherwise than the ground says, " + flaredGround
-					+ " ground cells past the edges; first: " + first);
-			assertTrue(body.terrainAmplitude() > R / 4 ? wrong <= checked / 100_000 : wrong == 0, body.name() + ": " + wrong + " cells wrong, the first " + first);
+			System.out.println(body.name() + ": " + checked + " cells near edges, " + wrong + " built otherwise than the ground says (" + wrongInAir + " above the sea), "
+					+ flaredGround + " ground cells past the edges; first: " + first);
+			assertTrue(wrong <= checked / 2_000, body.name() + ": " + wrong + " cells wrong, the first " + first);
+			assertTrue(wrongInAir <= checked / 100_000, body.name() + ": " + wrongInAir + " cells wrong above the sea");
 			assertTrue(flaredGround > 100, body.name() + ": hills should reach over the edges, found " + flaredGround + " ground cells past them");
 		}
 	}
@@ -147,28 +157,51 @@ class PlanetTerrainTest {
 		assertTrue(highest <= limit, "the ground reaches " + highest + " from the center, past " + limit);
 	}
 
+	/**
+	 * Within its bounds the ground has relief, and nowhere, mountains included, does a column stand
+	 * more than a few blocks above all its neighbors: no towers a block wide. Plain hills (a moon's,
+	 * the same on planets under their seas and ranges) slope gently: no step of more than 3 blocks.
+	 * (Mountains may have cliffs; and farther out a face's columns lean outward, so a slope rising
+	 * toward the face's middle comes out steeper in them, the more so near the edges.)
+	 */
 	@Test
 	void terrainHasReliefButNoSpikes() {
-		int min = Integer.MAX_VALUE, max = Integer.MIN_VALUE;
+		BodySpec moon = new BodySpec(1, "Hills", R, 1234L, 16, BodySpec.Kind.MOON, new dev.outercraft.universe.Orbit(Integer.MAX_VALUE, 1e9, 0, 0, 0, 0, 0));
 
-		for (CubeFace face : CubeFace.values()) {
-			for (int x = -R; x < R; x++) {
-				for (int z = -R; z < R; z++) {
-					int h = TERRAIN.groundOffset(face, x, z);
-					min = Math.min(min, h);
-					max = Math.max(max, h);
-					assertTrue(Math.abs(h) <= BODY.terrainAmplitude(), "height beyond amplitude");
+		for (PlanetTerrain terrain : new PlanetTerrain[] {TERRAIN, new PlanetTerrain(moon)}) {
+			boolean hillsOnly = terrain.body().kind() == BodySpec.Kind.MOON;
+			int min = Integer.MAX_VALUE, max = Integer.MIN_VALUE, amplitude = terrain.body().terrainAmplitude();
 
-					if (x + 1 < R) {
-						int step = Math.abs(h - TERRAIN.groundOffset(face, x + 1, z));
-						assertTrue(step <= 3, "cliff of " + step + " on " + face + " at " + x + "," + z);
+			for (CubeFace face : CubeFace.values()) {
+				int[][] g = new int[2 * R][2 * R];
+
+				for (int x = -R; x < R; x++) {
+					for (int z = -R; z < R; z++) {
+						int h = g[x + R][z + R] = terrain.groundOffset(face, x, z);
+						min = Math.min(min, h);
+						max = Math.max(max, h);
+						assertTrue(h <= terrain.maxRise() && h >= -terrain.maxDepth(), "height " + h + " out of bounds");
+					}
+				}
+
+				for (int x = -R + 1; x < R - 1; x++) {
+					for (int z = -R + 1; z < R - 1; z++) {
+						int h = g[x + R][z + R], west = g[x + R - 1][z + R], east = g[x + R + 1][z + R], north = g[x + R][z + R - 1], south = g[x + R][z + R + 1];
+						boolean held = R + h - 1 >= PlanetTerrain.lowestHeld(x, z) && R + east - 1 >= PlanetTerrain.lowestHeld(x + 1, z);
+						assertTrue(!hillsOnly || !held || Math.abs(h - east) <= 3, "cliff of " + Math.abs(h - east) + " on " + face + " at " + x + "," + z + " (heights " + h + ", " + east + ")");
+						// Only where the column and its neighbors hold their own top cells (under a deep sea near an
+						// edge a column's ground is a neighboring face's).
+						boolean allHeld = R + h - 1 >= PlanetTerrain.lowestHeld(x, z) && R + west - 1 >= PlanetTerrain.lowestHeld(x - 1, z) && held
+								&& R + north - 1 >= PlanetTerrain.lowestHeld(x, z - 1) && R + south - 1 >= PlanetTerrain.lowestHeld(x, z + 1);
+						int tower = h - Math.max(Math.max(west, east), Math.max(north, south));
+						assertTrue(!allHeld || tower <= 4, terrain.body().name() + ": a tower " + tower + " high on " + face + " at " + x + "," + z);
 					}
 				}
 			}
-		}
 
-		assertTrue(max >= 5, "expected some hills, tallest was " + max);
-		assertTrue(min <= -2, "expected some valleys, deepest was " + min);
+			assertTrue(max >= (hillsOnly ? amplitude / 3 : amplitude), terrain.body().name() + ": expected hills, tallest was " + max);
+			assertTrue(min <= (hillsOnly ? -2 : -amplitude), terrain.body().name() + ": expected valleys or seas, deepest was " + min);
+		}
 	}
 
 	@Test
@@ -199,9 +232,11 @@ class PlanetTerrainTest {
 		assertEquals(Material.AIR, TERRAIN.materialAt(0, R, 0, 0));
 	}
 
+	/** The ground depends on the seed (and, for the home planet's continents, on being home), not the name or other indices. */
 	@Test
 	void sameSeedSamePlanetDifferentSeedDifferentPlanet() {
-		PlanetTerrain same = new PlanetTerrain(new BodySpec(7, "Other index", R, 1234L, 16));
+		PlanetTerrain same = new PlanetTerrain(new BodySpec(0, "Other name", R, 1234L, 16));
+		PlanetTerrain away = new PlanetTerrain(new BodySpec(7, "Away", R, 1234L, 16)), alsoAway = new PlanetTerrain(new BodySpec(9, "Also away", R, 1234L, 16));
 		PlanetTerrain other = new PlanetTerrain(new BodySpec(0, "Test", R, 99L, 16));
 		int differences = 0;
 
@@ -209,6 +244,7 @@ class PlanetTerrainTest {
 			for (int z = -R; z < R; z += 3) {
 				int h = TERRAIN.groundOffset(CubeFace.POS_X, x, z);
 				assertEquals(h, same.groundOffset(CubeFace.POS_X, x, z));
+				assertEquals(away.groundOffset(CubeFace.POS_X, x, z), alsoAway.groundOffset(CubeFace.POS_X, x, z));
 
 				if (h != other.groundOffset(CubeFace.POS_X, x, z)) {
 					differences++;

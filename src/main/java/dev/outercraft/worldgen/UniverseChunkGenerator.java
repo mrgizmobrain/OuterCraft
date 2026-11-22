@@ -157,7 +157,7 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 			return climate.surfaceBiome(face, localX(blockX), localZ(blockZ), groundOffset);
 		}
 
-		BlockState stateAt(int blockX, int blockY, int blockZ, int groundOffset, PlanetBiome biome, Vector3i scratch) {
+		BlockState stateAt(int blockX, int blockY, int blockZ, int groundOffset, PlanetBiome biome, boolean steep, Vector3i scratch) {
 			int ly = localY(blockY);
 
 			if (ly < 0 || !transform.ownsPlotCell(blockX, blockY, blockZ)) {
@@ -190,7 +190,7 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 				return underground.isLavaLevel(ly) ? Blocks.LAVA.defaultBlockState() : CAVE_AIR;
 			}
 
-			return material == Material.ROCK ? rock(b, ly, blockY) : surface(biome.surface(), material, depth, blockY, b);
+			return material == Material.ROCK ? rock(b, ly, blockY) : surface(biome.surface(), material, steep, depth, blockY, b);
 		}
 
 		/**
@@ -235,7 +235,16 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 			return deep ? Blocks.DEEPSLATE.defaultBlockState() : Blocks.STONE.defaultBlockState();
 		}
 
-		private BlockState surface(PlanetBiome.Surface surface, Material material, int depth, int blockY, Vector3i b) {
+		private BlockState surface(PlanetBiome.Surface surface, Material material, boolean steep, int depth, int blockY, Vector3i b) {
+			// Cliffs and crags are bare: no soil or snow holds on them.
+			if (steep && material != Material.SHORE) {
+				return switch (surface) {
+					case SAND -> Blocks.SANDSTONE.defaultBlockState();
+					case RED_SAND -> BADLANDS_BANDS[Math.floorMod(blockY, BADLANDS_BANDS.length)];
+					default -> bareRock(b);
+				};
+			}
+
 			return switch (material) {
 				case TOP -> switch (surface) {
 					case GRASS -> Blocks.GRASS_BLOCK.defaultBlockState();
@@ -247,21 +256,28 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 					// Bare rock, strewn with gravel.
 					case STONE -> PlanetUnderground.unit(PlanetUnderground.hash(body.seed() + 1, b.x, b.y, b.z)) < 0.25
 							? Blocks.GRAVEL.defaultBlockState() : Blocks.STONE.defaultBlockState();
+					case ROCK -> bareRock(b);
 				};
 				case FILLER -> switch (surface) {
 					case GRASS, PODZOL, SNOW -> Blocks.DIRT.defaultBlockState();
 					case SAND -> depth <= 2 ? Blocks.SAND.defaultBlockState() : Blocks.SANDSTONE.defaultBlockState();
 					case RED_SAND -> BADLANDS_BANDS[Math.floorMod(blockY, BADLANDS_BANDS.length)];
 					case GRAVEL -> Blocks.GRAVEL.defaultBlockState();
-					case STONE -> Blocks.STONE.defaultBlockState();
+					case STONE, ROCK -> Blocks.STONE.defaultBlockState();
 				};
 				// The waterline and lake beds.
 				default -> switch (surface) {
-					case GRAVEL, STONE -> Blocks.GRAVEL.defaultBlockState();
+					case GRAVEL, STONE, ROCK -> Blocks.GRAVEL.defaultBlockState();
 					case RED_SAND -> Blocks.RED_SAND.defaultBlockState();
 					default -> Blocks.SAND.defaultBlockState();
 				};
 			};
+		}
+
+		/** Bare mountain rock: stone, with clumps of andesite and a little calcite. */
+		private BlockState bareRock(Vector3i b) {
+			double roll = PlanetUnderground.unit(PlanetUnderground.hash(body.seed() + 2, b.x >> 1, b.y >> 1, b.z >> 1));
+			return roll < 0.08 ? Blocks.CALCITE.defaultBlockState() : roll < 0.22 ? Blocks.ANDESITE.defaultBlockState() : Blocks.STONE.defaultBlockState();
 		}
 	}
 
@@ -313,18 +329,28 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 		BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
 		Vector3i scratch = new Vector3i();
 		int originY = column.transform.originY();
-		boolean[] plain = fillPlainSections(chunk, column, x0, z0);
+		// The ground of every column of the chunk and of the ring round it, which says how steep each is.
+		int[] grounds = new int[RING * RING];
+
+		for (int i = 0; i < RING; i++) {
+			for (int j = 0; j < RING; j++) {
+				grounds[i * RING + j] = column.groundOffset(x0 + i - 1, z0 + j - 1);
+			}
+		}
+
+		boolean[] plain = fillPlainSections(chunk, column, x0, z0, grounds);
 
 		for (int dx = 0; dx < 16; dx++) {
 			for (int dz = 0; dz < 16; dz++) {
 				int x = x0 + dx, z = z0 + dz;
-				int ground = column.groundOffset(x, z);
+				int ground = grounds[(dx + 1) * RING + dz + 1];
 
 				if (ground == PlanetTerrain.NO_GROUND) {
 					continue;
 				}
 
 				PlanetBiome biome = column.surfaceBiome(x, z, ground);
+				boolean steep = steep(grounds, dx + 1, dz + 1);
 				// Highest cell that can hold anything: the ground surface or the water surface.
 				int topY = originY + r + Math.max(ground, PlanetTerrain.SEA_LEVEL_OFFSET) - 1;
 				// The column's cells below the lowest it can hold are a neighboring face's.
@@ -338,7 +364,7 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 						continue;
 					}
 
-					BlockState state = column.stateAt(x, y, z, ground, biome, scratch);
+					BlockState state = column.stateAt(x, y, z, ground, biome, steep, scratch);
 
 					// The chunk starts as plain air; caves are written as the game's own cave air.
 					if (state != AIR) {
@@ -349,6 +375,29 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 		}
 
 		return CompletableFuture.completedFuture(chunk);
+	}
+
+	/** A chunk's columns and the ring round them, along each side. */
+	private static final int RING = 18;
+	/** Dry ground rising or falling at least this much across the two columns either side is a crag: bare rock. */
+	private static final int STEEP_RISE = 3;
+
+	/** Whether column (i, j) of a chunk's ring of ground heights is a crag (see {@link #STEEP_RISE}). */
+	private static boolean steep(int[] grounds, int i, int j) {
+		int ground = grounds[i * RING + j];
+
+		// Beaches and lake shores keep their sand.
+		if (ground <= PlanetTerrain.SEA_LEVEL_OFFSET + 1) {
+			return false;
+		}
+
+		int west = grounds[(i - 1) * RING + j], east = grounds[(i + 1) * RING + j], north = grounds[i * RING + j - 1], south = grounds[i * RING + j + 1];
+
+		if (west == PlanetTerrain.NO_GROUND || east == PlanetTerrain.NO_GROUND || north == PlanetTerrain.NO_GROUND || south == PlanetTerrain.NO_GROUND) {
+			return false;
+		}
+
+		return Math.abs(east - west) >= STEEP_RISE || Math.abs(south - north) >= STEEP_RISE;
 	}
 
 	/** The rocks of an asteroid cluster that reach into a chunk, rock by rock (only their bounding boxes are visited). */
@@ -420,7 +469,7 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 	 * 4096 blocks: on a big planet in a big world most of every chunk column is like this, and stored
 	 * block by block it would not fit in memory. Returns which sub-chunks it filled.
 	 */
-	private static boolean[] fillPlainSections(ChunkAccess chunk, Column column, int x0, int z0) {
+	private static boolean[] fillPlainSections(ChunkAccess chunk, Column column, int x0, int z0, int[] grounds) {
 		LevelChunkSection[] sections = chunk.getSections();
 		boolean[] filled = new boolean[sections.length];
 		int r = column.body.halfWidth(), lx0 = column.localX(x0), lz0 = column.localZ(z0);
@@ -434,7 +483,7 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 
 		for (int dx = 0; dx < 16; dx++) {
 			for (int dz = 0; dz < 16; dz++) {
-				lowestGround = Math.min(lowestGround, column.terrain.groundOffset(column.face, lx0 + dx, lz0 + dz));
+				lowestGround = Math.min(lowestGround, grounds[(dx + 1) * RING + dz + 1]);
 			}
 		}
 
@@ -494,7 +543,7 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 		Vector3i scratch = new Vector3i();
 
 		for (int i = 0; i < states.length; i++) {
-			states[i] = biome == null ? AIR : column.stateAt(x, heightAccessor.getMinY() + i, z, ground, biome, scratch);
+			states[i] = biome == null ? AIR : column.stateAt(x, heightAccessor.getMinY() + i, z, ground, biome, false, scratch);
 		}
 
 		return new NoiseColumn(heightAccessor.getMinY(), states);
