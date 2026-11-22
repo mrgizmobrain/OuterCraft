@@ -52,7 +52,7 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 	 * {@code gradlew runClientGameTest -Ptests=survival,fixes}. With no {@code -Ptests}, all of them.
 	 * Starting the game and making the world (about a minute) happens either way.
 	 */
-	private static final String[] SECTIONS = {"faces", "edges", "climb", "terrain", "space", "speed", "system", "belt", "pack", "day", "eclipses", "fixes", "survival", "planets", "performance", "moon", "impacts", "sizes", "memory", "bigworld"};
+	private static final String[] SECTIONS = {"faces", "edges", "climb", "terrain", "space", "speed", "system", "belt", "pack", "day", "eclipses", "fixes", "survival", "planets", "performance", "moon", "impacts", "clouds", "sizes", "memory", "bigworld"};
 
 	/** Sections too slow for every run: only when asked for by name. */
 	private static final java.util.Set<String> ONLY_WHEN_ASKED = java.util.Set.of("bigworld");
@@ -192,6 +192,10 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 
 			if (wanted("impacts")) {
 				checkImpacts(context, server, connection, universe);
+			}
+
+			if (wanted("clouds")) {
+				checkClouds(context, server, connection, universe);
 			}
 		}
 
@@ -540,6 +544,90 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 			context.runOnClient(mc -> mc.gui.hud.getChat().clearMessages(false));
 			context.takeScreenshot(craterShot);
 		}
+	}
+
+	/**
+	 * 6c.3 milestone 5: clouds as a shell round each planet with air. On Cradle the game's own flat
+	 * layer is gone and the shell is drawn overhead, thicker in rain; airless Pebble has none; from
+	 * space Cradle's shell is drawn over it. Screenshots of the clouds overhead, bending over an edge at
+	 * the horizon, and seen from space.
+	 */
+	private static void checkClouds(ClientGameTestContext context, TestServerContext server, TestServerConnection connection, Universe universe) {
+		BodySpec cradle = universe.home();
+		dev.outercraft.environment.CloudShell shell = dev.outercraft.environment.CloudShell.of(cradle);
+		check(shell != null, "Cradle should have clouds");
+		server.runCommand("gamemode creative @p");
+		server.runCommand("weather clear");
+
+		// Overhead, at midday, in the middle of the top face.
+		server.runCommand("execute as @p run oc tp cradle top 20 20");
+		settle(context, connection);
+		// Above the treetops.
+		server.runOnServer(OuterCraftClientGameTest::letPlayerHover);
+		server.runCommand("execute as @p at @s run tp @s ~ ~25 ~");
+		settle(context, connection);
+		server.runCommand("execute as @p at @s run oc time until noon");
+		context.waitTicks(60);
+		context.runOnClient(mc -> {
+			mc.player.setXRot(-50);
+			mc.gui.hud.getChat().clearMessages(false);
+		});
+		context.waitTicks(5);
+		int dryQuads = context.computeOnClient(mc -> dev.outercraft.client.render.CloudShellRenderer.nearQuadsDrawn);
+		int flatColor = context.computeOnClient(mc -> net.minecraft.util.ARGB.alpha(dev.outercraft.client.render.CloudShellRenderer.frameColor));
+		context.takeScreenshot("phase6c3-clouds-overhead");
+
+		// Toward an edge, from high up: the layer turns down over it with the ground.
+		FaceTransform top = cradle.faceTransform(CubeFace.POS_Y);
+		server.runOnServer(OuterCraftClientGameTest::letPlayerHover);
+		teleport(server, top.originX() + cradle.halfWidth() - 140.5, PlotLayout.SURFACE_Y + shell.height() + 30, top.originZ() + 0.5, -90, 12);
+		settle(context, connection);
+		context.waitTicks(40);
+		context.runOnClient(mc -> mc.gui.hud.getChat().clearMessages(false));
+		context.takeScreenshot("phase6c3-clouds-bending-over-an-edge");
+
+		// In rain, thicker.
+		server.runCommand("execute as @p run oc tp cradle top 20 20");
+		settle(context, connection);
+		server.runCommand("weather rain");
+		context.waitTicks(300);
+		int wetQuads = context.computeOnClient(mc -> dev.outercraft.client.render.CloudShellRenderer.nearQuadsDrawn);
+		server.runCommand("weather clear");
+
+		// None over airless Pebble.
+		server.runCommand("execute as @p run oc tp pebble top");
+		settle(context, connection);
+		context.waitTicks(10);
+		int onPebble = context.computeOnClient(mc -> dev.outercraft.client.render.CloudShellRenderer.nearQuadsDrawn);
+
+		// From space, over Cradle's top face, high above its ceiling.
+		FaceTransform space = cradle.spaceTransform();
+		org.joml.Vector3d up = cradle.frame(CubeFace.POS_Y).plotToSpace(new org.joml.Vector3d(top.originX() + 0.5, top.originY() + cradle.halfWidth(), top.originZ() + 0.5),
+				clientTime(context), new org.joml.Vector3d()).normalize();
+		org.joml.Vector3d from = new org.joml.Vector3d(up).mul(cradle.ceilingRadius() + 500);
+		server.runCommand("execute as @p at @s run oc time until noon");
+		launch(server, space.originX() + from.x, space.originY() + from.y, space.originZ() + from.z, 0, 0, 0);
+		server.runOnServer(OuterCraftClientGameTest::letPlayerHover);
+		context.waitFor(mc -> isIn(mc.player.getX(), mc.player.getZ(), cradle.spaceFrame()), 100);
+		context.waitTicks(60);
+		context.runOnClient(mc -> {
+			aim(mc, new net.minecraft.world.phys.Vec3(-up.x, -up.y, -up.z));
+			mc.gui.hud.getChat().clearMessages(false);
+		});
+		context.waitTicks(10);
+		int farShells = context.computeOnClient(mc -> dev.outercraft.client.render.CloudShellRenderer.farShellsDrawn);
+		context.takeScreenshot("phase6c3-clouds-from-space");
+
+		OuterCraft.LOGGER.info("Clouds: {} quads overhead on Cradle in clear weather, {} in rain; the game's own cloud color kept (alpha {}); {} over Pebble; {} shells drawn from space",
+				dryQuads, wetQuads, flatColor, onPebble, farShells);
+		check(dryQuads > 1000, "Cradle's cloud shell should be drawn overhead");
+		check(flatColor > 100, "the clouds should be drawn in a color that shows (the game's cloud color, alpha " + flatColor + ")");
+		check(wetQuads > dryQuads * 1.2, "rain should thicken the clouds: " + dryQuads + " -> " + wetQuads);
+		check(onPebble == 0, "airless Pebble should have no clouds");
+		check(farShells >= 1, "from space, Cradle's clouds should be drawn over it");
+
+		server.runCommand("execute as @p run oc tp cradle top");
+		settle(context, connection);
 	}
 
 	/** Waits (up to ten seconds) until no meteor is falling. */

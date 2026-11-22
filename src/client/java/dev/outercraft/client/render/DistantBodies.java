@@ -163,6 +163,7 @@ public final class DistantBodies {
 	/** Makes sure the pipeline is registered before the game first compiles its shaders. */
 	public static void init() {
 		BeltBand.init();
+		CloudShellRenderer.init();
 	}
 
 	/** The server has described the universe; make it current and start working out what each body looks like. */
@@ -191,6 +192,7 @@ public final class DistantBodies {
 		CLUSTER_MESHES.values().forEach(mesh -> mesh.vertices().close());
 		CLUSTER_MESHES.clear();
 		BeltBand.reset();
+		CloudShellRenderer.reset();
 	}
 
 	private static long key(BodySpec body, boolean coarse) {
@@ -206,6 +208,7 @@ public final class DistantBodies {
 		Minecraft minecraft = Minecraft.getInstance();
 		ClientLevel level = minecraft.level;
 		bodiesDrawn = 0;
+		CloudShellRenderer.startFrame();
 		clustersDrawn = 0;
 		rocksLeftToBlocks = 0;
 
@@ -313,6 +316,17 @@ public final class DistantBodies {
 			double inFront = star == null || body.isStar() || ground ? 0 : Eclipses.hiddenBy(star.center(), Eclipses.radius(star.body()), draw.center(), Eclipses.radius(body));
 			drawBody(target, mesh, draw.center(), bodyToMap, lightInBody, sunlight(shadow), (float) (NIGHT_SIDE * (1 - 0.9 * inFront)), ground ? new Vector3f() : haze(draw),
 					ground || body.isStar() ? 1 : exposure, null);
+
+			// Its clouds over it, lit as it is; standing on it, they are drawn overhead at their true size instead.
+			if (!ground && !body.isStar()) {
+				float shrink = (float) Math.min(1, DRAW_DISTANCE / (draw.center().length() + mesh.boundingRadius()));
+				Vector3d center = draw.center();
+				Matrix4f modelView = RenderSystem.getModelViewMatrixCopy().translate((float) center.x * shrink, (float) center.y * shrink, (float) center.z * shrink)
+						.scale(shrink).mul(new Matrix4f().set(ClientSky.toFloat(bodyToMap)));
+				Vector3d eye = new Matrix3d(bodyToMap).transpose().transform(new Vector3d(center).negate());
+				CloudShellRenderer.renderFar(target, body, modelView, eye, lightInBody, sunlight(shadow), 1 - NIGHT_SIDE, (float) (NIGHT_SIDE * (1 - 0.9 * inFront)), exposure);
+			}
+
 			drawn++;
 		}
 

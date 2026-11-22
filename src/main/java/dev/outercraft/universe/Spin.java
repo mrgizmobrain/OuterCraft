@@ -76,7 +76,7 @@ public record Spin(double rate, double phase) {
 	}
 
 	/** Turns a vector about {@link #AXIS} by {@code angle} radians (Rodrigues' formula). Arguments may alias. */
-	private static Vector3d turn(Vector3dc v, double angle, Vector3d out) {
+	public static Vector3d turn(Vector3dc v, double angle, Vector3d out) {
 		if (angle == 0) {
 			return out.set(v);
 		}

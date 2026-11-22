@@ -1,5 +1,6 @@
 package dev.outercraft.client.mixin;
 
+import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
@@ -7,10 +8,14 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.extract.LevelExtractor;
 import net.minecraft.core.SectionPos;
 
+import dev.outercraft.client.render.CloudShellRenderer;
 import dev.outercraft.client.render.seam.SeamMeshing;
+import dev.outercraft.universe.UniverseDimension;
 
 /**
  * When a section needs rebuilding (a block, its light, or a whole chunk arrived), the sections in the
@@ -47,5 +52,22 @@ abstract class LevelExtractorMixin {
 		} finally {
 			outercraft$passingOn = false;
 		}
+	}
+
+	/**
+	 * In the universe the game's own flat cloud layer is left out (with no color it is not drawn):
+	 * planets' cloud shells are drawn instead (see {@link CloudShellRenderer}), in the color the game
+	 * would have given its clouds this frame, by day, night, eclipse and weather where the camera is.
+	 */
+	@ModifyExpressionValue(method = "extract", at = @At(value = "INVOKE", target = "Lnet/minecraft/util/ARGB;colorFromVector4f(Lorg/joml/Vector4fc;)I"))
+	private int outercraft$noFlatClouds(int color) {
+		ClientLevel level = Minecraft.getInstance().level;
+
+		if (level != null && UniverseDimension.is(level)) {
+			CloudShellRenderer.frameColor = color;
+			return 0;
+		}
+
+		return color;
 	}
 }
