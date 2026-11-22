@@ -125,7 +125,8 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 	}
 
 	/** One face of one body as seen from a block column, or {@code null} when the column is empty space. */
-	private record Column(BodySpec body, CubeFace face, FaceTransform transform, PlanetTerrain terrain, PlanetClimate climate, PlanetUnderground underground) {
+	private record Column(BodySpec body, CubeFace face, FaceTransform transform, PlanetTerrain terrain, PlanetClimate climate, PlanetUnderground underground,
+			@Nullable MoonGround moon) {
 		static @Nullable Column at(Universe universe, int blockX, int blockZ) {
 			BodySpec body = universe.bodyAt(blockX, blockZ);
 
@@ -134,7 +135,18 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 			}
 
 			CubeFace face = PlotLayout.faceAt(blockX);
-			return new Column(body, face, body.faceTransform(face), PlanetTerrain.of(body), PlanetClimate.of(universe, body), PlanetUnderground.of(body));
+			return new Column(body, face, body.faceTransform(face), PlanetTerrain.of(body), PlanetClimate.of(universe, body), PlanetUnderground.of(body),
+					body.kind() == BodySpec.Kind.MOON ? MoonGround.of(body) : null);
+		}
+
+		/** On a moon, what a column's surface is (among its craters and seas); else null. */
+		MoonGround.@Nullable Column moonColumn(int blockX, int blockZ, int groundOffset, org.joml.Vector3d scratch) {
+			if (moon == null) {
+				return null;
+			}
+
+			terrain.surfacePoint(face, localX(blockX), localZ(blockZ), groundOffset, scratch);
+			return moon.column(scratch.x, scratch.y, scratch.z);
 		}
 
 		int localX(int blockX) {
@@ -157,7 +169,7 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 			return climate.surfaceBiome(face, localX(blockX), localZ(blockZ), groundOffset);
 		}
 
-		BlockState stateAt(int blockX, int blockY, int blockZ, int groundOffset, PlanetBiome biome, boolean steep, Vector3i scratch) {
+		BlockState stateAt(int blockX, int blockY, int blockZ, int groundOffset, PlanetBiome biome, boolean steep, MoonGround.@Nullable Column moonColumn, Vector3i scratch) {
 			int ly = localY(blockY);
 
 			if (ly < 0 || !transform.ownsPlotCell(blockX, blockY, blockZ)) {
@@ -172,15 +184,18 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 				case CORE:
 					return Blocks.BEDROCK.defaultBlockState();
 				case WATER:
-					// Moons have no air to keep water liquid. (Airless moons proper come later.)
-					return biome == PlanetBiome.BARREN ? Blocks.ICE.defaultBlockState() : Blocks.WATER.defaultBlockState();
+					return Blocks.WATER.defaultBlockState();
 				default:
 					break;
 			}
 
 			int depth = body.halfWidth() + groundOffset - 1 - ly;
-			boolean underWater = groundOffset < PlanetTerrain.SEA_LEVEL_OFFSET;
+			boolean underWater = terrain.hasSeas() && groundOffset < PlanetTerrain.SEA_LEVEL_OFFSET;
 			Vector3i b = transform.plotCellToBody(blockX, blockY, blockZ, scratch);
+
+			if (moon != null) {
+				return moonState(b, depth, ly, moonColumn);
+			}
 
 			if (material == Material.ROCK && depth > PlanetUnderground.PLAIN_BELOW) {
 				return plainRock(blockY, b);
@@ -191,6 +206,39 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 			}
 
 			return material == Material.ROCK ? rock(b, ly, blockY) : surface(biome.surface(), material, steep, depth, blockY, b);
+		}
+
+		/**
+		 * A moon's ground: a buried meteorite where there is one, caves, the crust {@link MoonGround}
+		 * says, and below it deepslate with the usual ores.
+		 */
+		private BlockState moonState(Vector3i b, int depth, int ly, MoonGround.@Nullable Column column) {
+			if (column != null && column.meteorite() != null) {
+				CraterField.Crater crater = column.meteorite();
+				Meteorite.Material found = Meteorite.at(b.x + 0.5 - column.mx(), b.y + 0.5 - column.my(), b.z + 0.5 - column.mz(), crater.meteorite(), moon.meteoriteSeed(crater),
+						b.x, b.y, b.z);
+
+				if (found != null) {
+					return meteorite(found);
+				}
+			}
+
+			if (depth > PlanetUnderground.PLAIN_BELOW) {
+				return Blocks.DEEPSLATE.defaultBlockState();
+			}
+
+			if (underground.isCave(b.x, b.y, b.z, depth, ly, false)) {
+				return underground.isLavaLevel(ly) ? Blocks.LAVA.defaultBlockState() : CAVE_AIR;
+			}
+
+			MoonGround.Block crust = column == null ? null : moon.blockAt(column, b.x, b.y, b.z, depth);
+
+			if (crust != null) {
+				return moonBlock(crust);
+			}
+
+			PlanetUnderground.Ore ore = underground.oreAt(b.x, b.y, b.z, underground.depthShare(ly));
+			return ore != null ? ore(ore, true) : Blocks.DEEPSLATE.defaultBlockState();
 		}
 
 		/**
@@ -281,6 +329,41 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 		}
 	}
 
+	private static BlockState moonBlock(MoonGround.Block block) {
+		return switch (block) {
+			case STONE -> Blocks.STONE.defaultBlockState();
+			case ANDESITE -> Blocks.ANDESITE.defaultBlockState();
+			case TUFF -> Blocks.TUFF.defaultBlockState();
+			case CALCITE -> Blocks.CALCITE.defaultBlockState();
+			case GRAVEL -> Blocks.GRAVEL.defaultBlockState();
+			case BASALT -> Blocks.BASALT.defaultBlockState();
+			case SMOOTH_BASALT -> Blocks.SMOOTH_BASALT.defaultBlockState();
+			case BLACKSTONE -> Blocks.BLACKSTONE.defaultBlockState();
+			case PACKED_ICE -> Blocks.PACKED_ICE.defaultBlockState();
+			case IRON_ORE -> Blocks.IRON_ORE.defaultBlockState();
+			case GOLD_ORE -> Blocks.GOLD_ORE.defaultBlockState();
+			case REDSTONE_ORE -> Blocks.REDSTONE_ORE.defaultBlockState();
+			case LAPIS_ORE -> Blocks.LAPIS_ORE.defaultBlockState();
+			case DIAMOND_ORE -> Blocks.DIAMOND_ORE.defaultBlockState();
+		};
+	}
+
+	/** A meteorite's blocks (the same for craters' buried ones and live impacts'). */
+	public static BlockState meteorite(Meteorite.Material material) {
+		return switch (material) {
+			case RAW_IRON_BLOCK -> Blocks.RAW_IRON_BLOCK.defaultBlockState();
+			case RAW_COPPER_BLOCK -> Blocks.RAW_COPPER_BLOCK.defaultBlockState();
+			case RAW_GOLD_BLOCK -> Blocks.RAW_GOLD_BLOCK.defaultBlockState();
+			case IRON_BLOCK -> Blocks.IRON_BLOCK.defaultBlockState();
+			case COPPER_BLOCK -> Blocks.COPPER_BLOCK.weathering().unaffected().defaultBlockState();
+			case GOLD_BLOCK -> Blocks.GOLD_BLOCK.defaultBlockState();
+			case MAGMA -> Blocks.MAGMA_BLOCK.defaultBlockState();
+			case OBSIDIAN -> Blocks.OBSIDIAN.defaultBlockState();
+			case BLACKSTONE -> Blocks.BLACKSTONE.defaultBlockState();
+			case DIAMOND_BLOCK -> Blocks.DIAMOND_BLOCK.defaultBlockState();
+		};
+	}
+
 	private static BlockState ore(PlanetUnderground.Ore ore, boolean deep) {
 		return switch (ore) {
 			case COAL -> deep ? Blocks.DEEPSLATE_COAL_ORE.defaultBlockState() : Blocks.COAL_ORE.defaultBlockState();
@@ -328,6 +411,7 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 
 		BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
 		Vector3i scratch = new Vector3i();
+		org.joml.Vector3d point = new org.joml.Vector3d();
 		int originY = column.transform.originY();
 		// The ground of every column of the chunk and of the ring round it, which says how steep each is.
 		int[] grounds = new int[RING * RING];
@@ -351,8 +435,9 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 
 				PlanetBiome biome = column.surfaceBiome(x, z, ground);
 				boolean steep = steep(grounds, dx + 1, dz + 1);
+				MoonGround.Column moonColumn = column.moonColumn(x, z, ground, point);
 				// Highest cell that can hold anything: the ground surface or the water surface.
-				int topY = originY + r + Math.max(ground, PlanetTerrain.SEA_LEVEL_OFFSET) - 1;
+				int topY = originY + r + (column.terrain.hasSeas() ? Math.max(ground, PlanetTerrain.SEA_LEVEL_OFFSET) : ground) - 1;
 				// The column's cells below the lowest it can hold are a neighboring face's.
 				int fromY = originY + Math.max(0, PlanetTerrain.lowestHeld(column.localX(x), column.localZ(z)) - 1);
 
@@ -364,7 +449,7 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 						continue;
 					}
 
-					BlockState state = column.stateAt(x, y, z, ground, biome, steep, scratch);
+					BlockState state = column.stateAt(x, y, z, ground, biome, steep, moonColumn, scratch);
 
 					// The chunk starts as plain air; caves are written as the game's own cave air.
 					if (state != AIR) {
@@ -499,7 +584,7 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 			boolean plainRock = ly0 >= column.body.coreHalfWidth() && ly0 > reach && ly0 + 15 <= plainTop && (y0 + 15 < 0 || y0 >= 8);
 
 			if (plainRock) {
-				BlockState rock = y0 < 0 ? Blocks.DEEPSLATE.defaultBlockState() : Blocks.STONE.defaultBlockState();
+				BlockState rock = y0 < 0 || column.moon != null ? Blocks.DEEPSLATE.defaultBlockState() : Blocks.STONE.defaultBlockState();
 				sections[i] = new LevelChunkSection(new PalettedContainer<>(rock, BLOCK_STATES), sections[i].getBiomes());
 				filled[i] = true;
 			}
@@ -522,7 +607,7 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 			return heightAccessor.getMinY();
 		}
 
-		boolean countsWater = type != Heightmap.Types.OCEAN_FLOOR && type != Heightmap.Types.OCEAN_FLOOR_WG;
+		boolean countsWater = column.terrain.hasSeas() && type != Heightmap.Types.OCEAN_FLOOR && type != Heightmap.Types.OCEAN_FLOOR_WG;
 		int offset = countsWater ? Math.max(ground, PlanetTerrain.SEA_LEVEL_OFFSET) : ground;
 
 		// Beside a valley or lake that runs over an edge, a column may hold none of it: its top is a
@@ -540,10 +625,11 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 		Column column = Column.at(universe(randomState), x, z);
 		int ground = column == null ? PlanetTerrain.NO_GROUND : column.groundOffset(x, z);
 		PlanetBiome biome = ground == PlanetTerrain.NO_GROUND ? null : column.surfaceBiome(x, z, ground);
+		MoonGround.Column moonColumn = biome == null ? null : column.moonColumn(x, z, ground, new org.joml.Vector3d());
 		Vector3i scratch = new Vector3i();
 
 		for (int i = 0; i < states.length; i++) {
-			states[i] = biome == null ? AIR : column.stateAt(x, heightAccessor.getMinY() + i, z, ground, biome, false, scratch);
+			states[i] = biome == null ? AIR : column.stateAt(x, heightAccessor.getMinY() + i, z, ground, biome, false, moonColumn, scratch);
 		}
 
 		return new NoiseColumn(heightAccessor.getMinY(), states);

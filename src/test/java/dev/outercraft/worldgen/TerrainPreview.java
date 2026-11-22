@@ -38,7 +38,7 @@ class TerrainPreview {
 			Universe universe = Universe.forSeed(seed, SCALE);
 
 			for (BodySpec body : universe.bodies()) {
-				if (body.kind() == BodySpec.Kind.PLANET && (body.index() == 0 || seeds.length == 1)) {
+				if (body.kind() == BodySpec.Kind.PLANET && (body.index() == 0 || seeds.length == 1) || body.kind() == BodySpec.Kind.MOON && (body.index() == 1 || seeds.length == 1)) {
 					draw(universe, body, out.resolve("seed" + seed + "-" + body.name() + ".png"));
 				}
 			}
@@ -74,7 +74,7 @@ class TerrainPreview {
 					PlanetBiome biome = climate.surfaceBiomeAt(s.x, s.y, s.z, height);
 					biomes.merge(biome, 1, Integer::sum);
 					cells++;
-					ocean += terrain.inland(s.x, s.y, s.z) < 0 ? 1 : 0;
+					ocean += terrain.hasSeas() && terrain.inland(s.x, s.y, s.z) < 0 ? 1 : 0;
 					belowSea += height < PlanetTerrain.SEA_LEVEL_OFFSET ? 1 : 0;
 					highest = Math.max(highest, height);
 					lowest = Math.min(lowest, height);
@@ -83,7 +83,7 @@ class TerrainPreview {
 					biggestStep = Math.max(biggestStep, Math.max(Math.abs(dx), Math.abs(dz)));
 					cliffs += Math.max(Math.abs(dx), Math.abs(dz)) >= 3 ? 1 : 0;
 					steep += height > 0 && (i % 4 == 0 && j % 4 == 0) && terrain.steepness(s.x, s.y, s.z) >= 1 ? 16 : 0;
-					image.setRGB(at[face.ordinal()][0] * n + i, at[face.ordinal()][1] * n + j, shade(color(biome, height, body.terrainAmplitude()), dx, dz));
+					image.setRGB(at[face.ordinal()][0] * n + i, at[face.ordinal()][1] * n + j, shade(terrain.craters() != null ? MoonGround.of(body).colorAt(s.x, s.y, s.z) : color(biome, height, body.terrainAmplitude()), dx, dz));
 					relief.setRGB(at[face.ordinal()][0] * n + i, at[face.ordinal()][1] * n + j, shade(heightColor(height, body.terrainAmplitude()), dx, dz));
 				}
 			}

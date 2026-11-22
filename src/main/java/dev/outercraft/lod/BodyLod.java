@@ -75,7 +75,8 @@ public record BodyLod(BodySpec body, float[] positions, int[] colors, double bou
 				for (int j = 0; j <= n; j++) {
 					double lx = -r + i * tile, lz = -r + j * tile;
 					double sx = toBody.applyX(lx, r, lz), sy = toBody.applyY(lx, r, lz), sz = toBody.applyZ(lx, r, lz);
-					double k = (r + Math.max(terrain.heightAt(sx, sy, sz), PlanetTerrain.SEA_LEVEL_OFFSET)) / (double) r;
+					int ground = terrain.heightAt(sx, sy, sz);
+					double k = (r + (terrain.hasSeas() ? Math.max(ground, PlanetTerrain.SEA_LEVEL_OFFSET) : ground)) / (double) r;
 					int at = (i * (n + 1) + j) * 3;
 					corners[at] = sx * k;
 					corners[at + 1] = sy * k;
@@ -110,6 +111,12 @@ public record BodyLod(BodySpec body, float[] positions, int[] colors, double bou
 	private static int colorOf(BodySpec body, PlanetTerrain terrain, PlanetClimate climate, double sx, double sy, double sz) {
 		double amplitude = Math.max(1, body.terrainAmplitude());
 		int groundOffset = terrain.heightAt(sx, sy, sz);
+
+		// Moons: highlands, dark seas and craters (dark floors, bright ejecta), higher ground a little lighter.
+		if (terrain.craters() != null) {
+			return 0xFF000000 | scale(dev.outercraft.worldgen.MoonGround.of(body).colorAt(sx, sy, sz), 0.9 + 0.2 * Math.clamp((groundOffset + amplitude) / (2 * amplitude), 0, 1));
+		}
+
 		PlanetBiome biome = climate.surfaceBiomeAt(sx, sy, sz, groundOffset);
 
 		if (groundOffset < PlanetTerrain.SEA_LEVEL_OFFSET) {

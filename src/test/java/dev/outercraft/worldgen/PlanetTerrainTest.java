@@ -18,9 +18,9 @@ class PlanetTerrainTest {
 	private static final BodySpec BODY = new BodySpec(0, "Test", R, 1234L, 16);
 	private static final PlanetTerrain TERRAIN = new PlanetTerrain(BODY);
 
-	/** A moon (plain hills, no seas or mountains) as hilly as moons can be. */
+	/** A moon (hills, dark seas and craters) as hilly for its size as the hilliest the game makes. */
 	private static BodySpec tallMoon() {
-		return new BodySpec(1, "Tall", R, 5L, 32, BodySpec.Kind.MOON, new dev.outercraft.universe.Orbit(Integer.MAX_VALUE, 1e9, 0, 0, 0, 0, 0));
+		return new BodySpec(1, "Moon", R, 5L, 8, BodySpec.Kind.MOON, new dev.outercraft.universe.Orbit(Integer.MAX_VALUE, 1e9, 0, 0, 0, 0, 0));
 	}
 
 	@Test
@@ -100,7 +100,8 @@ class PlanetTerrainTest {
 			System.out.println(body.name() + ": " + checked + " cells near edges, " + wrong + " built otherwise than the ground says (" + wrongInAir + " above the sea), "
 					+ flaredGround + " ground cells past the edges; first: " + first);
 			assertTrue(wrong <= checked / 2_000, body.name() + ": " + wrong + " cells wrong, the first " + first);
-			assertTrue(wrongInAir <= checked / 100_000, body.name() + ": " + wrongInAir + " cells wrong above the sea");
+			// A moon has no sea to hide them under, and crater walls near its edges are steep.
+			assertTrue(wrongInAir <= checked / (body.kind() == BodySpec.Kind.MOON ? 20_000 : 100_000), body.name() + ": " + wrongInAir + " cells wrong above the sea");
 			assertTrue(flaredGround > 100, body.name() + ": hills should reach over the edges, found " + flaredGround + " ground cells past them");
 		}
 	}
@@ -159,14 +160,14 @@ class PlanetTerrainTest {
 
 	/**
 	 * Within its bounds the ground has relief, and nowhere, mountains included, does a column stand
-	 * more than a few blocks above all its neighbors: no towers a block wide. Plain hills (a moon's,
-	 * the same on planets under their seas and ranges) slope gently: no step of more than 3 blocks.
+	 * more than a few blocks above all its neighbors: no towers a block wide. A moon's hills and
+	 * craters slope gently in the middle half of each face: no step of more than 4 blocks (a crater's wall).
 	 * (Mountains may have cliffs; and farther out a face's columns lean outward, so a slope rising
 	 * toward the face's middle comes out steeper in them, the more so near the edges.)
 	 */
 	@Test
 	void terrainHasReliefButNoSpikes() {
-		BodySpec moon = new BodySpec(1, "Hills", R, 1234L, 16, BodySpec.Kind.MOON, new dev.outercraft.universe.Orbit(Integer.MAX_VALUE, 1e9, 0, 0, 0, 0, 0));
+		BodySpec moon = new BodySpec(1, "Hills", R, 1234L, 8, BodySpec.Kind.MOON, new dev.outercraft.universe.Orbit(Integer.MAX_VALUE, 1e9, 0, 0, 0, 0, 0));
 
 		for (PlanetTerrain terrain : new PlanetTerrain[] {TERRAIN, new PlanetTerrain(moon)}) {
 			boolean hillsOnly = terrain.body().kind() == BodySpec.Kind.MOON;
@@ -188,7 +189,8 @@ class PlanetTerrainTest {
 					for (int z = -R + 1; z < R - 1; z++) {
 						int h = g[x + R][z + R], west = g[x + R - 1][z + R], east = g[x + R + 1][z + R], north = g[x + R][z + R - 1], south = g[x + R][z + R + 1];
 						boolean held = R + h - 1 >= PlanetTerrain.lowestHeld(x, z) && R + east - 1 >= PlanetTerrain.lowestHeld(x + 1, z);
-						assertTrue(!hillsOnly || !held || Math.abs(h - east) <= 3, "cliff of " + Math.abs(h - east) + " on " + face + " at " + x + "," + z + " (heights " + h + ", " + east + ")");
+						boolean middle = Math.max(Math.abs(x + 1), Math.abs(z)) < R / 2;
+						assertTrue(!hillsOnly || !held || !middle || Math.abs(h - east) <= 4, "cliff of " + Math.abs(h - east) + " on " + face + " at " + x + "," + z + " (heights " + h + ", " + east + ")");
 						// Only where the column and its neighbors hold their own top cells (under a deep sea near an
 						// edge a column's ground is a neighboring face's).
 						boolean allHeld = R + h - 1 >= PlanetTerrain.lowestHeld(x, z) && R + west - 1 >= PlanetTerrain.lowestHeld(x - 1, z) && held

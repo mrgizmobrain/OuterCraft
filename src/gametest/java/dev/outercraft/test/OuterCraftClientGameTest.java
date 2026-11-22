@@ -184,6 +184,8 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 				teleport(server, moonTop.originX() + moon.halfWidth() + 60, PlotLayout.SURFACE_Y - 20, moonTop.originZ() + 0.5, 90, 0);
 				settle(context, connection);
 				context.takeScreenshot("phase1-pebble-top-from-the-side");
+
+				checkCraters(context, server, connection, moon);
 			}
 		}
 
@@ -194,6 +196,144 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 		if (wanted("bigworld")) {
 			checkBiggestWorld(context);
 		}
+	}
+
+	/**
+	 * 6c.3 milestone 3: Pebble's biggest crater, as built. Its rim stands above its floor, the floor
+	 * is impact melt (or ice), and under its middle lies a meteorite, an unsmelted core in a smelted
+	 * rind. A trench cut through the meteorite shows it in section. Screenshots of the crater from its
+	 * rim and of the meteorite.
+	 */
+	private static void checkCraters(ClientGameTestContext context, TestServerContext server, TestServerConnection connection, BodySpec moon) {
+		dev.outercraft.worldgen.CraterField.Crater crater = PlanetTerrain.of(moon).craters().biggest();
+		int r = moon.halfWidth();
+		CubeFace face = CubeFace.owner(crater.x(), crater.y(), crater.z());
+		org.joml.Vector3d local = face.bodyToLocal().apply(new org.joml.Vector3d(crater.x(), crater.y(), crater.z()), new org.joml.Vector3d());
+		int cx = (int) Math.floor(local.x), cz = (int) Math.floor(local.z);
+		OuterCraft.LOGGER.info("Pebble's biggest crater: {} blocks across, {} deep, on its {} face at {}, {}, a meteorite {} across under its middle", Math.round(2 * crater.radius()),
+				Math.round(crater.depth()), face.friendlyName(), cx, cz, Math.round(2 * crater.meteorite()));
+
+		server.runCommand("gamemode creative @p");
+		server.runCommand("execute as @p run oc tp pebble " + face.friendlyName() + " " + cx + " " + cz);
+		settle(context, connection);
+		server.runCommand("execute as @p at @s run oc time until noon");
+
+		// The rim against the floor, and what the floor is made of, in the face's own columns.
+		PlanetTerrain terrain = PlanetTerrain.of(moon);
+		String[] shape = server.computeOnServer(s -> {
+			ServerLevel level = s.overworld();
+			int rim = Integer.MIN_VALUE, floor = Integer.MAX_VALUE, floorColumns = 0, melt = 0;
+			java.util.Map<String, Integer> tops = new java.util.TreeMap<>();
+
+			for (int i = 0; i < 48; i++) {
+				double angle = i * Math.PI / 24;
+
+				for (double out : new double[] {0.15, 0.3, 1.0}) {
+					int x = (int) Math.floor(local.x + out * crater.radius() * Math.cos(angle)), z = (int) Math.floor(local.z + out * crater.radius() * Math.sin(angle));
+
+					if (Math.max(Math.abs(x), Math.abs(z)) >= r) {
+						continue;
+					}
+
+					int g = terrain.groundOffset(face, x, z);
+
+					if (out > 0.5) {
+						rim = Math.max(rim, g);
+						continue;
+					}
+
+					floor = Math.min(floor, g);
+					// Only columns that are this crater's floor (younger craters pock it), by the same math the generator uses.
+					org.joml.Vector3d point = terrain.surfacePoint(face, x, z, g, new org.joml.Vector3d());
+					dev.outercraft.worldgen.CraterField.Spot spot = terrain.craters().spotAt(point.x, point.y, point.z);
+
+					if (spot.crater() == null || spot.crater().order() != crater.order() || spot.zone() != dev.outercraft.worldgen.CraterField.Zone.FLOOR) {
+						continue;
+					}
+
+					// Near an edge a deep floor can lie below the cells a column holds; the neighboring face
+					// builds that ground from its own columns.
+					if (r + g - 1 < PlanetTerrain.lowestHeld(x, z)) {
+						continue;
+					}
+
+					// The top cell, in whichever face's map holds it.
+					Vector3i cell = face.localToBody().applyCell(x, r + g - 1, z, new Vector3i());
+					Vector3i plot = moon.faceTransform(CubeFace.ownerOfCell(cell.x, cell.y, cell.z)).bodyCellToPlot(cell.x, cell.y, cell.z, new Vector3i());
+					BlockState top = level.getBlockState(new BlockPos(plot.x, plot.y, plot.z));
+					String name = net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(top.getBlock()).getPath();
+					tops.merge(name, 1, Integer::sum);
+					floorColumns++;
+					melt += top.is(Blocks.BLACKSTONE) || top.is(Blocks.SMOOTH_BASALT) || top.is(Blocks.PACKED_ICE) || name.endsWith("_ore") ? 1 : 0;
+				}
+			}
+
+			return new String[] {String.valueOf(rim), String.valueOf(floor), String.valueOf(melt), String.valueOf(floorColumns), tops.toString()};
+		});
+		OuterCraft.LOGGER.info("The crater's rim up to {}, its floor down to {}; floor tops {} ({} of {} melt, ice or ore)", shape[0], shape[1], shape[4], shape[2], shape[3]);
+		check(Integer.parseInt(shape[0]) >= Integer.parseInt(shape[1]) + crater.depth() / 2, "the rim should stand well above the floor");
+		check(Integer.parseInt(shape[3]) >= 10 && Integer.parseInt(shape[2]) * 4 >= Integer.parseInt(shape[3]) * 3, "the floor should be impact melt, ice or ore: " + shape[4]);
+
+		// The meteorite, as built, block by block.
+		org.joml.Vector3d m = crater.meteoriteCenter(r, new org.joml.Vector3d());
+		FaceTransform owner = moon.faceTransform(CubeFace.owner(m.x, m.y, m.z));
+		org.joml.Vector3d middle = owner.bodyToPlot(m, new org.joml.Vector3d());
+		String found = server.computeOnServer(s -> {
+			ServerLevel level = s.overworld();
+			java.util.Map<String, Integer> blocks = new java.util.TreeMap<>();
+			int reach = (int) Math.ceil(crater.meteorite() * 1.2);
+
+			for (int dx = -reach; dx <= reach; dx++) {
+				for (int dy = -reach; dy <= reach; dy++) {
+					for (int dz = -reach; dz <= reach; dz++) {
+						BlockState state = level.getBlockState(BlockPos.containing(middle.x + dx, middle.y + dy, middle.z + dz));
+						String name = net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(state.getBlock()).getPath();
+
+						if (name.startsWith("raw_") || name.equals("iron_block") || name.equals("copper_block") || name.equals("gold_block") || name.equals("magma_block")
+								|| name.equals("obsidian") || name.equals("diamond_block")) {
+							blocks.merge(name, 1, Integer::sum);
+						}
+					}
+				}
+			}
+
+			return blocks.toString();
+		});
+		OuterCraft.LOGGER.info("The meteorite under the crater's middle: {}", found);
+		check(found.contains("raw_iron_block"), "the meteorite should have an unsmelted core of raw iron: " + found);
+		check(found.contains("iron_block=") || found.contains("magma_block") || found.contains("obsidian"), "the meteorite should have a smelted rind: " + found);
+
+		// From the rim, across the crater.
+		server.runOnServer(OuterCraftClientGameTest::letPlayerHover);
+		org.joml.Vector3d from = face.localToBody().apply(new org.joml.Vector3d(local.x + 1.15 * crater.radius(), r + crater.rim() + 6, local.z + 0.3 * crater.radius()), new org.joml.Vector3d());
+		org.joml.Vector3d at = face.localToBody().apply(new org.joml.Vector3d(local.x - 0.3 * crater.radius(), r - crater.depth(), local.z), new org.joml.Vector3d());
+		viewFrom(server, moon, from, at);
+		settle(context, connection);
+		context.waitTicks(40);
+		context.runOnClient(mc -> mc.gui.hud.getChat().clearMessages(false));
+		context.takeScreenshot("phase6c3-pebbles-biggest-crater");
+
+		// Cut a trench through the meteorite toward the middle of its face, open to the sky, and look at the cut.
+		int toward = middle.x > owner.originX() ? -1 : 1, reach = (int) Math.ceil(crater.meteorite()) + 1;
+		int surface = owner.originY() + r + terrain.heightAt(crater.x(), crater.y(), crater.z()) + 2;
+		server.runOnServer(s -> {
+			ServerLevel level = s.overworld();
+			int x0 = (int) Math.floor(middle.x), y0 = (int) Math.floor(middle.y), z0 = (int) Math.floor(middle.z);
+
+			for (int dx = 0; dx <= reach + 6; dx++) {
+				for (int y = y0 - reach; y <= surface + 4; y++) {
+					for (int dz = -reach - 1; dz <= reach + 1; dz++) {
+						level.setBlock(new BlockPos(x0 + toward * dx, y, z0 + dz), Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE);
+					}
+				}
+			}
+		});
+		// Hovering, eyes level with its middle.
+		teleport(server, Math.floor(middle.x) + 0.5 + toward * (reach + 5), Math.floor(middle.y) - 1.1, Math.floor(middle.z) + 0.5, toward > 0 ? 90 : -90, 0);
+		settle(context, connection);
+		context.waitTicks(20);
+		context.runOnClient(mc -> mc.gui.hud.getChat().clearMessages(false));
+		context.takeScreenshot("phase6c3-a-meteorite-in-section");
 	}
 
 	/**

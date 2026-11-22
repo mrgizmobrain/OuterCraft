@@ -5,6 +5,7 @@ import java.util.concurrent.ConcurrentHashMap;
 
 import org.joml.Vector3d;
 import org.joml.Vector3i;
+import org.jspecify.annotations.Nullable;
 
 import dev.outercraft.math.CubeFace;
 import dev.outercraft.math.Noise3;
@@ -18,14 +19,15 @@ import dev.outercraft.universe.BodySpec;
  * surface there is a height ({@link #heightAt}): how far the ground stands above the nominal surface
  * in that direction, or below it. A block cell is ground when its height above the center, measured
  * the cube's way (its largest coordinate, see {@link CubeFace#height}), is less than the nominal
- * surface plus the height in its own direction ({@link #isGround}). Water fills what is not ground up
+ * surface plus the height in its own direction ({@link #isGround}). On planets water fills what is not ground up
  * to one block under the nominal surface, measured the same way. Each face holds only the cells it
  * owns, and asks the same question of the same function, so neighboring faces always agree: a hill
  * that reaches an edge carries on over it as a locally bigger cube, with a crisp corner on top, and a
  * valley or lake as a locally smaller one.
  *
  * <p>The heights come from 3D noise sampled at the point on the cube's surface, so the pattern runs
- * on over the edges with no seam. Moons have plain hills. Planets have landforms in layers:
+ * on over the edges with no seam. Moons have hills, dark seas and craters ({@link CraterField}), and
+ * hold no water. Planets have landforms in layers:
  * continents and ocean basins (a third of the surface ocean), the hills over them, and well inland
  * mountain ranges, which stand lower toward the edges of faces (see {@link #RANGE_STEEPEST}). Toward
  * the cube's corners, which reach farthest from the center, heights are eased in under the build
@@ -90,6 +92,9 @@ public final class PlanetTerrain {
 	/** Peaks are eased in under this many hills' heights; the deepest ocean floor is cut off at this many. */
 	static final double PEAK_LIMIT = 3.2, DEPTH_LIMIT = 2.4;
 
+	/** Moons' dark seas: how far apart, in the moon's half-widths; how low (in hills' heights); and how much of the hills remain in them. */
+	private static final double DARK_SEA_SPACING = 1.3, DARK_SEA_LEVEL = -0.45, DARK_SEA_HILLS = 0.3;
+
 	/**
 	 * On the home planet, the middle of its top face (where players first appear) is on a continent,
 	 * this far inland, and so is all the ground within the given share of the half-width of it: the
@@ -115,11 +120,19 @@ public final class PlanetTerrain {
 	private double coast, spread;
 	/** Where in the continent noise this planet's continents are taken from (in the noise's own units). */
 	private double shiftX, shiftY, shiftZ;
-	/** Moons and stars keep plain hills (craters come to moons instead); planets have continents, seas and mountains. */
+	/** Planets have continents, seas and mountains; moons dark seas of old lava and craters; the star plain ground. */
 	private final boolean landforms, home;
+	/** Only planets hold water; a moon's hollows and craters stay dry. */
+	private final boolean seas;
+	/** A moon's dark seas, as a slow noise. */
+	private final Noise3 darkSeas;
+	/** A moon's craters, else null. */
+	private final @Nullable CraterField craters;
 	private final int r;
 	/** How far from the center the top of the ground may reach. */
 	private final double reach;
+	/** The highest the ground may rise anywhere, eased in under (before the build limit's own easing at the corners). */
+	private final double riseLimit;
 	/** The most the ground rises above the nominal surface anywhere, and falls below it. */
 	private final int maxRise, maxDepth;
 
@@ -140,6 +153,8 @@ public final class PlanetTerrain {
 		this.ridgeFrequency = 1 / (RIDGE_SPACING * body.scale());
 		this.landforms = body.kind() == BodySpec.Kind.PLANET;
 		this.home = landforms && body.index() == dev.outercraft.universe.SystemGenerator.HOME;
+		this.seas = landforms;
+		this.darkSeas = new Noise3(body.seed() ^ 0x0DA2_C5EAL);
 
 		if (landforms) {
 			placeContinents();
@@ -150,9 +165,52 @@ public final class PlanetTerrain {
 
 		this.reach = body.buildRadius() - BUILD_MARGIN;
 		int amplitude = body.terrainAmplitude();
-		this.maxRise = (int) Math.min(Math.ceil((landforms ? PEAK_LIMIT : 1) * amplitude), Math.ceil(reach - r));
-		// The floor of the deepest ocean stays well clear of the core.
-		this.maxDepth = (int) Math.min(Math.ceil((landforms ? DEPTH_LIMIT : 1) * amplitude), r - body.coreHalfWidth() - 8);
+		this.craters = body.kind() == BodySpec.Kind.MOON ? new CraterField(body, this::moonGround, this::sea) : null;
+
+		if (landforms) {
+			this.riseLimit = PEAK_LIMIT * amplitude;
+		} else if (craters != null) {
+			// Rims and ejecta stack where craters overlap; twice the biggest rim covers it, eased in above that.
+			this.riseLimit = amplitude + 2 * craters.highestRim();
+		} else {
+			this.riseLimit = amplitude;
+		}
+
+		this.maxRise = (int) Math.min(Math.ceil(riseLimit), Math.ceil(reach - r));
+		// The floor of the deepest ocean or crater stays well clear of the core.
+		double deepest = landforms ? DEPTH_LIMIT * amplitude : craters != null ? amplitude + 1.5 * craters.deepest() : amplitude;
+		this.maxDepth = (int) Math.min(Math.ceil(deepest), r - body.coreHalfWidth() - 8);
+	}
+
+	/** A moon's ground before craters: hills, lower and flatter in its dark seas. */
+	private double moonGround(double sx, double sy, double sz) {
+		double hills = body.terrainAmplitude() * Math.max(-1, Math.min(1, noise.fbm(sx * frequency, sy * frequency, sz * frequency, OCTAVES) + LAND_BIAS));
+		double sea = sea(sx, sy, sz);
+		return hills + sea * (DARK_SEA_LEVEL * body.terrainAmplitude() - (1 - DARK_SEA_HILLS) * hills);
+	}
+
+	/**
+	 * How much a point of a moon's surface is in one of its dark seas, from 0 (highlands) to 1; always 0
+	 * elsewhere.
+	 */
+	public double sea(double sx, double sy, double sz) {
+		if (body.kind() != BodySpec.Kind.MOON) {
+			return 0;
+		}
+
+		double f = 1 / (DARK_SEA_SPACING * r);
+		// A wide blend, so their shores slope gently up to the highlands.
+		return smoothstep(-0.03, 0.21, darkSeas.fbm(sx * f, sy * f, sz * f, 3));
+	}
+
+	/** A moon's craters, or null for other bodies. */
+	public @Nullable CraterField craters() {
+		return craters;
+	}
+
+	/** Whether the body holds water below its nominal surface (planets do; moons' hollows stay dry). */
+	public boolean hasSeas() {
+		return seas;
 	}
 
 	public BodySpec body() {
@@ -174,6 +232,11 @@ public final class PlanetTerrain {
 	 * direction of the point (sx, sy, sz) on the cube's surface, in body coordinates.
 	 */
 	public int heightAt(double sx, double sy, double sz) {
+		if (craters != null) {
+			double height = Math.max(craters.heightAt(sx, sy, sz, moonGround(sx, sy, sz)), -maxDepth);
+			return (int) Math.round(eased(height, Math.sqrt(sx * sx + sy * sy + sz * sz)));
+		}
+
 		double hills = noise.fbm(sx * frequency, sy * frequency, sz * frequency, OCTAVES);
 		int amplitude = body.terrainAmplitude();
 
@@ -388,16 +451,11 @@ public final class PlanetTerrain {
 	/**
 	 * A height, eased in under the most the ground may rise at a point of the cube's surface this far
 	 * from the center: the top of the ground there is {@code distance * (r + height) / r} from the
-	 * center, and must stay within {@link #reach}; and, on planets, the highest peaks are eased in
-	 * under {@link #PEAK_LIMIT} hills' heights.
+	 * center, and must stay within {@link #reach}; and the highest ground anywhere is eased in under
+	 * {@link #riseLimit} (on planets {@link #PEAK_LIMIT} hills' heights).
 	 */
 	private double eased(double height, double distance) {
-		double most = reach * r / distance - r;
-
-		if (landforms) {
-			most = Math.min(most, PEAK_LIMIT * body.terrainAmplitude());
-		}
-
+		double most = Math.min(reach * r / distance - r, riseLimit);
 		double easeFrom = most * (1 - EASED_SHARE);
 
 		if (height <= easeFrom) {
@@ -421,7 +479,7 @@ public final class PlanetTerrain {
 
 	/** Whether the block cell with this minimum corner (body coordinates) is water: not ground, and below the sea's level. */
 	public boolean isWater(int bx, int by, int bz) {
-		return CubeFace.height(bx + 0.5, by + 0.5, bz + 0.5) < r + SEA_LEVEL_OFFSET && !isGround(bx, by, bz);
+		return seas && CubeFace.height(bx + 0.5, by + 0.5, bz + 0.5) < r + SEA_LEVEL_OFFSET && !isGround(bx, by, bz);
 	}
 
 	/**
@@ -546,7 +604,8 @@ public final class PlanetTerrain {
 		}
 
 		int top = r + groundOffset - 1; // highest solid cell of this column
-		int seaTop = r + SEA_LEVEL_OFFSET - 1; // highest water cell
+		// Highest water cell (none on moons).
+		int seaTop = seas ? r + SEA_LEVEL_OFFSET - 1 : Integer.MIN_VALUE;
 
 		if (ly > top) {
 			return ly <= seaTop ? Material.WATER : Material.AIR;

@@ -83,14 +83,16 @@ class BodyLodTest {
 			BodyLod model = BodyLod.build(body);
 			float[] p = model.positions();
 			int r = body.halfWidth();
+			// The sea's level on planets; moons hold no water, and their crater floors go deeper.
+			int lowest = PlanetTerrain.of(body).hasSeas() ? PlanetTerrain.SEA_LEVEL_OFFSET : -PlanetTerrain.of(body).maxDepth();
 
 			for (int i = 0; i < p.length; i += 3) {
 				float height = Math.max(Math.abs(p[i]), Math.max(Math.abs(p[i + 1]), Math.abs(p[i + 2])));
-				assertTrue(height >= r + PlanetTerrain.SEA_LEVEL_OFFSET - 1e-3 && height <= r + PlanetTerrain.of(body).maxRise() + 1e-3, body.name() + " corner at height " + height);
+				assertTrue(height >= r + lowest - 1e-3 && height <= r + PlanetTerrain.of(body).maxRise() + 1e-3, body.name() + " corner at height " + height);
 			}
 
 			assertTrue(model.boundingRadius() <= Math.sqrt(3) * (r + PlanetTerrain.of(body).maxRise()));
-			assertTrue(model.boundingRadius() >= Math.sqrt(3) * (r + PlanetTerrain.SEA_LEVEL_OFFSET) - 1e-3, "the cube's corners should be in the model");
+			assertTrue(model.boundingRadius() >= Math.sqrt(3) * (r + lowest) - 1e-3, "the cube's corners should be in the model");
 		}
 	}
 

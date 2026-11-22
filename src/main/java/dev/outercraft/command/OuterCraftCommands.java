@@ -358,10 +358,10 @@ public final class OuterCraftCommands {
 			return 0;
 		}
 
-		// Stand on the ground, or on the water if it is a lake.
+		// Stand on the ground, or on the water if it is a lake (moons hold none).
 		FaceTransform transform = body.faceTransform(face);
 		int ground = PlanetTerrain.of(body).groundOffset(face, x, z);
-		int y = PlotLayout.SURFACE_Y + Math.max(ground, PlanetTerrain.SEA_LEVEL_OFFSET);
+		int y = PlotLayout.SURFACE_Y + (PlanetTerrain.of(body).hasSeas() ? Math.max(ground, PlanetTerrain.SEA_LEVEL_OFFSET) : ground);
 		int px = transform.originX() + x, pz = transform.originZ() + z;
 
 		// A tree (or anything else) standing there: land on top of it instead of inside it.
