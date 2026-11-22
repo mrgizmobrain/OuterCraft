@@ -37,7 +37,7 @@ public final class CraterField {
 	/** From this share of the largest radius up, craters are complex (a flat floor and a central peak); from the second, a meteorite lies buried under the middle. */
 	static final double COMPLEX = 0.4, METEORITE = 0.55;
 	/** Ejecta reach this many radii from the middle. */
-	static final double EJECTA = 2;
+	public static final double EJECTA = 2;
 	/** Out to this share of the radius a complex crater's floor is flat; within the second its central peak rises. */
 	static final double FLAT = 0.35, PEAK_REACH = 0.18;
 	/** How much of the small craters in a dark sea are kept: its lava is younger than the highlands round it. */
@@ -239,6 +239,29 @@ public final class CraterField {
 		double inside = 1 - smoothstep(FLAT, 1, x);
 		return inside * (c.level + bowl(c, x)) + (1 - inside) * h + rim;
 	}
+
+	/**
+	 * How a fresh small crater changes the ground this many radii from its middle (live impacts dig
+	 * these): a bowl {@link #FRESH_DEPTH} radii deep inside, a rim {@link #FRESH_RIM} radii high at its
+	 * edge, and ejecta thinning outside it to nothing at {@link #EJECTA} radii: the shape of the small
+	 * craters moons are made with, a little deeper, being fresh.
+	 */
+	public static double freshCrater(double x, double radius) {
+		double rim = FRESH_RIM * radius;
+
+		if (x >= EJECTA) {
+			return 0;
+		}
+
+		if (x >= 1) {
+			return rim * (Math.pow(x, -4) - 1.0 / 16) / (1 - 1.0 / 16);
+		}
+
+		return -(1 - smoothstep(0.8, 1, x)) * FRESH_DEPTH * radius * (1 - x * x) + rim * Math.exp(-((x - 1) / RIM_WIDTH) * ((x - 1) / RIM_WIDTH));
+	}
+
+	/** A fresh small crater's depth and rim, in radii. */
+	public static final double FRESH_DEPTH = 0.5, FRESH_RIM = 0.15;
 
 	/** The bowl's height below the ground round the crater, this many radii out. */
 	private static double bowl(Crater c, double x) {

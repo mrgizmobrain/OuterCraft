@@ -37,6 +37,7 @@ public final class OuterCraftClient implements ClientModInitializer {
 		ClientTickEvents.END_CLIENT_TICK.register(dev.outercraft.client.pack.ReentryGlow::tick);
 		RocketPackControl.init();
 		ClientTickEvents.END_CLIENT_TICK.register(PlayerOrientation::tick);
+		ClientTickEvents.END_CLIENT_TICK.register(dev.outercraft.client.render.ShootingStars::tick);
 		LevelRenderEvents.COLLECT_SUBMITS.register(FOREIGN_FACES::submit);
 		LevelRenderEvents.COLLECT_SUBMITS.register(context -> FrameProbe.frame(System.nanoTime()));
 

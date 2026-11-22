@@ -52,7 +52,7 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 	 * {@code gradlew runClientGameTest -Ptests=survival,fixes}. With no {@code -Ptests}, all of them.
 	 * Starting the game and making the world (about a minute) happens either way.
 	 */
-	private static final String[] SECTIONS = {"faces", "edges", "climb", "terrain", "space", "speed", "system", "belt", "pack", "day", "eclipses", "fixes", "survival", "planets", "performance", "moon", "sizes", "memory", "bigworld"};
+	private static final String[] SECTIONS = {"faces", "edges", "climb", "terrain", "space", "speed", "system", "belt", "pack", "day", "eclipses", "fixes", "survival", "planets", "performance", "moon", "impacts", "sizes", "memory", "bigworld"};
 
 	/** Sections too slow for every run: only when asked for by name. */
 	private static final java.util.Set<String> ONLY_WHEN_ASKED = java.util.Set.of("bigworld");
@@ -80,6 +80,8 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 			server.runCommand("execute as @p at @s run oc time until noon");
 			connection.waitForChunksRender();
 			server.runOnServer(OuterCraftClientGameTest::checkUniverse);
+			// No natural meteors landing in the middle of other checks; the impacts section brings them on itself.
+			server.runOnServer(s -> dev.outercraft.environment.Impacts.rateForTests = 0);
 			checkBodies(context, server, true);
 			server.runOnServer(OuterCraftClientGameTest::letPlayerHover);
 			Universe universe = server.computeOnServer(s -> dev.outercraft.universe.UniverseDimension.universe(s.overworld()));
@@ -186,6 +188,10 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 				context.takeScreenshot("phase1-pebble-top-from-the-side");
 
 				checkCraters(context, server, connection, moon);
+			}
+
+			if (wanted("impacts")) {
+				checkImpacts(context, server, connection, universe);
 			}
 		}
 
@@ -334,6 +340,215 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 		context.waitTicks(20);
 		context.runOnClient(mc -> mc.gui.hud.getChat().clearMessages(false));
 		context.takeScreenshot("phase6c3-a-meteorite-in-section");
+	}
+
+	/**
+	 * 6c.3 milestone 4: meteors coming down during play. One called down onto Pebble falls for a few
+	 * seconds, strikes, and leaves a crater lined with melt with a meteorite in its middle; one onto
+	 * Cradle comes down as a fireball. Sites keep away from campfires, beds, lightning rods, lived-in
+	 * chunks and players (only from players with the game rule sparing bases off). With impacts made
+	 * very common, none come down while their game rule is off, and some do once it is on. Shooting
+	 * stars cross Cradle's night sky, and never airless Pebble's. Screenshots of a meteor and a fireball
+	 * falling, a fresh crater and shooting stars.
+	 */
+	private static void checkImpacts(ClientGameTestContext context, TestServerContext server, TestServerConnection connection, Universe universe) {
+		BodySpec pebble = universe.byName("pebble").orElseThrow(), cradle = universe.home();
+		server.runCommand("gamemode creative @p");
+		server.runOnServer(s -> dev.outercraft.environment.Impacts.rateForTests = 0);
+
+		// A meteor onto Pebble's top face, watched from 40 blocks off.
+		FaceTransform moonTop = pebble.faceTransform(CubeFace.POS_Y);
+		int[] site = {moonTop.originX() + 30, 0, moonTop.originZ() - 20};
+		watchImpact(context, server, connection, "pebble", site, moonTop, "phase6c3-a-meteor-falling-on-pebble", "phase6c3-a-fresh-crater-on-pebble", true);
+
+		// A fireball onto Cradle, near the middle of its top face (land, where players first appear).
+		FaceTransform homeTop = cradle.faceTransform(CubeFace.POS_Y);
+		int[] fireball = {homeTop.originX() + 12, 0, homeTop.originZ() + 6};
+		watchImpact(context, server, connection, "cradle", fireball, homeTop, "phase6c3-a-fireball-falling-on-cradle", null, false);
+
+		// Bases are spared: on Pebble (all dry ground), with the player 80 blocks off.
+		int bx = moonTop.originX() - 40, bz = moonTop.originZ() + 30;
+		server.runCommand("execute as @p run oc tp pebble top " + (bx - moonTop.originX() + 80) + " " + (bz - moonTop.originZ()));
+		settle(context, connection);
+		int[] ground = server.computeOnServer(s -> {
+			int[] heights = new int[5];
+
+			for (int i = 0; i < 5; i++) {
+				BlockPos g = dev.outercraft.environment.Impacts.ground(s.overworld(), bx + 10 * i, bz);
+				heights[i] = g == null ? Integer.MIN_VALUE : g.getY();
+			}
+
+			return heights;
+		});
+		check(java.util.Arrays.stream(ground).allMatch(h -> h != Integer.MIN_VALUE), "there should be ground along the base test's line: " + java.util.Arrays.toString(ground));
+		BlockPos base = new BlockPos(bx, ground[0] + 1, bz);
+		java.util.function.IntPredicate allowedAt = i -> server.computeOnServer(s -> dev.outercraft.environment.Impacts.siteAllowed(s.overworld(), new BlockPos(bx + 10 * i, ground[i], bz)));
+
+		check(allowedAt.test(1) && allowedAt.test(4), "with nothing there, sites 10 and 40 blocks along should be allowed");
+		server.runCommand("setblock " + base.getX() + " " + base.getY() + " " + base.getZ() + " minecraft:campfire");
+		boolean nearCampfire = allowedAt.test(1), clearOfCampfire = allowedAt.test(4);
+		server.runCommand("gamerule outercraft:impacts_spare_bases false");
+		boolean anywhere = allowedAt.test(1);
+		server.runCommand("gamerule outercraft:impacts_spare_bases true");
+		server.runCommand("setblock " + base.getX() + " " + base.getY() + " " + base.getZ() + " minecraft:air");
+		server.runCommand("setblock " + base.getX() + " " + base.getY() + " " + base.getZ() + " minecraft:red_bed[part=head,facing=north]");
+		boolean nearBed = allowedAt.test(3);
+		server.runCommand("setblock " + base.getX() + " " + base.getY() + " " + base.getZ() + " minecraft:air");
+		server.runCommand("setblock " + base.getX() + " " + base.getY() + " " + base.getZ() + " minecraft:lightning_rod");
+		boolean nearRod = allowedAt.test(2);
+		server.runCommand("setblock " + base.getX() + " " + base.getY() + " " + base.getZ() + " minecraft:air");
+		server.runOnServer(s -> s.overworld().getChunkAt(new BlockPos(bx + 20, 0, bz)).setInhabitedTime(dev.outercraft.environment.ImpactSites.LIVED_IN));
+		boolean livedIn = allowedAt.test(2);
+		server.runOnServer(s -> s.overworld().getChunkAt(new BlockPos(bx + 20, 0, bz)).setInhabitedTime(0));
+		boolean nextToPlayer = server.computeOnServer(s -> {
+			ServerPlayer player = s.getPlayerList().getPlayers().get(0);
+			BlockPos g = dev.outercraft.environment.Impacts.ground(s.overworld(), player.getBlockX() + 10, player.getBlockZ());
+			s.overworld().getGameRules().set(dev.outercraft.environment.Impacts.SPARE_BASES, false, s);
+			boolean allowed = g != null && dev.outercraft.environment.Impacts.siteAllowed(s.overworld(), g);
+			s.overworld().getGameRules().set(dev.outercraft.environment.Impacts.SPARE_BASES, true, s);
+			return allowed;
+		});
+		OuterCraft.LOGGER.info("Impact sites: 10 from a campfire {}, 40 from it {}, 10 from it with bases not spared {}; 30 from a bed {}; 20 from a lightning rod {}; in a lived-in chunk {}; 10 from a player (bases not spared) {}",
+				nearCampfire, clearOfCampfire, anywhere, nearBed, nearRod, livedIn, nextToPlayer);
+		check(!nearCampfire && clearOfCampfire, "a site should keep 32 blocks from a campfire");
+		check(anywhere, "with bases not spared, a site near a campfire should be allowed");
+		check(!nearBed, "a site should keep 48 blocks from a bed");
+		check(!nearRod, "a site should keep 32 blocks from a lightning rod");
+		check(!livedIn, "a site should not be in a chunk players have spent an hour in");
+		check(!nextToPlayer, "a site should never be right by a player");
+
+		// The game rule: with impacts made very common, none while it is off, some once it is on.
+		server.runCommand("execute as @p run oc tp pebble top");
+		settle(context, connection);
+		server.runOnServer(OuterCraftClientGameTest::letPlayerHover);
+		server.runCommand("gamerule outercraft:asteroid_impacts false");
+		server.runOnServer(s -> dev.outercraft.environment.Impacts.rateForTests = 1e6);
+		context.waitTicks(40);
+		int whileOff = server.computeOnServer(s -> dev.outercraft.environment.Impacts.falling());
+		server.runCommand("gamerule outercraft:asteroid_impacts true");
+		int whileOn = 0;
+
+		for (int i = 0; i < 40 && whileOn == 0; i++) {
+			context.waitTick();
+			whileOn = server.computeOnServer(s -> dev.outercraft.environment.Impacts.falling());
+		}
+
+		server.runOnServer(s -> dev.outercraft.environment.Impacts.rateForTests = 0);
+		OuterCraft.LOGGER.info("With impacts made very common: {} falling while the game rule was off, {} once it was on", whileOff, whileOn);
+		check(whileOff == 0, "no meteor should come down while the game rule is off");
+		check(whileOn > 0, "meteors should come down once the game rule is on");
+		waitForImpacts(context, server);
+		server.runOnServer(s -> dev.outercraft.environment.Impacts.rateForTests = 0);
+
+		// Shooting stars: none over airless Pebble, some over Cradle at night.
+		context.runOnClient(mc -> dev.outercraft.client.render.ShootingStars.launchForTests = 3);
+		context.waitTicks(5);
+		int onPebble = context.computeOnClient(mc -> dev.outercraft.client.render.ShootingStars.showing());
+		context.runOnClient(mc -> dev.outercraft.client.render.ShootingStars.launchForTests = 0);
+		server.runCommand("execute as @p run oc tp cradle top");
+		settle(context, connection);
+		server.runOnServer(OuterCraftClientGameTest::letPlayerHover);
+		server.runCommand("execute as @p at @s run tp @s ~ ~30 ~");
+		server.runCommand("execute as @p at @s run oc time until midnight");
+		context.waitTicks(20);
+		context.runOnClient(mc -> {
+			mc.player.setXRot(-60);
+			mc.gui.hud.getChat().clearMessages(false);
+			dev.outercraft.client.render.ShootingStars.launchForTests = 6;
+		});
+		context.waitTicks(8);
+		int onCradle = context.computeOnClient(mc -> dev.outercraft.client.render.ShootingStars.showing());
+		context.takeScreenshot("phase6c3-shooting-stars-over-cradle");
+		OuterCraft.LOGGER.info("Shooting stars set off: {} over Pebble, {} over Cradle", onPebble, onCradle);
+		check(onPebble == 0, "there should be no shooting stars where there is no air");
+		check(onCradle > 0, "shooting stars should cross Cradle's night sky");
+	}
+
+	/**
+	 * Calls a meteor down onto the ground of a column (x, _, z) of a body's face, watched from 40
+	 * blocks off; screenshots it mid-fall and (if named) the crater after; checks it struck there, dug
+	 * a crater and, if asked, left a meteorite.
+	 */
+	private static void watchImpact(ClientGameTestContext context, TestServerContext server, TestServerConnection connection, String body, int[] site, FaceTransform map,
+			String fallingShot, @org.jspecify.annotations.Nullable String craterShot, boolean checkMeteorite) {
+		server.runCommand("execute as @p run oc tp " + body + " top " + (site[0] - map.originX() - 40) + " " + (site[2] - map.originZ()));
+		settle(context, connection);
+		server.runOnServer(OuterCraftClientGameTest::letPlayerHover);
+		server.runCommand("execute as @p at @s run oc time until noon");
+		Integer before = server.computeOnServer(s -> {
+			BlockPos g = dev.outercraft.environment.Impacts.ground(s.overworld(), site[0], site[2]);
+			return g == null ? null : g.getY();
+		});
+		check(before != null, "there should be dry ground to call a meteor down on at " + site[0] + ", " + site[2]);
+		teleport(server, site[0] - 39.5, before + 20, site[2] + 0.5, -90, 20);
+		settle(context, connection);
+		server.runCommand("execute as @p at @s run oc impact at " + site[0] + " " + site[2]);
+		check(server.computeOnServer(s -> dev.outercraft.environment.Impacts.falling()) == 1, "one meteor should be falling");
+
+		// Mid-fall, look at it.
+		context.waitTicks(45);
+		boolean seen = context.computeOnClient(mc -> {
+			net.minecraft.world.phys.Vec3 eye = mc.player.getEyePosition();
+			java.util.Optional<net.minecraft.world.entity.Entity> rock = java.util.stream.StreamSupport.stream(mc.level.entitiesForRendering().spliterator(), false)
+					.filter(e -> e instanceof net.minecraft.world.entity.Display.BlockDisplay).min(java.util.Comparator.comparingDouble(e -> e.distanceToSqr(eye)));
+			rock.ifPresent(e -> aim(mc, e.position().subtract(eye).normalize()));
+			mc.gui.hud.getChat().clearMessages(false);
+			return rock.isPresent();
+		});
+		context.waitTicks(2);
+		context.takeScreenshot(fallingShot);
+		check(seen, "the falling meteor should be seen from the client");
+
+		waitForImpacts(context, server);
+		String[] after = server.computeOnServer(s -> {
+			ServerLevel level = s.overworld();
+			BlockPos strike = dev.outercraft.environment.Impacts.lastStrike;
+
+			if (strike == null) {
+				return new String[] {"none", "", ""};
+			}
+
+			BlockPos g = dev.outercraft.environment.Impacts.ground(level, site[0], site[2]);
+			java.util.Map<String, Integer> blocks = new java.util.TreeMap<>();
+
+			for (BlockPos at : BlockPos.betweenClosed(strike.offset(-3, -4, -3), strike.offset(3, 3, 3))) {
+				String name = net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(level.getBlockState(at).getBlock()).getPath();
+
+				if (name.startsWith("raw_") || name.endsWith("_block") || name.equals("obsidian") || name.equals("blackstone") || name.equals("smooth_basalt") || name.endsWith("_ore")) {
+					blocks.merge(name, 1, Integer::sum);
+				}
+			}
+
+			return new String[] {strike.getX() + " " + strike.getY() + " " + strike.getZ(), String.valueOf(g == null ? Integer.MIN_VALUE : g.getY()), blocks.toString()};
+		});
+		OuterCraft.LOGGER.info("The meteor onto {} struck at {} (ground there {} before, {} after); round its middle: {}", body, after[0], before, after[1], after[2]);
+		check(!after[0].equals("none"), "the meteor should have struck");
+		String[] at = after[0].split(" ");
+		check(Math.abs(Integer.parseInt(at[0]) - site[0]) <= 1 && Math.abs(Integer.parseInt(at[2]) - site[2]) <= 1, "the meteor should strike where it was called down");
+		// (The meteorite pokes up from the middle of the floor; the floor is where it struck.)
+		check(Integer.parseInt(at[1]) < before, "the strike should leave a crater: the ground at its middle was " + before + ", its floor is " + at[1]);
+		check(after[2].contains("blackstone") || after[2].contains("smooth_basalt") || after[2].contains("magma_block"), "the crater should be lined with melt: " + after[2]);
+
+		if (checkMeteorite) {
+			check(after[2].contains("raw_"), "a meteorite with a raw core should lie in the crater's middle: " + after[2]);
+		}
+
+		if (craterShot != null) {
+			teleport(server, site[0] - 9.5, before + 9, site[2] + 0.5, -90, 45);
+			settle(context, connection);
+			context.waitTicks(10);
+			context.runOnClient(mc -> mc.gui.hud.getChat().clearMessages(false));
+			context.takeScreenshot(craterShot);
+		}
+	}
+
+	/** Waits (up to ten seconds) until no meteor is falling. */
+	private static void waitForImpacts(ClientGameTestContext context, TestServerContext server) {
+		for (int i = 0; i < 200 && server.computeOnServer(s -> dev.outercraft.environment.Impacts.falling()) > 0; i++) {
+			context.waitTick();
+		}
+
+		context.waitTicks(20);
 	}
 
 	/**
@@ -3560,9 +3775,17 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 		check(before > 1.9 * cap && after > before + 0.5, "past the old top speed a thruster should still add speed in space: " + before + " -> " + after);
 		checkServerAgrees(context, server, cradle.spaceFrame(), 2 * after + 4);
 
-		// A dive straight down at Cradle at 30 blocks a tick, from 3,000 blocks above its ceiling (five seconds out).
+		// A dive straight down at Cradle at 30 blocks a tick, from 3,000 blocks above its ceiling (five seconds
+		// out), without Fire Resistance, so the re-entry fire burns (Resistance V takes the harm away, not the burning).
 		double dive = 30;
-		launch(server, space.originX() + 0.5, space.originY() + cradle.ceilingRadius() + 3000, space.originZ() + 0.5, 0, -dive, 0);
+		server.runCommand("effect clear @p minecraft:fire_resistance");
+		// Straight at the middle of Cradle's top face (land, where players first appear) as it will be when
+		// the dive arrives: Cradle turns, so where that is in space depends on the time.
+		FaceTransform homeTop = cradle.faceTransform(CubeFace.POS_Y);
+		org.joml.Vector3d down = cradle.frame(CubeFace.POS_Y).plotToSpace(new org.joml.Vector3d(homeTop.originX() + 0.5, homeTop.originY() + cradle.halfWidth(), homeTop.originZ() + 0.5),
+				clientTime(context) + (3000 + cradle.ceilingRadius() - cradle.halfWidth()) / dive, new org.joml.Vector3d()).normalize();
+		org.joml.Vector3d from = new org.joml.Vector3d(down).mul(cradle.ceilingRadius() + 3000);
+		launch(server, space.originX() + from.x, space.originY() + from.y, space.originZ() + from.z, -dive * down.x, -dive * down.y, -dive * down.z);
 		context.waitFor(mc -> isIn(mc.player.getX(), mc.player.getZ(), cradle.spaceFrame()), 100);
 		context.waitFor(mc -> !isIn(mc.player.getX(), mc.player.getZ(), cradle.spaceFrame()), 300);
 		// Just through the ceiling: which chunks of the ground the client already has, round here and
@@ -3586,7 +3809,39 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 			return loaded;
 		});
 		double crossedAt = context.computeOnClient(mc -> mc.player.getY() - PlotLayout.SURFACE_Y);
-		context.waitTicks(2);
+		// Through the first burns the player keeps moving as they were: slowed by the air, never flung
+		// off (each burn used to send the server's stale copy of their velocity back to them).
+		double fastestGain = 0, sharpestTurn = 0;
+		// (Velocities are compared only within one face's map: crossing an edge onto the next face, the
+		// same motion is told in that face's axes.)
+		net.minecraft.world.phys.Vec3 last = context.computeOnClient(mc -> mc.player.getDeltaMovement());
+		Frame lastFrame = context.computeOnClient(mc -> universe.frameAt(mc.player.getX(), mc.player.getZ()));
+		boolean hurt = false;
+		StringBuilder trace = new StringBuilder();
+
+		for (int tick = 0; tick < 24; tick++) {
+			context.waitTick();
+			net.minecraft.world.phys.Vec3 now = context.computeOnClient(mc -> mc.player.getDeltaMovement());
+			Frame frame = context.computeOnClient(mc -> universe.frameAt(mc.player.getX(), mc.player.getZ()));
+			int hurtTime = context.computeOnClient(mc -> mc.player.hurtTime);
+			// Only in free flight: landing or meeting a hillside stops the player as it should.
+			boolean touching = context.computeOnClient(mc -> mc.player.onGround() || mc.player.horizontalCollision || mc.player.verticalCollision || mc.player.isInWater());
+			hurt |= hurtTime > 0;
+			trace.append(String.format(java.util.Locale.ROOT, " | %.1f %.1f %.1f%s%s%s", now.x, now.y, now.z, hurtTime == 10 ? " burned" : "", touching ? " touching" : "",
+					java.util.Objects.equals(frame, lastFrame) ? "" : " (onto " + (frame == null ? "?" : frame.face() == null ? "space" : frame.face().friendlyName()) + ")"));
+
+			if (last.length() > 1 && now.length() > 1 && java.util.Objects.equals(frame, lastFrame) && !touching) {
+				fastestGain = Math.max(fastestGain, now.length() - last.length());
+				sharpestTurn = Math.max(sharpestTurn, Math.toDegrees(Math.acos(Math.clamp(last.normalize().dot(now.normalize()), -1, 1))));
+			}
+
+			last = now;
+			lastFrame = frame;
+		}
+
+		OuterCraft.LOGGER.info("Through the re-entry fire: burned {}, speed gained at most {} in a tick, turned at most {} degrees in one{}", hurt, fastestGain, sharpestTurn, trace);
+		check(hurt, "the re-entry fire should burn the player (Fire Resistance was taken away)");
+		check(fastestGain < 0.2 && sharpestTurn < 10, "burning should not fling the player: speed gained " + fastestGain + " in a tick, turned " + sharpestTurn + " degrees");
 		boolean burning = server.computeOnServer(s -> s.getPlayerList().getPlayers().get(0).isOnFire());
 		context.waitFor(mc -> mc.player.onGround() || mc.player.isInWater(), 200);
 		context.waitTicks(20);

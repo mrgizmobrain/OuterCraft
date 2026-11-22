@@ -16,6 +16,7 @@
 		"LevelMixin",
 		"LivingEntityAccessor",
 		"LivingEntityAirMixin",
+		"LivingEntityHurtMixin",
 		"LivingEntityClimbMixin",
 		"LivingEntityFallMixin",
 		"LivingEntityMixin",

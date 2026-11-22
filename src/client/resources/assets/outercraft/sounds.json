@@ -20,5 +20,43 @@
         "pitch": 1.4
       }
     ]
+  },
+  "event.meteor.roar": {
+    "subtitle": "subtitles.outercraft.event.meteor.roar",
+    "sounds": [
+      {
+        "name": "minecraft:fire/fire",
+        "pitch": 0.45
+      },
+      {
+        "name": "minecraft:item/elytra/elytra_loop",
+        "pitch": 0.55
+      },
+      {
+        "name": "minecraft:mob/blaze/breathe1",
+        "pitch": 0.5
+      },
+      {
+        "name": "minecraft:mob/blaze/breathe3",
+        "pitch": 0.5
+      }
+    ]
+  },
+  "event.meteor.impact": {
+    "subtitle": "subtitles.outercraft.event.meteor.impact",
+    "sounds": [
+      {
+        "name": "minecraft:ambient/weather/thunder1",
+        "pitch": 0.6
+      },
+      {
+        "name": "minecraft:ambient/weather/thunder2",
+        "pitch": 0.6
+      },
+      {
+        "name": "minecraft:random/explode3",
+        "pitch": 0.45
+      }
+    ]
   }
 }

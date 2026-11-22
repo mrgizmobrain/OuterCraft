@@ -269,6 +269,9 @@ public final class DistantBodies {
 			BeltBand.render(target, universe, star.center(), spaceToMap, t, Math.max(night, space), pixelsPerRadian);
 		}
 
+		// Shooting stars, high in the air, seen only from under it at night.
+		ShootingStars.render(target, night * (1 - space), minecraft.getDeltaTracker().getGameTimeDeltaPartialTick(true));
+
 		for (Draw draw : draws) {
 			if (draw.plot() != null) {
 				clusters += drawCluster(target, level, universe, frame, draw, spaceToMap, t, exposure) ? 1 : 0;
@@ -504,7 +507,7 @@ public final class DistantBodies {
 	 * Adds a soft disk of light, {@code radius} blocks across from its middle at {@code center}, of
 	 * {@code color} times {@code strength}, fading as the power {@code falloff} of the way to its edge.
 	 */
-	private static void glow(RenderTarget target, Vector3d center, double radius, float strength, float falloff, Vector3f color) {
+	static void glow(RenderTarget target, Vector3d center, double radius, float strength, float falloff, Vector3f color) {
 		if (strength < 0.01f) {
 			return;
 		}

@@ -12,6 +12,10 @@ import net.minecraft.sounds.SoundEvent;
 public final class OuterCraftSounds {
 	/** A space suit losing air: what you hear, inside it, when you are out of air where there is none. */
 	public static final SoundEvent SUIT_LEAK = register("entity.player.suit_leak");
+	/** A meteor tearing down through the air. */
+	public static final SoundEvent METEOR_ROAR = register("event.meteor.roar");
+	/** A meteor striking the ground: a deep boom and rumble (heard through the ground where there is no air). */
+	public static final SoundEvent METEOR_IMPACT = register("event.meteor.impact");
 
 	private OuterCraftSounds() {
 	}

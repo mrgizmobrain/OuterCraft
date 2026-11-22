@@ -58,6 +58,7 @@ import dev.outercraft.worldgen.UniverseChunkGenerator;
  *   <li>{@code /oc orbit <body> [height]} — put yourself in a circular orbit that many blocks above the ceiling (operators only)</li>
  *   <li>{@code /oc time} — the time of day where you are; {@code /oc time skip <ticks>} and {@code /oc time until <sunrise|noon|sunset|midnight>} move the whole solar system forward (operators only)</li>
  *   <li>{@code /oc eclipse} — the next eclipse seen from where you are; {@code /oc eclipse until <start|peak>} moves the solar system forward to it (operators only)</li>
+ *   <li>{@code /oc impact} — calls a meteor down somewhere round you (away from players and bases); {@code /oc impact at <x> <z>} onto that column (operators only)</li>
  * </ul>
  */
 public final class OuterCraftCommands {
@@ -118,7 +119,60 @@ public final class OuterCraftCommands {
 						.then(Commands.literal("until")
 								.requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
 								.then(Commands.literal("start").executes(context -> eclipse(context.getSource(), EclipseMoment.START)))
-								.then(Commands.literal("peak").executes(context -> eclipse(context.getSource(), EclipseMoment.PEAK))))));
+								.then(Commands.literal("peak").executes(context -> eclipse(context.getSource(), EclipseMoment.PEAK)))))
+				.then(Commands.literal("impact")
+						.requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
+						.executes(context -> impact(context.getSource(), null))
+						.then(Commands.literal("at")
+								.then(Commands.argument("column", net.minecraft.commands.arguments.coordinates.ColumnPosArgument.columnPos())
+										.executes(context -> impact(context.getSource(),
+												net.minecraft.commands.arguments.coordinates.ColumnPosArgument.getColumnPos(context, "column")))))));
+	}
+
+	/**
+	 * Calls a meteor down: somewhere round the player, where a natural one could come down (away from
+	 * players and, while the game rule says so, bases), or onto a given column.
+	 */
+	private static int impact(CommandSourceStack source, net.minecraft.server.level.@Nullable ColumnPos column) {
+		ServerLevel level = universeLevel(source);
+
+		if (level == null) {
+			return 0;
+		}
+
+		BlockPos site;
+
+		if (column == null) {
+			ServerPlayer player = source.getPlayer();
+
+			if (player == null) {
+				source.sendFailure(Component.literal("Give a place: /oc impact at <x> <z>."));
+				return 0;
+			}
+
+			site = dev.outercraft.environment.Impacts.pickSite(level, player, level.getRandom());
+
+			if (site == null) {
+				source.sendFailure(Component.literal("There is nowhere round here for a meteor to come down: no dry ground on this face away from players and bases."));
+				return 0;
+			}
+		} else {
+			site = dev.outercraft.environment.Impacts.ground(level, column.x(), column.z());
+
+			if (site == null) {
+				source.sendFailure(Component.literal("There is no dry ground there for a meteor to come down on."));
+				return 0;
+			}
+		}
+
+		if (!dev.outercraft.environment.Impacts.start(level, site, level.getRandom())) {
+			source.sendFailure(Component.literal("Meteors only come down on the faces of bodies."));
+			return 0;
+		}
+
+		int distance = (int) Math.round(source.getPosition().distanceTo(Vec3.atCenterOf(site)));
+		source.sendSuccess(() -> Component.literal("A meteor is coming down " + distance + " blocks away, at " + site.getX() + ", " + site.getY() + ", " + site.getZ() + "."), true);
+		return 1;
 	}
 
 	private enum EclipseMoment {

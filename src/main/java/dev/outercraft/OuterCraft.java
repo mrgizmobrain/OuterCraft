@@ -86,6 +86,11 @@ public final class OuterCraft implements ModInitializer {
 		ServerLivingEntityEvents.AFTER_DAMAGE.register((entity, source, base, taken, blocked) -> EclipseWatchers.afterDamage(entity, source));
 		ServerEntityEvents.ENTITY_LOAD.register(EclipseWatchers::onLoad);
 
+		// Meteors coming down now and then, and their game rules.
+		dev.outercraft.environment.Impacts.init();
+		ServerTickEvents.END_LEVEL_TICK.register(dev.outercraft.environment.Impacts::tick);
+		ServerEntityEvents.ENTITY_LOAD.register(dev.outercraft.environment.Impacts::onLoad);
+
 		// Tell each arriving client what the bodies are, so it can draw the ones it has no chunks for,
 		// and how far the universe's clock has been fast-forwarded, so it puts them in the right place.
 		PayloadTypeRegistry.clientboundPlay().register(UniversePayload.TYPE, UniversePayload.CODEC);
@@ -105,6 +110,7 @@ public final class OuterCraft implements ModInitializer {
 		ServerLifecycleEvents.SERVER_STOPPED.register(server -> {
 			UniverseClock.setSkipped(0);
 			EclipseWatchers.clear();
+			dev.outercraft.environment.Impacts.clear();
 		});
 
 		CommandRegistrationCallback.EVENT.register((dispatcher, buildContext, selection) -> OuterCraftCommands.register(dispatcher));
