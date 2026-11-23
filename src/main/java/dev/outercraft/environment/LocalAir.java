@@ -6,6 +6,7 @@ import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.damagesource.DamageType;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.MobCategory;
 import net.minecraft.world.level.Level;
 
 import dev.outercraft.OuterCraft;
@@ -65,9 +66,20 @@ public final class LocalAir {
 		return !airAround(entity).any();
 	}
 
-	/** Whether an entity is somewhere it cannot breathe for want of good air (water aside). */
+	/**
+	 * Whether an entity is somewhere it cannot breathe for want of good air (water aside). Monsters and
+	 * bats are at home in a hothouse's toxic air (its sulfur caves are full of them); nothing breathes
+	 * a vacuum or a giant's gas.
+	 */
 	public static boolean cannotBreathe(Entity entity) {
-		return !airAround(entity).breathable();
+		Air air = airAround(entity);
+		return !air.breathable() && !(air == Air.TOXIC && breathesFumes(entity));
+	}
+
+	/** Whether a creature breathes toxic air: monsters and bats. */
+	public static boolean breathesFumes(Entity entity) {
+		MobCategory category = entity.getType().getCategory();
+		return category == MobCategory.MONSTER || category == MobCategory.AMBIENT;
 	}
 
 	public static DamageSource noAir(Level level) {

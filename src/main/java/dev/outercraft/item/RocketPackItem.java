@@ -16,27 +16,20 @@ import net.minecraft.world.item.component.TooltipDisplay;
  * A rocket pack, worn in the chest slot like an elytra. Where nothing holds you (weightless, or out in
  * space) the movement keys, jump and sneak fire it along your own forward, sideways and up, and the
  * brake key slows you to a stop beside whatever you are near. On the ground of a planet it does
- * nothing. How it pushes is in {@link dev.outercraft.pack.RocketPack}; it holds twice a Thruster's
- * fuel and is refueled the same way, with gunpowder.
+ * nothing. How it pushes is in {@link dev.outercraft.pack.RocketPack}; it holds five minutes of fuel
+ * and is refueled as a Thruster is, with one to eight gunpowder, 5 seconds each.
  */
 public final class RocketPackItem extends Item implements FuelTank {
-	/** Ticks of burn in a full tank: 60 seconds. */
-	public static final int CAPACITY = 1200;
-	/** Ticks of burn one piece of gunpowder adds: 7.5 seconds. */
-	public static final int FUEL_PER_GUNPOWDER = 150;
+	/** Ticks of burn in a full tank: five minutes. */
+	public static final int CAPACITY = 6000;
 
 	public RocketPackItem(Properties properties) {
 		super(properties);
 	}
 
 	@Override
-	public int capacity() {
+	public int capacity(ItemStack stack) {
 		return CAPACITY;
-	}
-
-	@Override
-	public int fuelPerGunpowder() {
-		return FUEL_PER_GUNPOWDER;
 	}
 
 	/** The rocket pack someone is wearing, or an empty stack. */

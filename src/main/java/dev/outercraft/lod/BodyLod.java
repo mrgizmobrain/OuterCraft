@@ -31,6 +31,8 @@ public record BodyLod(BodySpec body, float[] positions, int[] colors, double bou
 
 	// Roughly what these look like from above. Land takes its biome's color.
 	private static final int SAND = 0xDBCFA3, RED_SAND = 0xBE6630, GRAVEL = 0x8A8580, ICE = 0xB8CCE6, SHALLOW_WATER = 0x4071D8, DEEP_WATER = 0x2A4BA6, CRAG = 0x85827E;
+	/** A hothouse's lava seas, and the sulfur along their shores. */
+	private static final int LAVA = 0xF57A1E, DEEP_LAVA = 0xC9481A, SULFUR = 0xD8C443;
 
 	public int tileCount() {
 		return colors.length;
@@ -119,13 +121,23 @@ public record BodyLod(BodySpec body, float[] positions, int[] colors, double bou
 
 		PlanetBiome biome = climate.surfaceBiomeAt(sx, sy, sz, groundOffset);
 
-		// Seas (frozen over on frozen worlds); dry worlds' basins are drawn as ground, only darker.
+		// Seas (frozen over on frozen worlds, lava on hothouses); dry worlds' basins are drawn as ground, only darker.
 		if (groundOffset < PlanetTerrain.SEA_LEVEL_OFFSET && terrain.hasSeas()) {
 			if (biome == PlanetBiome.FROZEN_WASTE || biome == PlanetBiome.FROZEN_OCEAN) {
 				return 0xFF000000 | ICE;
 			}
 
+			// Lava: a crust darkening it a little out in the deep.
+			if (terrain.seasAreLava()) {
+				return 0xFF000000 | mix(LAVA, DEEP_LAVA, Math.min(1, (PlanetTerrain.SEA_LEVEL_OFFSET - groundOffset) / (amplitude * 1.5)));
+			}
+
 			return 0xFF000000 | mix(SHALLOW_WATER, DEEP_WATER, Math.min(1, (PlanetTerrain.SEA_LEVEL_OFFSET - groundOffset) / (amplitude * 0.5)));
+		}
+
+		// A lava sea's shore: sulfur-crusted.
+		if (groundOffset == PlanetTerrain.SEA_LEVEL_OFFSET && terrain.seasAreLava()) {
+			return 0xFF000000 | SULFUR;
 		}
 
 		if (groundOffset == PlanetTerrain.SEA_LEVEL_OFFSET && terrain.hasSeas()) {

@@ -314,8 +314,10 @@ public final class DistantBodies {
 			// A body in front of the star shows us its night side against the star's glow: black, not the
 			// faint glow night sides usually get.
 			double inFront = star == null || body.isStar() || ground ? 0 : Eclipses.hiddenBy(star.center(), Eclipses.radius(star.body()), draw.center(), Eclipses.radius(body));
-			drawBody(target, mesh, draw.center(), bodyToMap, lightInBody, sunlight(shadow), (float) (NIGHT_SIDE * (1 - 0.9 * inFront)), ground ? new Vector3f() : haze(draw),
-					ground || body.isStar() ? 1 : exposure, null);
+			// The far-off ground, beyond the loaded chunks, is hidden by a hothouse's haze as much as their edge is.
+			float hazed = ground ? Haze.over(level, minecraft.gameRenderer.mainCamera(), minecraft.options.getEffectiveRenderDistance() * 16.0) : 0;
+			drawBody(target, mesh, draw.center(), bodyToMap, lightInBody, sunlight(shadow), (float) (NIGHT_SIDE * (1 - 0.9 * inFront)),
+					ground ? new Vector3f(HORIZON).mul(hazed) : haze(draw), ground ? 1 - hazed : body.isStar() ? 1 : exposure, null);
 
 			// Its clouds over it, lit as it is; standing on it, they are drawn overhead at their true size instead.
 			if (!ground && !body.isStar()) {

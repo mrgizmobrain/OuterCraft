@@ -3,8 +3,11 @@ package dev.outercraft.worldgen;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
+import org.jspecify.annotations.Nullable;
+
 import dev.outercraft.math.Noise3;
 import dev.outercraft.universe.BodySpec;
+import dev.outercraft.universe.PlanetType;
 
 /**
  * What is inside a planet, as pure math in the body's own coordinates: caves, ores and patches of
@@ -15,6 +18,9 @@ import dev.outercraft.universe.BodySpec;
  * the same layers whatever its size: coal near the top, diamonds just above the core. (The game's own
  * ore placement uses fixed heights meant for its one world, which would leave small planets with no
  * diamonds and the bottoms of big ones with nothing else.)
+ *
+ * <p>Some types of planet are richer than others ({@link #chance}): scorched worlds, hardest to live
+ * on, have the most metal, and ancient debris.
  */
 public final class PlanetUnderground {
 	/** Large open caverns: noise above this is open. */
@@ -36,7 +42,9 @@ public final class PlanetUnderground {
 		LAPIS(0.4, 0.85, 0.016, 0.95, 1.25),
 		GOLD(0.5, 1.0, 0.026, 1.0, 1.35),
 		REDSTONE(0.6, 1.0, 0.032, 1.1, 1.45),
-		DIAMOND(0.8, 1.0, 0.014, 0.8, 1.1);
+		DIAMOND(0.8, 1.0, 0.014, 0.8, 1.1),
+		/** Only on scorched worlds (see {@link #chance}). */
+		ANCIENT_DEBRIS(0.75, 1.0, 0, 0.7, 1.05);
 
 		/** Shallowest and deepest share of the way down to the core where it is found. */
 		final double from, to;
@@ -73,9 +81,14 @@ public final class PlanetUnderground {
 
 	private static final Map<BodySpec, PlanetUnderground> CACHE = new ConcurrentHashMap<>();
 
+	/** On a scorched world (rich in metal) iron, gold and copper are this many times as common; and this is its chance of ancient debris. */
+	static final double SCORCHED_METALS = 2, SCORCHED_DEBRIS = 0.008;
+
 	private final BodySpec body;
 	private final Noise3 cheese, tunnelA, tunnelB;
 	private final long oreSeed, patchSeed;
+	/** Each ore's chance on this body, by {@link Ore#ordinal}. */
+	private final double[] chances;
 
 	public static PlanetUnderground of(BodySpec body) {
 		return CACHE.computeIfAbsent(body, PlanetUnderground::new);
@@ -83,6 +96,13 @@ public final class PlanetUnderground {
 
 	PlanetUnderground(BodySpec body) {
 		this.body = body;
+		PlanetType type = body.kind() == BodySpec.Kind.PLANET ? PlanetType.of(body) : null;
+		this.chances = new double[Ore.values().length];
+
+		for (Ore ore : Ore.values()) {
+			chances[ore.ordinal()] = chance(ore, type);
+		}
+
 		this.cheese = new Noise3(body.seed() ^ 0x0C4E_E5E0L);
 		this.tunnelA = new Noise3(body.seed() ^ 0x7A11_0A0AL);
 		this.tunnelB = new Noise3(body.seed() ^ 0x7A11_0B0BL);
@@ -150,6 +170,23 @@ public final class PlanetUnderground {
 		return ly < body.coreHalfWidth() + 7;
 	}
 
+	/**
+	 * The chance one ore cube holds a blob of an ore, within its range of depths, on a planet of a
+	 * type (null for moons): as {@link Ore#chance}, but a scorched world, whose iron core is a big share
+	 * of it, has twice the iron, gold and copper, and ancient debris deep down, which nowhere else has.
+	 */
+	static double chance(Ore ore, @Nullable PlanetType type) {
+		if (type != PlanetType.SCORCHED) {
+			return ore.chance;
+		}
+
+		return switch (ore) {
+			case IRON, GOLD, COPPER -> ore.chance * SCORCHED_METALS;
+			case ANCIENT_DEBRIS -> SCORCHED_DEBRIS;
+			default -> ore.chance;
+		};
+	}
+
 	/** The ore at a body cell, or null. */
 	public Ore oreAt(int bx, int by, int bz, double depthShare) {
 		int cx = Math.floorDiv(bx, ORE_CELL), cy = Math.floorDiv(by, ORE_CELL), cz = Math.floorDiv(bz, ORE_CELL);
@@ -162,12 +199,14 @@ public final class PlanetUnderground {
 				continue;
 			}
 
-			if (roll < ore.chance) {
+			double chance = chances[ore.ordinal()];
+
+			if (roll < chance) {
 				found = ore;
 				break;
 			}
 
-			roll -= ore.chance;
+			roll -= chance;
 		}
 
 		if (found == null) {

@@ -52,7 +52,7 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 	 * {@code gradlew runClientGameTest -Ptests=survival,fixes}. With no {@code -Ptests}, all of them.
 	 * Starting the game and making the world (about a minute) happens either way.
 	 */
-	private static final String[] SECTIONS = {"faces", "edges", "climb", "terrain", "space", "speed", "system", "belt", "pack", "day", "eclipses", "fixes", "survival", "planets", "performance", "moon", "impacts", "clouds", "types", "sizes", "memory", "bigworld"};
+	private static final String[] SECTIONS = {"faces", "edges", "climb", "terrain", "space", "speed", "system", "belt", "pack", "day", "eclipses", "fixes", "survival", "planets", "performance", "moon", "impacts", "clouds", "types", "hot", "sizes", "memory", "bigworld"};
 
 	/** Sections too slow for every run: only when asked for by name. */
 	private static final java.util.Set<String> ONLY_WHEN_ASKED = java.util.Set.of("bigworld");
@@ -202,6 +202,10 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 			if (wanted("types")) {
 				checkPlanetTypes(context, server, connection, universe);
 			}
+		}
+
+		if (wanted("hot")) {
+			checkHothouse(context);
 		}
 
 		if (wanted("sizes")) {
@@ -691,6 +695,10 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 				checkFrozenWorld(context, server, connection, body, top, pad);
 			}
 
+			if (type == dev.outercraft.universe.PlanetType.SCORCHED) {
+				checkScorchedWorld(context, server, connection, body, top);
+			}
+
 			if (type == dev.outercraft.universe.PlanetType.GAS_GIANT) {
 				checkGasGiant(context, server, connection, body, top, pad);
 			}
@@ -701,6 +709,303 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 		server.runOnServer(OuterCraftClientGameTest::letPlayerHover);
 		server.runCommand("execute as @p run oc tp cradle top");
 		settle(context, connection);
+	}
+
+	/** A world (at the default size) with a hothouse in it; the test's own world has none. */
+	private static final long HOTHOUSE_SEED = 6;
+
+	/**
+	 * 6c.4 milestone 2: a hothouse, in a world of its own. Its toxic air cannot be breathed, but monsters
+	 * breathe it; its basins hold seas of lava with sulfur crusting their shores; a thick haze hides the
+	 * distance near its ground and thins higher up; deep below are the game's own sulfur caves, their
+	 * rock banded with sulfur and cinnabar, with the game's sulfur spikes in them. Sulfur crafts into
+	 * gunpowder. Screenshots of a lava sea in the haze, the haze from high up, and a sulfur cave.
+	 */
+	private static void checkHothouse(ClientGameTestContext context) {
+		try (TestSingleplayerContext world = context.worldBuilder().adjustSettings(state -> {
+			useUniverseWorldType(state);
+			state.setSeed(String.valueOf(HOTHOUSE_SEED));
+		}).create()) {
+			TestServerContext server = world.getServer();
+			TestServerConnection connection = world.getConnection();
+			server.runCommand("gamerule advance_time false");
+			server.runCommand("weather clear");
+			server.runOnServer(s -> dev.outercraft.environment.Impacts.rateForTests = 0);
+			Universe universe = server.computeOnServer(s -> dev.outercraft.universe.UniverseDimension.universe(s.overworld()));
+			BodySpec body = universe.bodies().stream().filter(b -> universe.type(b) == dev.outercraft.universe.PlanetType.HOTHOUSE).findFirst().orElse(null);
+			check(body != null, "the world of seed " + HOTHOUSE_SEED + " should have a hothouse");
+			String name = body.name().toLowerCase(java.util.Locale.ROOT);
+			int r = body.halfWidth();
+			dev.outercraft.worldgen.PlanetTerrain terrain = dev.outercraft.worldgen.PlanetTerrain.of(body);
+			check(terrain.seasAreLava(), body.name() + "'s seas should be lava");
+
+			// A deep spot of lava sea on the top face, as near its middle as there is one, and the shore east of it.
+			FaceTransform top = body.faceTransform(CubeFace.POS_Y);
+			int[] sea = null;
+
+			for (int ring = 0; ring < r - 40 && sea == null; ring += 4) {
+				for (int lx = -ring; lx <= ring && sea == null; lx += 4) {
+					for (int lz = -ring; lz <= ring && sea == null; lz += 4) {
+						if (Math.max(Math.abs(lx), Math.abs(lz)) == ring && terrain.groundOffset(CubeFace.POS_Y, lx, lz) < dev.outercraft.worldgen.PlanetTerrain.SEA_LEVEL_OFFSET - 4) {
+							sea = new int[] {lx, lz};
+						}
+					}
+				}
+			}
+
+			check(sea != null, body.name() + "'s top face should have a lava sea");
+			int shoreX = sea[0];
+
+			while (shoreX < r - 8 && terrain.groundOffset(CubeFace.POS_Y, shoreX, sea[1]) < dev.outercraft.worldgen.PlanetTerrain.SEA_LEVEL_OFFSET + 1) {
+				shoreX++;
+			}
+
+			int seaX = top.originX() + sea[0], seaZ = top.originZ() + sea[1], landX = top.originX() + shoreX + 3, shoreAt = top.originX() + shoreX;
+			int seaY = top.originY() + r + dev.outercraft.worldgen.PlanetTerrain.SEA_LEVEL_OFFSET - 1;
+			server.runOnServer(OuterCraftClientGameTest::letPlayerHover);
+			server.runCommand("gamemode creative @p");
+			teleport(server, landX + 0.5, seaY + 12, seaZ + 0.5, 90, 10);
+			settle(context, connection);
+			server.runCommand("execute as @p at @s run oc time until noon");
+			context.waitTicks(40);
+
+			// The sea and its shore, round where they meet.
+			Object[] shore = server.computeOnServer(s -> {
+				ServerLevel level = s.overworld();
+				int lava = 0, water = 0, sulfur = 0, magma = 0;
+
+				for (int x = shoreAt - 32; x <= shoreAt + 32; x++) {
+					for (int z = seaZ - 32; z <= seaZ + 32; z++) {
+						net.minecraft.world.level.material.FluidState fluid = level.getFluidState(new BlockPos(x, seaY, z));
+						lava += fluid.is(net.minecraft.tags.FluidTags.LAVA) && fluid.isSource() ? 1 : 0;
+						water += fluid.is(net.minecraft.tags.FluidTags.WATER) ? 1 : 0;
+						BlockState ground = level.getBlockState(new BlockPos(x, level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.WORLD_SURFACE, x, z) - 1, z));
+						sulfur += ground.is(Blocks.SULFUR) ? 1 : 0;
+						magma += ground.is(Blocks.MAGMA_BLOCK) ? 1 : 0;
+					}
+				}
+
+				String biome = level.getBiome(new BlockPos(landX, seaY + 4, seaZ)).getRegisteredName();
+				return new Object[] {lava, water, sulfur, magma, biome};
+			});
+			OuterCraft.LOGGER.info("{}: a lava sea at {} {} (sea level y {}), shore at local x {}: {} lava sources, {} water, on top {} sulfur and {} magma; biome {}", body.name(),
+					sea[0], sea[1], seaY, shoreX, shore[0], shore[1], shore[2], shore[3], shore[4]);
+			check((int) shore[0] > 200 && (int) shore[1] == 0, body.name() + " should have a sea of lava, and no water: " + java.util.Arrays.toString(shore));
+			check((int) shore[2] > 10, "sulfur should crust " + body.name() + "'s shores: " + java.util.Arrays.toString(shore));
+			check("outercraft:red_waste".equals(shore[4]), body.name() + "'s ground should be red waste: " + shore[4]);
+
+			// The haze: near the ground everything fades out within a couple of hundred blocks.
+			float[] low = context.computeOnClient(mc -> dev.outercraft.client.render.Haze.distances(mc.level, mc.gameRenderer.mainCamera()));
+			context.runOnClient(mc -> mc.gui.hud.getChat().clearMessages(false));
+			context.waitTicks(5);
+			context.takeScreenshot("phase6c4-hothouse-lava-sea-" + name);
+
+			// Breathing: toxic for the player and a pig, not for a creeper.
+			summonForAir(server, landX + 2.5, seaY + 12, seaZ + 2.5);
+			server.runCommand("gamemode survival @p");
+			context.waitTicks(10);
+			server.runOnServer(s -> s.getPlayerList().getPlayers().get(0).setAirSupply(300));
+			context.waitTicks(45);
+			int playerAir = server.computeOnServer(s -> s.getPlayerList().getPlayers().get(0).getAirSupply());
+			int[] mobAir = server.computeOnServer(s -> new int[] {airOf(s, net.minecraft.world.entity.EntityTypes.CREEPER), airOf(s, net.minecraft.world.entity.EntityTypes.PIG)});
+			server.runCommand("kill @e[tag=outercraft_air_test]");
+			server.runOnServer(s -> s.getPlayerList().getPlayers().get(0).setAirSupply(300));
+			server.runCommand("gamemode creative @p");
+			OuterCraft.LOGGER.info("In {}'s toxic air for 45 ticks: the player's air {}, a creeper's {}, a pig's {}", body.name(), playerAir, mobAir[0], mobAir[1]);
+			check(playerAir <= 260, "the player cannot breathe " + body.name() + "'s air: " + playerAir);
+			check(mobAir[0] == 300 && mobAir[1] < 300 && mobAir[1] > -1000, "a creeper breathes the fumes and a pig does not: " + java.util.Arrays.toString(mobAir));
+
+			// Higher up, the haze thins.
+			server.runOnServer(OuterCraftClientGameTest::letPlayerHover);
+			int highY = seaY + 120;
+			teleport(server, landX + 0.5, highY, seaZ + 0.5, 90, 35);
+			settle(context, connection);
+			context.waitTicks(20);
+			float[] high = context.computeOnClient(mc -> dev.outercraft.client.render.Haze.distances(mc.level, mc.gameRenderer.mainCamera()));
+			context.runOnClient(mc -> mc.gui.hud.getChat().clearMessages(false));
+			context.waitTicks(5);
+			context.takeScreenshot("phase6c4-hothouse-from-high-up-" + name);
+			OuterCraft.LOGGER.info("{}'s haze: near the ground from {} to {} blocks, {} blocks up from {} to {}", body.name(), low == null ? "-" : low[0], low == null ? "-" : low[1],
+					highY - seaY, high == null ? "-" : high[0], high == null ? "-" : high[1]);
+			check(low != null && low[1] < 220, "near " + body.name() + "'s ground the haze should be thick: " + java.util.Arrays.toString(low));
+			check(high != null && high[1] > 1.3 * low[1], "high up the haze should thin: " + java.util.Arrays.toString(high));
+
+			// Just under the overcast near a corner of the top face, looking up at where three faces' clouds
+			// meet: the layer turns each edge with no line along it (it used to be doubled there).
+			dev.outercraft.environment.CloudShell shell = dev.outercraft.environment.CloudShell.of(body);
+			double half = shell.bottom();
+			org.joml.Vector3d under = top.bodyToPlot(new org.joml.Vector3d(half - 40.5, half - 22.5, half - 40.5), new org.joml.Vector3d());
+			server.runOnServer(OuterCraftClientGameTest::letPlayerHover);
+			teleport(server, under.x, under.y, under.z, 0, 0);
+			settle(context, connection);
+			context.waitTicks(40);
+			context.runOnClient(mc -> {
+				aim(mc, new net.minecraft.world.phys.Vec3(40.5, 22.5, 40.5).normalize());
+				mc.gui.hud.getChat().clearMessages(false);
+			});
+			context.waitTicks(10);
+			int quads = context.computeOnClient(mc -> dev.outercraft.client.render.CloudShellRenderer.nearQuadsDrawn);
+			OuterCraft.LOGGER.info("Under {}'s overcast near a corner ({} blocks up): {} cloud quads drawn", body.name(), (int) shell.height(), quads);
+			check(quads > 0, "the overcast should be drawn overhead");
+			context.takeScreenshot("phase6c4-hothouse-cloud-corner-" + name);
+
+			checkSulfurCave(context, server, connection, body, top);
+
+			// Sulfur, charcoal and bone meal (for saltpeter) make gunpowder.
+			net.minecraft.world.item.ItemStack gunpowder = server.computeOnServer(s -> craft(s, s.overworld(), "SCB      ",
+					java.util.Map.of('S', new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.SULFUR), 'C',
+							new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.CHARCOAL), 'B', new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.BONE_MEAL))));
+			net.minecraft.world.item.ItemStack withCoal = server.computeOnServer(s -> craft(s, s.overworld(), "SCB      ",
+					java.util.Map.of('S', new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.SULFUR), 'C',
+							new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.COAL), 'B', new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.BONE_MEAL))));
+			OuterCraft.LOGGER.info("Sulfur, charcoal and bone meal make {}; with coal instead, {}", gunpowder, withCoal);
+			check(gunpowder.is(net.minecraft.world.item.Items.GUNPOWDER) && gunpowder.getCount() == 4, "sulfur, charcoal and bone meal should make 4 gunpowder: " + gunpowder);
+			check(withCoal.isEmpty(), "gunpowder takes charcoal, not coal: " + withCoal);
+		}
+	}
+
+	/** A creeper and a pig, standing still, for checking who breathes what. */
+	private static void summonForAir(TestServerContext server, double x, double y, double z) {
+		server.runCommand("setblock " + (int) Math.floor(x) + " " + ((int) y - 1) + " " + (int) Math.floor(z) + " minecraft:stone");
+		server.runCommand("setblock " + ((int) Math.floor(x) + 2) + " " + ((int) y - 1) + " " + (int) Math.floor(z) + " minecraft:stone");
+		server.runCommand("summon minecraft:creeper " + x + " " + y + " " + z + " {Tags:[\"outercraft_air_test\"],NoAI:1b}");
+		server.runCommand("summon minecraft:pig " + (x + 2) + " " + y + " " + z + " {Tags:[\"outercraft_air_test\"],NoAI:1b}");
+	}
+
+	/** The least air among the test's creatures of a kind, or -1000 if there are none. */
+	private static int airOf(MinecraftServer server, net.minecraft.world.entity.EntityType<?> type) {
+		return server.overworld().getEntities(type, e -> e.entityTags().contains("outercraft_air_test")).stream().mapToInt(net.minecraft.world.entity.Entity::getAirSupply).min()
+				.orElse(-1000);
+	}
+
+	/**
+	 * Down in a hothouse's sulfur caves: a cave floor found from the planet's own math, in the sulfur
+	 * caves, where the game's biome is its sulfur caves, the rock round about is banded with sulfur
+	 * and cinnabar, and the game's own decoration has added sulfur spikes. Screenshot with night vision.
+	 */
+	private static void checkSulfurCave(ClientGameTestContext context, TestServerContext server, TestServerConnection connection, BodySpec body, FaceTransform top) {
+		dev.outercraft.worldgen.PlanetTerrain terrain = dev.outercraft.worldgen.PlanetTerrain.of(body);
+		dev.outercraft.worldgen.PlanetUnderground under = dev.outercraft.worldgen.PlanetUnderground.of(body);
+		dev.outercraft.worldgen.SulfurCaves sulfur = dev.outercraft.worldgen.SulfurCaves.of(body);
+		int r = body.halfWidth();
+		org.joml.Vector3i b = new org.joml.Vector3i();
+		int[] spot = null;
+
+		// A cave cell with floor under it and room over it, in the sulfur caves, near the top face's middle.
+		search:
+		for (int ring = 0; ring < 60; ring += 3) {
+			for (int lx = -ring; lx <= ring; lx += 3) {
+				for (int lz = -ring; lz <= ring; lz += 3) {
+					if (Math.max(Math.abs(lx), Math.abs(lz)) != ring) {
+						continue;
+					}
+
+					// Under a lava sea too: its bed is sealed, but there are caves well below it.
+					int ground = terrain.groundOffset(CubeFace.POS_Y, lx, lz);
+					boolean underSea = ground < dev.outercraft.worldgen.PlanetTerrain.SEA_LEVEL_OFFSET;
+
+					for (int depth = 24; depth < 80; depth++) {
+						int ly = r + ground - 1 - depth;
+						int x = top.originX() + lx, y = top.originY() + ly, z = top.originZ() + lz;
+						boolean open = true;
+
+						for (int up = 0; up < 3 && open; up++) {
+							top.plotCellToBody(x, y + up, z, b);
+							open = under.isCave(b.x, b.y, b.z, depth - up, ly + up, underSea) && !under.isLavaLevel(ly + up);
+						}
+
+						top.plotCellToBody(x, y - 1, z, b);
+
+						if (open && !under.isCave(b.x, b.y, b.z, depth + 1, ly - 1, underSea) && sulfur.contains(b.x + 0.5, b.y + 0.5, b.z + 0.5, depth + 1)) {
+							spot = new int[] {x, y, z};
+							break search;
+						}
+					}
+				}
+			}
+		}
+
+		check(spot != null, "there should be a sulfur cave near the middle of " + body.name() + "'s top face");
+		int[] at = spot;
+		server.runCommand("effect give @p night_vision 120 0 true");
+		teleport(server, at[0] + 0.5, at[1], at[2] + 0.5, 45, 10);
+		settle(context, connection);
+		context.waitTicks(20);
+		Object[] cave = server.computeOnServer(s -> {
+			ServerLevel level = s.overworld();
+			int sulfurBlocks = 0, cinnabar = 0, spikes = 0, potent = 0;
+
+			for (int x = at[0] - 20; x <= at[0] + 20; x++) {
+				for (int y = at[1] - 20; y <= at[1] + 20; y++) {
+					for (int z = at[2] - 20; z <= at[2] + 20; z++) {
+						BlockState state = level.getBlockState(new BlockPos(x, y, z));
+						sulfurBlocks += state.is(Blocks.SULFUR) ? 1 : 0;
+						cinnabar += state.is(Blocks.CINNABAR) ? 1 : 0;
+						spikes += state.is(Blocks.SULFUR_SPIKE) ? 1 : 0;
+						potent += state.is(Blocks.POTENT_SULFUR) ? 1 : 0;
+					}
+				}
+			}
+
+			return new Object[] {level.getBiome(new BlockPos(at[0], at[1], at[2])).getRegisteredName(), sulfurBlocks, cinnabar, spikes, potent};
+		});
+		OuterCraft.LOGGER.info("A sulfur cave in {} at {} ({} blocks down): biome {}, within 20 blocks {} sulfur, {} cinnabar, {} sulfur spikes, {} potent sulfur", body.name(),
+				java.util.Arrays.toString(at), top.originY() + r - at[1], cave[0], cave[1], cave[2], cave[3], cave[4]);
+		check("minecraft:sulfur_caves".equals(cave[0]), "the biome should be the game's sulfur caves: " + cave[0]);
+		check((int) cave[1] > 500 && (int) cave[2] > 500, "the rock should be banded with sulfur and cinnabar: " + java.util.Arrays.toString(cave));
+		check((int) cave[3] > 0, "the game's sulfur spikes should grow there: " + java.util.Arrays.toString(cave));
+		context.runOnClient(mc -> mc.gui.hud.getChat().clearMessages(false));
+		context.waitTicks(5);
+		context.takeScreenshot("phase6c4-hothouse-sulfur-cave-" + body.name().toLowerCase(java.util.Locale.ROOT));
+		server.runCommand("effect clear @p");
+	}
+
+	/**
+	 * 6c.4 milestone 2: a scorched world. Its ground is dark baked rock, cratered, with no ice, water or
+	 * snow; down through the middle of its top face to the core it is rich in metal (and the ancient
+	 * debris deep down is counted). Screenshot looking down over its craters.
+	 */
+	private static void checkScorchedWorld(ClientGameTestContext context, TestServerContext server, TestServerConnection connection, BodySpec body, FaceTransform top) {
+		int[] found = server.computeOnServer(s -> {
+			ServerLevel level = s.overworld();
+			int lowest = Integer.MAX_VALUE, highest = Integer.MIN_VALUE, columns = 0, baked = 0, cold = 0, metal = 0, coal = 0, debris = 0, magma = 0;
+
+			for (int x = top.originX() - 40; x <= top.originX() + 40; x++) {
+				for (int z = top.originZ() - 40; z <= top.originZ() + 40; z++) {
+					int surface = level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.WORLD_SURFACE, x, z) - 1;
+					BlockState ground = level.getBlockState(new BlockPos(x, surface, z));
+					lowest = Math.min(lowest, surface);
+					highest = Math.max(highest, surface);
+					columns++;
+					baked += ground.is(Blocks.STONE) || ground.is(Blocks.TUFF) || ground.is(Blocks.ANDESITE) || ground.is(Blocks.BASALT) || ground.is(Blocks.SMOOTH_BASALT)
+							|| ground.is(Blocks.BLACKSTONE) || ground.is(Blocks.GRAVEL) || ground.is(Blocks.CALCITE) || ground.is(Blocks.MAGMA_BLOCK) ? 1 : 0;
+					magma += ground.is(Blocks.MAGMA_BLOCK) ? 1 : 0;
+
+					for (int y = top.originY() + body.coreHalfWidth(); y <= surface; y++) {
+						BlockState state = level.getBlockState(new BlockPos(x, y, z));
+						cold += state.is(net.minecraft.tags.BlockTags.ICE) || state.is(Blocks.SNOW_BLOCK) || state.getFluidState().is(net.minecraft.tags.FluidTags.WATER) ? 1 : 0;
+						metal += state.is(net.minecraft.tags.BlockTags.IRON_ORES) || state.is(net.minecraft.tags.BlockTags.GOLD_ORES) || state.is(net.minecraft.tags.BlockTags.COPPER_ORES) ? 1 : 0;
+						coal += state.is(Blocks.COAL_ORE) || state.is(Blocks.DEEPSLATE_COAL_ORE) ? 1 : 0;
+						debris += state.is(Blocks.ANCIENT_DEBRIS) ? 1 : 0;
+					}
+				}
+			}
+
+			return new int[] {columns, baked, cold, highest - lowest, metal, coal, debris, magma};
+		});
+		OuterCraft.LOGGER.info("{}: baked rock on top of {} of {} columns ({} glowing), ground {} blocks from lowest to highest; {} cold blocks; ore: metal {}, coal {}, ancient debris {}",
+				body.name(), found[1], found[0], found[7], found[3], found[2], found[4], found[5], found[6]);
+		check(found[1] > 0.9 * found[0], body.name() + " should be bare baked rock: " + java.util.Arrays.toString(found));
+		check(found[2] == 0, body.name() + " should have no ice, snow or water: " + java.util.Arrays.toString(found));
+		check(found[4] > found[5], body.name() + " should be richer in metal than in coal: " + java.util.Arrays.toString(found));
+
+		// From above, looking down over its craters.
+		server.runOnServer(OuterCraftClientGameTest::letPlayerHover);
+		teleport(server, top.originX() - 20.5, PlotLayout.SURFACE_Y + 45, top.originZ() - 20.5, -45, 50);
+		settle(context, connection);
+		context.runOnClient(mc -> mc.gui.hud.getChat().clearMessages(false));
+		context.waitTicks(20);
+		context.takeScreenshot("phase6c4-scorched-craters-" + body.name().toLowerCase(java.util.Locale.ROOT));
 	}
 
 	/**
@@ -3148,7 +3453,7 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 		});
 		OuterCraft.LOGGER.info("Crafted a rocket pack: {} with {} ticks of fuel; an empty one with 2 gunpowder has {}; tier II thrusters make nothing: {}", made[0] == 1, made[1],
 				made[2], made[3] == 1);
-		check(made[0] == 1 && made[1] == dev.outercraft.item.RocketPackItem.CAPACITY && made[2] == 2 * dev.outercraft.item.RocketPackItem.FUEL_PER_GUNPOWDER && made[3] == 1,
+		check(made[0] == 1 && made[1] == dev.outercraft.item.RocketPackItem.CAPACITY && made[2] == 2 * dev.outercraft.item.FuelTank.PER_GUNPOWDER && made[3] == 1,
 				"rocket pack crafting is wrong: " + java.util.Arrays.toString(made));
 
 		dev.outercraft.universe.OrbitingPlot plot = universe.plots().get(2);
@@ -3829,14 +4134,33 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 			net.minecraft.world.item.ItemStack refueled = s.getRecipeManager().getRecipeFor(net.minecraft.world.item.crafting.RecipeType.CRAFTING, refuel, level)
 					.map(recipe -> recipe.value().assemble(refuel)).orElse(net.minecraft.world.item.ItemStack.EMPTY);
 			java.util.function.ToIntFunction<net.minecraft.world.item.ItemStack> tier = stack -> stack.is(dev.outercraft.item.OuterCraftItems.THRUSTER)
-					&& dev.outercraft.item.ThrusterItem.fuel(stack) == dev.outercraft.item.ThrusterItem.CAPACITY ? dev.outercraft.item.ThrusterItem.tier(stack) : 0;
+					&& dev.outercraft.item.ThrusterItem.fuel(stack) == dev.outercraft.item.ThrusterItem.capacity(dev.outercraft.item.ThrusterItem.tier(stack)) ? dev.outercraft.item.ThrusterItem.tier(stack) : 0;
+			// Eight gunpowder at once into an empty tier I; and into one nearly full, only up to full.
+			net.minecraft.world.item.ItemStack empty = tier1.copy(), nearlyFull = tier1.copy();
+			empty.set(dev.outercraft.item.OuterCraftItems.FUEL, 0);
+			nearlyFull.set(dev.outercraft.item.OuterCraftItems.FUEL, dev.outercraft.item.ThrusterItem.capacity(1) - 50);
+			java.util.function.Function<net.minecraft.world.item.ItemStack, net.minecraft.world.item.ItemStack> eight = thruster -> {
+				java.util.List<net.minecraft.world.item.ItemStack> grid = new java.util.ArrayList<>();
+				grid.add(thruster);
+
+				for (int i = 0; i < 8; i++) {
+					grid.add(new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.GUNPOWDER));
+				}
+
+				var input = net.minecraft.world.item.crafting.CraftingInput.of(3, 3, grid);
+				return s.getRecipeManager().getRecipeFor(net.minecraft.world.item.crafting.RecipeType.CRAFTING, input, level).map(recipe -> recipe.value().assemble(input))
+						.orElse(net.minecraft.world.item.ItemStack.EMPTY);
+			};
 			return new int[] {tier.applyAsInt(tier1), tier.applyAsInt(tier2), tier.applyAsInt(tier3), tier.applyAsInt(tier4),
-					wrongRocket.isEmpty() && wrongThruster.isEmpty() ? 1 : 0, dev.outercraft.item.ThrusterItem.fuel(refueled)};
+					wrongRocket.isEmpty() && wrongThruster.isEmpty() ? 1 : 0, dev.outercraft.item.ThrusterItem.fuel(refueled),
+					dev.outercraft.item.ThrusterItem.fuel(eight.apply(empty)), dev.outercraft.item.ThrusterItem.fuel(eight.apply(nearlyFull))};
 		});
-		OuterCraft.LOGGER.info("Crafted full thrusters of tiers {}, {}, {}, {}; the wrong rocket or thruster made nothing: {}; 10 fuel plus 3 gunpowder gives {}", crafted[0],
-				crafted[1], crafted[2], crafted[3], crafted[4] == 1, crafted[5]);
+		OuterCraft.LOGGER.info("Crafted full thrusters of tiers {}, {}, {}, {}; the wrong rocket or thruster made nothing: {}; 10 fuel plus 3 gunpowder gives {}; "
+				+ "an empty tier I with 8 gunpowder {}, a nearly full one {}", crafted[0], crafted[1], crafted[2], crafted[3], crafted[4] == 1, crafted[5], crafted[6], crafted[7]);
 		check(crafted[0] == 1 && crafted[1] == 2 && crafted[2] == 3 && crafted[3] == 4 && crafted[4] == 1
-				&& crafted[5] == 10 + 3 * dev.outercraft.item.ThrusterItem.FUEL_PER_GUNPOWDER, "thruster crafting is wrong: " + java.util.Arrays.toString(crafted));
+				&& crafted[5] == 10 + 3 * dev.outercraft.item.FuelTank.PER_GUNPOWDER, "thruster crafting is wrong: " + java.util.Arrays.toString(crafted));
+		check(crafted[6] == 8 * dev.outercraft.item.FuelTank.PER_GUNPOWDER && crafted[6] == 800 && crafted[7] == dev.outercraft.item.ThrusterItem.capacity(1),
+				"8 gunpowder should add 40 seconds, never past full: " + java.util.Arrays.toString(crafted));
 
 		// In space, half a second of holding use adds ten ticks' worth of thrust and burns ten ticks of fuel.
 		server.runCommand("gamemode survival @p");
@@ -3853,7 +4177,7 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 		double expected = 10 * dev.outercraft.item.ThrusterItem.thrust(3);
 		OuterCraft.LOGGER.info("Half a second of tier-3 thrust in space: speed {} -> {} (about {} expected), fuel left {}", before, after, expected, fuelLeft);
 		check(Math.abs(after - before - expected) < 0.35, "half a second of tier-3 thrust should add about " + expected + ", added " + (after - before));
-		int burned = dev.outercraft.item.ThrusterItem.CAPACITY - fuelLeft;
+		int burned = 600 - fuelLeft;
 		check(burned >= 8 && burned <= 14, "half a second of thrust should burn about 10 ticks of fuel, burned " + burned);
 		context.takeScreenshot("phase6b-thruster-in-space");
 

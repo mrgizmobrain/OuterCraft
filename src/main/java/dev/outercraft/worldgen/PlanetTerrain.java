@@ -35,6 +35,10 @@ import dev.outercraft.universe.PlanetType;
  * the cube's corners, which reach farthest from the center, heights are eased in under the build
  * limit with room to spare, and the highest peaks under {@link #PEAK_LIMIT} hills' heights.
  *
+ * <p>A hothouse's basins hold seas of lava instead of water. Scorched worlds, airless like moons,
+ * keep every crater they are hit by: theirs are stamped over their landforms, fewer on the smooth
+ * plains of their basins ({@link #sea}).
+ *
  * <p>Gas giants have no ground: their "ground" is the top of their deck of cloud, the same height all
  * over (what they are really made of is {@link GiantClouds}).
  *
@@ -66,7 +70,7 @@ public final class PlanetTerrain {
 
 	/**
 	 * The share of a planet's surface that is ocean basin, by its type: most of an ocean world, little
-	 * of a desert; frozen worlds' seas are smaller than Cradle's. Dry worlds' basins are low ground.
+	 * of a desert; frozen worlds' seas are smaller than Cradle's. A hothouse's basins hold lava; dry worlds' are low ground.
 	 */
 	static double oceanShare(@Nullable PlanetType type) {
 		return type == null ? OCEAN_SHARE : switch (type) {
@@ -74,7 +78,7 @@ public final class PlanetTerrain {
 			case DESERT -> 0.12;
 			case FROZEN -> 0.25;
 			case SCORCHED -> 0.2;
-			case HOTHOUSE -> 0.4;
+			case HOTHOUSE -> 0.3;
 			default -> OCEAN_SHARE;
 		};
 	}
@@ -114,6 +118,8 @@ public final class PlanetTerrain {
 
 	/** Moons' dark seas: how far apart, in the moon's half-widths; how low (in hills' heights); and how much of the hills remain in them. */
 	private static final double DARK_SEA_SPACING = 1.3, DARK_SEA_LEVEL = -0.45, DARK_SEA_HILLS = 0.3;
+	/** A scorched world's smooth plains: from this far out into a basin (in continent-noise units past the coast), wholly from the second. */
+	private static final double SMOOTH_PLAINS_FROM = 0.05, SMOOTH_PLAINS_FULL = 0.3;
 
 	/**
 	 * On the home planet, the middle of its top face (where players first appear) is on a continent,
@@ -144,8 +150,12 @@ public final class PlanetTerrain {
 	private final boolean landforms, home;
 	/** A gas giant: its ground is the top of its deck of cloud, the same height everywhere (see {@link GiantClouds}). */
 	private final boolean flat;
-	/** Only planets hold water, and only those of types with liquid water; a moon's hollows and craters stay dry. */
+	/** Only planets hold seas, and only those of types with liquid water or lava; a moon's hollows and craters stay dry. */
 	private final boolean seas;
+	/** A hothouse: its seas are lava. */
+	private final boolean lavaSeas;
+	/** A planet that keeps its craters (a scorched world). */
+	private final boolean cratered;
 	/** The share of the planet's surface that is ocean basin. */
 	private final double oceanShare;
 	/** A moon's dark seas, as a slow noise. */
@@ -178,7 +188,9 @@ public final class PlanetTerrain {
 		this.landforms = body.kind() == BodySpec.Kind.PLANET;
 		this.home = landforms && body.index() == dev.outercraft.universe.SystemGenerator.HOME;
 		PlanetType type = landforms ? PlanetType.of(body) : null;
-		this.seas = landforms && type != null && type.hasWater();
+		this.seas = landforms && type != null && type.hasSeas();
+		this.lavaSeas = seas && type.hasLavaSeas();
+		this.cratered = landforms && type != null && type.cratered();
 		this.flat = type == PlanetType.GAS_GIANT;
 		this.oceanShare = oceanShare(type);
 		this.darkSeas = new Noise3(body.seed() ^ 0x0DA2_C5EAL);
@@ -192,9 +204,13 @@ public final class PlanetTerrain {
 
 		this.reach = body.buildRadius() - BUILD_MARGIN;
 		int amplitude = body.terrainAmplitude();
-		this.craters = body.kind() == BodySpec.Kind.MOON ? new CraterField(body, this::moonGround, this::sea) : null;
+		// Moons and scorched worlds keep their craters; a scorched world's are stamped over its landforms.
+		this.craters = body.kind() == BodySpec.Kind.MOON ? new CraterField(body, this::moonGround, this::sea)
+				: cratered ? new CraterField(body, this::landform, this::sea) : null;
 
-		if (landforms) {
+		if (landforms && craters != null) {
+			this.riseLimit = PEAK_LIMIT * amplitude + 2 * craters.highestRim();
+		} else if (landforms) {
 			this.riseLimit = flat ? GiantClouds.TOP : PEAK_LIMIT * amplitude;
 		} else if (craters != null) {
 			// Rims and ejecta stack where craters overlap; twice the biggest rim covers it, eased in above that.
@@ -205,7 +221,8 @@ public final class PlanetTerrain {
 
 		this.maxRise = (int) Math.min(Math.ceil(riseLimit), Math.ceil(reach - r));
 		// The floor of the deepest ocean or crater stays well clear of the core.
-		double deepest = flat ? 0 : landforms ? DEPTH_LIMIT * amplitude : craters != null ? amplitude + 1.5 * craters.deepest() : amplitude;
+		double deepest = flat ? 0 : landforms ? DEPTH_LIMIT * amplitude + (craters != null ? 1.5 * craters.deepest() : 0)
+				: craters != null ? amplitude + 1.5 * craters.deepest() : amplitude;
 		this.maxDepth = (int) Math.min(Math.ceil(deepest), r - body.coreHalfWidth() - 8);
 	}
 
@@ -217,10 +234,15 @@ public final class PlanetTerrain {
 	}
 
 	/**
-	 * How much a point of a moon's surface is in one of its dark seas, from 0 (highlands) to 1; always 0
-	 * elsewhere.
+	 * How much a point of a moon's surface is in one of its dark seas, from 0 (highlands) to 1; on a
+	 * scorched world, how far out in one of its basins (its smooth plains of old lava, as dark as a
+	 * moon's seas); always 0 elsewhere.
 	 */
 	public double sea(double sx, double sy, double sz) {
+		if (landforms) {
+			return cratered ? smoothstep(SMOOTH_PLAINS_FROM, SMOOTH_PLAINS_FULL, -inland(sx, sy, sz)) : 0;
+		}
+
 		if (body.kind() != BodySpec.Kind.MOON) {
 			return 0;
 		}
@@ -235,9 +257,14 @@ public final class PlanetTerrain {
 		return craters;
 	}
 
-	/** Whether the body holds water below its nominal surface (planets of types with water do; moons' hollows stay dry). */
+	/** Whether the body holds seas below its nominal surface (planets of types with water or lava seas do; moons' hollows stay dry). */
 	public boolean hasSeas() {
 		return seas;
+	}
+
+	/** Whether its seas are lava (a hothouse's) rather than water. */
+	public boolean seasAreLava() {
+		return lavaSeas;
 	}
 
 	/** The share of the planet's surface that is ocean basin (0 for moons and the star). */
@@ -269,18 +296,26 @@ public final class PlanetTerrain {
 		}
 
 		if (craters != null) {
-			double height = Math.max(craters.heightAt(sx, sy, sz, moonGround(sx, sy, sz)), -maxDepth);
+			double height = Math.max(craters.heightAt(sx, sy, sz, landforms ? landform(sx, sy, sz) : moonGround(sx, sy, sz)), -maxDepth);
 			return (int) Math.round(eased(height, Math.sqrt(sx * sx + sy * sy + sz * sz)));
 		}
-
-		double hills = noise.fbm(sx * frequency, sy * frequency, sz * frequency, OCTAVES);
-		int amplitude = body.terrainAmplitude();
 
 		if (!landforms) {
-			double height = amplitude * Math.max(-1, Math.min(1, hills + LAND_BIAS));
+			double hills = noise.fbm(sx * frequency, sy * frequency, sz * frequency, OCTAVES);
+			double height = body.terrainAmplitude() * Math.max(-1, Math.min(1, hills + LAND_BIAS));
 			return (int) Math.round(eased(height, Math.sqrt(sx * sx + sy * sy + sz * sz)));
 		}
 
+		return (int) Math.round(eased(Math.max(landform(sx, sy, sz), -maxDepth), Math.sqrt(sx * sx + sy * sy + sz * sz)));
+	}
+
+	/**
+	 * A planet's ground before any craters, in blocks above the nominal surface (not yet eased in under
+	 * the limits): continents and basins, hills and mountain ranges.
+	 */
+	private double landform(double sx, double sy, double sz) {
+		double hills = noise.fbm(sx * frequency, sy * frequency, sz * frequency, OCTAVES);
+		int amplitude = body.terrainAmplitude();
 		double inland = inland(sx, sy, sz);
 		double shape;
 
@@ -292,8 +327,8 @@ public final class PlanetTerrain {
 			shape = LAND_RISE * up + (COAST_HILLS + (1 - COAST_HILLS) * up) * hills + ranges(sx, sy, sz, inland);
 		}
 
-		double height = Math.max(amplitude * shape, -maxDepth);
-		return (int) Math.round(eased(height, Math.sqrt(sx * sx + sy * sy + sz * sz)));
+		// (Cut off at the deepest ocean floor here, as a scorched world's craters are made, before maxDepth is known.)
+		return Math.max(amplitude * shape, -DEPTH_LIMIT * amplitude);
 	}
 
 	/**
@@ -513,7 +548,7 @@ public final class PlanetTerrain {
 		return groundInColumn(face.localToBody(), local.x + 0.5, local.y, local.z + 0.5);
 	}
 
-	/** Whether the block cell with this minimum corner (body coordinates) is water: not ground, and below the sea's level. */
+	/** Whether the block cell with this minimum corner (body coordinates) is sea (water, or a hothouse's lava): not ground, and below the sea's level. */
 	public boolean isWater(int bx, int by, int bz) {
 		return seas && CubeFace.height(bx + 0.5, by + 0.5, bz + 0.5) < r + SEA_LEVEL_OFFSET && !isGround(bx, by, bz);
 	}

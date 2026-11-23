@@ -583,6 +583,10 @@ public final class OuterCraftCommands {
 			String life = type.livesBelow() ? " Nothing lives on its surface, but deep below are warm, green caverns."
 					: type == dev.outercraft.universe.PlanetType.GAS_GIANT
 							? " Nothing lives there. Its clouds are powder snow, which only leather boots walk on;\nunder them is a deep sky with a few islands in it, and a sea of lava."
+					: type == dev.outercraft.universe.PlanetType.HOTHOUSE
+							? " Nothing lives on its surface, a red waste with seas of lava under a thick haze;\ndeep below are sulfur caves, where monsters breathe the fumes."
+					: type == dev.outercraft.universe.PlanetType.SCORCHED
+							? " Nothing lives there. Its star has baked it bare, and craters cover it;\nit is rich in metal, with ancient debris deep down."
 					: type.lifeless() ? " Nothing lives there." : "";
 			details.append(String.format(Locale.ROOT, "%s, %s %s round %s, %,d blocks across.%n%s%s%nGravity %.2f times the game's own.%n", body.name(), article,
 					type.friendlyName(), parent.name(), 2 * body.halfWidth(), type.air().description(), life, gravity));

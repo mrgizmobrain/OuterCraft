@@ -1,0 +1,13 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": [
+    "minecraft:sulfur",
+    "minecraft:charcoal",
+    "minecraft:bone_meal"
+  ],
+  "result": {
+    "id": "minecraft:gunpowder",
+    "count": 4
+  }
+}

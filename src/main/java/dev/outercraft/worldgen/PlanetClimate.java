@@ -21,8 +21,9 @@ import dev.outercraft.universe.Universe;
  * {@link PlanetType}: temperate and ocean worlds are mild (a little warmer or cooler by their distance
  * to the star, wetter or drier by their seed), deserts hot and dry, frozen worlds cold; high ground is
  * colder. Moons and the lifeless types of planet have lifeless ground of their own ({@link #wasteOf}):
- * scorched worlds bare rock, hothouses a red waste, frozen worlds snow and ice (with lush caves in the
- * warm caverns under them, {@link FrozenCaverns}), gas giants cloud.
+ * scorched worlds bare rock, hothouses a red waste (with the game's own sulfur caves deep under it,
+ * {@link SulfurCaves}), frozen worlds snow and ice (with lush caves in the warm caverns under them,
+ * {@link FrozenCaverns}), gas giants cloud.
  */
 public final class PlanetClimate {
 	/** Roughly how far apart (in blocks) regions of different temperature or humidity are. */
@@ -57,6 +58,8 @@ public final class PlanetClimate {
 	private final @Nullable PlanetBiome waste;
 	/** A frozen world's caverns, else null. */
 	private final @Nullable FrozenCaverns caverns;
+	/** A hothouse's sulfur caves, else null. */
+	private final @Nullable SulfurCaves sulfur;
 	/** How big biome patches are: bigger planets get more biomes, not just bigger ones, so this grows with only the square root of the world's size. */
 	private final double climateScale;
 
@@ -113,6 +116,7 @@ public final class PlanetClimate {
 
 		this.waste = body.kind() == BodySpec.Kind.MOON ? PlanetBiome.BARREN : wasteOf(type);
 		this.caverns = type != null && type.livesBelow() ? FrozenCaverns.of(body) : null;
+		this.sulfur = type != null && type.hasSulfurCaves() ? SulfurCaves.of(body) : null;
 		this.climateScale = CLIMATE_SCALE * Math.sqrt(body.scale());
 	}
 
@@ -186,7 +190,18 @@ public final class PlanetClimate {
 	public PlanetBiome biomeAt(double bx, double by, double bz) {
 		if (waste != null) {
 			// A frozen world's life is all in its caverns.
-			return caverns != null && caverns.isCavernZone(bx, by, bz) ? PlanetBiome.LUSH_CAVES : waste;
+			if (caverns != null) {
+				return caverns.isCavernZone(bx, by, bz) ? PlanetBiome.LUSH_CAVES : waste;
+			}
+
+			// A hothouse's deep ground is mostly the game's sulfur caves.
+			if (sulfur != null) {
+				double height = CubeFace.height(bx, by, bz), k = body.halfWidth() / Math.max(height, 1e-9);
+				double depth = body.halfWidth() + terrain.heightAt(bx * k, by * k, bz * k) - height;
+				return sulfur.contains(bx, by, bz, depth) ? PlanetBiome.SULFUR_CAVES : waste;
+			}
+
+			return waste;
 		}
 
 		// The point on the cube's surface in the same direction from the center, and the ground there.

@@ -25,7 +25,7 @@ import dev.outercraft.OuterCraft;
 public final class OuterCraftItems {
 	/** Ticks of burn left in a fuel tank (see {@link FuelTank}): a thruster's or a rocket pack's. */
 	public static final DataComponentType<Integer> FUEL = Registry.register(BuiltInRegistries.DATA_COMPONENT_TYPE, OuterCraft.id("fuel"),
-			DataComponentType.<Integer>builder().persistent(Codec.intRange(0, RocketPackItem.CAPACITY)).networkSynchronized(ByteBufCodecs.VAR_INT).build());
+			DataComponentType.<Integer>builder().persistent(Codec.intRange(0, FuelTank.MOST)).networkSynchronized(ByteBufCodecs.VAR_INT).build());
 
 	/** A thruster's strength, 1 to {@link dev.outercraft.physics.ThrusterPush#MAX_TIER}. */
 	public static final DataComponentType<Integer> THRUST = Registry.register(BuiltInRegistries.DATA_COMPONENT_TYPE, OuterCraft.id("thrust"),

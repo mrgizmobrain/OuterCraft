@@ -30,7 +30,7 @@
     "id": "outercraft:thruster",
     "components": {
       "outercraft:thrust": 2,
-      "outercraft:fuel": 600
+      "outercraft:fuel": 2400
     }
   }
 }

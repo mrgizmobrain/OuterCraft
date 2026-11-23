@@ -18,7 +18,10 @@ public final class ThrusterRecipes {
 	private ThrusterRecipes() {
 	}
 
-	/** One fuel tank (a thruster or a rocket pack) and up to eight gunpowder: each gunpowder adds {@link FuelTank#fuelPerGunpowder}. */
+	/**
+	 * One fuel tank (a thruster or a rocket pack) and one to eight gunpowder: each gunpowder adds
+	 * {@link FuelTank#PER_GUNPOWDER} (5 seconds), so up to 40 seconds at a time, never past full.
+	 */
 	public static final class Refuel extends CustomRecipe {
 		public static final Refuel INSTANCE = new Refuel();
 		public static final RecipeSerializer<Refuel> SERIALIZER = new RecipeSerializer<>(MapCodec.unit(INSTANCE), StreamCodec.unit(INSTANCE));
@@ -27,15 +30,14 @@ public final class ThrusterRecipes {
 		public boolean matches(CraftingInput input, Level level) {
 			ItemStack tank = findTank(input);
 			int gunpowder = count(input, Items.GUNPOWDER);
-			return tank != null && gunpowder >= 1 && gunpowder + 1 == input.ingredientCount() && FuelTank.fuel(tank) < ((FuelTank) tank.getItem()).capacity();
+			return tank != null && gunpowder >= 1 && gunpowder + 1 == input.ingredientCount() && FuelTank.fuel(tank) < FuelTank.capacityOf(tank);
 		}
 
 		@Override
 		public ItemStack assemble(CraftingInput input) {
 			ItemStack refueled = findTank(input).copyWithCount(1);
-			FuelTank tank = (FuelTank) refueled.getItem();
-			int fuel = FuelTank.fuel(refueled) + count(input, Items.GUNPOWDER) * tank.fuelPerGunpowder();
-			refueled.set(OuterCraftItems.FUEL, Math.min(tank.capacity(), fuel));
+			int fuel = FuelTank.fuel(refueled) + count(input, Items.GUNPOWDER) * FuelTank.PER_GUNPOWDER;
+			refueled.set(OuterCraftItems.FUEL, Math.min(FuelTank.capacityOf(refueled), fuel));
 			return refueled;
 		}
 

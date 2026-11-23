@@ -14,6 +14,7 @@ import net.minecraft.client.renderer.fog.FogData;
 import net.minecraft.client.renderer.fog.FogRenderer;
 
 import dev.outercraft.client.render.DistantBodies;
+import dev.outercraft.client.render.Haze;
 
 /** Fog changes needed once whole planets are drawn in the sky. */
 @Mixin(FogRenderer.class)
@@ -37,14 +38,23 @@ abstract class FogRendererMixin {
 	/**
 	 * The game hides the edge of the loaded chunks behind a wall of fog. Here the simplified planet is
 	 * drawn beyond that edge, and the fog wall would hide it (and wash out the last loaded chunks in
-	 * front of it), so the wall is removed.
+	 * front of it), so the wall is removed. On a hothouse its thick haze is laid on instead ({@link Haze}).
 	 */
 	@Inject(method = "setupFog", at = @At("RETURN"))
 	private void outercraft$noFogWallInFrontOfThePlanet(Camera camera, int renderDistanceInChunks, DeltaTracker deltaTracker, float darkenWorldAmount, ClientLevel level, CallbackInfoReturnable<FogData> cir) {
+		FogData fog = cir.getReturnValue();
+
 		if (DistantBodies.drawsBodyAround(level, camera)) {
-			FogData fog = cir.getReturnValue();
 			fog.renderDistanceStart = Float.MAX_VALUE;
 			fog.renderDistanceEnd = Float.MAX_VALUE;
+		}
+
+		// A hothouse's haze, in the open air (under water or lava, or blinded, the nearer fog stays).
+		float[] haze = Haze.distances(level, camera);
+
+		if (haze != null && fog.environmentalEnd > haze[1]) {
+			fog.environmentalStart = haze[0];
+			fog.environmentalEnd = haze[1];
 		}
 	}
 }

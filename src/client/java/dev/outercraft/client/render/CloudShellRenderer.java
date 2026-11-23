@@ -205,7 +205,10 @@ public final class CloudShellRenderer {
 				.mul(matrix(frame.face().bodyToLocal()));
 		int color = frameColor;
 		Vector4f light = new Vector4f(ARGB.red(color) / 255f, ARGB.green(color) / 255f, ARGB.blue(color) / 255f, ARGB.alpha(color) / 255f);
-		Matrix4f extra = extra(eye, planet, FADE_FROM, FADE_TO);
+		// In a hothouse's haze they fade out with everything else, so its overcast's far reaches (where the
+		// shell bends over the cube's edges, drawn as lines across the sky) are hidden too.
+		float[] haze = Haze.distances(level, minecraft.gameRenderer.mainCamera());
+		Matrix4f extra = haze == null ? extra(eye, planet, FADE_FROM, FADE_TO) : extra(eye, planet, Math.min(FADE_FROM, haze[0]), Math.min(FADE_TO, haze[1]));
 		int longest = 0, drawn = 0;
 
 		for (int r = 1; r < shell.runs.length; r += 2) {
@@ -438,8 +441,10 @@ public final class CloudShellRenderer {
 
 	/**
 	 * The meshes of a shell: a box of cloud for every cell holding any, as see-through as it is thin. A
-	 * box's sides are only where the next cell has none; cells along a face's edge reach on past it by
-	 * their thickness, so the layer turns the corner with no gap.
+	 * box's sides are only where the next cell on its face has none. Along a face's edge only the cells'
+	 * tops reach on past it by their thickness, meeting the next face's tops, so the layer turns the
+	 * corner with no gap; their bottoms stop at the edge, meeting the next face's bottoms. Nowhere does
+	 * one face's cloud lie in front of another's, which drew every edge as a line across the sky.
 	 */
 	private static Mesh build(CloudShell clouds, float[][] covers, float rain) {
 		int n = clouds.cells();
@@ -481,30 +486,34 @@ public final class CloudShellRenderer {
 							continue;
 						}
 
-						double[] b = box(i, j, n, half, size, thick);
-						double dx = b[3] - b[0], dy = b[4] - b[1], dz = b[5] - b[2];
+						// Only the top reaches past the face's edge, to meet the next face's top there; the
+						// bottom and sides stay over the face's own square, where they meet the next face's
+						// bottom along the edge. Anywhere else the two faces' cells would lie one in front of
+						// the other, a double layer drawn as a line along every edge.
+						double[] b = box(i, j, n, half, size, thick, thick), own = box(i, j, n, half, size, thick, 0);
+						double dx = own[3] - own[0], dy = thick, dz = own[5] - own[2];
 						int side = color(SIDE * gray, cover);
-						quad(builder, toBody, b[0], b[4], b[2], 0, 0, dz, dx, 0, 0, color(TOP * gray, cover));
-						quad(builder, toBody, b[0], b[1], b[2], dx, 0, 0, 0, 0, dz, color(BOTTOM * gray, cover));
+						quad(builder, toBody, b[0], b[4], b[2], 0, 0, b[5] - b[2], b[3] - b[0], 0, 0, color(TOP * gray, cover));
+						quad(builder, toBody, own[0], own[1], own[2], dx, 0, 0, 0, 0, dz, color(BOTTOM * gray, cover));
 						quads += 2;
 
-						if (i + 1 >= n || face[(i + 1) * n + j] <= THINNEST) {
-							quad(builder, toBody, b[3], b[1], b[2], 0, dy, 0, 0, 0, dz, side);
+						if (i + 1 < n && face[(i + 1) * n + j] <= THINNEST) {
+							quad(builder, toBody, own[3], own[1], own[2], 0, dy, 0, 0, 0, dz, side);
 							quads++;
 						}
 
-						if (i == 0 || face[(i - 1) * n + j] <= THINNEST) {
-							quad(builder, toBody, b[0], b[1], b[2], 0, 0, dz, 0, dy, 0, side);
+						if (i > 0 && face[(i - 1) * n + j] <= THINNEST) {
+							quad(builder, toBody, own[0], own[1], own[2], 0, 0, dz, 0, dy, 0, side);
 							quads++;
 						}
 
-						if (j + 1 >= n || face[i * n + j + 1] <= THINNEST) {
-							quad(builder, toBody, b[0], b[1], b[5], dx, 0, 0, 0, dy, 0, side);
+						if (j + 1 < n && face[i * n + j + 1] <= THINNEST) {
+							quad(builder, toBody, own[0], own[1], own[5], dx, 0, 0, 0, dy, 0, side);
 							quads++;
 						}
 
-						if (j == 0 || face[i * n + j - 1] <= THINNEST) {
-							quad(builder, toBody, b[0], b[1], b[2], 0, dy, 0, dx, 0, 0, side);
+						if (j > 0 && face[i * n + j - 1] <= THINNEST) {
+							quad(builder, toBody, own[0], own[1], own[2], 0, dy, 0, dx, 0, 0, side);
 							quads++;
 						}
 
@@ -538,7 +547,7 @@ public final class CloudShellRenderer {
 						float cover = covers[f][i * n + j];
 
 						if (cover > THINNEST) {
-							double[] b = box(i, j, n, half, size, thick);
+							double[] b = box(i, j, n, half, size, thick, thick);
 							quad(builder, toBody, b[0], b[4], b[2], 0, 0, b[5] - b[2], b[3] - b[0], 0, 0, color(TOP * gray, cover));
 							quads++;
 						}
@@ -562,19 +571,19 @@ public final class CloudShellRenderer {
 		}
 	}
 
-	/** How many of a cell's four sides show: those where the next cell along has no cloud, or the face ends. */
+	/** How many of a cell's four sides show: those where the next cell along the face has no cloud (none where the face ends). */
 	private static int sides(float[] face, int n, int i, int j) {
-		return (i + 1 >= n || face[(i + 1) * n + j] <= THINNEST ? 1 : 0) + (i == 0 || face[(i - 1) * n + j] <= THINNEST ? 1 : 0)
-				+ (j + 1 >= n || face[i * n + j + 1] <= THINNEST ? 1 : 0) + (j == 0 || face[i * n + j - 1] <= THINNEST ? 1 : 0);
+		return (i + 1 < n && face[(i + 1) * n + j] <= THINNEST ? 1 : 0) + (i > 0 && face[(i - 1) * n + j] <= THINNEST ? 1 : 0)
+				+ (j + 1 < n && face[i * n + j + 1] <= THINNEST ? 1 : 0) + (j > 0 && face[i * n + j - 1] <= THINNEST ? 1 : 0);
 	}
 
-	/** A cell's box in its face's own axes: x0, y0, z0, x1, y1, z1 (y out from the planet). Cells on the face's edge reach past it by the thickness. */
-	private static double[] box(int i, int j, int n, double half, double size, double thick) {
+	/** A cell's box in its face's own axes: x0, y0, z0, x1, y1, z1 (y out from the planet); cells on the face's edge reach past it by {@code reach}. */
+	private static double[] box(int i, int j, int n, double half, double size, double thick, double reach) {
 		double x0 = -half + i * size, x1 = x0 + size, z0 = -half + j * size, z1 = z0 + size;
-		x0 -= i == 0 ? thick : 0;
-		x1 += i == n - 1 ? thick : 0;
-		z0 -= j == 0 ? thick : 0;
-		z1 += j == n - 1 ? thick : 0;
+		x0 -= i == 0 ? reach : 0;
+		x1 += i == n - 1 ? reach : 0;
+		z0 -= j == 0 ? reach : 0;
+		z1 += j == n - 1 ? reach : 0;
 		return new double[] {x0, half, z0, x1, half + thick, z1};
 	}
 

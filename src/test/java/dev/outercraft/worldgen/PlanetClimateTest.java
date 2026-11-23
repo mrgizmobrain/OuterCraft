@@ -87,8 +87,9 @@ class PlanetClimateTest {
 					};
 					assertTrue(waste.lifeless(), about);
 					assertEquals(Map.of(waste, 1.0), share, about);
-					// Deep down, near the core (below any of a frozen world's caverns).
-					assertEquals(waste, PlanetClimate.of(universe, body).biomeAt(0, -(body.coreHalfWidth() + 2.5), 3), about);
+					// Deep down, near the core (below any of a frozen world's caverns; a hothouse's may be its sulfur caves).
+					PlanetBiome deep = PlanetClimate.of(universe, body).biomeAt(0, -(body.coreHalfWidth() + 2.5), 3);
+					assertTrue(deep == waste || type == PlanetType.HOTHOUSE && deep == PlanetBiome.SULFUR_CAVES, about + ": deep down " + deep);
 					continue;
 				}
 

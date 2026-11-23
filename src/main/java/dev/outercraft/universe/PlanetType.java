@@ -8,7 +8,8 @@ import dev.outercraft.physics.GravityField;
  * What kind of world a body is, worked out from physics alone (so server and client, knowing the
  * same bodies, always agree): how warm it is (from its distance to the star, against Cradle's), and
  * how big (a strong pull holds on to air, warmth drives it off). Close in, small worlds are scorched
- * bare and big ones smother in thick toxic air (a red waste under it); from round Cradle's distance a
+ * bare (airless, cratered, rich in metal) and big ones smother in thick toxic haze (a red waste under
+ * it, with seas of lava and sulfur caves below); from round Cradle's distance a
  * little way out, big worlds are oceans and middling ones oceans or temperate, small ones dry deserts
  * with thin air; farther out worlds freeze (middling ones are cold deserts): a lifeless crust of snow,
  * ice and obsidian over warm green caverns. Past the frost line big ones are gas giants, cloud riddled
@@ -109,6 +110,29 @@ public enum PlanetType {
 	/** Whether its seas are water (frozen over on cold worlds); scorched worlds, hothouses and gas giants have none. */
 	public boolean hasWater() {
 		return this == TEMPERATE || this == OCEAN || this == DESERT || this == FROZEN;
+	}
+
+	/** Whether its seas are lava: a hothouse's basins. */
+	public boolean hasLavaSeas() {
+		return this == HOTHOUSE;
+	}
+
+	/** Whether its basins hold a sea, of water or lava. */
+	public boolean hasSeas() {
+		return hasWater() || hasLavaSeas();
+	}
+
+	/** Whether the game's own sulfur caves lie under it: a hothouse's, most of its deep ground. */
+	public boolean hasSulfurCaves() {
+		return this == HOTHOUSE;
+	}
+
+	/**
+	 * Whether a planet of this type keeps the craters it is hit by, as moons do: with no air to burn
+	 * meteors up and no weather to wear craters down, scorched worlds are pocked all over.
+	 */
+	public boolean cratered() {
+		return this == SCORCHED;
 	}
 
 	public boolean isMoon() {

@@ -29,7 +29,7 @@
   "result": {
     "id": "outercraft:rocket_pack",
     "components": {
-      "outercraft:fuel": 1200
+      "outercraft:fuel": 6000
     }
   }
 }

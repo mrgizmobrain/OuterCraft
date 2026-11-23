@@ -85,7 +85,8 @@ class PlanetUndergroundTest {
 		System.out.println("Ores in " + stone + " cells: " + report);
 
 		for (PlanetUnderground.Ore ore : PlanetUnderground.Ore.values()) {
-			assertTrue(found.containsKey(ore), ore + " never appears: " + report);
+			// Ancient debris is only on scorched worlds (HotWorldsTest).
+			assertTrue(found.containsKey(ore) != (ore == PlanetUnderground.Ore.ANCIENT_DEBRIS), ore + (ore == PlanetUnderground.Ore.ANCIENT_DEBRIS ? " should not" : " never") + " appear: " + report);
 		}
 
 		int[] coal = found.get(PlanetUnderground.Ore.COAL), diamond = found.get(PlanetUnderground.Ore.DIAMOND);

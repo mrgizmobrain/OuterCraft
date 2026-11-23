@@ -5,7 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
 
-import dev.outercraft.item.ThrusterItem;
+import dev.outercraft.item.FuelTank;
 import dev.outercraft.universe.BodySpec;
 import dev.outercraft.universe.Universe;
 
@@ -25,7 +25,7 @@ class ThrusterPushTest {
 		double gravity = 0.08 * BodyGravity.factor(body), push = ThrusterPush.perTick(tier);
 		double r = start, v = JUMP * BodyGravity.jumpBoost(BodyGravity.factor(body)), highest = r;
 
-		for (int tick = 0; tick < ThrusterItem.CAPACITY && r >= start; tick++) {
+		for (int tick = 0; tick < FuelTank.thrusterCapacity(tier) && r >= start; tick++) {
 			double blend = GravityField.blend(body, 0, r, 0), orbital = -GravityField.mu(body) / (r * r);
 			v += push;
 			r += v;

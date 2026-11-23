@@ -29,29 +29,26 @@ import dev.outercraft.physics.ThrusterPush;
  * the whole time, so you choose exactly how much thrust to spend. Each tier has its own recipe: tier I
  * is two flight-3 firework rockets and a stone button in copper; each tier after it is the tier below
  * on top of two rockets in iron (II), two blaze rods in iron blocks (III), or two TNT in netherite
- * (IV). Every tier holds the same fuel. Refueled by crafting it with gunpowder. How hard each tier
- * pushes, and why, is in {@link ThrusterPush}.
+ * (IV). Each tier holds a minute more fuel than the one below (tier I one minute, IV four). Refueled
+ * by crafting it with one to eight gunpowder, 5 seconds each. How hard each tier pushes, and why, is
+ * in {@link ThrusterPush}.
  *
  * <p>Players move themselves, so the thrust is applied on the player's own client (with the view's
  * tilt in space); the server burns the fuel and makes the noise.
  */
 public final class ThrusterItem extends Item implements FuelTank {
-	/** Ticks of burn in a full tank: 30 seconds. */
-	public static final int CAPACITY = 600;
-	/** Ticks of burn one piece of gunpowder adds. */
-	public static final int FUEL_PER_GUNPOWDER = 75;
 	public ThrusterItem(Properties properties) {
 		super(properties);
 	}
 
-	@Override
-	public int capacity() {
-		return CAPACITY;
+	/** Ticks of burn in a full tank of a tier: a minute for each tier. */
+	public static int capacity(int tier) {
+		return FuelTank.thrusterCapacity(tier);
 	}
 
 	@Override
-	public int fuelPerGunpowder() {
-		return FUEL_PER_GUNPOWDER;
+	public int capacity(ItemStack stack) {
+		return capacity(tier(stack));
 	}
 
 	public static int tier(ItemStack stack) {
@@ -59,7 +56,7 @@ public final class ThrusterItem extends Item implements FuelTank {
 	}
 
 	public static int fuel(ItemStack stack) {
-		return Math.clamp(stack.getOrDefault(OuterCraftItems.FUEL, 0), 0, CAPACITY);
+		return Math.clamp(stack.getOrDefault(OuterCraftItems.FUEL, 0), 0, capacity(tier(stack)));
 	}
 
 	/** Speed added per tick of burn at a tier. */
@@ -71,7 +68,7 @@ public final class ThrusterItem extends Item implements FuelTank {
 	public static ItemStack full(int tier) {
 		ItemStack stack = new ItemStack(OuterCraftItems.THRUSTER);
 		stack.set(OuterCraftItems.THRUST, Math.clamp(tier, 1, ThrusterPush.MAX_TIER));
-		stack.set(OuterCraftItems.FUEL, CAPACITY);
+		stack.set(OuterCraftItems.FUEL, capacity(tier));
 		return stack;
 	}
 
@@ -168,12 +165,12 @@ public final class ThrusterItem extends Item implements FuelTank {
 
 	@Override
 	public boolean isBarVisible(ItemStack stack) {
-		return fuel(stack) < CAPACITY;
+		return fuel(stack) < capacity(stack);
 	}
 
 	@Override
 	public int getBarWidth(ItemStack stack) {
-		return Math.round(13.0F * fuel(stack) / CAPACITY);
+		return Math.round(13.0F * fuel(stack) / capacity(stack));
 	}
 
 	@Override
@@ -184,7 +181,7 @@ public final class ThrusterItem extends Item implements FuelTank {
 	@Override
 	@SuppressWarnings("deprecation")
 	public void appendHoverText(ItemStack stack, TooltipContext context, TooltipDisplay display, Consumer<Component> builder, TooltipFlag flag) {
-		builder.accept(Component.translatable("item.outercraft.thruster.fuel", String.format(Locale.ROOT, "%.1f", fuel(stack) / 20.0), CAPACITY / 20)
+		builder.accept(Component.translatable("item.outercraft.thruster.fuel", String.format(Locale.ROOT, "%.1f", fuel(stack) / 20.0), capacity(stack) / 20)
 				.withStyle(ChatFormatting.GRAY));
 		builder.accept(Component.translatable("item.outercraft.thruster.hint").withStyle(ChatFormatting.DARK_GRAY));
 	}

@@ -42,9 +42,11 @@ public enum PlanetBiome {
 	WARM_OCEAN("minecraft:warm_ocean", Surface.SAND, 0x43D5EE),
 	LUSH_CAVES("minecraft:lush_caves", Surface.GRASS, 0x5E9A3C),
 	DRIPSTONE_CAVES("minecraft:dripstone_caves", Surface.GRASS, 0x8A7A6A),
+	/** Under hothouses: the game's own sulfur caves (see {@link SulfurCaves}). */
+	SULFUR_CAVES("minecraft:sulfur_caves", Surface.STONE, 0xC9B23A),
 	/** Moons and scorched worlds: bare rock and gravel, nothing living. */
 	BARREN("outercraft:barren", Surface.STONE, 0x8C8A86),
-	/** Hothouses, under their toxic air: red dust, terracotta and red rock, nothing living. */
+	/** Hothouses, under their toxic haze: red dust, terracotta and red rock, nothing living (but in the sulfur caves below). */
 	RED_WASTE("outercraft:red_waste", Surface.RED_DUST, 0xA9532F),
 	/** Frozen worlds' surface: snow and ice, nothing living (their life is in the caverns below). */
 	FROZEN_WASTE("outercraft:frozen_waste", Surface.FROST, 0xE3EBF3),
@@ -108,7 +110,7 @@ public enum PlanetBiome {
 	}
 
 	public boolean isCave() {
-		return this == LUSH_CAVES || this == DRIPSTONE_CAVES;
+		return this == LUSH_CAVES || this == DRIPSTONE_CAVES || this == SULFUR_CAVES;
 	}
 
 	/** The biomes of mountain peaks, only ranges reach. */
