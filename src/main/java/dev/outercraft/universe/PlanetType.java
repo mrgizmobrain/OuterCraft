@@ -1,0 +1,207 @@
+package dev.outercraft.universe;
+
+import org.jspecify.annotations.Nullable;
+
+import dev.outercraft.physics.GravityField;
+
+/**
+ * What kind of world a body is, worked out from physics alone (so server and client, knowing the
+ * same bodies, always agree): how warm it is (from its distance to the star, against Cradle's), and
+ * how big (a strong pull holds on to air, warmth drives it off). Close in, small worlds are scorched
+ * bare and big ones smother in thick toxic air (a red waste under it); from round Cradle's distance a
+ * little way out, big worlds are oceans and middling ones oceans or temperate, small ones dry deserts
+ * with thin air; farther out worlds freeze (middling ones are cold deserts): a lifeless crust of snow,
+ * ice and obsidian over warm green caverns. Past the frost line big ones are gas giants, cloud riddled
+ * with holes. Cradle is always temperate. Moons are icy round gas giants,
+ * volcanic when they orbit close to a big planet (kneaded hot by its pull), rocky otherwise; Pebble
+ * is always rocky.
+ */
+public enum PlanetType {
+	TEMPERATE("temperate world", Air.BREATHABLE),
+	OCEAN("ocean world", Air.BREATHABLE),
+	DESERT("desert world", Air.THIN),
+	SCORCHED("scorched world", Air.NONE),
+	HOTHOUSE("hothouse world", Air.TOXIC),
+	FROZEN("frozen world", Air.THIN),
+	GAS_GIANT("gas giant", Air.GAS),
+	ROCKY_MOON("rocky moon", Air.NONE),
+	ICY_MOON("icy moon", Air.NONE),
+	VOLCANIC_MOON("volcanic moon", Air.NONE);
+
+	/** What a world's air is like. */
+	public enum Air {
+		/** Air like Cradle's. */
+		BREATHABLE(1, "breathable", "Its air is good to breathe."),
+		/** Thin, but breathable (for now: see {@link #breathable}). */
+		THIN(0.37, "thin air", "Its air is thin, but you can breathe it."),
+		/** Thick and poisonous. */
+		TOXIC(3, "toxic air", "Its thick air is poisonous."),
+		/** A giant's endless gas, unbreathable. */
+		GAS(6, "gas", "It is gas nearly all the way down, and none of it can be breathed."),
+		/** None at all: a vacuum. */
+		NONE(0, "airless", "It has no air.");
+
+		private final double density;
+		private final String shortName, description;
+
+		Air(double density, String shortName, String description) {
+			this.density = density;
+			this.shortName = shortName;
+			this.description = description;
+		}
+
+		/** A word or two for it, as in "desert world, thin air". */
+		public String shortName() {
+			return shortName;
+		}
+
+		/** A sentence about it. */
+		public String description() {
+			return description;
+		}
+
+		/** How dense it is: 0 for none, 1 for air like Cradle's. Meteors burn up in it and fall through it by this. */
+		public double density() {
+			return density;
+		}
+
+		/**
+		 * Whether it can be breathed. Thin air can, for now; making it harder going (say, your air
+		 * running down slowly) is to be revisited (see docs/PLAN.md).
+		 */
+		public boolean breathable() {
+			return this == BREATHABLE || this == THIN;
+		}
+
+		/** Whether there is any air at all: sound carries, fire streams off what comes in fast, clouds can form. */
+		public boolean any() {
+			return this != NONE;
+		}
+	}
+
+	/**
+	 * How warm a planet is, relative to Cradle at its distance (1); the edges of the zones by warmth:
+	 * hot, warm, then the zone where water stays liquid (wide, as thicker air keeps cooler worlds
+	 * warm enough), cold, and past the frost line.
+	 */
+	static final double HOT = 1.3, WARM = 1.12, COOL = 0.76, FROST_LINE = 0.68;
+	/** Planets up to this half-width (at 1x) are small, from the second big. */
+	static final int SMALL = 80, BIG = 144;
+	/** A moon this many of its planet's ceilings out or closer is kneaded by its pull. */
+	static final double TIDAL = 3.5;
+
+	private final String friendlyName;
+	private final Air air;
+
+	PlanetType(String friendlyName, Air air) {
+		this.friendlyName = friendlyName;
+		this.air = air;
+	}
+
+	public String friendlyName() {
+		return friendlyName;
+	}
+
+	public Air air() {
+		return air;
+	}
+
+	/** Whether its seas are water (frozen over on cold worlds); scorched worlds, hothouses and gas giants have none. */
+	public boolean hasWater() {
+		return this == TEMPERATE || this == OCEAN || this == DESERT || this == FROZEN;
+	}
+
+	public boolean isMoon() {
+		return this == ROCKY_MOON || this == ICY_MOON || this == VOLCANIC_MOON;
+	}
+
+	/**
+	 * Whether nothing lives on its surface: its own biomes carry no animals or plants. Every world
+	 * with toxic air or none is lifeless, and so are gas giants and frozen worlds (whose life is all
+	 * in their caverns, see {@link #livesBelow}).
+	 */
+	public boolean lifeless() {
+		return !air.breathable() || this == FROZEN;
+	}
+
+	/** Whether its life is deep below a lifeless surface: frozen worlds' warm caverns. */
+	public boolean livesBelow() {
+		return this == FROZEN;
+	}
+
+	/** A body's type, finding a moon's planet in the universe; null for the star. */
+	public static @Nullable PlanetType of(Universe universe, BodySpec body) {
+		return universe.type(body);
+	}
+
+	/**
+	 * A body's type in the universe being played in ({@link Universe#layout()}); null for the star. A
+	 * body from elsewhere is typed on its own (a moon then as rocky, its planet unknown).
+	 */
+	public static @Nullable PlanetType of(BodySpec body) {
+		return Universe.layout().type(body);
+	}
+
+	/**
+	 * A body's type; null for the star.
+	 *
+	 * @param parent a moon's planet (unused for planets)
+	 */
+	public static @Nullable PlanetType of(BodySpec body, @Nullable BodySpec parent) {
+		if (body.isStar()) {
+			return null;
+		}
+
+		if (body.kind() == BodySpec.Kind.MOON) {
+			if (body.index() == SystemGenerator.HOME_MOON || parent == null || body.orbit() == null) {
+				return ROCKY_MOON;
+			}
+
+			boolean close = body.orbit().semiMajorAxis() <= TIDAL * parent.ceilingRadius();
+			PlanetType planet = of(parent, null);
+
+			if (planet == GAS_GIANT) {
+				return close ? VOLCANIC_MOON : ICY_MOON;
+			}
+
+			return close && size(parent) >= BIG ? VOLCANIC_MOON : ROCKY_MOON;
+		}
+
+		if (body.index() == SystemGenerator.HOME || body.orbit() == null) {
+			return TEMPERATE;
+		}
+
+		double warmth = warmth(body);
+		int size = size(body);
+		boolean small = size <= SMALL, big = size >= BIG;
+
+		if (warmth > HOT) {
+			return big ? HOTHOUSE : SCORCHED;
+		}
+
+		if (warmth > WARM) {
+			return big ? HOTHOUSE : small ? SCORCHED : DESERT;
+		}
+
+		if (warmth > COOL) {
+			// Big ones drown; middling ones are oceans or like Cradle, as their water fell.
+			return big ? OCEAN : small ? DESERT : (body.seed() & 1) == 0 ? OCEAN : TEMPERATE;
+		}
+
+		if (warmth > FROST_LINE) {
+			return small || big ? FROZEN : DESERT;
+		}
+
+		return big ? GAS_GIANT : FROZEN;
+	}
+
+	/** How warm a planet is, relative to Cradle: starlight falls off with the square of distance, warmth roughly as its square root. */
+	public static double warmth(BodySpec planet) {
+		return Math.sqrt(GravityField.HOME_ORBIT_RADIUS * planet.scale() / planet.orbit().semiMajorAxis());
+	}
+
+	/** A body's half-width at 1x. */
+	static int size(BodySpec body) {
+		return (int) Math.round(body.halfWidth() / body.scale());
+	}
+}

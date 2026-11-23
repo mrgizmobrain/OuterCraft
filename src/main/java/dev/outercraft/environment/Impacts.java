@@ -168,7 +168,7 @@ public final class Impacts {
 			}
 
 			BodySpec body = frame.body();
-			double chance = ImpactRate.perTick(ImpactRate.impactsPerHour(BodyGravity.factor(body), LocalAir.hasAir(body) ? 1 : 0)) * rateForTests;
+			double chance = ImpactRate.perTick(ImpactRate.impactsPerHour(BodyGravity.factor(body), LocalAir.air(body).density())) * rateForTests;
 
 			if (random.nextDouble() < chance) {
 				BlockPos site = pickSite(level, player, random);

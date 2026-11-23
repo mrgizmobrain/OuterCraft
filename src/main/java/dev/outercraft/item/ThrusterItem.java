@@ -26,10 +26,11 @@ import dev.outercraft.physics.ThrusterPush;
 
 /**
  * A hand-held thruster: while use is held down it pushes you the way you are looking, burning fuel
- * the whole time, so you choose exactly how much thrust to spend. Each tier has its own recipe (a
- * firework rocket of that flight duration in a casing of copper, iron, or gold and a blaze rod), and
- * every tier holds the same fuel. Refueled by crafting it with gunpowder. How hard each tier pushes,
- * and why, is in {@link ThrusterPush}.
+ * the whole time, so you choose exactly how much thrust to spend. Each tier has its own recipe: tier I
+ * is two flight-3 firework rockets and a stone button in copper; each tier after it is the tier below
+ * on top of two rockets in iron (II), two blaze rods in iron blocks (III), or two TNT in netherite
+ * (IV). Every tier holds the same fuel. Refueled by crafting it with gunpowder. How hard each tier
+ * pushes, and why, is in {@link ThrusterPush}.
  *
  * <p>Players move themselves, so the thrust is applied on the player's own client (with the view's
  * tilt in space); the server burns the fuel and makes the noise.
@@ -54,7 +55,7 @@ public final class ThrusterItem extends Item implements FuelTank {
 	}
 
 	public static int tier(ItemStack stack) {
-		return Math.clamp(stack.getOrDefault(OuterCraftItems.THRUST, 1), 1, 3);
+		return Math.clamp(stack.getOrDefault(OuterCraftItems.THRUST, 1), 1, ThrusterPush.MAX_TIER);
 	}
 
 	public static int fuel(ItemStack stack) {
@@ -69,7 +70,7 @@ public final class ThrusterItem extends Item implements FuelTank {
 	/** A thruster of a tier with a full tank. */
 	public static ItemStack full(int tier) {
 		ItemStack stack = new ItemStack(OuterCraftItems.THRUSTER);
-		stack.set(OuterCraftItems.THRUST, Math.clamp(tier, 1, 3));
+		stack.set(OuterCraftItems.THRUST, Math.clamp(tier, 1, ThrusterPush.MAX_TIER));
 		stack.set(OuterCraftItems.FUEL, CAPACITY);
 		return stack;
 	}

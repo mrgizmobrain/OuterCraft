@@ -15,16 +15,21 @@ package dev.outercraft.physics;
  * means leaps of about a dozen blocks and slow, safe descents, but never a climb away from it; only near
  * the build limit, where gravity has started fading, does it carry you up into space. Smaller planets
  * and moons pull less, and can be left from the ground.
+ * <li><b>Tier IV</b> pushes two and a half times as hard as the home planet pulls, and more than half
+ * as hard again as the heaviest planet does: it climbs straight off the ground of any world.
  * </ul>
  */
 public final class ThrusterPush {
-	private static final double[] PER_TICK = {0, 0.01, 0.05, 0.075};
+	/** The strongest tier. */
+	public static final int MAX_TIER = 4;
+
+	private static final double[] PER_TICK = {0, 0.01, 0.05, 0.075, 0.2};
 
 	private ThrusterPush() {
 	}
 
-	/** Speed added per tick of burn at a tier (1 to 3), in blocks per tick. */
+	/** Speed added per tick of burn at a tier (1 to {@link #MAX_TIER}), in blocks per tick. */
 	public static double perTick(int tier) {
-		return PER_TICK[Math.clamp(tier, 1, 3)];
+		return PER_TICK[Math.clamp(tier, 1, MAX_TIER)];
 	}
 }

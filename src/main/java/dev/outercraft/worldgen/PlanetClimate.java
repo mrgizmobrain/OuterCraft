@@ -4,10 +4,12 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
 import org.joml.Vector3d;
+import org.jspecify.annotations.Nullable;
 
 import dev.outercraft.math.CubeFace;
 import dev.outercraft.math.Noise3;
 import dev.outercraft.universe.BodySpec;
+import dev.outercraft.universe.PlanetType;
 import dev.outercraft.universe.Universe;
 
 /**
@@ -15,9 +17,12 @@ import dev.outercraft.universe.Universe;
  * generation and a client drawing the planet from afar agree.
  *
  * <p>Like the ground's shape, temperature and humidity come from noise sampled in the body's own 3D
- * space, so biomes run on over cube edges. A planet's overall warmth comes from its distance to the
- * star (inner planets are deserts and jungles, outer ones ice), its overall wetness from its seed;
- * high ground is colder. Moons are bare rock.
+ * space, so biomes run on over cube edges. A planet's overall warmth and wetness come from its
+ * {@link PlanetType}: temperate and ocean worlds are mild (a little warmer or cooler by their distance
+ * to the star, wetter or drier by their seed), deserts hot and dry, frozen worlds cold; high ground is
+ * colder. Moons and the lifeless types of planet have lifeless ground of their own ({@link #wasteOf}):
+ * scorched worlds bare rock, hothouses a red waste, frozen worlds snow and ice (with lush caves in the
+ * warm caverns under them, {@link FrozenCaverns}), gas giants cloud.
  */
 public final class PlanetClimate {
 	/** Roughly how far apart (in blocks) regions of different temperature or humidity are. */
@@ -33,6 +38,12 @@ public final class PlanetClimate {
 	static final double STEEP = 1.0;
 	/** The home planet's distance from the star, where the climate is mild on average. */
 	private static final double MILD_DISTANCE = dev.outercraft.physics.GravityField.HOME_ORBIT_RADIUS;
+	/** Desert worlds' overall temperature and humidity: hot and dry, so sand and badlands. */
+	static final double DESERT_WARMTH = 1.05, DESERT_HUMIDITY = -0.15;
+	/** Desert worlds are never wetter than this: no jungles. */
+	static final double DESERT_WETTEST = 0.25;
+	/** Frozen worlds' overall temperature: snow and ice nearly everywhere. */
+	static final double FROZEN_WARMTH = -0.95;
 
 	private static final Map<BodySpec, PlanetClimate> CACHE = new ConcurrentHashMap<>();
 
@@ -40,7 +51,12 @@ public final class PlanetClimate {
 	private final PlanetTerrain terrain;
 	private final Noise3 temperatureNoise, humidityNoise, caveNoise;
 	private final double baseTemperature, baseHumidity;
-	private final boolean barren;
+	/** A planet's type; null for moons. */
+	private final @Nullable PlanetType type;
+	/** The lifeless ground of moons and lifeless types of planet (see {@link #wasteOf}), or null for living worlds. */
+	private final @Nullable PlanetBiome waste;
+	/** A frozen world's caverns, else null. */
+	private final @Nullable FrozenCaverns caverns;
 	/** How big biome patches are: bigger planets get more biomes, not just bigger ones, so this grows with only the square root of the world's size. */
 	private final double climateScale;
 
@@ -72,11 +88,49 @@ public final class PlanetClimate {
 		this.temperatureNoise = new Noise3(body.seed() ^ 0x7E3F_A11CL);
 		this.humidityNoise = new Noise3(body.seed() ^ 0x4D1D_17E5L);
 		this.caveNoise = new Noise3(body.seed() ^ 0x0CA7_E5B1L);
-		this.baseTemperature = 0.15 + 0.9 * Math.log(MILD_DISTANCE * body.scale() / Math.max(1, starDistance));
+		this.type = body.kind() == BodySpec.Kind.PLANET ? PlanetType.of(body) : null;
+		double byDistance = 0.15 + 0.9 * Math.log(MILD_DISTANCE * body.scale() / Math.max(1, starDistance));
 		// Each planet a little wetter or drier than the next; the home planet exactly in between.
-		this.baseHumidity = body.index() == 0 ? 0 : (((body.seed() >>> 20) & 0xFF) / 255.0 - 0.5) * 0.6;
-		this.barren = body.kind() == BodySpec.Kind.MOON;
+		double bySeed = body.index() == 0 ? 0 : (((body.seed() >>> 20) & 0xFF) / 255.0 - 0.5) * 0.6;
+
+		if (type == null) {
+			this.baseTemperature = byDistance;
+			this.baseHumidity = bySeed;
+		} else {
+			// Temperate and ocean worlds are mild, a little warmer or cooler by distance; deserts hot and dry, frozen worlds cold.
+			this.baseTemperature = switch (type) {
+				case DESERT -> DESERT_WARMTH;
+				case FROZEN -> FROZEN_WARMTH;
+				case TEMPERATE, OCEAN -> 0.15 + 0.5 * (byDistance - 0.15);
+				default -> byDistance;
+			};
+			this.baseHumidity = switch (type) {
+				case DESERT -> DESERT_HUMIDITY;
+				case OCEAN -> bySeed + 0.2;
+				default -> bySeed;
+			};
+		}
+
+		this.waste = body.kind() == BodySpec.Kind.MOON ? PlanetBiome.BARREN : wasteOf(type);
+		this.caverns = type != null && type.livesBelow() ? FrozenCaverns.of(body) : null;
 		this.climateScale = CLIMATE_SCALE * Math.sqrt(body.scale());
+	}
+
+	/**
+	 * The ground of a lifeless type of planet, where nothing lives: hothouses red dust and rock,
+	 * frozen worlds snow and ice, gas giants cloud, the rest bare rock; null for living worlds.
+	 */
+	public static @Nullable PlanetBiome wasteOf(@Nullable PlanetType type) {
+		if (type == null || !type.lifeless()) {
+			return null;
+		}
+
+		return switch (type) {
+			case HOTHOUSE -> PlanetBiome.RED_WASTE;
+			case FROZEN -> PlanetBiome.FROZEN_WASTE;
+			case GAS_GIANT -> PlanetBiome.CLOUD_DECK;
+			default -> PlanetBiome.BARREN;
+		};
 	}
 
 	public BodySpec body() {
@@ -94,7 +148,8 @@ public final class PlanetClimate {
 	}
 
 	double humidity(double sx, double sy, double sz) {
-		return baseHumidity + 1.6 * humidityNoise.fbm(sx / climateScale, sy / climateScale, sz / climateScale, 2);
+		double h = baseHumidity + 1.6 * humidityNoise.fbm(sx / climateScale, sy / climateScale, sz / climateScale, 2);
+		return type == PlanetType.DESERT ? Math.min(h, DESERT_WETTEST) : h;
 	}
 
 	/**
@@ -103,8 +158,8 @@ public final class PlanetClimate {
 	 * @param groundOffset {@link PlanetTerrain#groundOffset} of the column
 	 */
 	public PlanetBiome surfaceBiome(CubeFace face, int lx, int lz, int groundOffset) {
-		if (barren) {
-			return PlanetBiome.BARREN;
+		if (waste != null) {
+			return waste;
 		}
 
 		Vector3d s = terrain.surfacePoint(face, lx, lz, groundOffset, new Vector3d());
@@ -116,21 +171,22 @@ public final class PlanetClimate {
 	 * coordinates), where the ground is {@code ground} blocks above the nominal surface.
 	 */
 	public PlanetBiome surfaceBiomeAt(double sx, double sy, double sz, int ground) {
-		if (barren) {
-			return PlanetBiome.BARREN;
+		if (waste != null) {
+			return waste;
 		}
 
 		double t = temperature(sx, sy, sz) - COOLING_PER_BLOCK / body.scale() * Math.max(0, ground);
 		int amplitude = body.terrainAmplitude();
 		// Only mountainsides ask how steep they are: it takes a few more samples of the ground.
 		boolean steep = amplitude > 0 && ground >= SLOPES * amplitude && terrain.steepness(sx, sy, sz) >= STEEP;
-		return choose(t, humidity(sx, sy, sz), ground, amplitude, steep);
+		return type == PlanetType.DESERT ? chooseDesert(t, humidity(sx, sy, sz), ground, amplitude, steep) : choose(t, humidity(sx, sy, sz), ground, amplitude, steep);
 	}
 
 	/** The biome for any point of a body (body coordinates), including the cave biomes deep underground. */
 	public PlanetBiome biomeAt(double bx, double by, double bz) {
-		if (barren) {
-			return PlanetBiome.BARREN;
+		if (waste != null) {
+			// A frozen world's life is all in its caverns.
+			return caverns != null && caverns.isCavernZone(bx, by, bz) ? PlanetBiome.LUSH_CAVES : waste;
 		}
 
 		// The point on the cube's surface in the same direction from the center, and the ground there.
@@ -156,6 +212,27 @@ public final class PlanetClimate {
 		}
 
 		return surface;
+	}
+
+	/**
+	 * A desert world's biome (until 6c.4's deserts get their own): warm shallow seas, sand and badlands
+	 * below, bare rock and eroded badlands up high, savanna where it is least dry. Height cools it,
+	 * but never into meadows or woods; only the coldest peaks take snow.
+	 */
+	static PlanetBiome chooseDesert(double t, double h, int ground, int amplitude, boolean steep) {
+		if (ground < PlanetTerrain.SEA_LEVEL_OFFSET - 2) {
+			return t < 0.6 ? PlanetBiome.LUKEWARM_OCEAN : PlanetBiome.WARM_OCEAN;
+		}
+
+		if (amplitude > 0 && ground >= PEAKS * amplitude) {
+			return t < 0.2 ? PlanetBiome.SNOWY_SLOPES : PlanetBiome.STONY_PEAKS;
+		}
+
+		if (amplitude > 0 && ground >= SLOPES * amplitude || ground >= Math.max(10, 0.7 * amplitude)) {
+			return steep ? PlanetBiome.STONY_PEAKS : PlanetBiome.BADLANDS;
+		}
+
+		return h < -0.25 ? PlanetBiome.BADLANDS : h < 0.15 ? PlanetBiome.DESERT : PlanetBiome.SAVANNA;
 	}
 
 	/**

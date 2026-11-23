@@ -4,8 +4,9 @@ package dev.outercraft.environment;
  * How often meteors come down on a body, as pure math. A stronger pull draws more in; air burns most
  * of them up on the way, as shooting stars.
  *
- * <p>Air is given as a density, 0 for none and 1 for air like Cradle's (6c.4's thin airs come in
- * between); the share of meteors that get through it falls off exponentially, all of them through
+ * <p>Air is given as a density ({@link dev.outercraft.universe.PlanetType.Air#density}), 0 for none and
+ * 1 for air like Cradle's, thin air 0.37, thick toxic air and giants' gas far more;
+ * the share of meteors that get through it falls off exponentially, all of them through
  * none, about a third through thin air (0.37) and one in twenty through Cradle's.
  */
 public final class ImpactRate {

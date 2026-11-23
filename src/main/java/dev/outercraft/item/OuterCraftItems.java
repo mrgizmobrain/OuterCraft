@@ -27,9 +27,9 @@ public final class OuterCraftItems {
 	public static final DataComponentType<Integer> FUEL = Registry.register(BuiltInRegistries.DATA_COMPONENT_TYPE, OuterCraft.id("fuel"),
 			DataComponentType.<Integer>builder().persistent(Codec.intRange(0, RocketPackItem.CAPACITY)).networkSynchronized(ByteBufCodecs.VAR_INT).build());
 
-	/** A thruster's strength, 1 to 3. */
+	/** A thruster's strength, 1 to {@link dev.outercraft.physics.ThrusterPush#MAX_TIER}. */
 	public static final DataComponentType<Integer> THRUST = Registry.register(BuiltInRegistries.DATA_COMPONENT_TYPE, OuterCraft.id("thrust"),
-			DataComponentType.<Integer>builder().persistent(Codec.intRange(1, 3)).networkSynchronized(ByteBufCodecs.VAR_INT).build());
+			DataComponentType.<Integer>builder().persistent(Codec.intRange(1, dev.outercraft.physics.ThrusterPush.MAX_TIER)).networkSynchronized(ByteBufCodecs.VAR_INT).build());
 
 	public static final Item THRUSTER = register("thruster", new ThrusterItem(properties("thruster").stacksTo(1).component(FUEL, 0).component(THRUST, 1)
 			// No slowing down while it fires, unlike drawing a bow or eating.
@@ -54,6 +54,6 @@ public final class OuterCraftItems {
 	public static void init() {
 		Registry.register(BuiltInRegistries.RECIPE_SERIALIZER, OuterCraft.id("thruster_refuel"), ThrusterRecipes.Refuel.SERIALIZER);
 		CreativeModeTabEvents.modifyOutputEvent(CreativeModeTabs.TOOLS_AND_UTILITIES)
-				.register(output -> output.insertAfter(Items.FIREWORK_ROCKET, ThrusterItem.full(1), ThrusterItem.full(2), ThrusterItem.full(3), RocketPackItem.full()));
+				.register(output -> output.insertAfter(Items.FIREWORK_ROCKET, ThrusterItem.full(1), ThrusterItem.full(2), ThrusterItem.full(3), ThrusterItem.full(4), RocketPackItem.full()));
 	}
 }

@@ -39,6 +39,8 @@ public final class Universe {
 	private final List<Belt> belts;
 	private final List<OrbitingPlot> plots;
 	private final List<List<OrbitingPlot>> plotsAround;
+	/** Each body's type, by index (null for the star). */
+	private final List<@Nullable PlanetType> types;
 
 	private Universe(long seed, List<BodySpec> bodies, List<Belt> belts, List<OrbitingPlot> plots) {
 		this.seed = seed;
@@ -85,6 +87,19 @@ public final class Universe {
 		}
 
 		this.children = kids.stream().map(List::copyOf).toList();
+		List<@Nullable PlanetType> kinds = new ArrayList<>();
+
+		for (BodySpec body : this.bodies) {
+			kinds.add(PlanetType.of(body, body.kind() == BodySpec.Kind.MOON ? parent(body) : null));
+		}
+
+		this.types = java.util.Collections.unmodifiableList(kinds);
+	}
+
+	/** What kind of world a body of this universe is; null for the star. */
+	public @Nullable PlanetType type(BodySpec body) {
+		BodySpec same = body.index() < types.size() ? bodies.get(body.index()) : null;
+		return same != null && (same == body || same.equals(body)) ? types.get(body.index()) : PlanetType.of(body, null);
 	}
 
 	/**

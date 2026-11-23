@@ -119,19 +119,20 @@ public record BodyLod(BodySpec body, float[] positions, int[] colors, double bou
 
 		PlanetBiome biome = climate.surfaceBiomeAt(sx, sy, sz, groundOffset);
 
-		if (groundOffset < PlanetTerrain.SEA_LEVEL_OFFSET) {
-			if (biome == PlanetBiome.BARREN || biome == PlanetBiome.FROZEN_OCEAN) {
+		// Seas (frozen over on frozen worlds); dry worlds' basins are drawn as ground, only darker.
+		if (groundOffset < PlanetTerrain.SEA_LEVEL_OFFSET && terrain.hasSeas()) {
+			if (biome == PlanetBiome.FROZEN_WASTE || biome == PlanetBiome.FROZEN_OCEAN) {
 				return 0xFF000000 | ICE;
 			}
 
 			return 0xFF000000 | mix(SHALLOW_WATER, DEEP_WATER, Math.min(1, (PlanetTerrain.SEA_LEVEL_OFFSET - groundOffset) / (amplitude * 0.5)));
 		}
 
-		if (groundOffset == PlanetTerrain.SEA_LEVEL_OFFSET) {
+		if (groundOffset == PlanetTerrain.SEA_LEVEL_OFFSET && terrain.hasSeas()) {
 			// The waterline: a beach of whatever the shore is made of.
 			return 0xFF000000 | switch (biome.surface()) {
 				case RED_SAND -> RED_SAND;
-				case GRAVEL, STONE, ROCK -> GRAVEL;
+				case GRAVEL, STONE, ROCK, FROST -> GRAVEL;
 				default -> SAND;
 			};
 		}

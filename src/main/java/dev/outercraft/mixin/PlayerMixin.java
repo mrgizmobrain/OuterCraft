@@ -25,7 +25,7 @@ import dev.outercraft.universe.UniverseDimension;
  *       the player's eyes would be in that face's map, not across the thousands of blocks between the
  *       maps. Covers breaking, placing, picking and keeping a chest open.</li>
  *   <li>A turtle shell keeps topping up Water Breathing while your head is out of water. Where there
- *       is no air your head counts as under, so it gives its usual few seconds and no more; and out of
+ *       is no air to breathe your head counts as under, so it gives its usual few seconds and no more; and out of
  *       air there, what you hear is your suit leaking ({@link OuterCraftSounds#SUIT_LEAK}).</li>
  * </ul>
  */
@@ -40,7 +40,7 @@ abstract class PlayerMixin {
 
 	@ModifyExpressionValue(method = "tick", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/player/Player;isEyeInFluid(Lnet/minecraft/tags/TagKey;)Z"))
 	private boolean outercraft$noTurtleAirInSpace(boolean underwater) {
-		return underwater || LocalAir.isAirless((Player) (Object) this);
+		return underwater || LocalAir.cannotBreathe((Player) (Object) this);
 	}
 
 	/** Out of air where there is none, what you hear is your suit losing what it had, not drowning. */

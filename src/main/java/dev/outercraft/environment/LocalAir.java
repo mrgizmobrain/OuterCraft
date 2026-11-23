@@ -11,13 +11,19 @@ import net.minecraft.world.level.Level;
 import dev.outercraft.OuterCraft;
 import dev.outercraft.universe.BodySpec;
 import dev.outercraft.universe.Frame;
+import dev.outercraft.universe.PlanetType;
+import dev.outercraft.universe.PlanetType.Air;
 import dev.outercraft.universe.Universe;
 import dev.outercraft.universe.UniverseDimension;
 
 /**
- * Where there is air to breathe: on and above the faces of planets. Space and the airless moons have
- * none, and there your air runs out exactly as it does underwater: the game's own air bar, with
- * Respiration slowing it, and Water Breathing or Conduit Power stopping it.
+ * What air there is where, by each body's {@link PlanetType}: on and above the faces of planets
+ * whatever their type has, none in space or on moons.
+ *
+ * <p>Air like Cradle's can be breathed, and for now so can the thin air of deserts and frozen worlds.
+ * Elsewhere your air runs out exactly as it does underwater: the game's own air bar, with
+ * Respiration slowing it, and Water Breathing or Conduit Power stopping it. Any air at all carries
+ * sound and sets what comes in fast from space burning.
  */
 public final class LocalAir {
 	/** Running out of air away from water. */
@@ -26,22 +32,42 @@ public final class LocalAir {
 	private LocalAir() {
 	}
 
-	/** Whether a body has an atmosphere. */
+	/** A body's air: its type's, none for the star. */
+	public static Air air(BodySpec body) {
+		PlanetType type = PlanetType.of(body);
+		return type == null ? Air.NONE : type.air();
+	}
+
+	/** Whether a body has any air at all. */
 	public static boolean hasAir(BodySpec body) {
-		return body.kind() == BodySpec.Kind.PLANET;
+		return air(body).any();
 	}
 
-	/** Whether there is air to breathe at a place in the universe dimension. */
-	public static boolean hasAir(double x, double z) {
+	/** The air at a place in the universe dimension. */
+	public static Air airAt(double x, double z) {
 		Frame frame = Universe.layout().frameAt(x, z);
+
 		// The gaps between maps are never visited; give them the benefit of the doubt.
-		return frame == null || frame.isFace() && hasAir(frame.body());
+		if (frame == null) {
+			return Air.BREATHABLE;
+		}
+
+		return frame.isFace() ? air(frame.body()) : Air.NONE;
 	}
 
-	/** Whether an entity is somewhere it cannot breathe for want of air (water aside). */
+	/** The air around an entity: always breathable outside the universe dimension. */
+	public static Air airAround(Entity entity) {
+		return UniverseDimension.is(entity.level()) ? airAt(entity.getX(), entity.getZ()) : Air.BREATHABLE;
+	}
+
+	/** Whether an entity is somewhere with no air at all: a vacuum, where sound does not carry. */
 	public static boolean isAirless(Entity entity) {
-		Level level = entity.level();
-		return UniverseDimension.is(level) && !hasAir(entity.getX(), entity.getZ());
+		return !airAround(entity).any();
+	}
+
+	/** Whether an entity is somewhere it cannot breathe for want of good air (water aside). */
+	public static boolean cannotBreathe(Entity entity) {
+		return !airAround(entity).breathable();
 	}
 
 	public static DamageSource noAir(Level level) {

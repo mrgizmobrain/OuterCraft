@@ -110,8 +110,9 @@ public final class ForeignViews {
 			landing(body, inBody, velocity.normalize(new Vector3d()), velocity.length() * AHEAD_TICKS, result);
 		}
 
-		// The far side of the body is included too when it is close enough, which only happens on small
-		// moons: then the whole body is loaded, and walking onto another face needs nothing new.
+		// The far side of the body is included too when it is close enough, which happens on small moons
+		// (then the whole body is loaded, and walking onto another face needs nothing new) and deep down
+		// near any body's core, where all six faces meet.
 		for (CubeFace face : CubeFace.values()) {
 			if (face == here) {
 				continue;
@@ -119,10 +120,12 @@ public final class ForeignViews {
 
 			FaceTransform to = body.faceTransform(face);
 			to.bodyToPlot(inBody, mapped);
-			double lx = mapped.x - to.originX(), ly = mapped.y - to.originY(), lz = mapped.z - to.originZ();
+			double ly = mapped.y - to.originY();
 
-			// How far the player is from that face's surface plane; far away means nothing of it is near.
-			if (Math.abs(ly - r) > reach) {
+			// A face owns the cells at least as far out along its axis as along either other axis: a
+			// pyramid from the center out. Deep down, as near the core, every face's pyramid is close, but
+			// none of their surfaces; how far the player is from the pyramid is what counts.
+			if (ly < -reach) {
 				continue;
 			}
 
@@ -136,7 +139,8 @@ public final class ForeignViews {
 					// overhang the square.
 					int cLx = cx * 16 - to.originX(), cLz = cz * 16 - to.originZ();
 
-					if (cLx < r + overhang && cLx + 16 > -r - overhang && cLz < r + overhang && cLz + 16 > -r - overhang) {
+					if (cLx < r + overhang && cLx + 16 > -r - overhang && cLz < r + overhang && cLz + 16 > -r - overhang
+							&& nearestOwned(mapped.x - to.originX(), ly, mapped.z - to.originZ(), cLx, cLz) <= reach) {
 						result.add(pack(cx, cz));
 					}
 				}
@@ -144,6 +148,33 @@ public final class ForeignViews {
 		}
 
 		return result;
+	}
+
+	/** Spacing, in blocks, of the points of a chunk column {@link #nearestOwned} tries. */
+	private static final int NEAREST_STEP = 2;
+
+	/**
+	 * At least how far a point (lx, ly, lz) of a face's local space is from the cells that face owns in
+	 * the chunk column starting at (cLx, cLz). A face owns the cells at least as high as they are far out
+	 * sideways, so over each spot (x, z) of the column the nearest owned cell is at height
+	 * max(ly, |x|, |z|). That distance is tried on a grid of spots {@link #NEAREST_STEP} apart; between
+	 * them it changes at most as fast as the spot moves, so taking off one step (and a block for cells
+	 * on the edges themselves) never makes it more than it is.
+	 */
+	static double nearestOwned(double lx, double ly, double lz, int cLx, int cLz) {
+		double best = Double.MAX_VALUE;
+
+		for (int i = 0; i <= 16; i += NEAREST_STEP) {
+			double x = cLx + i, dx = x - lx;
+
+			for (int k = 0; k <= 16; k += NEAREST_STEP) {
+				double z = cLz + k, dz = z - lz;
+				double below = Math.max(0, Math.max(Math.abs(x), Math.abs(z)) - ly);
+				best = Math.min(best, dx * dx + dz * dz + below * below);
+			}
+		}
+
+		return Math.max(0, Math.sqrt(best) - NEAREST_STEP - 1);
 	}
 
 	/**

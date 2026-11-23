@@ -94,10 +94,20 @@ class ThrusterPushTest {
 
 	@Test
 	void tiersGetStrongerAndTierThreeStaysUnderHomeGravity() {
-		assertTrue(ThrusterPush.perTick(1) < ThrusterPush.perTick(2) && ThrusterPush.perTick(2) < ThrusterPush.perTick(3));
+		assertTrue(ThrusterPush.perTick(1) < ThrusterPush.perTick(2) && ThrusterPush.perTick(2) < ThrusterPush.perTick(3) && ThrusterPush.perTick(3) < ThrusterPush.perTick(4));
 		assertTrue(ThrusterPush.perTick(3) < 0.08 * BodyGravity.factor(HOME));
 		assertEquals(ThrusterPush.perTick(1), ThrusterPush.perTick(0));
-		assertEquals(ThrusterPush.perTick(3), ThrusterPush.perTick(4));
+		assertEquals(ThrusterPush.perTick(4), ThrusterPush.perTick(5));
+	}
+
+	@Test
+	void tierFourLeavesEveryWorldFromTheGround() {
+		for (BodySpec body : Universe.layout().bodies()) {
+			if (body.hasSurface()) {
+				assertTrue(escapes(body, 4, body.halfWidth() + 1), body.name() + " cannot be left from the ground with tier IV");
+				assertTrue(ThrusterPush.perTick(4) > 1.5 * 0.08 * BodyGravity.factor(body), "tier IV should push well past " + body.name() + "'s pull");
+			}
+		}
 	}
 
 	@Test

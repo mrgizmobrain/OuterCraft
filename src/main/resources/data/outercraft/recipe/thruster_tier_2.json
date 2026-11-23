@@ -3,22 +3,28 @@
   "category": "equipment",
   "group": "outercraft:thruster",
   "key": {
-    "B": "minecraft:stone_button",
     "I": "minecraft:iron_ingot",
     "R": {
       "fabric:type": "fabric:components",
       "base": "minecraft:firework_rocket",
       "components": {
         "minecraft:fireworks": {
-          "flight_duration": 2
+          "flight_duration": 3
         }
+      }
+    },
+    "T": {
+      "fabric:type": "fabric:components",
+      "base": "outercraft:thruster",
+      "components": {
+        "outercraft:thrust": 1
       }
     }
   },
   "pattern": [
-    "I I",
+    "ITI",
     "IRI",
-    "IBI"
+    "IRI"
   ],
   "result": {
     "id": "outercraft:thruster",

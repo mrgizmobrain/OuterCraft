@@ -25,7 +25,9 @@ class ForeignViewsTest {
 	@Test
 	void middleOfAFaceSeesNoOtherFaces() {
 		FaceTransform top = HOME.faceTransform(CubeFace.POS_Y);
-		assertTrue(ForeignViews.compute(UNIVERSE, top.originX() + 0.5, 70, top.originZ() + 0.5, 6).isEmpty());
+		// Cradle is small enough at this size that, from the middle of a face, the other faces' ground
+		// is about 94 blocks away, deep under the edges; a view of five chunks does not reach it.
+		assertTrue(ForeignViews.compute(UNIVERSE, top.originX() + 0.5, 70, top.originZ() + 0.5, 5).isEmpty());
 	}
 
 	@Test
@@ -93,5 +95,33 @@ class ForeignViewsTest {
 		}
 
 		assertTrue(east && south);
+	}
+
+	@Test
+	void deepDownNearAnEdgeTheNeighboringFaceIsStillIncluded() {
+		FaceTransform top = HOME.faceTransform(CubeFace.POS_Y);
+		// 150 blocks under the ground, five blocks from where the east face's pyramid begins.
+		double ly = R - 150;
+		LongSet chunks = ForeignViews.compute(UNIVERSE, top.originX() + ly - 5, top.originY() + ly, top.originZ() + 0.5, 6);
+		boolean east = false;
+
+		for (long packed : chunks) {
+			east |= PlotLayout.faceAt((int) packed * 16) == CubeFace.POS_X;
+		}
+
+		assertTrue(east, "the east face is five blocks away, however far its own ground is");
+	}
+
+	@Test
+	void nearTheCoreEveryOtherFaceIsIncluded() {
+		FaceTransform top = HOME.faceTransform(CubeFace.POS_Y);
+		LongSet chunks = ForeignViews.compute(UNIVERSE, top.originX() + 0.5, top.originY() + 20.5, top.originZ() + 0.5, 6);
+		java.util.EnumSet<CubeFace> seen = java.util.EnumSet.noneOf(CubeFace.class);
+
+		for (long packed : chunks) {
+			seen.add(PlotLayout.faceAt((int) packed * 16));
+		}
+
+		assertEquals(java.util.EnumSet.complementOf(java.util.EnumSet.of(CubeFace.POS_Y)), seen);
 	}
 }

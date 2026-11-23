@@ -572,14 +572,20 @@ public final class OuterCraftCommands {
 			double gravity = dev.outercraft.physics.BodyGravity.factor(body);
 			double lapTicks = body.orbit().period(GravityField.mu(parent));
 			String lap = duration(lapTicks);
-			facts.add(moon ? "moon" : "planet");
-			facts.add(across);
+			dev.outercraft.universe.PlanetType type = universe.type(body);
+			facts.add(type.friendlyName() + ", " + type.air().shortName());
 			facts.add(String.format(Locale.ROOT, "gravity %.2f g", gravity));
 			facts.add(moon ? "faces " + parent.name() : "day " + shortDuration(SolarTime.dayLength(universe, body)));
+			place.add(across);
 			place.add(blocks(body.orbit().semiMajorAxis()) + " out");
 			place.add((moon ? "month " : "year ") + shortDuration(lapTicks));
-			details.append(String.format(Locale.ROOT, "%s, a %s of %s, %,d blocks across.%nGravity %.2f times the game's own.%n", body.name(), moon ? "moon" : "planet", parent.name(),
-					2 * body.halfWidth(), gravity));
+			String article = "aeiou".indexOf(type.friendlyName().charAt(0)) >= 0 ? "an" : "a";
+			String life = type.livesBelow() ? " Nothing lives on its surface, but deep below are warm, green caverns."
+					: type == dev.outercraft.universe.PlanetType.GAS_GIANT
+							? " Nothing lives there. Its clouds are powder snow, which only leather boots walk on;\nunder them is a deep sky with a few islands in it, and a sea of lava."
+					: type.lifeless() ? " Nothing lives there." : "";
+			details.append(String.format(Locale.ROOT, "%s, %s %s round %s, %,d blocks across.%n%s%s%nGravity %.2f times the game's own.%n", body.name(), article,
+					type.friendlyName(), parent.name(), 2 * body.halfWidth(), type.air().description(), life, gravity));
 			details.append(String.format(Locale.ROOT, "Orbits %s blocks from %s (%s to %s), a lap every %s.%n", blocks(body.orbit().semiMajorAxis()), parent.name(),
 					blocks(body.orbit().periapsis()), blocks(body.orbit().apoapsis()), lap));
 			details.append(moon ? "It keeps the same face toward " + parent.name() + ", so its day is its month.\n"

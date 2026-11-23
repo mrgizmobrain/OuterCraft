@@ -16,6 +16,7 @@ import net.minecraft.world.phys.Vec3;
 import dev.outercraft.item.FuelTank;
 import dev.outercraft.item.OuterCraftItems;
 import dev.outercraft.item.RocketPackItem;
+import dev.outercraft.physics.BodyGravity;
 import dev.outercraft.universe.UniverseDimension;
 
 /**
@@ -41,6 +42,7 @@ public final class RocketPackService {
 	/** A player has left. */
 	public static void forget(ServerPlayer player) {
 		BRAKING.remove(player.getUUID());
+		RocketPack.forget(player);
 	}
 
 	/** What a player is asking of their pack, as far as the server knows. */
@@ -48,6 +50,29 @@ public final class RocketPackService {
 		Input input = player.getLastClientInput();
 		return new RocketPack.Keys(axis(input.forward(), input.backward()), axis(input.left(), input.right()), axis(input.jump(), input.shift()), input.sprint(),
 				BRAKING.contains(player.getUUID()));
+	}
+
+	/**
+	 * One tick of a player's pack hovering them (see {@link RocketPack#hovers}): its fuel, while lifting
+	 * a fall counted only as far as the speed it has been slowed to, and the exhaust and noise below them.
+	 */
+	private static void hover(ServerLevel level, ServerPlayer player, RocketPack.Keys keys) {
+		ItemStack pack = RocketPackItem.worn(player);
+
+		if (!player.getAbilities().instabuild) {
+			pack.set(OuterCraftItems.FUEL, Math.max(0, FuelTank.fuel(pack) - RocketPack.hoverBurn(keys)));
+		}
+
+		if (keys.up() > 0) {
+			double downward = -player.getKnownMovement().y;
+			player.fallDistance = Math.min(player.fallDistance, RocketPack.fallFor(downward, BodyGravity.factorAt(level, player.getX(), player.getZ())));
+		}
+
+		level.sendParticles(ParticleTypes.FIREWORK, player.getX(), player.getY() + 0.5, player.getZ(), 1, 0.1, 0.05, 0.1, 0.02);
+
+		if (level.getGameTime() % 6 == 0) {
+			level.playSound(null, player.getX(), player.getY(), player.getZ(), SoundEvents.FIREWORK_ROCKET_LAUNCH, SoundSource.PLAYERS, 0.15F, 1.0F);
+		}
 	}
 
 	private static double axis(boolean plus, boolean minus) {
@@ -62,6 +87,11 @@ public final class RocketPackService {
 
 		for (ServerPlayer player : level.players()) {
 			RocketPack.Keys keys = keysOf(player);
+
+			if (RocketPack.hovers(player, keys)) {
+				hover(level, player, keys);
+				continue;
+			}
 
 			if (!keys.firing() || !RocketPack.usable(player)) {
 				continue;

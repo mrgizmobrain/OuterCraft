@@ -52,7 +52,7 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 	 * {@code gradlew runClientGameTest -Ptests=survival,fixes}. With no {@code -Ptests}, all of them.
 	 * Starting the game and making the world (about a minute) happens either way.
 	 */
-	private static final String[] SECTIONS = {"faces", "edges", "climb", "terrain", "space", "speed", "system", "belt", "pack", "day", "eclipses", "fixes", "survival", "planets", "performance", "moon", "impacts", "clouds", "sizes", "memory", "bigworld"};
+	private static final String[] SECTIONS = {"faces", "edges", "climb", "terrain", "space", "speed", "system", "belt", "pack", "day", "eclipses", "fixes", "survival", "planets", "performance", "moon", "impacts", "clouds", "types", "sizes", "memory", "bigworld"};
 
 	/** Sections too slow for every run: only when asked for by name. */
 	private static final java.util.Set<String> ONLY_WHEN_ASKED = java.util.Set.of("bigworld");
@@ -141,6 +141,7 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 
 			if (wanted("pack")) {
 				checkRocketPack(context, server, connection, universe);
+				checkPackLift(context, server, connection);
 			}
 
 			if (wanted("day")) {
@@ -196,6 +197,10 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 
 			if (wanted("clouds")) {
 				checkClouds(context, server, connection, universe);
+			}
+
+			if (wanted("types")) {
+				checkPlanetTypes(context, server, connection, universe);
 			}
 		}
 
@@ -544,6 +549,382 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 			context.runOnClient(mc -> mc.gui.hud.getChat().clearMessages(false));
 			context.takeScreenshot(craterShot);
 		}
+	}
+
+	/**
+	 * 6c.4 milestone 1: planet types and their rules. Server and client agree on every body's type. On
+	 * one planet of each type this universe has: in survival, the air bar holds in breathable air, goes
+	 * down a third as fast in thin air as in none, and at full speed in toxic air or gas; a pig keeps its
+	 * air in thin air; sound carries in any air; thin air's sky is dark; lifeless worlds are bare rock
+	 * with no water. Screenshots of each type's ground at noon.
+	 */
+	private static void checkPlanetTypes(ClientGameTestContext context, TestServerContext server, TestServerConnection connection, Universe universe) {
+		String serverTypes = server.computeOnServer(s -> {
+			Universe u = dev.outercraft.universe.UniverseDimension.universe(s.overworld());
+			return u.bodies().stream().map(b -> b.name() + "=" + u.type(b)).toList().toString();
+		});
+		String clientTypes = context.computeOnClient(mc -> Universe.layout().bodies().stream().map(b -> b.name() + "=" + Universe.layout().type(b)).toList().toString());
+		OuterCraft.LOGGER.info("Types: {}", serverTypes);
+		check(serverTypes.equals(clientTypes), "the client should see the same types as the server: " + clientTypes);
+
+		java.util.Map<dev.outercraft.universe.PlanetType, BodySpec> oneOfEach = new java.util.EnumMap<>(dev.outercraft.universe.PlanetType.class);
+
+		for (BodySpec body : universe.bodies()) {
+			dev.outercraft.universe.PlanetType type = universe.type(body);
+
+			if (type != null && !type.isMoon()) {
+				oneOfEach.putIfAbsent(type, body);
+			}
+		}
+
+		server.runCommand("weather clear");
+		server.runCommand("effect clear @p");
+
+		for (var entry : oneOfEach.entrySet()) {
+			dev.outercraft.universe.PlanetType type = entry.getKey();
+			BodySpec body = entry.getValue();
+			dev.outercraft.universe.PlanetType.Air air = type.air();
+			String name = type.name().toLowerCase(java.util.Locale.ROOT);
+			server.runCommand("gamemode creative @p");
+			server.runOnServer(OuterCraftClientGameTest::letPlayerHover);
+			server.runCommand("execute as @p run oc tp " + body.name().toLowerCase(java.util.Locale.ROOT) + " top");
+			server.runCommand("execute as @p at @s run oc time until noon");
+			settle(context, connection);
+			context.waitTicks(40);
+
+			// Breathing, in survival (creative players never run out), on a stone pad laid on the ground
+			// or the sea in the middle of the top face, so no one stands in water.
+			FaceTransform top = body.faceTransform(CubeFace.POS_Y);
+			int pad = server.computeOnServer(s -> {
+				ServerLevel level = s.overworld();
+				int y = level.getHeightmapPos(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING, new BlockPos(top.originX(), 0, top.originZ())).getY();
+
+				for (int dx = -3; dx <= 3; dx++) {
+					for (int dz = -3; dz <= 3; dz++) {
+						level.setBlock(new BlockPos(top.originX() + dx, y, top.originZ() + dz), Blocks.STONE.defaultBlockState(), 2);
+
+						for (int dy = 1; dy <= 3; dy++) {
+							level.setBlock(new BlockPos(top.originX() + dx, y + dy, top.originZ() + dz), Blocks.AIR.defaultBlockState(), 2);
+						}
+					}
+				}
+
+				return y + 1;
+			});
+			teleport(server, top.originX() + 0.5, pad, top.originZ() + 0.5, 0, 0);
+			server.runCommand("summon minecraft:pig " + (top.originX() + 2.5) + " " + pad + " " + (top.originZ() + 2.5) + " {Tags:[\"outercraft_type_test\"],NoAI:1b}");
+			server.runCommand("gamemode survival @p");
+			context.waitTicks(10);
+			server.runOnServer(s -> s.getPlayerList().getPlayers().get(0).setAirSupply(300));
+			context.waitTicks(2);
+			int before = server.computeOnServer(s -> s.getPlayerList().getPlayers().get(0).getAirSupply());
+			context.waitTicks(45);
+			int after = server.computeOnServer(s -> s.getPlayerList().getPlayers().get(0).getAirSupply());
+			int pigAir = server.computeOnServer(s -> s.overworld().getEntities(net.minecraft.world.entity.EntityTypes.PIG, e -> e.entityTags().contains("outercraft_type_test")).stream()
+					.mapToInt(net.minecraft.world.entity.Entity::getAirSupply).min().orElse(-1000));
+			server.runCommand("kill @e[tag=outercraft_type_test]");
+			server.runOnServer(s -> s.getPlayerList().getPlayers().get(0).setAirSupply(300));
+			server.runCommand("gamemode creative @p");
+			int used = before - after;
+
+			// Hearing, the sky, the ground.
+			boolean vacuum = context.computeOnClient(mc -> dev.outercraft.environment.LocalAir.isAirless(mc.player));
+			float sky = context.computeOnClient(mc -> dev.outercraft.client.render.DistantBodies.spaceness(mc.level, mc.gameRenderer.mainCamera()));
+			// The ground's biome; water in the ground near the top, and how much of it is under the open sky.
+			Object[] ground = server.computeOnServer(s -> {
+				ServerLevel level = s.overworld();
+				BlockPos at = level.getHeightmapPos(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING, new BlockPos(top.originX() + 5, 0, top.originZ() + 5));
+				int water = 0, open = 0;
+
+				for (int x = top.originX() - 40; x < top.originX() + 40; x += 2) {
+					for (int z = top.originZ() - 40; z < top.originZ() + 40; z += 2) {
+						int surface = level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.WORLD_SURFACE, x, z);
+
+						for (int y = PlotLayout.SURFACE_Y - 12; y < PlotLayout.SURFACE_Y; y++) {
+							boolean wet = level.getFluidState(new BlockPos(x, y, z)).is(net.minecraft.tags.FluidTags.WATER);
+							water += wet ? 1 : 0;
+							open += wet && y == surface - 1 ? 1 : 0;
+						}
+					}
+				}
+
+				return new Object[] {level.getBiome(at).getRegisteredName(), water, open};
+			});
+			String biome = (String) ground[0];
+			int water = (int) ground[1], openWater = (int) ground[2];
+			OuterCraft.LOGGER.info("On {} ({}, {} air): air {} -> {} in 45 ticks, a pig's air {}; vacuum hearing {}, sky like space {}; ground {}, water {} ({} under the open sky)", body.name(),
+					name, air, before, after, pigAir, vacuum, sky, biome, water, openWater);
+
+			if (air.breathable()) {
+				check(used == 0, body.name() + ": " + air + " can be breathed, but the air bar went " + before + " -> " + after);
+				check(pigAir == 300, body.name() + ": animals breathe " + air + ", the pig's is " + pigAir);
+			} else {
+				check(used >= 40, body.name() + ": " + air + " cannot be breathed at all, the air bar went " + before + " -> " + after);
+			}
+
+			check(vacuum == !air.any(), body.name() + ": sound should carry in any air and not in none");
+			check(air == dev.outercraft.universe.PlanetType.Air.THIN ? sky > 0.3 && sky < 0.6 : air.any() ? sky < 0.05 : sky == 1,
+					body.name() + ": its sky should be " + (air == dev.outercraft.universe.PlanetType.Air.THIN ? "dark blue" : air.any() ? "the day's" : "space's") + ", is " + sky);
+
+			// Each lifeless type on its own lifeless ground: frozen worlds' seas iced over, the rest dry.
+			dev.outercraft.worldgen.PlanetBiome waste = dev.outercraft.worldgen.PlanetClimate.wasteOf(type);
+
+			if (waste != null) {
+				check(biome.equals(waste.key()), body.name() + " should be " + waste.key() + ": " + biome);
+				check(type.hasWater() ? openWater == 0 : water == 0, body.name() + " should have no water " + (type.hasWater() ? "under the open sky: " + openWater : "at all: " + water));
+			} else {
+				check(!biome.startsWith("outercraft:"), body.name() + " should not be lifeless: " + biome);
+			}
+
+			context.runOnClient(mc -> {
+				mc.player.setYRot(0);
+				mc.player.setXRot(-8);
+				mc.gui.hud.getChat().clearMessages(false);
+			});
+			context.waitTicks(20);
+			// The commands' replies can arrive after the first clearing.
+			context.runOnClient(mc -> mc.gui.hud.getChat().clearMessages(false));
+			context.waitTicks(2);
+			context.takeScreenshot("phase6c4-" + name + "-" + body.name().toLowerCase(java.util.Locale.ROOT));
+
+			if (type == dev.outercraft.universe.PlanetType.FROZEN) {
+				checkFrozenWorld(context, server, connection, body, top, pad);
+			}
+
+			if (type == dev.outercraft.universe.PlanetType.GAS_GIANT) {
+				checkGasGiant(context, server, connection, body, top, pad);
+			}
+		}
+
+		OuterCraft.LOGGER.info("Types checked on the ground: {}", oneOfEach.keySet());
+		check(oneOfEach.containsKey(dev.outercraft.universe.PlanetType.TEMPERATE), "Cradle should be temperate");
+		server.runOnServer(OuterCraftClientGameTest::letPlayerHover);
+		server.runCommand("execute as @p run oc tp cradle top");
+		settle(context, connection);
+	}
+
+	/**
+	 * A frozen world: shards of obsidian and ice stand on its ground; water and lava set down under the
+	 * open sky freeze (to ice and obsidian), but under a roof stay liquid; and deep below are warm
+	 * caverns of grass and moss, lush caves, lit, with trees. Screenshots of the shards and of a cavern.
+	 */
+	private static void checkFrozenWorld(ClientGameTestContext context, TestServerContext server, TestServerConnection connection, BodySpec body, FaceTransform top, int pad) {
+		int[] shards = server.computeOnServer(s -> {
+			ServerLevel level = s.overworld();
+			int obsidian = 0, blueIce = 0;
+
+			for (int x = top.originX() - 40; x < top.originX() + 40; x++) {
+				for (int z = top.originZ() - 40; z < top.originZ() + 40; z++) {
+					for (int y = PlotLayout.SURFACE_Y - 6; y < PlotLayout.SURFACE_Y + 34; y++) {
+						BlockState state = level.getBlockState(new BlockPos(x, y, z));
+						obsidian += state.is(Blocks.OBSIDIAN) || state.is(Blocks.CRYING_OBSIDIAN) ? 1 : 0;
+						blueIce += state.is(Blocks.BLUE_ICE) ? 1 : 0;
+					}
+				}
+			}
+
+			return new int[] {obsidian, blueIce};
+		});
+
+		// Water and lava on the pad, under the sky; and water under a stone roof.
+		BlockPos waterPos = new BlockPos(top.originX() + 2, pad, top.originZ() - 2), lavaPos = new BlockPos(top.originX() - 2, pad, top.originZ() - 2);
+		BlockPos roofed = new BlockPos(top.originX() + 2, pad, top.originZ() + 2);
+		server.runOnServer(s -> {
+			ServerLevel level = s.overworld();
+			level.setBlock(roofed.above(2), Blocks.STONE.defaultBlockState(), 3);
+			level.setBlock(waterPos, Blocks.WATER.defaultBlockState(), 3);
+			level.setBlock(lavaPos, Blocks.LAVA.defaultBlockState(), 3);
+			level.setBlock(roofed, Blocks.WATER.defaultBlockState(), 3);
+		});
+		context.waitTicks(45);
+		String[] frozen = server.computeOnServer(s -> new String[] {s.overworld().getBlockState(waterPos).getBlock().getName().getString(),
+				s.overworld().getBlockState(lavaPos).getBlock().getName().getString(), s.overworld().getBlockState(roofed).getBlock().getName().getString()});
+		OuterCraft.LOGGER.info("On {}: {} obsidian and {} blue ice in shards nearby; water under the sky became {}, lava {}, water under a roof {}", body.name(), shards[0], shards[1],
+				frozen[0], frozen[1], frozen[2]);
+		check(shards[0] > 0 && shards[1] > 0, body.name() + " should have shards of obsidian and ice: " + java.util.Arrays.toString(shards));
+		check(frozen[0].equals(Blocks.ICE.getName().getString()) && frozen[1].equals(Blocks.OBSIDIAN.getName().getString()),
+				"water and lava under the open sky should freeze to ice and obsidian: " + java.util.Arrays.toString(frozen));
+		check(frozen[2].equals(Blocks.WATER.getName().getString()), "water under a roof should stay water: " + frozen[2]);
+		server.runOnServer(s -> {
+			for (BlockPos at : new BlockPos[] {waterPos, lavaPos, roofed, roofed.above(2)}) {
+				s.overworld().setBlock(at, Blocks.AIR.defaultBlockState(), 3);
+			}
+		});
+
+		// The shards, looking along the ground.
+		context.runOnClient(mc -> {
+			mc.player.setYRot(135);
+			mc.player.setXRot(-5);
+			mc.gui.hud.getChat().clearMessages(false);
+		});
+		context.waitTicks(10);
+		context.takeScreenshot("phase6c4-frozen-shards-" + body.name().toLowerCase(java.util.Locale.ROOT));
+
+		// Down into a cavern: the nearest grass or moss floor with room over it, below the middle of the face.
+		dev.outercraft.worldgen.FrozenCaverns caverns = dev.outercraft.worldgen.FrozenCaverns.of(body);
+		int highest = top.originY() + caverns.highestCell(), lowest = top.originY() + caverns.lowestCell();
+		BlockPos floor = server.computeOnServer(s -> {
+			ServerLevel level = s.overworld();
+
+			for (int ring = 0; ring < 64; ring += 4) {
+				for (int dx = -ring; dx <= ring; dx += 4) {
+					for (int dz = -ring; dz <= ring; dz += 4) {
+						if (Math.max(Math.abs(dx), Math.abs(dz)) != ring) {
+							continue;
+						}
+
+						int x = top.originX() + dx, z = top.originZ() + dz;
+						level.getChunk(x >> 4, z >> 4);
+
+						for (int y = highest; y > lowest; y--) {
+							BlockState state = level.getBlockState(new BlockPos(x, y, z));
+
+							if ((state.is(Blocks.GRASS_BLOCK) || state.is(Blocks.MOSS_BLOCK)) && level.getBlockState(new BlockPos(x, y + 3, z)).isAir()
+									&& level.getBlockState(new BlockPos(x, y + 6, z)).isAir()) {
+								return new BlockPos(x, y + 1, z);
+							}
+						}
+					}
+				}
+			}
+
+			return null;
+		});
+		check(floor != null, body.name() + " should have a cavern floor of grass or moss near the middle of its top face");
+
+		server.runCommand("effect give @p night_vision 60 0 true");
+		teleport(server, floor.getX() + 0.5, floor.getY(), floor.getZ() + 0.5, 30, 10);
+		settle(context, connection);
+		context.waitTicks(40);
+		Object[] cavern = server.computeOnServer(s -> {
+			ServerLevel level = s.overworld();
+			int green = 0, plants = 0, logs = 0, lights = 0, water = 0;
+
+			for (int x = floor.getX() - 40; x <= floor.getX() + 40; x++) {
+				for (int z = floor.getZ() - 40; z <= floor.getZ() + 40; z++) {
+					for (int y = floor.getY() - 12; y <= floor.getY() + 20; y++) {
+						BlockState state = level.getBlockState(new BlockPos(x, y, z));
+						green += state.is(Blocks.GRASS_BLOCK) || state.is(Blocks.MOSS_BLOCK) ? 1 : 0;
+						plants += state.is(Blocks.SHORT_GRASS) || state.is(Blocks.FERN) || state.is(Blocks.AZALEA) || state.is(Blocks.FLOWERING_AZALEA) || state.is(Blocks.MOSS_CARPET) ? 1 : 0;
+						logs += state.is(net.minecraft.tags.BlockTags.LOGS) ? 1 : 0;
+						lights += state.is(Blocks.SHROOMLIGHT) || state.is(Blocks.CAVE_VINES) || state.is(Blocks.CAVE_VINES_PLANT) ? 1 : 0;
+						water += state.is(Blocks.WATER) ? 1 : 0;
+					}
+				}
+			}
+
+			return new Object[] {level.getBiome(floor).getRegisteredName(), green, plants, logs, lights, water};
+		});
+		OuterCraft.LOGGER.info("A cavern on {} at {}: biome {}, within 40 blocks {} grass and moss, {} plants, {} logs, {} lights and vines, {} water", body.name(), floor.toShortString(),
+				cavern[0], cavern[1], cavern[2], cavern[3], cavern[4], cavern[5]);
+		check(cavern[0].equals("minecraft:lush_caves"), "a frozen world's caverns should be lush caves: " + cavern[0]);
+		check((int) cavern[1] > 40 && (int) cavern[2] > 10 && (int) cavern[3] > 0 && (int) cavern[4] > 0, "a frozen world's caverns should be green, wooded and lit: " + java.util.Arrays.toString(cavern));
+		context.runOnClient(mc -> mc.gui.hud.getChat().clearMessages(false));
+		context.waitTicks(2);
+		context.takeScreenshot("phase6c4-frozen-cavern-" + body.name().toLowerCase(java.util.Locale.ROOT));
+		server.runCommand("effect clear @p");
+	}
+
+	/**
+	 * A gas giant: a deck of powder snow in clumps with clear sky between; under it an open sky with
+	 * islands as rare as caves, in their bands; a lava sea over a rocky core. Deep inside, the other
+	 * faces' chunks are sent and drawn, though their ground is far away. Screenshots of the deck from
+	 * above, of the sky under it, and of another face from deep inside.
+	 */
+	private static void checkGasGiant(ClientGameTestContext context, TestServerContext server, TestServerConnection connection, BodySpec body, FaceTransform top, int pad) {
+		dev.outercraft.worldgen.GiantClouds clouds = dev.outercraft.worldgen.GiantClouds.of(body);
+		int originY = top.originY();
+		Object[] found = server.computeOnServer(s -> {
+			ServerLevel level = s.overworld();
+			int columns = 0, clouded = 0, snow = 0, islands = 0, sky = 0, belts = 0;
+
+			for (int x = top.originX() - 40; x < top.originX() + 40; x += 2) {
+				for (int z = top.originZ() - 40; z < top.originZ() + 40; z += 2) {
+					boolean any = false;
+
+					for (int y = originY + clouds.deckBase(); y < originY + clouds.deckTop(); y++) {
+						BlockState state = level.getBlockState(new BlockPos(x, y, z));
+						any |= state.is(Blocks.POWDER_SNOW);
+						snow += state.is(Blocks.SNOW_BLOCK) ? 1 : 0;
+					}
+
+					columns++;
+					clouded += any ? 1 : 0;
+
+					for (int y = originY + clouds.seaTop(); y < originY + clouds.deckBase(); y += 3) {
+						BlockState state = level.getBlockState(new BlockPos(x, y, z));
+						islands += state.isAir() ? 0 : 1;
+						sky += state.isAir() ? 1 : 0;
+						belts += state.is(net.minecraft.tags.BlockTags.TERRACOTTA) ? 1 : 0;
+					}
+				}
+			}
+
+			BlockPos middle = new BlockPos(top.originX(), 0, top.originZ());
+			boolean lava = level.getFluidState(middle.atY(originY + clouds.seaTop() - 1)).is(net.minecraft.tags.FluidTags.LAVA);
+			boolean core = !level.getBlockState(middle.atY(originY + clouds.rockTop() - 3)).isAir();
+			return new Object[] {clouded / (double) columns, snow, islands / (double) (islands + sky), belts, lava, core};
+		});
+		double deck = (double) found[0], islandShare = (double) found[2];
+		OuterCraft.LOGGER.info("{}: powder snow over {} of it ({} snow blocks in the deck); islands {} of the sky under it ({} of the belts' colors); lava sea {}, rocky core {}",
+				body.name(), deck, found[1], islandShare, found[3], found[4], found[5]);
+		check(deck > 0.4 && deck < 0.9 && (int) found[1] == 0, body.name() + "'s deck should be clumps of powder snow with clear sky between: " + java.util.Arrays.toString(found));
+		check(islandShare > 0.03 && islandShare < 0.2 && (int) found[3] > 0, body.name() + "'s sky should hold rare islands, some in its belts' colors: " + java.util.Arrays.toString(found));
+		check((boolean) found[4] && (boolean) found[5], body.name() + " should have a lava sea over a rocky core: " + java.util.Arrays.toString(found));
+
+		// From over the deck, off to one side of the test's pad, looking across its clumps.
+		server.runOnServer(OuterCraftClientGameTest::letPlayerHover);
+		teleport(server, top.originX() - 30.5, originY + clouds.deckTop() + 10, top.originZ() - 30.5, -45, 25);
+		settle(context, connection);
+		context.runOnClient(mc -> mc.gui.hud.getChat().clearMessages(false));
+		context.waitTicks(20);
+		context.takeScreenshot("phase6c4-gas-giant-deck-" + body.name().toLowerCase(java.util.Locale.ROOT));
+
+		// In the open sky under the deck, with night vision, looking down across the islands to the lava.
+		server.runCommand("effect give @p night_vision 120 0 true");
+		teleport(server, top.originX() + 0.5, originY + (clouds.seaTop() + clouds.deckBase()) / 2, top.originZ() + 0.5, 30, 35);
+		settle(context, connection);
+		context.runOnClient(mc -> mc.gui.hud.getChat().clearMessages(false));
+		context.waitTicks(20);
+		context.takeScreenshot("phase6c4-gas-giant-sky-" + body.name().toLowerCase(java.util.Locale.ROOT));
+
+		// Deep inside, just over the lava in the middle of the face: every neighboring face's chunks near the
+		// player are sent, though their own ground is a long way off (it used to be only near it).
+		int deepY = originY + clouds.seaTop() + 10;
+		teleport(server, top.originX() + 0.5, deepY, top.originZ() + 0.5, -90, 20);
+		settle(context, connection);
+		org.joml.Vector3d player = top.plotToBody(new org.joml.Vector3d(top.originX() + 0.5, deepY, top.originZ() + 0.5), new org.joml.Vector3d());
+		CubeFace[] sides = {CubeFace.POS_X, CubeFace.NEG_X, CubeFace.POS_Z, CubeFace.NEG_Z};
+		boolean[] sent = new boolean[sides.length];
+		long[] chunks = new long[sides.length];
+
+		for (int i = 0; i < sides.length; i++) {
+			// The nearest cells of that face, about 55 blocks off: halfway up, a little farther out along its axis than that.
+			CubeFace side = sides[i];
+			double half = player.y / 2;
+			org.joml.Vector3d near = new org.joml.Vector3d(player.x, half, player.z);
+			near.setComponent(side.axis(), side.sign() * (half + 2));
+			org.joml.Vector3d there = body.faceTransform(side).bodyToPlot(near, new org.joml.Vector3d());
+			chunks[i] = net.minecraft.world.level.ChunkPos.pack(Math.floorDiv((int) Math.floor(there.x), 16), Math.floorDiv((int) Math.floor(there.z), 16));
+		}
+
+		for (int tick = 0; tick < 200 && !(sent[0] && sent[1] && sent[2] && sent[3]); tick += 10) {
+			context.waitTicks(10);
+
+			for (int i = 0; i < sides.length; i++) {
+				long key = chunks[i];
+				sent[i] = context.computeOnClient(mc -> mc.level.getChunkSource().getChunk(net.minecraft.world.level.ChunkPos.getX(key), net.minecraft.world.level.ChunkPos.getZ(key), false) != null);
+			}
+		}
+
+		int view = server.computeOnServer(s -> s.getPlayerList().getViewDistance());
+		OuterCraft.LOGGER.info("Deep in {}, {} blocks from its center (view {} chunks): the neighboring faces' chunks near the player sent {}", body.name(), clouds.seaTop() + 10, view,
+				java.util.Arrays.toString(sent));
+		check(sent[0] && sent[1] && sent[2] && sent[3], "deep inside a giant, the neighboring faces near the player should be sent: " + java.util.Arrays.toString(sent));
+		context.runOnClient(mc -> mc.gui.hud.getChat().clearMessages(false));
+		context.waitTicks(40);
+		context.takeScreenshot("phase6c4-gas-giant-deep-" + body.name().toLowerCase(java.util.Locale.ROOT));
+		server.runCommand("effect clear @p");
 	}
 
 	/**
@@ -2747,24 +3128,27 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 	 * rock in front, and breaking it works; drifting out, the view levels with no jump.
 	 */
 	private static void checkRocketPack(ClientGameTestContext context, TestServerContext server, TestServerConnection connection, Universe universe) {
-		// Crafting: two thrusters, a leather chestplate, copper and redstone make a full pack; gunpowder refuels it as it does a thruster.
+		// Crafting: two tier III thrusters, four flight-3 rockets, two levers and a leather chestplate make a full pack (tier II thrusters
+		// make nothing); gunpowder refuels it as it does a thruster.
 		int[] made = server.computeOnServer(s -> {
 			ServerLevel level = s.overworld();
-			net.minecraft.world.item.ItemStack none = net.minecraft.world.item.ItemStack.EMPTY, copper = new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.COPPER_INGOT);
-			var grid = net.minecraft.world.item.crafting.CraftingInput.of(3, 3, java.util.List.of(dev.outercraft.item.ThrusterItem.full(1),
-					new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.LEATHER_CHESTPLATE), dev.outercraft.item.ThrusterItem.full(3), copper,
-					new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.REDSTONE), copper, none, copper, none));
-			net.minecraft.world.item.ItemStack pack = s.getRecipeManager().getRecipeFor(net.minecraft.world.item.crafting.RecipeType.CRAFTING, grid, level)
-					.map(recipe -> recipe.value().assemble(grid)).orElse(none);
+			net.minecraft.world.item.ItemStack none = net.minecraft.world.item.ItemStack.EMPTY;
+			java.util.function.IntFunction<java.util.Map<Character, net.minecraft.world.item.ItemStack>> keys = tier -> java.util.Map.of(
+					'L', new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.LEVER), 'R', rocket(3),
+					'C', new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.LEATHER_CHESTPLATE), 'T', dev.outercraft.item.ThrusterItem.full(tier));
+			net.minecraft.world.item.ItemStack pack = craft(s, level, "LRL" + "RCR" + "TRT", keys.apply(3));
+			boolean weakerMakesNothing = craft(s, level, "LRL" + "RCR" + "TRT", keys.apply(2)).isEmpty();
 			net.minecraft.world.item.ItemStack gunpowder = new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.GUNPOWDER);
 			var refuel = net.minecraft.world.item.crafting.CraftingInput.of(2, 2, java.util.List.of(new net.minecraft.world.item.ItemStack(dev.outercraft.item.OuterCraftItems.ROCKET_PACK),
 					gunpowder, gunpowder.copy(), none));
 			net.minecraft.world.item.ItemStack refueled = s.getRecipeManager().getRecipeFor(net.minecraft.world.item.crafting.RecipeType.CRAFTING, refuel, level)
 					.map(recipe -> recipe.value().assemble(refuel)).orElse(none);
-			return new int[] {pack.is(dev.outercraft.item.OuterCraftItems.ROCKET_PACK) ? 1 : 0, dev.outercraft.item.FuelTank.fuel(pack), dev.outercraft.item.FuelTank.fuel(refueled)};
+			return new int[] {pack.is(dev.outercraft.item.OuterCraftItems.ROCKET_PACK) ? 1 : 0, dev.outercraft.item.FuelTank.fuel(pack), dev.outercraft.item.FuelTank.fuel(refueled),
+					weakerMakesNothing ? 1 : 0};
 		});
-		OuterCraft.LOGGER.info("Crafted a rocket pack: {} with {} ticks of fuel; an empty one with 2 gunpowder has {}", made[0] == 1, made[1], made[2]);
-		check(made[0] == 1 && made[1] == dev.outercraft.item.RocketPackItem.CAPACITY && made[2] == 2 * dev.outercraft.item.RocketPackItem.FUEL_PER_GUNPOWDER,
+		OuterCraft.LOGGER.info("Crafted a rocket pack: {} with {} ticks of fuel; an empty one with 2 gunpowder has {}; tier II thrusters make nothing: {}", made[0] == 1, made[1],
+				made[2], made[3] == 1);
+		check(made[0] == 1 && made[1] == dev.outercraft.item.RocketPackItem.CAPACITY && made[2] == 2 * dev.outercraft.item.RocketPackItem.FUEL_PER_GUNPOWDER && made[3] == 1,
 				"rocket pack crafting is wrong: " + java.util.Arrays.toString(made));
 
 		dev.outercraft.universe.OrbitingPlot plot = universe.plots().get(2);
@@ -2957,6 +3341,106 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 
 	private static double dot(float[] a, float[] b) {
 		return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+	}
+
+	/**
+	 * On a planet, holding jump in the air with a rocket pack lifts as hard as a tier III Thruster: on
+	 * Cradle, in survival, a jump goes several blocks high and comes back down (it never climbs away),
+	 * burning fuel; a long fall held up the whole way lands without harm; and once hovering, forward
+	 * pushes the way the player faces and sneak pushes down.
+	 */
+	private static void checkPackLift(ClientGameTestContext context, TestServerContext server, TestServerConnection connection) {
+		server.runOnServer(OuterCraftClientGameTest::letPlayerHover);
+		server.runCommand("execute as @p run oc tp cradle top");
+		settle(context, connection);
+		server.runCommand("effect clear @p");
+		// On a stone pad with nothing over it (the middle of the top face may be under a tree).
+		double[] spot = context.computeOnClient(mc -> new double[] {mc.player.getX(), mc.player.getZ()});
+		int padY = server.computeOnServer(s -> {
+			ServerLevel level = s.overworld();
+			int x = (int) Math.floor(spot[0]), z = (int) Math.floor(spot[1]), y = 0;
+
+			for (int dx = -2; dx <= 2; dx++) {
+				for (int dz = -2; dz <= 2; dz++) {
+					y = Math.max(y, level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.WORLD_SURFACE, x + dx, z + dz));
+				}
+			}
+
+			for (int dx = -2; dx <= 2; dx++) {
+				for (int dz = -2; dz <= 2; dz++) {
+					level.setBlock(new BlockPos(x + dx, y, z + dz), Blocks.STONE.defaultBlockState(), 3);
+				}
+			}
+
+			return y + 1;
+		});
+		teleport(server, Math.floor(spot[0]) + 0.5, padY, Math.floor(spot[1]) + 0.5, 0, 0);
+		server.runCommand("item replace entity @p armor.chest with outercraft:rocket_pack[outercraft:fuel=1200]");
+		server.runCommand("gamemode survival @p");
+		context.waitTicks(40);
+		double start = context.computeOnClient(mc -> mc.player.getY());
+		int fuelBefore = packFuel(server);
+		double peak = start;
+		context.getInput().holdKey(options -> options.keyJump);
+
+		for (int tick = 0; tick < 90; tick++) {
+			context.waitTicks(1);
+			peak = Math.max(peak, context.computeOnClient(mc -> mc.player.getY()));
+		}
+
+		context.getInput().releaseKey(options -> options.keyJump);
+		context.waitTicks(60);
+		double landed = context.computeOnClient(mc -> mc.player.getY());
+		int burned = fuelBefore - packFuel(server);
+		OuterCraft.LOGGER.info("Holding jump with a pack on Cradle: up {} blocks, back down to {} from {}; {} ticks of fuel burned", peak - start, landed, start, burned);
+		check(peak - start > 6 && peak - start < 13, "holding jump should lift a jump several blocks high, not away: " + (peak - start));
+		check(Math.abs(landed - start) < 1.5, "a lifted jump should come back down on Cradle: " + landed + " from " + start);
+		check(burned > 30, "lifting should burn fuel: " + burned);
+
+		// A 40-block fall, holding jump all the way down.
+		float healthBefore = context.computeOnClient(mc -> mc.player.getHealth());
+		double[] at = context.computeOnClient(mc -> new double[] {mc.player.getX(), mc.player.getY(), mc.player.getZ()});
+		context.getInput().holdKey(options -> options.keyJump);
+		teleport(server, at[0], at[1] + 40, at[2], 0, 0);
+		double fastest = 0;
+
+		for (int tick = 0; tick < 400 && (tick < 5 || !context.computeOnClient(mc -> mc.player.onGround())); tick++) {
+			context.waitTicks(1);
+			fastest = Math.max(fastest, -context.computeOnClient(mc -> mc.player.getDeltaMovement().y));
+		}
+
+		context.getInput().releaseKey(options -> options.keyJump);
+		context.waitTicks(10);
+		float healthAfter = context.computeOnClient(mc -> mc.player.getHealth());
+		OuterCraft.LOGGER.info("A 40-block fall holding jump: down at most {} blocks a tick, health {} -> {}", fastest, healthBefore, healthAfter);
+		check(fastest < 0.4, "the lift should hold a fall to a slow descent: " + fastest);
+		check(healthAfter >= healthBefore, "a fall held up by the pack should land softly: " + healthBefore + " -> " + healthAfter);
+
+		// Hovering, forward pushes along the ground the way the player faces (south here), well past walking speed in the air;
+		// then, letting go of jump and holding sneak, the pack pushes down too.
+		teleport(server, at[0], at[1] + 40, at[2], 0, 0);
+		context.getInput().holdKey(options -> options.keyJump);
+		context.waitTicks(5);
+		double[] from = context.computeOnClient(mc -> new double[] {mc.player.getX(), mc.player.getZ()});
+		context.getInput().holdKey(options -> options.keyUp);
+		context.waitTicks(30);
+		context.getInput().releaseKey(options -> options.keyUp);
+		double[] to = context.computeOnClient(mc -> new double[] {mc.player.getX(), mc.player.getZ()});
+		context.getInput().releaseKey(options -> options.keyJump);
+		context.getInput().holdKey(options -> options.keyShift);
+		context.waitTicks(2);
+		double vBefore = context.computeOnClient(mc -> mc.player.getDeltaMovement().y);
+		context.waitTicks(6);
+		double vAfter = context.computeOnClient(mc -> mc.player.getDeltaMovement().y);
+		context.getInput().releaseKey(options -> options.keyShift);
+		server.runCommand("gamemode creative @p");
+		double south = to[1] - from[1], sideways = Math.abs(to[0] - from[0]), pull = (vAfter - vBefore) / 6;
+		OuterCraft.LOGGER.info("Hovering with forward held for 30 ticks: {} blocks south, {} sideways; sneaking, speed changes {} blocks a tick each tick", south, sideways, pull);
+		check(south > 8 && sideways < 2, "forward should push the hovering player the way they face: " + south + " south, " + sideways + " sideways");
+		check(pull < -0.11, "sneak should push a hovering player down on top of gravity: " + pull);
+		context.waitFor(mc -> mc.player.onGround(), 400);
+		server.runCommand("item replace entity @p armor.chest with air");
+		server.runCommand("gamemode creative @p");
 	}
 
 	/** Ticks of fuel left in the rocket pack the player wears, on the server. */
@@ -3321,10 +3805,23 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 		// tank; the wrong rocket for a casing makes nothing; gunpowder refuels.
 		int[] crafted = server.computeOnServer(s -> {
 			ServerLevel level = s.overworld();
-			net.minecraft.world.item.ItemStack tier1 = craft(s, level, "C C", "CRC", "CBC", 'C', net.minecraft.world.item.Items.COPPER_INGOT, 1);
-			net.minecraft.world.item.ItemStack tier2 = craft(s, level, "I I", "IRI", "IBI", 'I', net.minecraft.world.item.Items.IRON_INGOT, 2);
-			net.minecraft.world.item.ItemStack tier3 = craft(s, level, "GZG", "GRG", "GBG", 'G', net.minecraft.world.item.Items.GOLD_INGOT, 3);
-			net.minecraft.world.item.ItemStack wrongRocket = craft(s, level, "GZG", "GRG", "GBG", 'G', net.minecraft.world.item.Items.GOLD_INGOT, 1);
+			net.minecraft.world.item.ItemStack button = new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.STONE_BUTTON);
+			net.minecraft.world.item.ItemStack tier1 = craft(s, level, "CBC" + "CRC" + "CRC",
+					java.util.Map.of('C', new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.COPPER_INGOT), 'B', button, 'R', rocket(3)));
+			net.minecraft.world.item.ItemStack tier2 = craft(s, level, "ITI" + "IRI" + "IRI",
+					java.util.Map.of('I', new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.IRON_INGOT), 'T', tier1, 'R', rocket(3)));
+			net.minecraft.world.item.ItemStack tier3 = craft(s, level, "ITI" + "IZI" + "IZI",
+					java.util.Map.of('I', new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.IRON_BLOCK), 'T', tier2, 'Z',
+							new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.BLAZE_ROD)));
+			net.minecraft.world.item.ItemStack tier4 = craft(s, level, "NTN" + "NXN" + "NXN",
+					java.util.Map.of('N', new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.NETHERITE_INGOT), 'T', tier3, 'X',
+							new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.TNT)));
+			// A shorter rocket, or a thruster of the wrong tier on top, makes nothing.
+			net.minecraft.world.item.ItemStack wrongRocket = craft(s, level, "CBC" + "CRC" + "CRC",
+					java.util.Map.of('C', new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.COPPER_INGOT), 'B', button, 'R', rocket(1)));
+			net.minecraft.world.item.ItemStack wrongThruster = craft(s, level, "ITI" + "IZI" + "IZI",
+					java.util.Map.of('I', new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.IRON_BLOCK), 'T', tier1, 'Z',
+							new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.BLAZE_ROD)));
 			net.minecraft.world.item.ItemStack used = tier3.copy();
 			used.set(dev.outercraft.item.OuterCraftItems.FUEL, 10);
 			var refuel = net.minecraft.world.item.crafting.CraftingInput.of(2, 2, java.util.List.of(used, new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.GUNPOWDER),
@@ -3333,12 +3830,13 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 					.map(recipe -> recipe.value().assemble(refuel)).orElse(net.minecraft.world.item.ItemStack.EMPTY);
 			java.util.function.ToIntFunction<net.minecraft.world.item.ItemStack> tier = stack -> stack.is(dev.outercraft.item.OuterCraftItems.THRUSTER)
 					&& dev.outercraft.item.ThrusterItem.fuel(stack) == dev.outercraft.item.ThrusterItem.CAPACITY ? dev.outercraft.item.ThrusterItem.tier(stack) : 0;
-			return new int[] {tier.applyAsInt(tier1), tier.applyAsInt(tier2), tier.applyAsInt(tier3), wrongRocket.isEmpty() ? 1 : 0, dev.outercraft.item.ThrusterItem.fuel(refueled)};
+			return new int[] {tier.applyAsInt(tier1), tier.applyAsInt(tier2), tier.applyAsInt(tier3), tier.applyAsInt(tier4),
+					wrongRocket.isEmpty() && wrongThruster.isEmpty() ? 1 : 0, dev.outercraft.item.ThrusterItem.fuel(refueled)};
 		});
-		OuterCraft.LOGGER.info("Crafted full thrusters of tiers {}, {}, {}; the wrong rocket made nothing: {}; 10 fuel plus 3 gunpowder gives {}", crafted[0], crafted[1], crafted[2],
-				crafted[3] == 1, crafted[4]);
-		check(crafted[0] == 1 && crafted[1] == 2 && crafted[2] == 3 && crafted[3] == 1 && crafted[4] == 10 + 3 * dev.outercraft.item.ThrusterItem.FUEL_PER_GUNPOWDER,
-				"thruster crafting is wrong: " + java.util.Arrays.toString(crafted));
+		OuterCraft.LOGGER.info("Crafted full thrusters of tiers {}, {}, {}, {}; the wrong rocket or thruster made nothing: {}; 10 fuel plus 3 gunpowder gives {}", crafted[0],
+				crafted[1], crafted[2], crafted[3], crafted[4] == 1, crafted[5]);
+		check(crafted[0] == 1 && crafted[1] == 2 && crafted[2] == 3 && crafted[3] == 4 && crafted[4] == 1
+				&& crafted[5] == 10 + 3 * dev.outercraft.item.ThrusterItem.FUEL_PER_GUNPOWDER, "thruster crafting is wrong: " + java.util.Arrays.toString(crafted));
 
 		// In space, half a second of holding use adds ten ticks' worth of thrust and burns ten ticks of fuel.
 		server.runCommand("gamemode survival @p");
@@ -3435,7 +3933,8 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 		context.runOnClient(mc -> mc.options.keyUse.setDown(false));
 		OuterCraft.LOGGER.info("A tier-3 thruster climbed from the build limit (y {}) into space in {} ticks", pillarY + 1, clientTime(context) - climbStart);
 		check(inSpace, "a tier-3 thruster should climb from the build limit into space");
-		server.runCommand("setblock " + top.originX() + " " + pillarY + " " + top.originZ() + " minecraft:air");
+		// Out in space, that chunk is no longer loaded, so the command would do nothing; setting it directly loads it.
+		server.runOnServer(s -> s.overworld().setBlock(new BlockPos(top.originX(), pillarY, top.originZ()), Blocks.AIR.defaultBlockState(), 3));
 
 		// On the moon: no air (it runs out unless something stops it), weaker gravity, a black sky by day.
 		server.runCommand("effect clear @p minecraft:water_breathing");
@@ -3544,32 +4043,25 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 		server.runOnServer(OuterCraftClientGameTest::letPlayerHover);
 	}
 
+	/** A firework rocket of a flight duration, with no stars. */
+	private static net.minecraft.world.item.ItemStack rocket(int flight) {
+		net.minecraft.world.item.ItemStack stack = new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.FIREWORK_ROCKET);
+		stack.set(net.minecraft.core.component.DataComponents.FIREWORKS, new net.minecraft.world.item.component.Fireworks(flight, java.util.List.of()));
+		return stack;
+	}
+
 	/**
-	 * What a crafting table makes from a thruster pattern: three rows using {@code casingKey} for the
-	 * casing item, R for a firework rocket of the given flight duration, B for a stone button and Z for
-	 * a blaze rod. Empty if nothing matches.
+	 * What a crafting table makes from a 3x3 pattern (nine characters, row by row), each character
+	 * standing for the item {@code keys} gives it (a copy of it) and anything else for an empty slot.
+	 * Empty if nothing matches.
 	 */
-	private static net.minecraft.world.item.ItemStack craft(MinecraftServer server, ServerLevel level, String row1, String row2, String row3, char casingKey,
-			net.minecraft.world.item.Item casing, int flight) {
+	private static net.minecraft.world.item.ItemStack craft(MinecraftServer server, ServerLevel level, String pattern,
+			java.util.Map<Character, net.minecraft.world.item.ItemStack> keys) {
 		java.util.List<net.minecraft.world.item.ItemStack> grid = new java.util.ArrayList<>();
 
-		for (char key : (row1 + row2 + row3).toCharArray()) {
-			net.minecraft.world.item.ItemStack stack;
-
-			if (key == casingKey) {
-				stack = new net.minecraft.world.item.ItemStack(casing);
-			} else if (key == 'R') {
-				stack = new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.FIREWORK_ROCKET);
-				stack.set(net.minecraft.core.component.DataComponents.FIREWORKS, new net.minecraft.world.item.component.Fireworks(flight, java.util.List.of()));
-			} else if (key == 'B') {
-				stack = new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.STONE_BUTTON);
-			} else if (key == 'Z') {
-				stack = new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.BLAZE_ROD);
-			} else {
-				stack = net.minecraft.world.item.ItemStack.EMPTY;
-			}
-
-			grid.add(stack);
+		for (char key : pattern.toCharArray()) {
+			net.minecraft.world.item.ItemStack stack = keys.get(key);
+			grid.add(stack == null ? net.minecraft.world.item.ItemStack.EMPTY : stack.copyWithCount(1));
 		}
 
 		var input = net.minecraft.world.item.crafting.CraftingInput.of(3, 3, grid);
@@ -4053,7 +4545,10 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 				int at = lines.indexOf(lines.stream().filter(line -> line.strip().startsWith(body.name())).findFirst().orElse(""));
 				String facts = at >= 0 && at + 2 < lines.size() ? lines.get(at + 1) + " / " + lines.get(at + 2) : "";
 
-				if (at < 0 || !facts.contains(" across") || (body.hasSurface() && !facts.contains(" g")) || !facts.contains("from you")) {
+				dev.outercraft.universe.PlanetType type = universe.type(body);
+
+				if (at < 0 || !facts.contains(" across") || (body.hasSurface() && !facts.contains(" g")) || !facts.contains("from you")
+						|| type != null && !facts.contains(type.friendlyName() + ", " + type.air().shortName())) {
 					missing.append(" ").append(body.name()).append(" [").append(facts).append("]");
 				}
 			}
@@ -4061,7 +4556,7 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 			OuterCraft.LOGGER.info("/oc system:\n{}", String.join("\n", lines));
 			return missing.toString();
 		});
-		check(result.isEmpty(), "/oc system should list every body with its size, gravity and distance; wrong:" + result);
+		check(result.isEmpty(), "/oc system should list every body with its type, air, size, gravity and distance; wrong:" + result);
 	}
 
 	/**
@@ -4239,16 +4734,18 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 				// The core, seen from every face.
 				expect(level, t.originX(), t.originY() + 2, t.originZ(), Blocks.BEDROCK, body, face, "core");
 
-				// Solid ground or lake bed at the middle of the face (unless a cave comes up right there),
-				// with nothing solid above it but what the game's own features stand up (plants and snow,
-				// tree trunks, ice spikes and icebergs, the mossy boulders of old taiga).
+				// Solid ground or lake bed at the middle of the face (unless a cave, or a gas giant's hole,
+				// comes up right there), with nothing solid above it but what the game's own features
+				// stand up (plants and snow, tree trunks, ice spikes and icebergs, the mossy boulders of old
+				// taiga), a frozen sea's ice or a frozen world's shards.
 				int ground = terrain.groundOffset(face, 0, 0);
 				BlockPos groundTop = new BlockPos(t.originX(), PlotLayout.SURFACE_Y + ground - 1, t.originZ());
 				BlockState surface = level.getBlockState(groundTop);
-				boolean caveMouth = generatedAt(level, groundTop).is(Blocks.CAVE_AIR);
+				boolean caveMouth = generatedAt(level, groundTop).isAir();
 				check(surface.isCollisionShapeFullBlock(level, groundTop) || surface.is(Blocks.ICE) || caveMouth, body.name() + " " + face + " surface is " + surface);
 				BlockState above = level.getBlockState(groundTop.above());
-				boolean feature = above.is(net.minecraft.tags.BlockTags.LOGS) || above.is(net.minecraft.tags.BlockTags.ICE) || above.is(Blocks.SNOW_BLOCK) || above.is(Blocks.MOSSY_COBBLESTONE);
+				boolean feature = above.is(net.minecraft.tags.BlockTags.LOGS) || above.is(net.minecraft.tags.BlockTags.ICE) || above.is(Blocks.SNOW_BLOCK) || above.is(Blocks.MOSSY_COBBLESTONE)
+						|| above.is(Blocks.OBSIDIAN) || above.is(Blocks.CRYING_OBSIDIAN);
 				check(!above.isCollisionShapeFullBlock(level, groundTop.above()) || feature, body.name() + " " + face + " has " + above + " above the ground, in "
 						+ level.getBiome(groundTop.above()).getRegisteredName());
 			}

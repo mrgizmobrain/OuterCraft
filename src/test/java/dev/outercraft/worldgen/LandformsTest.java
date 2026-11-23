@@ -56,21 +56,24 @@ class LandformsTest {
 	}
 
 	@Test
-	void aboutAThirdOfEveryPlanetIsOcean() {
+	void everyPlanetHasItsTypesShareOfOcean() {
 		for (long seed : SEEDS) {
 			Universe universe = Universe.forSeed(seed, SCALE);
 
 			for (BodySpec body : universe.bodies()) {
-				if (body.kind() != BodySpec.Kind.PLANET) {
+				// Gas giants have no ground, only a deck of cloud (GiantClouds).
+				if (body.kind() != BodySpec.Kind.PLANET || dev.outercraft.universe.PlanetType.of(universe, body) == dev.outercraft.universe.PlanetType.GAS_GIANT) {
 					continue;
 				}
 
 				Survey survey = survey(universe, body, Math.max(2, body.halfWidth() / 48));
-				System.out.printf("seed %d %s: ocean %.3f, below sea %.3f, heights %d to %d (hills %d)%n", seed, body.name(), survey.ocean(), survey.belowSea(), survey.lowest(),
+				System.out.printf("seed %d %s (%s): ocean %.3f, below sea %.3f, heights %d to %d (hills %d)%n", seed, body.name(), dev.outercraft.universe.PlanetType.of(universe, body),
+						survey.ocean(), survey.belowSea(), survey.lowest(),
 						survey.highest(), body.terrainAmplitude());
-				assertEquals(PlanetTerrain.OCEAN_SHARE, survey.ocean(), 0.03, seed + " " + body.name() + ": ocean share");
+				double share = new PlanetTerrain(body).oceanShare();
+				assertEquals(share, survey.ocean(), 0.03, seed + " " + body.name() + ": ocean share");
 				// Lakes inland and islands at sea move the waterline a little either way.
-				assertEquals(PlanetTerrain.OCEAN_SHARE, survey.belowSea(), 0.08, seed + " " + body.name() + ": share below the sea's level");
+				assertEquals(share, survey.belowSea(), 0.08, seed + " " + body.name() + ": share below the sea's level");
 			}
 		}
 	}

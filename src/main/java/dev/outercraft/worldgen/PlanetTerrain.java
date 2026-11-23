@@ -11,6 +11,7 @@ import dev.outercraft.math.CubeFace;
 import dev.outercraft.math.Noise3;
 import dev.outercraft.math.Rot90;
 import dev.outercraft.universe.BodySpec;
+import dev.outercraft.universe.PlanetType;
 
 /**
  * The shape of one planet's ground, as pure math (no Minecraft types).
@@ -28,10 +29,14 @@ import dev.outercraft.universe.BodySpec;
  * <p>The heights come from 3D noise sampled at the point on the cube's surface, so the pattern runs
  * on over the edges with no seam. Moons have hills, dark seas and craters ({@link CraterField}), and
  * hold no water. Planets have landforms in layers:
- * continents and ocean basins (a third of the surface ocean), the hills over them, and well inland
+ * continents and ocean basins (a share of the surface by the planet's type: a third on Cradle, most of
+ * an ocean world, little of a desert), the hills over them, and well inland
  * mountain ranges, which stand lower toward the edges of faces (see {@link #RANGE_STEEPEST}). Toward
  * the cube's corners, which reach farthest from the center, heights are eased in under the build
  * limit with room to spare, and the highest peaks under {@link #PEAK_LIMIT} hills' heights.
+ *
+ * <p>Gas giants have no ground: their "ground" is the top of their deck of cloud, the same height all
+ * over (what they are really made of is {@link GiantClouds}).
  *
  * <p>Within one face's map the ground is kept as a heightfield: {@link #groundOffset} gives the top
  * of each column. Columns past the edge of the face's square, whose cells lean out over the
@@ -56,8 +61,23 @@ public final class PlanetTerrain {
 	/** How far apart continents are, in the planet's own half-widths, so every planet has a few whatever its size. */
 	private static final double CONTINENT_SPACING = 1.5;
 	private static final int CONTINENT_OCTAVES = 5;
-	/** The share of a planet's surface that is ocean (6c.4's ocean and desert worlds will set their own). */
+	/** The share of a planet's surface that is ocean, on Cradle and other temperate worlds. */
 	static final double OCEAN_SHARE = 1.0 / 3;
+
+	/**
+	 * The share of a planet's surface that is ocean basin, by its type: most of an ocean world, little
+	 * of a desert; frozen worlds' seas are smaller than Cradle's. Dry worlds' basins are low ground.
+	 */
+	static double oceanShare(@Nullable PlanetType type) {
+		return type == null ? OCEAN_SHARE : switch (type) {
+			case OCEAN -> 0.85;
+			case DESERT -> 0.12;
+			case FROZEN -> 0.25;
+			case SCORCHED -> 0.2;
+			case HOTHOUSE -> 0.4;
+			default -> OCEAN_SHARE;
+		};
+	}
 	/** The continent noise is sampled at this many points along each side of each face to find the coast. */
 	private static final int COAST_SAMPLES = 48;
 	/** Below the coast: a shallow shelf, then a slope down to the basin floor. */
@@ -122,8 +142,12 @@ public final class PlanetTerrain {
 	private double shiftX, shiftY, shiftZ;
 	/** Planets have continents, seas and mountains; moons dark seas of old lava and craters; the star plain ground. */
 	private final boolean landforms, home;
-	/** Only planets hold water; a moon's hollows and craters stay dry. */
+	/** A gas giant: its ground is the top of its deck of cloud, the same height everywhere (see {@link GiantClouds}). */
+	private final boolean flat;
+	/** Only planets hold water, and only those of types with liquid water; a moon's hollows and craters stay dry. */
 	private final boolean seas;
+	/** The share of the planet's surface that is ocean basin. */
+	private final double oceanShare;
 	/** A moon's dark seas, as a slow noise. */
 	private final Noise3 darkSeas;
 	/** A moon's craters, else null. */
@@ -153,7 +177,10 @@ public final class PlanetTerrain {
 		this.ridgeFrequency = 1 / (RIDGE_SPACING * body.scale());
 		this.landforms = body.kind() == BodySpec.Kind.PLANET;
 		this.home = landforms && body.index() == dev.outercraft.universe.SystemGenerator.HOME;
-		this.seas = landforms;
+		PlanetType type = landforms ? PlanetType.of(body) : null;
+		this.seas = landforms && type != null && type.hasWater();
+		this.flat = type == PlanetType.GAS_GIANT;
+		this.oceanShare = oceanShare(type);
 		this.darkSeas = new Noise3(body.seed() ^ 0x0DA2_C5EAL);
 
 		if (landforms) {
@@ -168,7 +195,7 @@ public final class PlanetTerrain {
 		this.craters = body.kind() == BodySpec.Kind.MOON ? new CraterField(body, this::moonGround, this::sea) : null;
 
 		if (landforms) {
-			this.riseLimit = PEAK_LIMIT * amplitude;
+			this.riseLimit = flat ? GiantClouds.TOP : PEAK_LIMIT * amplitude;
 		} else if (craters != null) {
 			// Rims and ejecta stack where craters overlap; twice the biggest rim covers it, eased in above that.
 			this.riseLimit = amplitude + 2 * craters.highestRim();
@@ -178,7 +205,7 @@ public final class PlanetTerrain {
 
 		this.maxRise = (int) Math.min(Math.ceil(riseLimit), Math.ceil(reach - r));
 		// The floor of the deepest ocean or crater stays well clear of the core.
-		double deepest = landforms ? DEPTH_LIMIT * amplitude : craters != null ? amplitude + 1.5 * craters.deepest() : amplitude;
+		double deepest = flat ? 0 : landforms ? DEPTH_LIMIT * amplitude : craters != null ? amplitude + 1.5 * craters.deepest() : amplitude;
 		this.maxDepth = (int) Math.min(Math.ceil(deepest), r - body.coreHalfWidth() - 8);
 	}
 
@@ -208,9 +235,14 @@ public final class PlanetTerrain {
 		return craters;
 	}
 
-	/** Whether the body holds water below its nominal surface (planets do; moons' hollows stay dry). */
+	/** Whether the body holds water below its nominal surface (planets of types with water do; moons' hollows stay dry). */
 	public boolean hasSeas() {
 		return seas;
+	}
+
+	/** The share of the planet's surface that is ocean basin (0 for moons and the star). */
+	public double oceanShare() {
+		return landforms ? oceanShare : 0;
 	}
 
 	public BodySpec body() {
@@ -232,6 +264,10 @@ public final class PlanetTerrain {
 	 * direction of the point (sx, sy, sz) on the cube's surface, in body coordinates.
 	 */
 	public int heightAt(double sx, double sy, double sz) {
+		if (flat) {
+			return (int) Math.round(eased(GiantClouds.TOP, Math.sqrt(sx * sx + sy * sy + sz * sz)));
+		}
+
 		if (craters != null) {
 			double height = Math.max(craters.heightAt(sx, sy, sz, moonGround(sx, sy, sz)), -maxDepth);
 			return (int) Math.round(eased(height, Math.sqrt(sx * sx + sy * sy + sz * sz)));
@@ -337,7 +373,7 @@ public final class PlanetTerrain {
 	}
 
 	/**
-	 * The continent noise sampled evenly over the whole cube: the value below which {@link #OCEAN_SHARE}
+	 * The continent noise sampled evenly over the whole cube: the value below which {@link #oceanShare}
 	 * of it lies, which is the coast, and how much it spreads.
 	 */
 	private double[] coastAndSpread() {
@@ -362,7 +398,7 @@ public final class PlanetTerrain {
 
 		double mean = sum / values.length;
 		java.util.Arrays.sort(values);
-		return new double[] {values[(int) (OCEAN_SHARE * values.length)], Math.max(1e-6, Math.sqrt(squares / values.length - mean * mean))};
+		return new double[] {values[(int) (oceanShare * values.length)], Math.max(1e-6, Math.sqrt(squares / values.length - mean * mean))};
 	}
 
 	/**

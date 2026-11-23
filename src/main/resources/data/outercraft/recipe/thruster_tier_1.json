@@ -10,15 +10,15 @@
       "base": "minecraft:firework_rocket",
       "components": {
         "minecraft:fireworks": {
-          "flight_duration": 1
+          "flight_duration": 3
         }
       }
     }
   },
   "pattern": [
-    "C C",
+    "CBC",
     "CRC",
-    "CBC"
+    "CRC"
   ],
   "result": {
     "id": "outercraft:thruster",

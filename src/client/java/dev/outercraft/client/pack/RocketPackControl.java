@@ -92,7 +92,9 @@ public final class RocketPackControl {
 		RocketPack.Keys keys = keys(player);
 		ItemStack pack = RocketPackItem.worn(player);
 
-		if (pack.isEmpty() || keys == null || !keys.firing() || !RocketPack.placeAllows(player)) {
+		boolean lifting = keys != null && keys.pushing() && RocketPack.isHovering(player) && RocketPack.liftPlaceAllows(player);
+
+		if (pack.isEmpty() || keys == null || !lifting && (!keys.firing() || !RocketPack.placeAllows(player))) {
 			readoutIn = 0;
 			return;
 		}

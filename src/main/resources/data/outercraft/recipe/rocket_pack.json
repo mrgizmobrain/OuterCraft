@@ -2,15 +2,29 @@
   "type": "minecraft:crafting_shaped",
   "category": "equipment",
   "key": {
-    "C": "minecraft:copper_ingot",
-    "L": "minecraft:leather_chestplate",
-    "R": "minecraft:redstone",
-    "T": "outercraft:thruster"
+    "C": "minecraft:leather_chestplate",
+    "L": "minecraft:lever",
+    "R": {
+      "fabric:type": "fabric:components",
+      "base": "minecraft:firework_rocket",
+      "components": {
+        "minecraft:fireworks": {
+          "flight_duration": 3
+        }
+      }
+    },
+    "T": {
+      "fabric:type": "fabric:components",
+      "base": "outercraft:thruster",
+      "components": {
+        "outercraft:thrust": 3
+      }
+    }
   },
   "pattern": [
-    "TLT",
-    "CRC",
-    " C "
+    "LRL",
+    "RCR",
+    "TRT"
   ],
   "result": {
     "id": "outercraft:rocket_pack",

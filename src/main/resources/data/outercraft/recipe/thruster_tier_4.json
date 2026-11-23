@@ -1,0 +1,28 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "equipment",
+  "group": "outercraft:thruster",
+  "key": {
+    "N": "minecraft:netherite_ingot",
+    "T": {
+      "fabric:type": "fabric:components",
+      "base": "outercraft:thruster",
+      "components": {
+        "outercraft:thrust": 3
+      }
+    },
+    "X": "minecraft:tnt"
+  },
+  "pattern": [
+    "NTN",
+    "NXN",
+    "NXN"
+  ],
+  "result": {
+    "id": "outercraft:thruster",
+    "components": {
+      "outercraft:thrust": 4,
+      "outercraft:fuel": 600
+    }
+  }
+}

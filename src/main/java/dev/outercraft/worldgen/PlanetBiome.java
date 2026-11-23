@@ -2,8 +2,8 @@ package dev.outercraft.worldgen;
 
 /**
  * The biomes planets are made of: the game's own (with their trees, plants, animals, weather and
- * colors), plus a barren one of OuterCraft's for moons. Pure data, so clients can color distant
- * planets by biome without the game's biome registry.
+ * colors), plus OuterCraft's own lifeless ones for moons and lifeless worlds. Pure data, so clients
+ * can color distant planets by biome without the game's biome registry.
  */
 public enum PlanetBiome {
 	PLAINS("minecraft:plains", Surface.GRASS, 0x8DB360),
@@ -42,8 +42,14 @@ public enum PlanetBiome {
 	WARM_OCEAN("minecraft:warm_ocean", Surface.SAND, 0x43D5EE),
 	LUSH_CAVES("minecraft:lush_caves", Surface.GRASS, 0x5E9A3C),
 	DRIPSTONE_CAVES("minecraft:dripstone_caves", Surface.GRASS, 0x8A7A6A),
-	/** Moons: bare rock and gravel, nothing living. */
-	BARREN("outercraft:barren", Surface.STONE, 0x8C8A86);
+	/** Moons and scorched worlds: bare rock and gravel, nothing living. */
+	BARREN("outercraft:barren", Surface.STONE, 0x8C8A86),
+	/** Hothouses, under their toxic air: red dust, terracotta and red rock, nothing living. */
+	RED_WASTE("outercraft:red_waste", Surface.RED_DUST, 0xA9532F),
+	/** Frozen worlds' surface: snow and ice, nothing living (their life is in the caverns below). */
+	FROZEN_WASTE("outercraft:frozen_waste", Surface.FROST, 0xE3EBF3),
+	/** Gas giants: banks of cloud, nothing living. */
+	CLOUD_DECK("outercraft:cloud_deck", Surface.CLOUD, 0xEDE6D6);
 
 	/** What a column's top few blocks are made of. */
 	public enum Surface {
@@ -56,7 +62,13 @@ public enum PlanetBiome {
 		/** Bare rock strewn with gravel (moons). */
 		STONE,
 		/** Bare rock streaked with lighter stone (warm peaks). */
-		ROCK
+		ROCK,
+		/** Red sand strewn with terracotta and granite, red rock in bands on cliffs (hothouses). */
+		RED_DUST,
+		/** Snow and wind-scoured ice (frozen worlds). */
+		FROST,
+		/** Cloud, as snow blocks (gas giants). */
+		CLOUD
 	}
 
 	private final String key;
@@ -88,6 +100,11 @@ public enum PlanetBiome {
 			case FROZEN_OCEAN, COLD_OCEAN, OCEAN, LUKEWARM_OCEAN, WARM_OCEAN -> true;
 			default -> false;
 		};
+	}
+
+	/** OuterCraft's own biomes of lifeless ground: no animals, no plants. */
+	public boolean lifeless() {
+		return this == BARREN || this == RED_WASTE || this == FROZEN_WASTE || this == CLOUD_DECK;
 	}
 
 	public boolean isCave() {

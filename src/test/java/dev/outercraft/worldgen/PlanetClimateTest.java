@@ -10,6 +10,7 @@ import org.junit.jupiter.api.Test;
 
 import dev.outercraft.math.CubeFace;
 import dev.outercraft.universe.BodySpec;
+import dev.outercraft.universe.PlanetType;
 import dev.outercraft.universe.SystemGenerator;
 import dev.outercraft.universe.Universe;
 
@@ -47,44 +48,69 @@ class PlanetClimateTest {
 		}
 	}
 
+	/** The share of a census taken by some biomes. */
+	private static double shareOf(Map<PlanetBiome, Double> census, PlanetBiome... biomes) {
+		double sum = 0;
+
+		for (PlanetBiome biome : biomes) {
+			sum += census.getOrDefault(biome, 0.0);
+		}
+
+		return sum;
+	}
+
+	/** Deserts are hot and dry, ocean worlds mostly sea; the lifeless types (frozen worlds among them) and moons have their own lifeless ground. */
 	@Test
-	void innerPlanetsAreHotAndOuterOnesCold() {
-		for (long seed = 0; seed < 12; seed++) {
+	void biomesFollowTheType() {
+		Map<PlanetType, Integer> checked = new EnumMap<>(PlanetType.class);
+
+		for (long seed = 0; seed < 16; seed++) {
 			Universe universe = Universe.forSeed(seed);
 
 			for (BodySpec body : universe.bodies()) {
-				if (body.kind() != BodySpec.Kind.PLANET || body.index() == SystemGenerator.HOME) {
+				if (body.isStar() || body.index() == SystemGenerator.HOME) {
 					continue;
 				}
 
+				PlanetType type = PlanetType.of(universe, body);
 				Map<PlanetBiome, Double> share = census(universe, body);
-				double distance = body.orbit().semiMajorAxis();
-				double hot = share.getOrDefault(PlanetBiome.DESERT, 0.0) + share.getOrDefault(PlanetBiome.BADLANDS, 0.0) + share.getOrDefault(PlanetBiome.SAVANNA, 0.0)
-						+ share.getOrDefault(PlanetBiome.JUNGLE, 0.0) + share.getOrDefault(PlanetBiome.SPARSE_JUNGLE, 0.0) + share.getOrDefault(PlanetBiome.WARM_OCEAN, 0.0)
-						+ share.getOrDefault(PlanetBiome.LUKEWARM_OCEAN, 0.0) + share.getOrDefault(PlanetBiome.SUNFLOWER_PLAINS, 0.0);
-				double cold = share.getOrDefault(PlanetBiome.SNOWY_PLAINS, 0.0) + share.getOrDefault(PlanetBiome.SNOWY_TAIGA, 0.0) + share.getOrDefault(PlanetBiome.ICE_SPIKES, 0.0)
-						+ share.getOrDefault(PlanetBiome.SNOWY_SLOPES, 0.0) + share.getOrDefault(PlanetBiome.FROZEN_OCEAN, 0.0) + share.getOrDefault(PlanetBiome.TAIGA, 0.0)
-						+ share.getOrDefault(PlanetBiome.OLD_GROWTH_SPRUCE_TAIGA, 0.0) + share.getOrDefault(PlanetBiome.COLD_OCEAN, 0.0);
+				String about = "seed " + seed + " " + body.name() + " (" + type + "): " + share;
+				checked.merge(type, 1, Integer::sum);
 
-				if (distance < 0.6 * dev.outercraft.physics.GravityField.HOME_ORBIT_RADIUS) {
-					assertTrue(hot > 0.6, body.name() + " at " + distance + " should be hot: " + share);
-				} else if (distance > 2 * dev.outercraft.physics.GravityField.HOME_ORBIT_RADIUS) {
-					assertTrue(cold > 0.6, body.name() + " at " + distance + " should be cold: " + share);
+				if (type.lifeless()) {
+					// Each lifeless type has its own lifeless ground, all over.
+					PlanetBiome waste = switch (type) {
+						case HOTHOUSE -> PlanetBiome.RED_WASTE;
+						case FROZEN -> PlanetBiome.FROZEN_WASTE;
+						case GAS_GIANT -> PlanetBiome.CLOUD_DECK;
+						default -> PlanetBiome.BARREN;
+					};
+					assertTrue(waste.lifeless(), about);
+					assertEquals(Map.of(waste, 1.0), share, about);
+					// Deep down, near the core (below any of a frozen world's caverns).
+					assertEquals(waste, PlanetClimate.of(universe, body).biomeAt(0, -(body.coreHalfWidth() + 2.5), 3), about);
+					continue;
+				}
+
+				switch (type) {
+					case DESERT -> {
+						double dry = shareOf(share, PlanetBiome.DESERT, PlanetBiome.BADLANDS, PlanetBiome.SAVANNA, PlanetBiome.STONY_PEAKS, PlanetBiome.WARM_OCEAN, PlanetBiome.LUKEWARM_OCEAN);
+						assertTrue(dry > 0.75, "a desert world should be dry and hot: " + about);
+						assertEquals(0, shareOf(share, PlanetBiome.JUNGLE, PlanetBiome.SPARSE_JUNGLE, PlanetBiome.SWAMP), "no jungles or swamps on a desert world: " + about);
+					}
+					case OCEAN -> {
+						double sea = shareOf(share, PlanetBiome.FROZEN_OCEAN, PlanetBiome.COLD_OCEAN, PlanetBiome.OCEAN, PlanetBiome.LUKEWARM_OCEAN, PlanetBiome.WARM_OCEAN);
+						assertTrue(sea > 0.7, "an ocean world should be mostly sea: " + about);
+					}
+					default -> {
+						double ice = shareOf(share, PlanetBiome.ICE_SPIKES, PlanetBiome.FROZEN_OCEAN, PlanetBiome.FROZEN_PEAKS);
+						assertTrue(ice < 0.2, "a temperate world should not be mostly ice: " + about);
+					}
 				}
 			}
 		}
-	}
 
-	@Test
-	void moonsAreBareRock() {
-		Universe universe = Universe.forSeed(5);
-
-		for (BodySpec body : universe.bodies()) {
-			if (body.kind() == BodySpec.Kind.MOON) {
-				assertEquals(Map.of(PlanetBiome.BARREN, 1.0), census(universe, body), body.name());
-				assertEquals(PlanetBiome.BARREN, PlanetClimate.of(universe, body).biomeAt(0, -body.halfWidth() / 2.0, 3));
-			}
-		}
+		System.out.println("Planets and moons checked by type: " + checked);
 	}
 
 	@Test

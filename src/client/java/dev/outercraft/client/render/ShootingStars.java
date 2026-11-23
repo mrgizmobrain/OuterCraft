@@ -68,7 +68,7 @@ public final class ShootingStars {
 			return;
 		}
 
-		double chance = ImpactRate.perTick(ImpactRate.shootingStarsPerHour(BodyGravity.factor(frame.body()), 1));
+		double chance = ImpactRate.perTick(ImpactRate.shootingStarsPerHour(BodyGravity.factor(frame.body()), LocalAir.air(frame.body()).density()));
 
 		if (launchForTests > 0) {
 			launchForTests--;

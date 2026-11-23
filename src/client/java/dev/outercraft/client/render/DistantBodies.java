@@ -676,7 +676,15 @@ public final class DistantBodies {
 		}
 
 		Vector3d p = frame.transform().plotToBody(new Vector3d(at.x, at.y, at.z), new Vector3d());
-		return (float) GravityField.blend(frame.body(), p.x, p.y, p.z);
+		return (float) Math.max(thinSky(LocalAir.air(frame.body()).density()), GravityField.blend(frame.body(), p.x, p.y, p.z));
+	}
+
+	/**
+	 * How far toward space's black a sky is even at the ground, for air this dense: none for air like
+	 * Cradle's or thicker; thin air's sky is a deep dark blue, with the brightest stars out by day.
+	 */
+	static double thinSky(double density) {
+		return 1 - Math.pow(Math.clamp(density, 0, 1), 0.6);
 	}
 
 	/**

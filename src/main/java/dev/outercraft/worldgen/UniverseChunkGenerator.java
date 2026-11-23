@@ -19,12 +19,14 @@ import net.minecraft.core.HolderGetter;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.core.HolderSet;
 import net.minecraft.core.registries.Registries;
+import net.minecraft.data.worldgen.features.TreeFeatures;
 import net.minecraft.resources.RegistryOps;
 import net.minecraft.server.level.WorldGenRegion;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.LevelHeightAccessor;
 import net.minecraft.world.level.NoiseColumn;
 import net.minecraft.world.level.StructureManager;
+import net.minecraft.world.level.WorldGenLevel;
 import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.biome.BiomeManager;
 import net.minecraft.world.item.DyeColor;
@@ -34,6 +36,7 @@ import net.minecraft.world.level.levelgen.LegacyRandomSource;
 import net.minecraft.world.level.levelgen.RandomSupport;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.CaveVines;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.ChunkAccess;
 import net.minecraft.world.level.chunk.ChunkGenerator;
@@ -46,6 +49,8 @@ import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.levelgen.RandomState;
 import net.minecraft.world.level.levelgen.blending.Blender;
 import net.minecraft.world.level.levelgen.densityfunction.SamplerContext;
+import net.minecraft.world.level.levelgen.feature.Feature;
+import net.minecraft.world.level.levelgen.feature.RootSystemFeature;
 import net.minecraft.world.level.levelgen.placement.PlacedFeature;
 import net.minecraft.world.level.levelgen.structure.StructureSet;
 
@@ -53,6 +58,7 @@ import dev.outercraft.math.CubeFace;
 import dev.outercraft.math.FaceTransform;
 import dev.outercraft.universe.BodySpec;
 import dev.outercraft.universe.OrbitingPlot;
+import dev.outercraft.universe.PlanetType;
 import dev.outercraft.universe.PlotLayout;
 import dev.outercraft.universe.Universe;
 import dev.outercraft.universe.WorldScale;
@@ -87,6 +93,21 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 			Blocks.TERRACOTTA.defaultBlockState(), Blocks.DYED_TERRACOTTA.pick(DyeColor.ORANGE).defaultBlockState(), Blocks.TERRACOTTA.defaultBlockState(),
 			Blocks.DYED_TERRACOTTA.pick(DyeColor.YELLOW).defaultBlockState(), Blocks.DYED_TERRACOTTA.pick(DyeColor.WHITE).defaultBlockState(), Blocks.DYED_TERRACOTTA.pick(DyeColor.ORANGE).defaultBlockState(),
 			Blocks.DYED_TERRACOTTA.pick(DyeColor.RED).defaultBlockState(), Blocks.DYED_TERRACOTTA.pick(DyeColor.BROWN).defaultBlockState(), Blocks.TERRACOTTA.defaultBlockState()};
+
+	/** A hothouse's cliffs: bands of red rock. */
+	private static final BlockState[] RED_BANDS = {
+			Blocks.TERRACOTTA.defaultBlockState(), Blocks.DYED_TERRACOTTA.pick(DyeColor.RED).defaultBlockState(), Blocks.DYED_TERRACOTTA.pick(DyeColor.ORANGE).defaultBlockState(),
+			Blocks.TERRACOTTA.defaultBlockState(), Blocks.DYED_TERRACOTTA.pick(DyeColor.BROWN).defaultBlockState(), Blocks.RED_SANDSTONE.defaultBlockState(),
+			Blocks.DYED_TERRACOTTA.pick(DyeColor.RED).defaultBlockState(), Blocks.TERRACOTTA.defaultBlockState(), Blocks.GRANITE.defaultBlockState()};
+	/** A gas giant's belts, in bands a few blocks thick: cream, tan, brown and orange, as a real giant's. */
+	private static final BlockState[] BELT_BANDS = {
+			Blocks.DYED_TERRACOTTA.pick(DyeColor.WHITE).defaultBlockState(), Blocks.SMOOTH_SANDSTONE.defaultBlockState(), Blocks.TERRACOTTA.defaultBlockState(),
+			Blocks.DYED_TERRACOTTA.pick(DyeColor.ORANGE).defaultBlockState(), Blocks.DYED_TERRACOTTA.pick(DyeColor.WHITE).defaultBlockState(),
+			Blocks.DYED_TERRACOTTA.pick(DyeColor.BROWN).defaultBlockState(), Blocks.DYED_TERRACOTTA.pick(DyeColor.YELLOW).defaultBlockState(),
+			Blocks.DYED_TERRACOTTA.pick(DyeColor.LIGHT_GRAY).defaultBlockState(), Blocks.TERRACOTTA.defaultBlockState()};
+	/** The few flowers of frozen worlds' caverns. */
+	private static final BlockState[] CAVERN_FLOWERS = {
+			Blocks.BLUE_ORCHID.defaultBlockState(), Blocks.ALLIUM.defaultBlockState(), Blocks.LILY_OF_THE_VALLEY.defaultBlockState()};
 
 	/** Set when the level starts up (see {@link #createState}); the bodies this generator builds. */
 	private volatile @Nullable Universe universe;
@@ -126,7 +147,7 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 
 	/** One face of one body as seen from a block column, or {@code null} when the column is empty space. */
 	private record Column(BodySpec body, CubeFace face, FaceTransform transform, PlanetTerrain terrain, PlanetClimate climate, PlanetUnderground underground,
-			@Nullable MoonGround moon) {
+			@Nullable MoonGround moon, @Nullable PlanetType type, @Nullable FrozenCaverns caverns, @Nullable GiantClouds clouds, int ux, int uy, int uz) {
 		static @Nullable Column at(Universe universe, int blockX, int blockZ) {
 			BodySpec body = universe.bodyAt(blockX, blockZ);
 
@@ -135,8 +156,16 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 			}
 
 			CubeFace face = PlotLayout.faceAt(blockX);
+			PlanetType type = body.kind() == BodySpec.Kind.PLANET ? PlanetType.of(universe, body) : null;
 			return new Column(body, face, body.faceTransform(face), PlanetTerrain.of(body), PlanetClimate.of(universe, body), PlanetUnderground.of(body),
-					body.kind() == BodySpec.Kind.MOON ? MoonGround.of(body) : null);
+					body.kind() == BodySpec.Kind.MOON ? MoonGround.of(body) : null, type, type != null && type.livesBelow() ? FrozenCaverns.of(body) : null,
+					type == PlanetType.GAS_GIANT ? GiantClouds.of(body) : null, (int) Math.round(face.localToBody().applyX(0, 1, 0)),
+					(int) Math.round(face.localToBody().applyY(0, 1, 0)), (int) Math.round(face.localToBody().applyZ(0, 1, 0)));
+		}
+
+		/** Whether this is a frozen world, where water under the open sky is ice. */
+		boolean frozen() {
+			return type == PlanetType.FROZEN;
 		}
 
 		/** On a moon, what a column's surface is (among its craters and seas); else null. */
@@ -184,7 +213,8 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 				case CORE:
 					return Blocks.BEDROCK.defaultBlockState();
 				case WATER:
-					return Blocks.WATER.defaultBlockState();
+					// A frozen world's seas are ice where they meet the open sky.
+					return frozen() && ly == body.halfWidth() + PlanetTerrain.SEA_LEVEL_OFFSET - 1 ? Blocks.ICE.defaultBlockState() : Blocks.WATER.defaultBlockState();
 				default:
 					break;
 			}
@@ -197,8 +227,23 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 				return moonState(b, depth, ly, moonColumn);
 			}
 
+			// A gas giant: a deck of cloud over a deep sky with islands in it, a lava sea, a small rocky core.
+			if (clouds != null && ly >= clouds.rockTop()) {
+				return giant(b, ly);
+			}
+
 			if (material == Material.ROCK && depth > PlanetUnderground.PLAIN_BELOW) {
 				return plainRock(blockY, b);
+			}
+
+			// A frozen world's warm caverns.
+			if (caverns != null && material == Material.ROCK) {
+				FrozenCaverns.Cell cell = caverns.at(b.x + 0.5, b.y + 0.5, b.z + 0.5, ux, uy, uz, ly, depth);
+				BlockState state = cell == null ? null : cavern(cell, caverns, b, ly, depth, blockX, blockZ);
+
+				if (state != null) {
+					return state;
+				}
 			}
 
 			if (underground.isCave(b.x, b.y, b.z, depth, ly, underWater)) {
@@ -206,6 +251,28 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 			}
 
 			return material == Material.ROCK ? rock(b, ly, blockY) : surface(biome.surface(), material, steep, depth, blockY, b);
+		}
+
+		/** A gas giant's cell above its rocky core (see {@link GiantClouds}). */
+		private BlockState giant(Vector3i b, int ly) {
+			return switch (clouds.at(b.x + 0.5, b.y + 0.5, b.z + 0.5, ly)) {
+				case SKY -> AIR;
+				case CLOUD -> Blocks.POWDER_SNOW.defaultBlockState();
+				case LAVA -> Blocks.LAVA.defaultBlockState();
+				case ISLAND -> island(clouds.band(ly), b, ly);
+			};
+		}
+
+		/** An island's block, by its band: white ice, the belts' colors in bands, blue ice, or dark rock with embers. */
+		private BlockState island(GiantClouds.Band band, Vector3i b, int ly) {
+			double roll = PlanetUnderground.unit(PlanetUnderground.hash(body.seed() ^ 0x15_1A_4DL, b.x, b.y, b.z));
+			return switch (band) {
+				case AMMONIA -> roll < 0.8 ? Blocks.SNOW_BLOCK.defaultBlockState() : Blocks.PACKED_ICE.defaultBlockState();
+				case BELTS -> BELT_BANDS[Math.floorMod(Math.floorDiv(ly, 3) * 7 + (int) (PlanetUnderground.unit(PlanetUnderground.hash(body.seed(), 0, Math.floorDiv(ly, 3), 0)) * 5),
+						BELT_BANDS.length)];
+				case WATER_ICE -> roll < 0.6 ? Blocks.PACKED_ICE.defaultBlockState() : Blocks.BLUE_ICE.defaultBlockState();
+				case DEEP -> roll < 0.5 ? Blocks.BASALT.defaultBlockState() : roll < 0.85 ? Blocks.BLACKSTONE.defaultBlockState() : Blocks.MAGMA_BLOCK.defaultBlockState();
+			};
 		}
 
 		/**
@@ -289,6 +356,9 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 				return switch (surface) {
 					case SAND -> Blocks.SANDSTONE.defaultBlockState();
 					case RED_SAND -> BADLANDS_BANDS[Math.floorMod(blockY, BADLANDS_BANDS.length)];
+					case RED_DUST -> RED_BANDS[Math.floorMod(blockY, RED_BANDS.length)];
+					case FROST -> frostRock(b);
+					case CLOUD -> Blocks.SNOW_BLOCK.defaultBlockState();
 					default -> bareRock(b);
 				};
 			}
@@ -297,7 +367,7 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 				case TOP -> switch (surface) {
 					case GRASS -> Blocks.GRASS_BLOCK.defaultBlockState();
 					case PODZOL -> Blocks.PODZOL.defaultBlockState();
-					case SNOW -> Blocks.SNOW_BLOCK.defaultBlockState();
+					case SNOW, CLOUD -> Blocks.SNOW_BLOCK.defaultBlockState();
 					case SAND -> Blocks.SAND.defaultBlockState();
 					case RED_SAND -> Blocks.RED_SAND.defaultBlockState();
 					case GRAVEL -> Blocks.GRAVEL.defaultBlockState();
@@ -305,6 +375,8 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 					case STONE -> PlanetUnderground.unit(PlanetUnderground.hash(body.seed() + 1, b.x, b.y, b.z)) < 0.25
 							? Blocks.GRAVEL.defaultBlockState() : Blocks.STONE.defaultBlockState();
 					case ROCK -> bareRock(b);
+					case RED_DUST -> redDust(b);
+					case FROST -> frost(b);
 				};
 				case FILLER -> switch (surface) {
 					case GRASS, PODZOL, SNOW -> Blocks.DIRT.defaultBlockState();
@@ -312,11 +384,15 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 					case RED_SAND -> BADLANDS_BANDS[Math.floorMod(blockY, BADLANDS_BANDS.length)];
 					case GRAVEL -> Blocks.GRAVEL.defaultBlockState();
 					case STONE, ROCK -> Blocks.STONE.defaultBlockState();
+					case RED_DUST -> depth <= 2 ? Blocks.RED_SAND.defaultBlockState() : Blocks.RED_SANDSTONE.defaultBlockState();
+					case FROST -> depth <= 1 ? Blocks.SNOW_BLOCK.defaultBlockState() : Blocks.PACKED_ICE.defaultBlockState();
+					case CLOUD -> Blocks.SNOW_BLOCK.defaultBlockState();
 				};
 				// The waterline and lake beds.
 				default -> switch (surface) {
-					case GRAVEL, STONE, ROCK -> Blocks.GRAVEL.defaultBlockState();
-					case RED_SAND -> Blocks.RED_SAND.defaultBlockState();
+					case GRAVEL, STONE, ROCK, FROST -> Blocks.GRAVEL.defaultBlockState();
+					case RED_SAND, RED_DUST -> Blocks.RED_SAND.defaultBlockState();
+					case CLOUD -> Blocks.SNOW_BLOCK.defaultBlockState();
 					default -> Blocks.SAND.defaultBlockState();
 				};
 			};
@@ -326,6 +402,89 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 		private BlockState bareRock(Vector3i b) {
 			double roll = PlanetUnderground.unit(PlanetUnderground.hash(body.seed() + 2, b.x >> 1, b.y >> 1, b.z >> 1));
 			return roll < 0.08 ? Blocks.CALCITE.defaultBlockState() : roll < 0.22 ? Blocks.ANDESITE.defaultBlockState() : Blocks.STONE.defaultBlockState();
+		}
+
+		/** A hothouse's ground: red dust, strewn with stones of terracotta and granite. */
+		private BlockState redDust(Vector3i b) {
+			double roll = PlanetUnderground.unit(PlanetUnderground.hash(body.seed() + 3, b.x, b.y, b.z));
+			return roll < 0.06 ? Blocks.TERRACOTTA.defaultBlockState() : roll < 0.09 ? Blocks.DYED_TERRACOTTA.pick(DyeColor.BROWN).defaultBlockState()
+					: roll < 0.12 ? Blocks.GRANITE.defaultBlockState() : Blocks.RED_SAND.defaultBlockState();
+		}
+
+		/** A frozen world's ground: snow, scoured down to packed and blue ice in patches. */
+		private BlockState frost(Vector3i b) {
+			double roll = PlanetUnderground.unit(PlanetUnderground.hash(body.seed() + 4, b.x >> 1, b.y >> 1, b.z >> 1));
+			return roll < 0.16 ? Blocks.PACKED_ICE.defaultBlockState() : roll < 0.21 ? Blocks.BLUE_ICE.defaultBlockState() : Blocks.SNOW_BLOCK.defaultBlockState();
+		}
+
+		/** A frozen world's crags: packed ice over bare rock. */
+		private BlockState frostRock(Vector3i b) {
+			double roll = PlanetUnderground.unit(PlanetUnderground.hash(body.seed() + 5, b.x >> 1, b.y >> 1, b.z >> 1));
+			return roll < 0.45 ? Blocks.PACKED_ICE.defaultBlockState() : bareRock(b);
+		}
+
+		/**
+		 * One cell of a frozen world's caverns (see {@link FrozenCaverns}), or null where it is plain
+		 * rock after all (the ceiling, but for its lights).
+		 */
+		private @Nullable BlockState cavern(FrozenCaverns.Cell cell, FrozenCaverns caverns, Vector3i b, int ly, int depth, int blockX, int blockZ) {
+			long seed = body.seed() ^ 0xCA7E_2A11L;
+
+			return switch (cell) {
+				case WATER -> Blocks.WATER.defaultBlockState();
+				case ON_FLOOR -> plant(b, seed);
+				case OPEN -> vine(caverns, b, ly, depth, blockX, blockZ, seed);
+				// Grass and moss in wide patches.
+				case FLOOR -> PlanetUnderground.unit(PlanetUnderground.hash(seed + 1, b.x >> 3, b.y >> 3, b.z >> 3)) < 0.5
+						? Blocks.MOSS_BLOCK.defaultBlockState() : Blocks.GRASS_BLOCK.defaultBlockState();
+				case LAKE_BED -> PlanetUnderground.unit(PlanetUnderground.hash(seed + 2, b.x, b.y, b.z)) < 0.6 ? Blocks.CLAY.defaultBlockState() : Blocks.GRAVEL.defaultBlockState();
+				// Warm lights in the ceiling, in clumps.
+				case CEILING -> PlanetUnderground.unit(PlanetUnderground.hash(seed + 3, b.x >> 1, b.y >> 1, b.z >> 1)) < 0.06 ? Blocks.SHROOMLIGHT.defaultBlockState() : null;
+			};
+		}
+
+		/** What grows on a cavern's floor: grass, ferns, moss, azaleas, a few flowers, or nothing. */
+		private BlockState plant(Vector3i b, long seed) {
+			double roll = PlanetUnderground.unit(PlanetUnderground.hash(seed + 4, b.x, b.y, b.z));
+			return roll < 0.22 ? Blocks.SHORT_GRASS.defaultBlockState() : roll < 0.3 ? Blocks.FERN.defaultBlockState()
+					: roll < 0.36 ? Blocks.MOSS_CARPET.defaultBlockState() : roll < 0.4 ? Blocks.AZALEA.defaultBlockState()
+					: roll < 0.43 ? Blocks.FLOWERING_AZALEA.defaultBlockState() : roll < 0.45 ? CAVERN_FLOWERS[(int) (roll * 1000) % CAVERN_FLOWERS.length]
+					: CAVE_AIR;
+		}
+
+		/** Longest a cavern's vines hang, and how far above the floor they stop. */
+		private static final int LONGEST_VINE = 8, VINE_CLEARANCE = 3;
+
+		/**
+		 * A cavern's open air, or one cell of a glow berry vine hanging from its ceiling. Vines hang
+		 * straight down a face's block column, so they are chosen by the column.
+		 */
+		private BlockState vine(FrozenCaverns caverns, Vector3i b, int ly, int depth, int blockX, int blockZ, long seed) {
+			long vine = PlanetUnderground.hash(seed + 5, blockX, 0, blockZ);
+
+			if (PlanetUnderground.unit(vine) >= 0.06) {
+				return CAVE_AIR;
+			}
+
+			int length = 1 + (int) ((LONGEST_VINE - 1) * PlanetUnderground.unit(vine * 3 + 1));
+			double x = b.x + 0.5, y = b.y + 0.5, z = b.z + 0.5;
+			// How far below the ceiling this cell is.
+			int down = caverns.openAbove(x, y, z, ux, uy, uz, ly, depth, length);
+
+			if (down >= length) {
+				return CAVE_AIR;
+			}
+
+			int clear = caverns.openBelow(x, y, z, ux, uy, uz, ly, depth, VINE_CLEARANCE + 1);
+
+			if (clear < VINE_CLEARANCE) {
+				return CAVE_AIR;
+			}
+
+			boolean berries = PlanetUnderground.unit(PlanetUnderground.hash(seed + 6, b.x, b.y, b.z)) < 0.35;
+			// The lowest cell of a vine is its growing tip.
+			BlockState state = down == length - 1 || clear == VINE_CLEARANCE ? Blocks.CAVE_VINES.defaultBlockState() : Blocks.CAVE_VINES_PLANT.defaultBlockState();
+			return state.setValue(CaveVines.BERRIES, berries);
 		}
 	}
 
@@ -459,7 +618,67 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 			}
 		}
 
+		if (column.frozen()) {
+			addShards(chunk, column, x0, z0, grounds);
+		}
+
 		return CompletableFuture.completedFuture(chunk);
+	}
+
+	/**
+	 * The shards of ice and obsidian standing on a frozen world's ground (see {@link FrozenShards}),
+	 * where they reach into this chunk. Each stands on the ground at its cluster's foot, sunk a little
+	 * into it; obsidian ones only on land, ice ones on the frozen sea too.
+	 */
+	private static void addShards(ChunkAccess chunk, Column column, int x0, int z0, int[] grounds) {
+		List<FrozenShards.Spike> spikes = FrozenShards.of(column.body).near(column.face, column.localX(x0), column.localZ(z0), 16);
+
+		if (spikes.isEmpty()) {
+			return;
+		}
+
+		int r = column.body.halfWidth(), originY = column.transform.originY();
+		java.util.Map<Long, Integer> feet = new java.util.HashMap<>();
+		BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
+		long seed = column.body.seed() ^ 0x5A2D_0B51L;
+
+		for (FrozenShards.Spike spike : spikes) {
+			int foot = feet.computeIfAbsent(((long) spike.footX() << 32) ^ (spike.footZ() & 0xFFFFFFFFL), k -> column.terrain.groundOffset(column.face, spike.footX(), spike.footZ()));
+
+			if (foot == PlanetTerrain.NO_GROUND || spike.obsidian() && foot < PlanetTerrain.SEA_LEVEL_OFFSET) {
+				continue;
+			}
+
+			// The top of the ground there, or of the sea's ice.
+			int base = r + Math.max(foot, PlanetTerrain.SEA_LEVEL_OFFSET);
+
+			for (int dx = 0; dx < 16; dx++) {
+				for (int dz = 0; dz < 16; dz++) {
+					int x = x0 + dx, z = z0 + dz, ground = grounds[(dx + 1) * RING + dz + 1];
+
+					if (ground == PlanetTerrain.NO_GROUND) {
+						continue;
+					}
+
+					double cx = column.localX(x) + 0.5, cz = column.localZ(z) + 0.5;
+					// Only above this column's own ground (or ice): shards never replace it.
+					int lowest = r + Math.max(ground, PlanetTerrain.SEA_LEVEL_OFFSET);
+
+					for (int ly = Math.max(lowest, (int) Math.floor(base - FrozenShards.BURIED)); ly < base + spike.height(); ly++) {
+						int y = originY + ly;
+
+						if (!spike.fills(cx, ly + 0.5 - base, cz) || !column.transform.ownsPlotCell(x, y, z)) {
+							continue;
+						}
+
+						double roll = PlanetUnderground.unit(PlanetUnderground.hash(seed, x, y, z));
+						BlockState state = spike.obsidian() ? roll < 0.05 ? Blocks.CRYING_OBSIDIAN.defaultBlockState() : Blocks.OBSIDIAN.defaultBlockState()
+								: roll < 0.22 ? Blocks.BLUE_ICE.defaultBlockState() : Blocks.PACKED_ICE.defaultBlockState();
+						chunk.setBlockState(pos.set(x, y, z), state);
+					}
+				}
+			}
+		}
 	}
 
 	/** A chunk's columns and the ring round them, along each side. */
@@ -574,6 +793,11 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 
 		// Deepest plain cell everywhere in the chunk; widest the chunk reaches from the face's middle.
 		int plainTop = r + lowestGround - 2 - PlanetUnderground.PLAIN_BELOW;
+
+		// A gas giant's open sky and lava sea are never plain rock: only its rocky core.
+		if (column.clouds != null) {
+			plainTop = Math.min(plainTop, column.clouds.rockTop() - 1);
+		}
 		int reach = Math.max(Math.max(Math.abs(lx0), Math.abs(lx0 + 15)), Math.max(Math.abs(lz0), Math.abs(lz0 + 15))) + 1;
 		int originY = column.transform.originY();
 
@@ -674,10 +898,97 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 	}
 
 	/**
-	 * Whether biome decoration should leave out this feature: the game's ores (and the other blobs
-	 * placed with them), which are spread over fixed world heights; planets have their own.
+	 * Whether biome decoration should leave out this feature here: the game's ores (and the other
+	 * blobs placed with them), which are spread over fixed world heights, as planets have their own;
+	 * and on frozen worlds the azaleas rooted in lush caves' ceilings, which push their roots up through
+	 * the rock and grow on the ground above, where nothing lives.
 	 */
-	public boolean skipsFeature(PlacedFeature feature) {
+	public boolean skipsFeature(PlacedFeature feature, BlockPos origin) {
+		if (feature.feature().value() instanceof RootSystemFeature) {
+			Column column = Column.at(universe(), origin.getX(), origin.getZ());
+			return column != null && column.frozen();
+		}
+
+		return isOre(feature);
+	}
+
+	/** Trees per chunk tried on the floors of frozen worlds' caverns, and the chance each grows. */
+	private static final int CAVERN_TREE_TRIES = 10;
+	private static final double CAVERN_TREE_CHANCE = 0.7;
+	/** Room a cavern tree needs over the floor, and the most worth looking for. */
+	private static final int TREE_ROOM = 7, AZALEA_ROOM = 9, TALL_TREE_ROOM = 14;
+
+	/** The game's own decoration, then trees on the floors of a frozen world's caverns. */
+	@Override
+	public void applyBiomeDecoration(WorldGenLevel level, ChunkAccess chunk, StructureManager structureManager) {
+		super.applyBiomeDecoration(level, chunk, structureManager);
+		ChunkPos chunkPos = chunk.getPos();
+		Column column = Column.at(universe(), chunkPos.getMinBlockX(), chunkPos.getMinBlockZ());
+
+		if (column != null && column.caverns != null) {
+			growCavernTrees(level, chunkPos, column, column.caverns);
+		}
+	}
+
+	/**
+	 * A few trees on the grass and moss of a frozen world's caverns, where there is room over the
+	 * floor: azaleas, oaks and birches, and big oaks where the ceiling is high.
+	 */
+	private void growCavernTrees(WorldGenLevel level, ChunkPos chunkPos, Column column, FrozenCaverns caverns) {
+		int originY = column.transform.originY();
+		int top = originY + caverns.highestCell(), bottom = originY + caverns.lowestCell();
+		var features = level.registryAccess().lookupOrThrow(Registries.FEATURE);
+		BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
+
+		for (int i = 0; i < CAVERN_TREE_TRIES; i++) {
+			long h = PlanetUnderground.hash(column.body.seed() ^ 0x7EE5_CA7EL, chunkPos.x(), i, chunkPos.z());
+
+			if (PlanetUnderground.unit(h) >= CAVERN_TREE_CHANCE) {
+				continue;
+			}
+
+			// Well inside the chunk, so the crown stays in reach of the decoration.
+			int x = chunkPos.getMinBlockX() + 3 + (int) (10 * PlanetUnderground.unit(h * 3 + 1));
+			int z = chunkPos.getMinBlockZ() + 3 + (int) (10 * PlanetUnderground.unit(h * 5 + 2));
+
+			for (int y = top; y > bottom; y--) {
+				BlockState floor = level.getBlockState(pos.set(x, y, z));
+
+				if (!floor.is(Blocks.GRASS_BLOCK) && !floor.is(Blocks.MOSS_BLOCK)) {
+					continue;
+				}
+
+				int room = 0;
+
+				while (room < TALL_TREE_ROOM) {
+					BlockState above = level.getBlockState(pos.set(x, y + 1 + room, z));
+
+					if (!above.isAir() && !above.canBeReplaced()) {
+						break;
+					}
+
+					room++;
+				}
+
+				// Moss on a ceiling (the game's own lush cave decoration puts it there), or a floor with
+				// too little room: look lower.
+				if (room < TREE_ROOM) {
+					continue;
+				}
+
+				double roll = PlanetUnderground.unit(h * 7 + 3);
+				net.minecraft.resources.ResourceKey<Feature> tree = room >= TALL_TREE_ROOM && roll < 0.15 ? TreeFeatures.FANCY_OAK
+						: roll < 0.5 && room >= AZALEA_ROOM ? TreeFeatures.AZALEA_TREE : roll < 0.75 ? TreeFeatures.OAK : TreeFeatures.BIRCH;
+				WorldgenRandom random = new WorldgenRandom(new LegacyRandomSource(h));
+				BlockPos at = new BlockPos(x, y + 1, z);
+				features.get(tree).ifPresent(feature -> feature.value().place(level, this, random, at));
+				break;
+			}
+		}
+	}
+
+	/** Whether a feature is one of the game's ores (or the blobs placed with them), which planets replace with their own. */
+	private boolean isOre(PlacedFeature feature) {
 		Set<PlacedFeature> skipped = skippedFeatures;
 
 		if (skipped == null) {
