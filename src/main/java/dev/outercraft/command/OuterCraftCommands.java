@@ -587,6 +587,12 @@ public final class OuterCraftCommands {
 							? " Nothing lives on its surface, a red waste with seas of lava under a thick haze;\ndeep below are sulfur caves, where monsters breathe the fumes."
 					: type == dev.outercraft.universe.PlanetType.SCORCHED
 							? " Nothing lives there. Its star has baked it bare, and craters cover it;\nit is rich in metal, with ancient debris deep down."
+					: type == dev.outercraft.universe.PlanetType.DESERT
+							? (dev.outercraft.worldgen.PlanetClimate.of(universe, body).baseTemperature() < 0
+									? " Dry and cold, mostly rusty ground; sand and dunes where it is warmest,\nice caps at its poles; never rain or snow, but dust storms. Rich in gold and iron."
+									: " Dry and hot: sand, dunes and badlands, ice caps at its poles;\nnever rain or snow, but dust storms. Rich in gold and iron.")
+					: type == dev.outercraft.universe.PlanetType.OCEAN
+							? " Nearly all deep sea, its land in archipelagos; frozen seas at its poles,\nwarm ones round its equator, ore nodules on the deep sea floor, and flooded caves."
 					: type.lifeless() ? " Nothing lives there." : "";
 			details.append(String.format(Locale.ROOT, "%s, %s %s round %s, %,d blocks across.%n%s%s%nGravity %.2f times the game's own.%n", body.name(), article,
 					type.friendlyName(), parent.name(), 2 * body.halfWidth(), type.air().description(), life, gravity));

@@ -29,7 +29,8 @@ import dev.outercraft.universe.UniverseDimension;
  *       that really owns that spot);</li>
  *   <li>answers "how dark is the sky?" for a place rather than for the whole world, since each face
  *       has its own time of day (see {@link LocalSky});</li>
- *   <li>keeps rain and snow to the faces of planets (see {@link LocalWeather}).</li>
+ *   <li>keeps rain and snow to the faces of planets, and off desert worlds, whose storms are dust (see
+ *       {@link LocalWeather#precipitates}).</li>
  * </ul>
  */
 @Mixin(Level.class)
@@ -90,7 +91,7 @@ abstract class LevelMixin implements SkyContext {
 
 	@Inject(method = "precipitationAt", at = @At("HEAD"), cancellable = true)
 	private void outercraft$onlyPlanetsHaveWeather(BlockPos pos, CallbackInfoReturnable<Biome.Precipitation> cir) {
-		if (UniverseDimension.is((Level) (Object) this) && !LocalWeather.hasWeather(pos.getX() + 0.5, pos.getZ() + 0.5)) {
+		if (UniverseDimension.is((Level) (Object) this) && !LocalWeather.precipitates(pos.getX() + 0.5, pos.getZ() + 0.5)) {
 			cir.setReturnValue(Biome.Precipitation.NONE);
 		}
 	}

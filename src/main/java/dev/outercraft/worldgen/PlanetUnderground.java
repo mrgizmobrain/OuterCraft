@@ -20,7 +20,7 @@ import dev.outercraft.universe.PlanetType;
  * diamonds and the bottoms of big ones with nothing else.)
  *
  * <p>Some types of planet are richer than others ({@link #chance}): scorched worlds, hardest to live
- * on, have the most metal, and ancient debris.
+ * on, have the most metal, and ancient debris; deserts more gold and iron.
  */
 public final class PlanetUnderground {
 	/** Large open caverns: noise above this is open. */
@@ -83,12 +83,23 @@ public final class PlanetUnderground {
 
 	/** On a scorched world (rich in metal) iron, gold and copper are this many times as common; and this is its chance of ancient debris. */
 	static final double SCORCHED_METALS = 2, SCORCHED_DEBRIS = 0.008;
+	/** On a desert world gold is this many times as common, and iron the second. */
+	static final double DESERT_GOLD = 2, DESERT_IRON = 1.5;
 
 	private final BodySpec body;
 	private final Noise3 cheese, tunnelA, tunnelB;
 	private final long oreSeed, patchSeed;
 	/** Each ore's chance on this body, by {@link Ore#ordinal}. */
 	private final double[] chances;
+	/** Whether its caves are full of water up to the sea's level: an ocean world's (see {@link #fill}). */
+	private final boolean flooded;
+
+	/** What fills a cave cell. */
+	public enum Fill {
+		AIR,
+		WATER,
+		LAVA
+	}
 
 	public static PlanetUnderground of(BodySpec body) {
 		return CACHE.computeIfAbsent(body, PlanetUnderground::new);
@@ -97,6 +108,7 @@ public final class PlanetUnderground {
 	PlanetUnderground(BodySpec body) {
 		this.body = body;
 		PlanetType type = body.kind() == BodySpec.Kind.PLANET ? PlanetType.of(body) : null;
+		this.flooded = type == PlanetType.OCEAN;
 		this.chances = new double[Ore.values().length];
 
 		for (Ore ore : Ore.values()) {
@@ -140,11 +152,12 @@ public final class PlanetUnderground {
 	 * @param bx body cell coordinates
 	 * @param depth blocks below the top of the ground at this column (0 = the top block)
 	 * @param ly the cell's height above the center on its own face
-	 * @param underWater whether the column is covered by a lake, whose bed must stay sealed
+	 * @param underWater whether the column is covered by a lake, whose bed must stay sealed (except on a
+	 *     world whose caves are flooded anyway, where caves may open into the sea floor)
 	 */
 	public boolean isCave(int bx, int by, int bz, int depth, int ly, boolean underWater) {
 		// Keep a shell over the core, and keep lake beds watertight.
-		if (ly < body.coreHalfWidth() + 3 || underWater && depth < 8) {
+		if (ly < body.coreHalfWidth() + 3 || underWater && depth < 8 && !flooded) {
 			return false;
 		}
 
@@ -171,11 +184,39 @@ public final class PlanetUnderground {
 	}
 
 	/**
+	 * What fills a cave cell this high (its height above the center on its own face): lava at the bottom
+	 * of the deepest caves ({@link #isLavaLevel}), air above. But an ocean world's seas soak through its
+	 * rock, so its caves are water all the way down, up to the sea's level; only inside its islands is
+	 * there air, above that.
+	 */
+	public Fill fill(int ly) {
+		if (flooded && ly < body.halfWidth() + PlanetTerrain.SEA_LEVEL_OFFSET) {
+			return Fill.WATER;
+		}
+
+		return isLavaLevel(ly) ? Fill.LAVA : Fill.AIR;
+	}
+
+	/** Whether this body's caves are flooded up to the sea's level (see {@link #fill}). */
+	public boolean flooded() {
+		return flooded;
+	}
+
+	/**
 	 * The chance one ore cube holds a blob of an ore, within its range of depths, on a planet of a
 	 * type (null for moons): as {@link Ore#chance}, but a scorched world, whose iron core is a big share
 	 * of it, has twice the iron, gold and copper, and ancient debris deep down, which nowhere else has.
 	 */
 	static double chance(Ore ore, @Nullable PlanetType type) {
+		if (type == PlanetType.DESERT) {
+			// Dry, rusty worlds: gold washed together where water once ran, iron that reddens the ground.
+			return switch (ore) {
+				case GOLD -> ore.chance * DESERT_GOLD;
+				case IRON -> ore.chance * DESERT_IRON;
+				default -> ore.chance;
+			};
+		}
+
 		if (type != PlanetType.SCORCHED) {
 			return ore.chance;
 		}

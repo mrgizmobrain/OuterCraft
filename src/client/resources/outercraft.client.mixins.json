@@ -8,6 +8,7 @@
 		"CameraMixin",
 		"ChannelAccessor",
 		"ClientChunkCacheMixin",
+		"ClientLevelMixin",
 		"ClientChunkStorageMixin",
 		"EntityViewMixin",
 		"FogRendererMixin",

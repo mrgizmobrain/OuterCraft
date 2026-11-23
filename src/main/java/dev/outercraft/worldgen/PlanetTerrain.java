@@ -35,6 +35,9 @@ import dev.outercraft.universe.PlanetType;
  * the cube's corners, which reach farthest from the center, heights are eased in under the build
  * limit with room to spare, and the highest peaks under {@link #PEAK_LIMIT} hills' heights.
  *
+ * <p>An ocean world's little land is scattered in archipelagos over deeper seas; a desert's plains
+ * have fields of dunes, their crests running from pole to pole ({@link #latitude}).
+ *
  * <p>A hothouse's basins hold seas of lava instead of water. Scorched worlds, airless like moons,
  * keep every crater they are hit by: theirs are stamped over their landforms, fewer on the smooth
  * plains of their basins ({@link #sea}).
@@ -64,6 +67,8 @@ public final class PlanetTerrain {
 	// read alike on every planet.
 	/** How far apart continents are, in the planet's own half-widths, so every planet has a few whatever its size. */
 	private static final double CONTINENT_SPACING = 1.5;
+	/** An ocean world's: its land is in many small islands rather than a few continents. */
+	private static final double ARCHIPELAGO_SPACING = 0.55;
 	private static final int CONTINENT_OCTAVES = 5;
 	/** The share of a planet's surface that is ocean, on Cradle and other temperate worlds. */
 	static final double OCEAN_SHARE = 1.0 / 3;
@@ -86,6 +91,16 @@ public final class PlanetTerrain {
 	private static final int COAST_SAMPLES = 48;
 	/** Below the coast: a shallow shelf, then a slope down to the basin floor. */
 	private static final double SHELF_WIDTH = 0.25, BASIN_WIDTH = 1.3, SHELF_DEPTH = 0.3, BASIN_DEPTH = 2.0;
+	/** An ocean world's basins are deeper, and so is the deepest sea floor it may have. */
+	private static final double DEEP_BASIN_DEPTH = 3.0, DEEP_DEPTH_LIMIT = 3.4;
+	/**
+	 * Desert dunes: how high their crests stand at 1x (taller in bigger worlds by the square root of the
+	 * size), how far apart they are, over what length they bend, and how big their fields are, in
+	 * blocks at 1x.
+	 */
+	private static final double DUNE_HEIGHT = 6, DUNE_SPACING = 22, DUNE_LENGTH = 90, DUNE_FIELDS = 160;
+	/** How far the crests bend from running straight pole to pole, in radians of the wave. */
+	private static final double DUNE_BEND = 4;
 	/** Above it: land rises to its full height and full hills this far inland. */
 	private static final double INLAND = 0.6, LAND_RISE = 0.35;
 	/** How strong the hills are where the land meets the sea, and on the sea floor. */
@@ -140,8 +155,12 @@ public final class PlanetTerrain {
 	private static final Map<BodySpec, PlanetTerrain> CACHE = new ConcurrentHashMap<>();
 
 	private final BodySpec body;
-	private final Noise3 noise, continents, ridges, belts;
+	private final Noise3 noise, continents, ridges, belts, duneCrests, duneFields;
 	private final double frequency, continentFrequency, ridgeFrequency;
+	/** How deep the basins' floors lie, and the deepest any sea floor goes, in hills' heights: deeper on ocean worlds. */
+	private final double basinDepth, depthLimit;
+	/** A desert world: fields of dunes on its plains ({@link #dunes}). */
+	private final boolean dunes;
 	/** The continent noise's value at the coast, and how much it spreads over the planet. */
 	private double coast, spread;
 	/** Where in the continent noise this planet's continents are taken from (in the noise's own units). */
@@ -183,11 +202,18 @@ public final class PlanetTerrain {
 		this.belts = new Noise3(body.seed() ^ 0x4A26_E5L);
 		this.frequency = BASE_FREQUENCY / body.scale();
 		this.r = body.halfWidth();
-		this.continentFrequency = 1 / (CONTINENT_SPACING * r);
-		this.ridgeFrequency = 1 / (RIDGE_SPACING * body.scale());
 		this.landforms = body.kind() == BodySpec.Kind.PLANET;
 		this.home = landforms && body.index() == dev.outercraft.universe.SystemGenerator.HOME;
 		PlanetType type = landforms ? PlanetType.of(body) : null;
+		// An ocean world's little land is scattered in archipelagos over deep seas.
+		boolean ocean = type == PlanetType.OCEAN;
+		this.continentFrequency = 1 / ((ocean ? ARCHIPELAGO_SPACING : CONTINENT_SPACING) * r);
+		this.basinDepth = ocean ? DEEP_BASIN_DEPTH : BASIN_DEPTH;
+		this.depthLimit = ocean ? DEEP_DEPTH_LIMIT : DEPTH_LIMIT;
+		this.ridgeFrequency = 1 / (RIDGE_SPACING * body.scale());
+		this.dunes = type == PlanetType.DESERT;
+		this.duneCrests = new Noise3(body.seed() ^ 0xD0_E5C2L);
+		this.duneFields = new Noise3(body.seed() ^ 0xD0_E5F1L);
 		this.seas = landforms && type != null && type.hasSeas();
 		this.lavaSeas = seas && type.hasLavaSeas();
 		this.cratered = landforms && type != null && type.cratered();
@@ -221,7 +247,7 @@ public final class PlanetTerrain {
 
 		this.maxRise = (int) Math.min(Math.ceil(riseLimit), Math.ceil(reach - r));
 		// The floor of the deepest ocean or crater stays well clear of the core.
-		double deepest = flat ? 0 : landforms ? DEPTH_LIMIT * amplitude + (craters != null ? 1.5 * craters.deepest() : 0)
+		double deepest = flat ? 0 : landforms ? depthLimit * amplitude + (craters != null ? 1.5 * craters.deepest() : 0)
 				: craters != null ? amplitude + 1.5 * craters.deepest() : amplitude;
 		this.maxDepth = (int) Math.min(Math.ceil(deepest), r - body.coreHalfWidth() - 8);
 	}
@@ -317,18 +343,64 @@ public final class PlanetTerrain {
 		double hills = noise.fbm(sx * frequency, sy * frequency, sz * frequency, OCTAVES);
 		int amplitude = body.terrainAmplitude();
 		double inland = inland(sx, sy, sz);
-		double shape;
+		double shape, dune = 0;
 
 		if (inland < 0) {
 			// The sea floor: a shelf off the coast, then down to the basin, with gentler hills.
-			shape = -SHELF_DEPTH * smoothstep(0, SHELF_WIDTH, -inland) - (BASIN_DEPTH - SHELF_DEPTH) * smoothstep(SHELF_WIDTH, BASIN_WIDTH, -inland) + COAST_HILLS * hills;
+			shape = -SHELF_DEPTH * smoothstep(0, SHELF_WIDTH, -inland) - (basinDepth - SHELF_DEPTH) * smoothstep(SHELF_WIDTH, BASIN_WIDTH, -inland) + COAST_HILLS * hills;
 		} else {
-			double up = smoothstep(0, INLAND, inland);
-			shape = LAND_RISE * up + (COAST_HILLS + (1 - COAST_HILLS) * up) * hills + ranges(sx, sy, sz, inland);
+			double up = smoothstep(0, INLAND, inland), range = ranges(sx, sy, sz, inland);
+			shape = LAND_RISE * up + (COAST_HILLS + (1 - COAST_HILLS) * up) * hills + range;
+			dune = dunes ? dune(sx, sy, sz, inland, range) : 0;
 		}
 
 		// (Cut off at the deepest ocean floor here, as a scorched world's craters are made, before maxDepth is known.)
-		return Math.max(amplitude * shape, -DEPTH_LIMIT * amplitude);
+		return Math.max(amplitude * shape + dune, -depthLimit * amplitude);
+	}
+
+	/** How high a desert's dunes stand at a point of the cube's surface, in blocks (0 on any other world). */
+	public double duneAt(double sx, double sy, double sz) {
+		double inland = inland(sx, sy, sz);
+		return dunes && inland >= 0 ? dune(sx, sy, sz, inland, ranges(sx, sy, sz, inland)) : 0;
+	}
+
+	/** The spin axis's direction, through the poles (two opposite corners of the cube), the same in body and space axes. */
+	private static final double AXIS = 1 / Math.sqrt(3);
+
+	/**
+	 * How far toward a pole a point is: the sine of its latitude, 0 on the equator, 1 at a pole (one of
+	 * the two corners of the cube the planet spins about, see {@link dev.outercraft.universe.Spin#AXIS}).
+	 */
+	public static double latitude(double x, double y, double z) {
+		return Math.abs(x + y + z) * AXIS / Math.max(Math.sqrt(x * x + y * y + z * z), 1e-9);
+	}
+
+	/**
+	 * A desert's dunes over the plains, in blocks: long crests running from pole to pole (across the
+	 * winds that blow round the planet), in fields with open ground between them, never in the
+	 * mountains, near the coast or on the polar caps.
+	 *
+	 * @param range how high the mountains rise here, in hills' heights
+	 */
+	private double dune(double sx, double sy, double sz, double inland, double range) {
+		double size = Math.sqrt(body.scale()), fields = DUNE_FIELDS * size;
+		double where = smoothstep(-0.12, 0.2, duneFields.fbm(sx / fields, sy / fields, sz / fields, 2)) * smoothstep(0.03, 0.15, inland)
+				* (1 - smoothstep(0.05, 0.4, range)) * (1 - smoothstep(0.82, 0.9, latitude(sx, sy, sz)));
+
+		if (where <= 0) {
+			return 0;
+		}
+
+		// A wave round the axis, a whole number of crests round the planet, so they run from pole to pole
+		// side by side; a slow noise bends them and shifts them along, so they wander as real dunes do.
+		double along = (sx + sy + sz) * AXIS, across = DUNE_SPACING * size, length = DUNE_LENGTH * size;
+		double qx = sx - along * AXIS, qy = sy - along * AXIS, qz = sz - along * AXIS;
+		double angle = Math.atan2((qx + qy - 2 * qz) / Math.sqrt(6), (qx - qy) / Math.sqrt(2));
+		double crests = Math.round(2 * Math.PI * r / across);
+		double bend = DUNE_BEND * duneCrests.fbm(sx / length, sy / length, sz / length, 2);
+		double wave = 0.5 + 0.5 * Math.sin(angle * crests + bend);
+		// Narrow crests between wide troughs.
+		return DUNE_HEIGHT * size * where * wave * wave * wave;
 	}
 
 	/**

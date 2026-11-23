@@ -95,12 +95,14 @@ class PlanetClimateTest {
 
 				switch (type) {
 					case DESERT -> {
-						double dry = shareOf(share, PlanetBiome.DESERT, PlanetBiome.BADLANDS, PlanetBiome.SAVANNA, PlanetBiome.STONY_PEAKS, PlanetBiome.WARM_OCEAN, PlanetBiome.LUKEWARM_OCEAN);
+						double dry = shareOf(share, PlanetBiome.DESERT, PlanetBiome.BADLANDS, PlanetBiome.SAVANNA, PlanetBiome.STONY_PEAKS, PlanetBiome.WARM_OCEAN, PlanetBiome.LUKEWARM_OCEAN,
+								PlanetBiome.COLD_DESERT, PlanetBiome.ICE_SPIKES, PlanetBiome.SNOWY_SLOPES, PlanetBiome.COLD_OCEAN, PlanetBiome.FROZEN_OCEAN);
 						assertTrue(dry > 0.75, "a desert world should be dry and hot: " + about);
 						assertEquals(0, shareOf(share, PlanetBiome.JUNGLE, PlanetBiome.SPARSE_JUNGLE, PlanetBiome.SWAMP), "no jungles or swamps on a desert world: " + about);
 					}
 					case OCEAN -> {
-						double sea = shareOf(share, PlanetBiome.FROZEN_OCEAN, PlanetBiome.COLD_OCEAN, PlanetBiome.OCEAN, PlanetBiome.LUKEWARM_OCEAN, PlanetBiome.WARM_OCEAN);
+						double sea = shareOf(share, PlanetBiome.FROZEN_OCEAN, PlanetBiome.COLD_OCEAN, PlanetBiome.OCEAN, PlanetBiome.LUKEWARM_OCEAN, PlanetBiome.WARM_OCEAN,
+								PlanetBiome.DEEP_FROZEN_OCEAN, PlanetBiome.DEEP_COLD_OCEAN, PlanetBiome.DEEP_OCEAN, PlanetBiome.DEEP_LUKEWARM_OCEAN);
 						assertTrue(sea > 0.7, "an ocean world should be mostly sea: " + about);
 					}
 					default -> {

@@ -69,6 +69,6 @@ abstract class ServerLevelMixin {
 
 	@WrapOperation(method = "tickPrecipitation", at = @At(value = "INVOKE", target = "Lnet/minecraft/server/level/ServerLevel;isRaining()Z"))
 	private boolean outercraft$snowOnlyOnPlanets(ServerLevel level, Operation<Boolean> original, @Local(argsOnly = true) BlockPos pos) {
-		return original.call(level) && (!UniverseDimension.is(level) || LocalWeather.hasWeather(pos.getX() + 0.5, pos.getZ() + 0.5));
+		return original.call(level) && (!UniverseDimension.is(level) || LocalWeather.precipitates(pos.getX() + 0.5, pos.getZ() + 0.5));
 	}
 }

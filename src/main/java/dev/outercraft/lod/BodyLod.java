@@ -143,7 +143,7 @@ public record BodyLod(BodySpec body, float[] positions, int[] colors, double bou
 		if (groundOffset == PlanetTerrain.SEA_LEVEL_OFFSET && terrain.hasSeas()) {
 			// The waterline: a beach of whatever the shore is made of.
 			return 0xFF000000 | switch (biome.surface()) {
-				case RED_SAND -> RED_SAND;
+				case RED_SAND, RUST -> RED_SAND;
 				case GRAVEL, STONE, ROCK, FROST -> GRAVEL;
 				default -> SAND;
 			};

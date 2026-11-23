@@ -52,7 +52,7 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 	 * {@code gradlew runClientGameTest -Ptests=survival,fixes}. With no {@code -Ptests}, all of them.
 	 * Starting the game and making the world (about a minute) happens either way.
 	 */
-	private static final String[] SECTIONS = {"faces", "edges", "climb", "terrain", "space", "speed", "system", "belt", "pack", "day", "eclipses", "fixes", "survival", "planets", "performance", "moon", "impacts", "clouds", "types", "hot", "sizes", "memory", "bigworld"};
+	private static final String[] SECTIONS = {"faces", "edges", "climb", "terrain", "space", "speed", "system", "belt", "pack", "day", "eclipses", "fixes", "survival", "planets", "performance", "moon", "impacts", "clouds", "types", "hot", "oceans", "sizes", "memory", "bigworld"};
 
 	/** Sections too slow for every run: only when asked for by name. */
 	private static final java.util.Set<String> ONLY_WHEN_ASKED = java.util.Set.of("bigworld");
@@ -204,7 +204,8 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 			}
 		}
 
-		if (wanted("hot")) {
+		// A second world, with a hothouse and an ocean world.
+		if (wanted("hot") || wanted("oceans")) {
 			checkHothouse(context);
 		}
 
@@ -677,7 +678,7 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 				check(biome.equals(waste.key()), body.name() + " should be " + waste.key() + ": " + biome);
 				check(type.hasWater() ? openWater == 0 : water == 0, body.name() + " should have no water " + (type.hasWater() ? "under the open sky: " + openWater : "at all: " + water));
 			} else {
-				check(!biome.startsWith("outercraft:"), body.name() + " should not be lifeless: " + biome);
+				check(java.util.Arrays.stream(dev.outercraft.worldgen.PlanetBiome.values()).noneMatch(b -> b.lifeless() && b.key().equals(biome)), body.name() + " should not be lifeless: " + biome);
 			}
 
 			context.runOnClient(mc -> {
@@ -699,6 +700,10 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 				checkScorchedWorld(context, server, connection, body, top);
 			}
 
+			if (type == dev.outercraft.universe.PlanetType.DESERT) {
+				checkDesertWorld(context, server, connection, body, top);
+			}
+
 			if (type == dev.outercraft.universe.PlanetType.GAS_GIANT) {
 				checkGasGiant(context, server, connection, body, top, pad);
 			}
@@ -711,11 +716,286 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 		settle(context, connection);
 	}
 
-	/** A world (at the default size) with a hothouse in it; the test's own world has none. */
+	/**
+	 * 6c.4 milestone 3: a desert world. A cold one is mostly rusty cold desert; fields of dunes stand on
+	 * its plains; at its pole (the corner of the cube it spins about) is a cap of ice; and in a
+	 * thunderstorm a dust storm closes in. Screenshots of dunes from above, the polar cap and the storm.
+	 */
+	private static void checkDesertWorld(ClientGameTestContext context, TestServerContext server, TestServerConnection connection, BodySpec body, FaceTransform top) {
+		dev.outercraft.worldgen.PlanetTerrain terrain = dev.outercraft.worldgen.PlanetTerrain.of(body);
+		double base = dev.outercraft.worldgen.PlanetClimate.of(Universe.layout(), body).baseTemperature();
+		String name = body.name().toLowerCase(java.util.Locale.ROOT);
+		int r = body.halfWidth();
+
+		// The ground round the middle of the top face: rusty on a cold desert.
+		int[] ground = server.computeOnServer(s -> {
+			ServerLevel level = s.overworld();
+			int columns = 0, rust = 0, sand = 0, azaleas = 0;
+
+			for (int x = top.originX() - 40; x <= top.originX() + 40; x += 2) {
+				for (int z = top.originZ() - 40; z <= top.originZ() + 40; z += 2) {
+					BlockPos at = new BlockPos(x, level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.WORLD_SURFACE, x, z) - 1, z);
+					String biome = level.getBiome(at).getRegisteredName();
+					columns++;
+					rust += "outercraft:cold_desert".equals(biome) ? 1 : 0;
+					sand += level.getBlockState(at).is(Blocks.RED_SAND) || level.getBlockState(at).is(Blocks.SAND) ? 1 : 0;
+					azaleas += level.getBlockState(at).is(Blocks.AZALEA_LEAVES) || level.getBlockState(at).is(Blocks.FLOWERING_AZALEA_LEAVES) ? 1 : 0;
+				}
+			}
+
+			return new int[] {columns, rust, sand, azaleas};
+		});
+		OuterCraft.LOGGER.info("{} (temperature {}): cold desert under {} of {} columns, sand on top of {}, azalea trees on {}", body.name(), base, ground[1], ground[0], ground[2],
+				ground[3]);
+		check(ground[3] == 0, body.name() + " should have no azalea trees (grown up from lush caves): " + java.util.Arrays.toString(ground));
+
+		if (base < 0) {
+			check(ground[1] > ground[0] / 3, body.name() + " is a cold desert and should be mostly rusty ground: " + java.util.Arrays.toString(ground));
+		}
+
+		// The highest dune within reach of the top face's middle, seen from above.
+		int[] dune = null;
+		double highest = 0;
+
+		for (int lx = -(int) (0.7 * r); lx <= 0.7 * r; lx += 4) {
+			for (int lz = -(int) (0.7 * r); lz <= 0.7 * r; lz += 4) {
+				org.joml.Vector3d p = CubeFace.POS_Y.localToBody().apply(new org.joml.Vector3d(lx + 0.5, r, lz + 0.5), new org.joml.Vector3d());
+				double height = terrain.duneAt(p.x, p.y, p.z);
+
+				if (height > highest) {
+					highest = height;
+					dune = new int[] {lx, lz};
+				}
+			}
+		}
+
+		check(dune != null && highest > 3, body.name() + " should have dunes on its top face: the highest " + highest);
+		int duneGround = terrain.groundOffset(CubeFace.POS_Y, dune[0], dune[1]);
+		OuterCraft.LOGGER.info("{}: a dune {} blocks high at {} {}", body.name(), highest, dune[0], dune[1]);
+		server.runOnServer(OuterCraftClientGameTest::letPlayerHover);
+		teleport(server, top.originX() + dune[0] - 24.5, top.originY() + r + duneGround + 22, top.originZ() + dune[1] - 24.5, -45, 32);
+		settle(context, connection);
+		context.runOnClient(mc -> mc.gui.hud.getChat().clearMessages(false));
+		context.waitTicks(20);
+		context.takeScreenshot("phase6c4-desert-dunes-" + name);
+
+		// The pole on the top face: whichever of its corners the planet spins about.
+		int[] pole = poleCorner(body, r - 12);
+		int poleGround = terrain.groundOffset(CubeFace.POS_Y, pole[0], pole[1]);
+		int poleY = top.originY() + r + Math.max(poleGround, dev.outercraft.worldgen.PlanetTerrain.SEA_LEVEL_OFFSET);
+		// Looking back toward the face's middle.
+		teleport(server, top.originX() + pole[0] + 0.5, poleY + 4, top.originZ() + pole[1] + 0.5, (float) Math.toDegrees(Math.atan2(pole[0], -pole[1])), 15);
+		settle(context, connection);
+		Object[] cap = server.computeOnServer(s -> {
+			ServerLevel level = s.overworld();
+			int columns = 0, icy = 0;
+
+			for (int x = top.originX() + pole[0] - 10; x <= top.originX() + pole[0] + 10; x++) {
+				for (int z = top.originZ() + pole[1] - 10; z <= top.originZ() + pole[1] + 10; z++) {
+					BlockState state = level.getBlockState(new BlockPos(x, level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.WORLD_SURFACE, x, z) - 1, z));
+					columns++;
+					icy += state.is(Blocks.SNOW_BLOCK) || state.is(Blocks.SNOW) || state.is(net.minecraft.tags.BlockTags.ICE) || state.is(Blocks.POWDER_SNOW) ? 1 : 0;
+				}
+			}
+
+			return new Object[] {level.getBiome(new BlockPos(top.originX() + pole[0], poleY, top.originZ() + pole[1])).getRegisteredName(), icy, columns};
+		});
+		OuterCraft.LOGGER.info("{}'s pole: biome {}, snow or ice on top of {} of {} columns", body.name(), cap[0], cap[1], cap[2]);
+		check("minecraft:ice_spikes".equals(cap[0]) || "minecraft:frozen_ocean".equals(cap[0]), body.name() + "'s pole should be a cap of ice: " + cap[0]);
+		check((int) cap[1] > (int) cap[2] / 2, body.name() + "'s pole should be snow and ice: " + java.util.Arrays.toString(cap));
+		// Its cap would snow, but nothing falls on a desert world.
+		String[] falls = context.computeOnClient(mc -> {
+			BlockPos at = mc.player.blockPosition();
+			return new String[] {mc.level.getPrecipitationAt(at).name(), mc.level.getBiome(at).value().getPrecipitationAt(at, mc.level.getSeaLevel()).name()};
+		});
+		OuterCraft.LOGGER.info("{}'s pole: {} falls there (its biome alone would give {})", body.name(), falls[0], falls[1]);
+		check("NONE".equals(falls[0]) && !"NONE".equals(falls[1]), body.name() + "'s pole should have no rain or snow, though its biome would: " + java.util.Arrays.toString(falls));
+		context.runOnClient(mc -> mc.gui.hud.getChat().clearMessages(false));
+		context.waitTicks(10);
+		context.takeScreenshot("phase6c4-desert-pole-" + name);
+
+		// A dust storm, in a thunderstorm, back over the middle of the top face.
+		server.runCommand("execute as @p run oc tp " + name + " top");
+		settle(context, connection);
+		float[] calm = context.computeOnClient(mc -> dev.outercraft.client.render.Haze.distances(mc.level, mc.gameRenderer.mainCamera()));
+		int calmParticles = context.computeOnClient(OuterCraftClientGameTest::particleCount);
+		server.runCommand("weather thunder");
+		context.waitTicks(160);
+		float[] storm = context.computeOnClient(mc -> dev.outercraft.client.render.Haze.distances(mc.level, mc.gameRenderer.mainCamera()));
+		int stormParticles = context.computeOnClient(OuterCraftClientGameTest::particleCount);
+		boolean raining = server.computeOnServer(s -> s.overworld().isRainingAt(s.getPlayerList().getPlayers().getFirst().blockPosition().above(2)));
+		context.runOnClient(mc -> {
+			mc.player.setXRot(5);
+			mc.gui.hud.getChat().clearMessages(false);
+		});
+		context.waitTicks(5);
+		context.takeScreenshot("phase6c4-desert-dust-storm-" + name);
+		server.runCommand("weather clear");
+		context.waitTicks(160);
+		OuterCraft.LOGGER.info("{}: dust calm {}, in a thunderstorm from {} to {} blocks; particles {} calm, {} in the storm; raining {}", body.name(), java.util.Arrays.toString(calm),
+				storm == null ? "-" : storm[0], storm == null ? "-" : storm[1], calmParticles, stormParticles, raining);
+		check(calm == null, body.name() + " should have no dust in fair weather: " + java.util.Arrays.toString(calm));
+		check(storm != null && storm[1] < 80, body.name() + " should have a thick dust storm in a thunderstorm: " + java.util.Arrays.toString(storm));
+		check(stormParticles - calmParticles > 500, body.name() + "'s dust storm should blow sand past: particles " + calmParticles + " calm, " + stormParticles + " in the storm");
+		check(!raining, body.name() + " should have no rain in a thunderstorm, only dust");
+	}
+
+	/** Of the top face's corners {@code out} blocks out along both of its axes, the one nearest a pole (local x, z). */
+	private static int[] poleCorner(BodySpec body, int out) {
+		int[] best = null;
+		double highest = -1;
+
+		for (int sx = -1; sx <= 1; sx += 2) {
+			for (int sz = -1; sz <= 1; sz += 2) {
+				org.joml.Vector3d p = CubeFace.POS_Y.localToBody().apply(new org.joml.Vector3d(sx * out + 0.5, body.halfWidth(), sz * out + 0.5), new org.joml.Vector3d());
+				double latitude = dev.outercraft.worldgen.PlanetTerrain.latitude(p.x, p.y, p.z);
+
+				if (latitude > highest) {
+					highest = latitude;
+					best = new int[] {sx * out, sz * out};
+				}
+			}
+		}
+
+		return best;
+	}
+
+	/**
+	 * 6c.4 milestone 3: an ocean world. Its seas are deep (the game's deep oceans), their floors with
+	 * nodules of ore; its pole (on its top face) is frozen sea; its land is scattered in islands.
+	 * Screenshots of an archipelago from high up and of the frozen sea at the pole.
+	 */
+	private static void checkOceanWorld(ClientGameTestContext context, TestServerContext server, TestServerConnection connection, Universe universe) {
+		BodySpec body = universe.bodies().stream().filter(b -> universe.type(b) == dev.outercraft.universe.PlanetType.OCEAN).findFirst().orElse(null);
+		check(body != null, "the world of seed " + HOTHOUSE_SEED + " should have an ocean world");
+		String name = body.name().toLowerCase(java.util.Locale.ROOT);
+		dev.outercraft.worldgen.PlanetTerrain terrain = dev.outercraft.worldgen.PlanetTerrain.of(body);
+		FaceTransform top = body.faceTransform(CubeFace.POS_Y);
+		int r = body.halfWidth(), deep = -(int) Math.ceil(dev.outercraft.worldgen.PlanetClimate.DEEP_SEA * body.terrainAmplitude()) - 3;
+
+		// The nearest deep sea floor to the top face's middle.
+		int[] spot = null;
+
+		for (int ring = 0; ring < r - 30 && spot == null; ring += 4) {
+			for (int lx = -ring; lx <= ring && spot == null; lx += 4) {
+				for (int lz = -ring; lz <= ring && spot == null; lz += 4) {
+					if (Math.max(Math.abs(lx), Math.abs(lz)) == ring && terrain.groundOffset(CubeFace.POS_Y, lx, lz) < deep) {
+						spot = new int[] {lx, lz};
+					}
+				}
+			}
+		}
+
+		check(spot != null, body.name() + "'s top face should have deep sea");
+		int seaY = top.originY() + r + dev.outercraft.worldgen.PlanetTerrain.SEA_LEVEL_OFFSET - 1;
+		int sx = top.originX() + spot[0], sz = top.originZ() + spot[1];
+		server.runOnServer(OuterCraftClientGameTest::letPlayerHover);
+		server.runCommand("gamemode creative @p");
+		teleport(server, sx + 0.5, seaY + 20, sz + 0.5, 0, 30);
+		settle(context, connection);
+		server.runCommand("execute as @p at @s run oc time until noon");
+		context.waitTicks(20);
+		Object[] floor = server.computeOnServer(s -> {
+			ServerLevel level = s.overworld();
+			int cells = 0, ore = 0;
+
+			for (int x = sx - 24; x <= sx + 24; x++) {
+				for (int z = sz - 24; z <= sz + 24; z++) {
+					int g = terrain.groundOffset(CubeFace.POS_Y, x - top.originX(), z - top.originZ());
+
+					if (g >= deep + 2) {
+						continue;
+					}
+
+					for (int y = top.originY() + r + g - 2; y < top.originY() + r + g; y++) {
+						BlockState state = level.getBlockState(new BlockPos(x, y, z));
+						cells++;
+						ore += state.is(net.minecraft.tags.BlockTags.IRON_ORES) || state.is(net.minecraft.tags.BlockTags.COPPER_ORES) || state.is(net.minecraft.tags.BlockTags.GOLD_ORES)
+								|| state.is(Blocks.LAPIS_ORE) || state.is(Blocks.REDSTONE_ORE) || state.is(Blocks.DIAMOND_ORE) ? 1 : 0;
+					}
+				}
+			}
+
+			int g = terrain.groundOffset(CubeFace.POS_Y, sx - top.originX(), sz - top.originZ());
+			return new Object[] {cells, ore, level.getBiome(new BlockPos(sx, top.originY() + r + g + 1, sz)).getRegisteredName(), g};
+		});
+		OuterCraft.LOGGER.info("{}: deep sea at {} {} (floor {}): biome {}, {} ore nodules in {} cells of its floor", body.name(), spot[0], spot[1], floor[3], floor[2], floor[1], floor[0]);
+		check(((String) floor[2]).startsWith("minecraft:deep_"), body.name() + "'s deep sea should be a deep ocean: " + floor[2]);
+		check((int) floor[1] > 0.01 * (int) floor[0] && (int) floor[1] < 0.06 * (int) floor[0], body.name() + "'s deep sea floor should hold nodules of ore: " + java.util.Arrays.toString(floor));
+
+		// Its caves are flooded: under the sea floor, down to 60 blocks below it, caves are water and none is air.
+		int[] caves = server.computeOnServer(s -> {
+			ServerLevel level = s.overworld();
+			int air = 0, water = 0;
+
+			for (int x = sx - 24; x <= sx + 24; x++) {
+				for (int z = sz - 24; z <= sz + 24; z++) {
+					int g = terrain.groundOffset(CubeFace.POS_Y, x - top.originX(), z - top.originZ());
+
+					if (g >= dev.outercraft.worldgen.PlanetTerrain.SEA_LEVEL_OFFSET) {
+						continue;
+					}
+
+					for (int y = top.originY() + r + g - 2; y > top.originY() + r + g - 62; y--) {
+						// Deep down a face's own wedge of the planet narrows; what is past it is the neighboring faces', and empty in this map.
+						if (!top.ownsPlotCell(x, y, z)) {
+							continue;
+						}
+
+						BlockState state = level.getBlockState(new BlockPos(x, y, z));
+						air += state.isAir() ? 1 : 0;
+						water += state.is(Blocks.WATER) ? 1 : 0;
+					}
+				}
+			}
+
+			return new int[] {air, water};
+		});
+		OuterCraft.LOGGER.info("{}: under its sea floor, {} cells of cave water and {} of air", body.name(), caves[1], caves[0]);
+		check(caves[1] > 0 && caves[0] == 0, body.name() + "'s caves should all be flooded: " + java.util.Arrays.toString(caves));
+
+		// An archipelago from high up, over the middle of the top face.
+		teleport(server, top.originX() + 0.5, seaY + 160, top.originZ() - 80.5, 0, 50);
+		settle(context, connection);
+		context.runOnClient(mc -> mc.gui.hud.getChat().clearMessages(false));
+		context.waitTicks(20);
+		context.takeScreenshot("phase6c4-ocean-islands-" + name);
+
+		// The pole: frozen sea, or snow on an island.
+		int[] pole = poleCorner(body, r - 12);
+		int px = top.originX() + pole[0], pz = top.originZ() + pole[1];
+		teleport(server, px + 0.5, seaY + 10, pz + 0.5, (float) Math.toDegrees(Math.atan2(pole[0], -pole[1])), 15);
+		settle(context, connection);
+		Object[] cap = server.computeOnServer(s -> {
+			ServerLevel level = s.overworld();
+			int columns = 0, icy = 0;
+
+			for (int x = px - 10; x <= px + 10; x++) {
+				for (int z = pz - 10; z <= pz + 10; z++) {
+					BlockState state = level.getBlockState(new BlockPos(x, level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.WORLD_SURFACE, x, z) - 1, z));
+					columns++;
+					icy += state.is(Blocks.SNOW_BLOCK) || state.is(Blocks.SNOW) || state.is(net.minecraft.tags.BlockTags.ICE) ? 1 : 0;
+				}
+			}
+
+			return new Object[] {level.getBiome(new BlockPos(px, seaY, pz)).getRegisteredName(), icy, columns};
+		});
+		OuterCraft.LOGGER.info("{}'s pole: biome {}, snow or ice on top of {} of {} columns", body.name(), cap[0], cap[1], cap[2]);
+		check(((String) cap[0]).contains("frozen") || ((String) cap[0]).contains("snowy") || ((String) cap[0]).contains("ice"), body.name() + "'s pole should be frozen: " + cap[0]);
+		check((int) cap[1] > (int) cap[2] / 2, body.name() + "'s pole should be iced over: " + java.util.Arrays.toString(cap));
+		context.runOnClient(mc -> mc.gui.hud.getChat().clearMessages(false));
+		context.waitTicks(10);
+		context.takeScreenshot("phase6c4-ocean-pole-" + name);
+	}
+
+	/** A world (at the default size) with a hothouse and an ocean world in it; the test's own world has neither. */
 	private static final long HOTHOUSE_SEED = 6;
 
 	/**
-	 * 6c.4 milestone 2: a hothouse, in a world of its own. Its toxic air cannot be breathed, but monsters
+	 * A second world, for the types the test's own world lacks: its ocean world (section {@code oceans},
+	 * see {@link #checkOceanWorld}) and its hothouse (section {@code hot}).
+	 *
+	 * <p>6c.4 milestone 2: a hothouse, in a world of its own. Its toxic air cannot be breathed, but monsters
 	 * breathe it; its basins hold seas of lava with sulfur crusting their shores; a thick haze hides the
 	 * distance near its ground and thins higher up; deep below are the game's own sulfur caves, their
 	 * rock banded with sulfur and cinnabar, with the game's sulfur spikes in them. Sulfur crafts into
@@ -732,6 +1012,15 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 			server.runCommand("weather clear");
 			server.runOnServer(s -> dev.outercraft.environment.Impacts.rateForTests = 0);
 			Universe universe = server.computeOnServer(s -> dev.outercraft.universe.UniverseDimension.universe(s.overworld()));
+
+			if (wanted("oceans")) {
+				checkOceanWorld(context, server, connection, universe);
+			}
+
+			if (!wanted("hot")) {
+				return;
+			}
+
 			BodySpec body = universe.bodies().stream().filter(b -> universe.type(b) == dev.outercraft.universe.PlanetType.HOTHOUSE).findFirst().orElse(null);
 			check(body != null, "the world of seed " + HOTHOUSE_SEED + " should have a hothouse");
 			String name = body.name().toLowerCase(java.util.Locale.ROOT);

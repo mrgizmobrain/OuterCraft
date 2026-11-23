@@ -19,8 +19,10 @@ import dev.outercraft.universe.Universe;
  * <p>Like the ground's shape, temperature and humidity come from noise sampled in the body's own 3D
  * space, so biomes run on over cube edges. A planet's overall warmth and wetness come from its
  * {@link PlanetType}: temperate and ocean worlds are mild (a little warmer or cooler by their distance
- * to the star, wetter or drier by their seed), deserts hot and dry, frozen worlds cold; high ground is
- * colder. Moons and the lifeless types of planet have lifeless ground of their own ({@link #wasteOf}):
+ * to the star, wetter or drier by their seed), deserts dry and, by their warmth, mostly cold and rusty
+ * ({@link #desertTemperature}), frozen worlds cold; high ground is colder. Desert and ocean worlds have
+ * poles ({@link #latitudeShift}): warm round the equator, capped with ice or frozen seas at the poles.
+ * Moons and the lifeless types of planet have lifeless ground of their own ({@link #wasteOf}):
  * scorched worlds bare rock, hothouses a red waste (with the game's own sulfur caves deep under it,
  * {@link SulfurCaves}), frozen worlds snow and ice (with lush caves in the warm caverns under them,
  * {@link FrozenCaverns}), gas giants cloud.
@@ -39,8 +41,36 @@ public final class PlanetClimate {
 	static final double STEEP = 1.0;
 	/** The home planet's distance from the star, where the climate is mild on average. */
 	private static final double MILD_DISTANCE = dev.outercraft.physics.GravityField.HOME_ORBIT_RADIUS;
-	/** Desert worlds' overall temperature and humidity: hot and dry, so sand and badlands. */
-	static final double DESERT_WARMTH = 1.05, DESERT_HUMIDITY = -0.15;
+	/** Desert worlds' overall humidity: dry, so sand and badlands where it is warm. */
+	static final double DESERT_HUMIDITY = -0.15;
+	/**
+	 * A desert world's overall temperature follows its warmth: at the first value as mild as Cradle,
+	 * colder or hotter by the second per unit of warmth, within the last two. Nearly all deserts are
+	 * small worlds a little farther out than Cradle, so mostly cold and rusty, as Mars is; the rare one
+	 * nearer the star is a hot sandy desert.
+	 */
+	static final double DESERT_MILD = 0.86, DESERT_SLOPE = 3.5, DESERT_COLDEST = -0.9, DESERT_HOTTEST = 1.1;
+	/** On a desert world, below this temperature the ground is cold desert, and only peaks colder than the second take snow. */
+	static final double DESERT_COLD = 0.0, DESERT_SNOW = -0.9;
+	/**
+	 * A desert's polar caps of ice reach down to this sine of latitude on the coldest desert, the second
+	 * on the hottest, their edges wandering by the third either way. (A cube's corners, where its poles
+	 * are, hold far more of its surface for their latitude than a ball's poles do, so these are high.)
+	 */
+	static final double CAP_COLDEST = 0.93, CAP_HOTTEST = 0.965, CAP_WANDERS = 0.035;
+	/**
+	 * By latitude, on desert and ocean worlds (whose climates were made with poles): warmer by the first
+	 * value round the equator, colder by the second toward the poles (the two corners of the cube the
+	 * planet spins about, see {@link PlanetTerrain#latitude}). Desert poles are colder, with less air
+	 * to carry the warmth there.
+	 */
+	static final double EQUATOR_WARMTH = 0.35, DESERT_POLAR_COLD = 2.2, OCEAN_POLAR_COLD = 1.6;
+	/** The poles' cold starts at the first sine of latitude and is full from the second. */
+	static final double POLAR_FROM = 0.87, POLAR_FULL = 0.985;
+	/** On an ocean world, sea floors deeper than this many hills' heights are the game's deep oceans. */
+	public static final double DEEP_SEA = 1.5;
+	/** How much temperature wanders over the surface (times a noise of about half a unit either way), and on an ocean world. */
+	static final double SPREAD = 1.6, OCEAN_SPREAD = 0.8;
 	/** Desert worlds are never wetter than this: no jungles. */
 	static final double DESERT_WETTEST = 0.25;
 	/** Frozen worlds' overall temperature: snow and ice nearly everywhere. */
@@ -62,6 +92,10 @@ public final class PlanetClimate {
 	private final @Nullable SulfurCaves sulfur;
 	/** How big biome patches are: bigger planets get more biomes, not just bigger ones, so this grows with only the square root of the world's size. */
 	private final double climateScale;
+	/** How much colder the poles are (0 for no poles in its climate). */
+	private final double polarCold;
+	/** How much the temperature wanders from place to place, by the noise: less on an ocean world, whose seas even it out. */
+	private final double temperatureSpread;
 
 	/** Shared, thread-safe climate for a body. */
 	public static PlanetClimate of(Universe universe, BodySpec body) {
@@ -100,9 +134,9 @@ public final class PlanetClimate {
 			this.baseTemperature = byDistance;
 			this.baseHumidity = bySeed;
 		} else {
-			// Temperate and ocean worlds are mild, a little warmer or cooler by distance; deserts hot and dry, frozen worlds cold.
+			// Temperate and ocean worlds are mild, a little warmer or cooler by distance; deserts by their warmth, frozen worlds cold.
 			this.baseTemperature = switch (type) {
-				case DESERT -> DESERT_WARMTH;
+				case DESERT -> desertTemperature(body.orbit() == null ? 1 : PlanetType.warmth(body));
 				case FROZEN -> FROZEN_WARMTH;
 				case TEMPERATE, OCEAN -> 0.15 + 0.5 * (byDistance - 0.15);
 				default -> byDistance;
@@ -118,6 +152,39 @@ public final class PlanetClimate {
 		this.caverns = type != null && type.livesBelow() ? FrozenCaverns.of(body) : null;
 		this.sulfur = type != null && type.hasSulfurCaves() ? SulfurCaves.of(body) : null;
 		this.climateScale = CLIMATE_SCALE * Math.sqrt(body.scale());
+		this.polarCold = type == PlanetType.DESERT ? DESERT_POLAR_COLD : type == PlanetType.OCEAN ? OCEAN_POLAR_COLD : 0;
+		this.temperatureSpread = type == PlanetType.OCEAN ? OCEAN_SPREAD : SPREAD;
+	}
+
+	/** A desert world's overall temperature, by its warmth (see {@link #DESERT_MILD}). */
+	static double desertTemperature(double warmth) {
+		return Math.clamp((warmth - DESERT_MILD) * DESERT_SLOPE, DESERT_COLDEST, DESERT_HOTTEST);
+	}
+
+	/** How much warmer (or colder, negative) a point of the surface is for its latitude: none on worlds without poles in their climate. */
+	double latitudeShift(double sx, double sy, double sz) {
+		if (polarCold == 0) {
+			return 0;
+		}
+
+		double s = PlanetTerrain.latitude(sx, sy, sz);
+		return EQUATOR_WARMTH * (1 - smoothstep(0, 0.5, s)) - polarCold * smoothstep(POLAR_FROM, POLAR_FULL, s);
+	}
+
+	/**
+	 * Whether a point of a desert's surface is in one of its polar caps of ice: nearer a pole than its
+	 * caps reach (further the colder the desert, see {@link #CAP_COLDEST}), the edge wandering in and out.
+	 */
+	boolean capped(double sx, double sy, double sz) {
+		double coldness = Math.clamp((baseTemperature - DESERT_COLDEST) / (DESERT_HOTTEST - DESERT_COLDEST), 0, 1);
+		double edge = CAP_COLDEST + (CAP_HOTTEST - CAP_COLDEST) * coldness;
+		double wander = CAP_WANDERS * 2 * temperatureNoise.fbm(sx / climateScale, sy / climateScale, sz / climateScale, 2);
+		return PlanetTerrain.latitude(sx, sy, sz) > edge + wander;
+	}
+
+	private static double smoothstep(double from, double to, double x) {
+		double t = Math.clamp((x - from) / (to - from), 0, 1);
+		return t * t * (3 - 2 * t);
 	}
 
 	/**
@@ -148,7 +215,7 @@ public final class PlanetClimate {
 
 	/** Temperature at a point of the surface (body coordinates on the cube), before height cools it. */
 	double temperature(double sx, double sy, double sz) {
-		return baseTemperature + 1.6 * temperatureNoise.fbm(sx / climateScale, sy / climateScale, sz / climateScale, 2);
+		return baseTemperature + temperatureSpread * temperatureNoise.fbm(sx / climateScale, sy / climateScale, sz / climateScale, 2) + latitudeShift(sx, sy, sz);
 	}
 
 	double humidity(double sx, double sy, double sz) {
@@ -183,7 +250,25 @@ public final class PlanetClimate {
 		int amplitude = body.terrainAmplitude();
 		// Only mountainsides ask how steep they are: it takes a few more samples of the ground.
 		boolean steep = amplitude > 0 && ground >= SLOPES * amplitude && terrain.steepness(sx, sy, sz) >= STEEP;
-		return type == PlanetType.DESERT ? chooseDesert(t, humidity(sx, sy, sz), ground, amplitude, steep) : choose(t, humidity(sx, sy, sz), ground, amplitude, steep);
+
+		if (type == PlanetType.DESERT) {
+			return chooseDesert(t, humidity(sx, sy, sz), ground, amplitude, steep, capped(sx, sy, sz));
+		}
+
+		PlanetBiome biome = choose(t, humidity(sx, sy, sz), ground, amplitude, steep);
+		// An ocean world's deep seas are the game's deep oceans.
+		return type == PlanetType.OCEAN && ground < -DEEP_SEA * amplitude ? deep(biome) : biome;
+	}
+
+	/** The deep kind of an ocean biome (a warm sea's deep kind is the lukewarm one's, as the game has no deep warm ocean). */
+	static PlanetBiome deep(PlanetBiome biome) {
+		return switch (biome) {
+			case FROZEN_OCEAN -> PlanetBiome.DEEP_FROZEN_OCEAN;
+			case COLD_OCEAN -> PlanetBiome.DEEP_COLD_OCEAN;
+			case OCEAN -> PlanetBiome.DEEP_OCEAN;
+			case LUKEWARM_OCEAN, WARM_OCEAN -> PlanetBiome.DEEP_LUKEWARM_OCEAN;
+			default -> biome;
+		};
 	}
 
 	/** The biome for any point of a body (body coordinates), including the cave biomes deep underground. */
@@ -230,21 +315,34 @@ public final class PlanetClimate {
 	}
 
 	/**
-	 * A desert world's biome (until 6c.4's deserts get their own): warm shallow seas, sand and badlands
-	 * below, bare rock and eroded badlands up high, savanna where it is least dry. Height cools it,
-	 * but never into meadows or woods; only the coldest peaks take snow.
+	 * A desert world's biome. Where it is cold (most of most deserts), rusty cold desert, as Mars is;
+	 * where warm, sand and badlands below, savanna where it is least dry; up high, bare rock and eroded
+	 * badlands or cold desert. Its few seas are frozen at the poles and cold or warm elsewhere by the
+	 * temperature. At the poles, caps of ice ({@link #capped}). Height cools it, but never into meadows or woods; the air
+	 * is too dry for snow on any but the coldest peaks.
 	 */
-	static PlanetBiome chooseDesert(double t, double h, int ground, int amplitude, boolean steep) {
+	static PlanetBiome chooseDesert(double t, double h, int ground, int amplitude, boolean steep, boolean capped) {
 		if (ground < PlanetTerrain.SEA_LEVEL_OFFSET - 2) {
-			return t < 0.6 ? PlanetBiome.LUKEWARM_OCEAN : PlanetBiome.WARM_OCEAN;
+			return t < -0.45 ? PlanetBiome.FROZEN_OCEAN : t < 0.2 ? PlanetBiome.COLD_OCEAN : t < 0.6 ? PlanetBiome.LUKEWARM_OCEAN : PlanetBiome.WARM_OCEAN;
 		}
 
+		// (Peaks first: a cold desert's highest peaks take snow even far from the poles, but its caps are the poles'.)
 		if (amplitude > 0 && ground >= PEAKS * amplitude) {
-			return t < 0.2 ? PlanetBiome.SNOWY_SLOPES : PlanetBiome.STONY_PEAKS;
+			return t < DESERT_SNOW ? PlanetBiome.SNOWY_SLOPES : PlanetBiome.STONY_PEAKS;
 		}
+
+		if (capped) {
+			return PlanetBiome.ICE_SPIKES;
+		}
+
+		boolean cold = t < DESERT_COLD;
 
 		if (amplitude > 0 && ground >= SLOPES * amplitude || ground >= Math.max(10, 0.7 * amplitude)) {
-			return steep ? PlanetBiome.STONY_PEAKS : PlanetBiome.BADLANDS;
+			return steep ? PlanetBiome.STONY_PEAKS : cold ? PlanetBiome.COLD_DESERT : PlanetBiome.BADLANDS;
+		}
+
+		if (cold) {
+			return PlanetBiome.COLD_DESERT;
 		}
 
 		return h < -0.25 ? PlanetBiome.BADLANDS : h < 0.15 ? PlanetBiome.DESERT : PlanetBiome.SAVANNA;

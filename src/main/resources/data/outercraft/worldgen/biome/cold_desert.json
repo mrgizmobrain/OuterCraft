@@ -1,0 +1,51 @@
+{
+  "attributes": {
+    "minecraft:gameplay/natural_mob_spawns": {
+      "spawn_costs": {},
+      "spawns_by_category": {
+        "ambient": [
+          {"type": "minecraft:bat", "count": 8, "weight": 10}
+        ],
+        "creature": [
+          {"type": "minecraft:rabbit", "count": {"type": "minecraft:uniform", "min_inclusive": 2, "max_inclusive": 3}, "weight": 6}
+        ],
+        "monster": [
+          {"type": "minecraft:zombie", "count": 4, "weight": 95},
+          {"type": "minecraft:skeleton", "count": 4, "weight": 50},
+          {"type": "minecraft:stray", "count": 4, "weight": 50},
+          {"type": "minecraft:creeper", "count": 4, "weight": 100},
+          {"type": "minecraft:spider", "count": 4, "weight": 100},
+          {"type": "minecraft:enderman", "count": {"type": "minecraft:uniform", "min_inclusive": 1, "max_inclusive": 4}, "weight": 10},
+          {"type": "minecraft:witch", "count": 1, "weight": 5}
+        ]
+      }
+    }
+  },
+  "carvers": [],
+  "downfall": 0.0,
+  "effects": {
+    "water_color": "#3f76e4"
+  },
+  "features": [
+    [],
+    [],
+    [],
+    [
+      "minecraft:fossil_upper",
+      "minecraft:fossil_lower"
+    ],
+    [],
+    [],
+    [],
+    [],
+    [],
+    [
+      "minecraft:patch_dead_bush_2"
+    ],
+    [
+      "minecraft:freeze_top_layer"
+    ]
+  ],
+  "has_precipitation": false,
+  "temperature": 0.2
+}

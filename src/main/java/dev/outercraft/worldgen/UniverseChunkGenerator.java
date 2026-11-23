@@ -99,6 +99,13 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 			Blocks.TERRACOTTA.defaultBlockState(), Blocks.DYED_TERRACOTTA.pick(DyeColor.RED).defaultBlockState(), Blocks.DYED_TERRACOTTA.pick(DyeColor.ORANGE).defaultBlockState(),
 			Blocks.TERRACOTTA.defaultBlockState(), Blocks.DYED_TERRACOTTA.pick(DyeColor.BROWN).defaultBlockState(), Blocks.RED_SANDSTONE.defaultBlockState(),
 			Blocks.DYED_TERRACOTTA.pick(DyeColor.RED).defaultBlockState(), Blocks.TERRACOTTA.defaultBlockState(), Blocks.GRANITE.defaultBlockState()};
+	/** A cold desert's cliffs: dark basalt and tuff between bands of rusty red stone. */
+	private static final BlockState[] RUST_BANDS = {
+			Blocks.BASALT.defaultBlockState(), Blocks.RED_SANDSTONE.defaultBlockState(), Blocks.TERRACOTTA.defaultBlockState(),
+			Blocks.DYED_TERRACOTTA.pick(DyeColor.RED).defaultBlockState(), Blocks.TUFF.defaultBlockState(), Blocks.RED_SANDSTONE.defaultBlockState(),
+			Blocks.SMOOTH_BASALT.defaultBlockState(), Blocks.DYED_TERRACOTTA.pick(DyeColor.BROWN).defaultBlockState(), Blocks.RED_SANDSTONE.defaultBlockState()};
+	/** On an ocean world's deep sea floor, the share of its top two blocks that are nodules of ore. */
+	private static final double NODULES = 0.03;
 	/** A gas giant's belts, in bands a few blocks thick: cream, tan, brown and orange, as a real giant's. */
 	private static final BlockState[] BELT_BANDS = {
 			Blocks.DYED_TERRACOTTA.pick(DyeColor.WHITE).defaultBlockState(), Blocks.SMOOTH_SANDSTONE.defaultBlockState(), Blocks.TERRACOTTA.defaultBlockState(),
@@ -223,8 +230,10 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 						return Blocks.LAVA.defaultBlockState();
 					}
 
-					// A frozen world's seas are ice where they meet the open sky.
-					return frozen() && ly == body.halfWidth() + PlanetTerrain.SEA_LEVEL_OFFSET - 1 ? Blocks.ICE.defaultBlockState() : Blocks.WATER.defaultBlockState();
+					// A frozen world's seas are ice where they meet the open sky, and so are frozen oceans and
+					// polar caps' seas anywhere (the game ices its frozen oceans in surface rules this does not run).
+					boolean iced = frozen() || biome == PlanetBiome.FROZEN_OCEAN || biome == PlanetBiome.DEEP_FROZEN_OCEAN || biome == PlanetBiome.ICE_SPIKES;
+					return iced && ly == body.halfWidth() + PlanetTerrain.SEA_LEVEL_OFFSET - 1 ? Blocks.ICE.defaultBlockState() : Blocks.WATER.defaultBlockState();
 				default:
 					break;
 			}
@@ -257,7 +266,7 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 			}
 
 			if (underground.isCave(b.x, b.y, b.z, depth, ly, underWater)) {
-				return underground.isLavaLevel(ly) ? Blocks.LAVA.defaultBlockState() : CAVE_AIR;
+				return caveFill(underground.fill(ly));
 			}
 
 			// A hothouse's sulfur caves: their rock banded with sulfur and cinnabar, between the ores.
@@ -328,7 +337,7 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 			}
 
 			if (underground.isCave(b.x, b.y, b.z, depth, ly, underWater)) {
-				return underground.isLavaLevel(ly) ? Blocks.LAVA.defaultBlockState() : CAVE_AIR;
+				return caveFill(underground.fill(ly));
 			}
 
 			MoonGround.Block crust = column == null ? null : moon.blockAt(column, b.x, b.y, b.z, depth);
@@ -407,12 +416,22 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 				}
 			}
 
+			// An ocean world's deep sea floor, with nodules of ore in its top two blocks.
+			if (type == PlanetType.OCEAN && material == Material.SHORE && depth <= 1 && groundOffset < -PlanetClimate.DEEP_SEA * body.terrainAmplitude()) {
+				BlockState nodule = nodule(b);
+
+				if (nodule != null) {
+					return nodule;
+				}
+			}
+
 			// Cliffs and crags are bare: no soil or snow holds on them.
 			if (steep && material != Material.SHORE) {
 				return switch (surface) {
 					case SAND -> Blocks.SANDSTONE.defaultBlockState();
 					case RED_SAND -> BADLANDS_BANDS[Math.floorMod(blockY, BADLANDS_BANDS.length)];
 					case RED_DUST -> RED_BANDS[Math.floorMod(blockY, RED_BANDS.length)];
+					case RUST -> RUST_BANDS[Math.floorMod(blockY, RUST_BANDS.length)];
 					case FROST -> frostRock(b);
 					case CLOUD -> Blocks.SNOW_BLOCK.defaultBlockState();
 					default -> bareRock(b);
@@ -432,6 +451,7 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 							? Blocks.GRAVEL.defaultBlockState() : Blocks.STONE.defaultBlockState();
 					case ROCK -> bareRock(b);
 					case RED_DUST -> redDust(b);
+					case RUST -> rust(b);
 					case FROST -> frost(b);
 				};
 				case FILLER -> switch (surface) {
@@ -441,13 +461,14 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 					case GRAVEL -> Blocks.GRAVEL.defaultBlockState();
 					case STONE, ROCK -> Blocks.STONE.defaultBlockState();
 					case RED_DUST -> depth <= 2 ? Blocks.RED_SAND.defaultBlockState() : Blocks.RED_SANDSTONE.defaultBlockState();
+					case RUST -> depth <= 1 ? Blocks.RED_SAND.defaultBlockState() : Blocks.RED_SANDSTONE.defaultBlockState();
 					case FROST -> depth <= 1 ? Blocks.SNOW_BLOCK.defaultBlockState() : Blocks.PACKED_ICE.defaultBlockState();
 					case CLOUD -> Blocks.SNOW_BLOCK.defaultBlockState();
 				};
 				// The waterline and lake beds.
 				default -> switch (surface) {
 					case GRAVEL, STONE, ROCK, FROST -> Blocks.GRAVEL.defaultBlockState();
-					case RED_SAND, RED_DUST -> Blocks.RED_SAND.defaultBlockState();
+					case RED_SAND, RED_DUST, RUST -> Blocks.RED_SAND.defaultBlockState();
 					case CLOUD -> Blocks.SNOW_BLOCK.defaultBlockState();
 					default -> Blocks.SAND.defaultBlockState();
 				};
@@ -465,6 +486,30 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 			double roll = PlanetUnderground.unit(PlanetUnderground.hash(body.seed() + 3, b.x, b.y, b.z));
 			return roll < 0.06 ? Blocks.TERRACOTTA.defaultBlockState() : roll < 0.09 ? Blocks.DYED_TERRACOTTA.pick(DyeColor.BROWN).defaultBlockState()
 					: roll < 0.12 ? Blocks.GRANITE.defaultBlockState() : Blocks.RED_SAND.defaultBlockState();
+		}
+
+		/** A cold desert's ground: rusty red sand, with a few patches of gravel and dark rock and terracotta, in clumps. */
+		private BlockState rust(Vector3i b) {
+			double roll = PlanetUnderground.unit(PlanetUnderground.hash(body.seed() + 7, b.x >> 1, b.y >> 1, b.z >> 1));
+			return roll < 0.05 ? Blocks.GRAVEL.defaultBlockState() : roll < 0.08 ? Blocks.BASALT.defaultBlockState()
+					: roll < 0.1 ? Blocks.TERRACOTTA.defaultBlockState() : Blocks.RED_SAND.defaultBlockState();
+		}
+
+		/**
+		 * On an ocean world's deep sea floor, a nodule of ore now and then among its sand and gravel, as
+		 * metal-rich nodules lie strewn over real abyssal plains; else null.
+		 */
+		private @Nullable BlockState nodule(Vector3i b) {
+			long h = PlanetUnderground.hash(body.seed() ^ 0x0D_0E5L, b.x, b.y, b.z);
+
+			if (PlanetUnderground.unit(h) >= NODULES) {
+				return null;
+			}
+
+			double kind = PlanetUnderground.unit(h * 31 + 7);
+			return kind < 0.32 ? Blocks.IRON_ORE.defaultBlockState() : kind < 0.57 ? Blocks.COPPER_ORE.defaultBlockState()
+					: kind < 0.72 ? Blocks.GOLD_ORE.defaultBlockState() : kind < 0.84 ? Blocks.LAPIS_ORE.defaultBlockState()
+					: kind < 0.95 ? Blocks.REDSTONE_ORE.defaultBlockState() : Blocks.DIAMOND_ORE.defaultBlockState();
 		}
 
 		/** The bed and bare shores of a hothouse's lava seas: basalt and blackstone, with magma glowing through. */
@@ -568,6 +613,15 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 			case REDSTONE_ORE -> Blocks.REDSTONE_ORE.defaultBlockState();
 			case LAPIS_ORE -> Blocks.LAPIS_ORE.defaultBlockState();
 			case DIAMOND_ORE -> Blocks.DIAMOND_ORE.defaultBlockState();
+		};
+	}
+
+	/** What a cave cell holds: the game's cave air, an ocean world's flooding water, or the deepest caves' lava. */
+	private static BlockState caveFill(PlanetUnderground.Fill fill) {
+		return switch (fill) {
+			case AIR -> CAVE_AIR;
+			case WATER -> Blocks.WATER.defaultBlockState();
+			case LAVA -> Blocks.LAVA.defaultBlockState();
 		};
 	}
 
@@ -965,13 +1019,13 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 	/**
 	 * Whether biome decoration should leave out this feature here: the game's ores (and the other
 	 * blobs placed with them), which are spread over fixed world heights, as planets have their own;
-	 * and on frozen worlds the azaleas rooted in lush caves' ceilings, which push their roots up through
-	 * the rock and grow on the ground above, where nothing lives.
+	 * and on frozen and desert worlds the azaleas rooted in lush caves' ceilings, which push their roots
+	 * up through the rock and grow on the ground above, where nothing lives or nothing so green could.
 	 */
 	public boolean skipsFeature(PlacedFeature feature, BlockPos origin) {
 		if (feature.feature().value() instanceof RootSystemFeature) {
 			Column column = Column.at(universe(), origin.getX(), origin.getZ());
-			return column != null && column.frozen();
+			return column != null && (column.frozen() || column.type() == PlanetType.DESERT);
 		}
 
 		return isOre(feature);

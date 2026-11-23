@@ -25,6 +25,10 @@ abstract class FogRendererMixin {
 	 */
 	@Inject(method = "computeFogColor", at = @At("TAIL"))
 	private void outercraft$noHazeInSpace(Camera camera, float partialTicks, ClientLevel level, int renderDistance, float darkenWorldAmount, Vector4f dest, CallbackInfo ci) {
+		// A desert world's dust storm colors the haze.
+		org.joml.Vector3f fog = new org.joml.Vector3f(dest.x, dest.y, dest.z);
+		Haze.tint(level, camera, fog);
+		dest.set(fog.x, fog.y, fog.z, dest.w);
 		float s = DistantBodies.spaceness(level, camera);
 
 		if (s > 0) {

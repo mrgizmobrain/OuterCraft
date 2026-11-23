@@ -703,6 +703,16 @@ public final class DistantBodies {
 		state.rainBrightness = 0;
 		float s = spaceness(level, camera);
 
+		// A desert world's dust storm: the sky dusty overhead, and thin air's dark sky veiled by it.
+		float veil = Haze.veil(level, camera);
+
+		if (veil > 0 && state.skyColor != null) {
+			Vector3f sky = new Vector3f(state.skyColor);
+			Haze.tintSky(level, camera, sky);
+			state.skyColor = sky;
+			s *= 1 - veil;
+		}
+
 		if (s > 0 && state.skyColor != null) {
 			state.skyColor = new Vector3f(state.skyColor).mul(1 - s);
 			state.starBrightness = state.starBrightness + (1 - state.starBrightness) * s;

@@ -40,6 +40,13 @@ public enum PlanetBiome {
 	OCEAN("minecraft:ocean", Surface.SAND, 0x3F76E4),
 	LUKEWARM_OCEAN("minecraft:lukewarm_ocean", Surface.SAND, 0x45ADF2),
 	WARM_OCEAN("minecraft:warm_ocean", Surface.SAND, 0x43D5EE),
+	/** An ocean world's deep seas (see {@link PlanetClimate#deep}). */
+	DEEP_FROZEN_OCEAN("minecraft:deep_frozen_ocean", Surface.GRAVEL, 0xA4BCDE),
+	DEEP_COLD_OCEAN("minecraft:deep_cold_ocean", Surface.GRAVEL, 0x2E45B8),
+	DEEP_OCEAN("minecraft:deep_ocean", Surface.GRAVEL, 0x2F5CC4),
+	DEEP_LUKEWARM_OCEAN("minecraft:deep_lukewarm_ocean", Surface.SAND, 0x3A92D0),
+	/** Most of most desert worlds: cold, dry, rusty ground, as Mars is, with dead bushes and a few rabbits. */
+	COLD_DESERT("outercraft:cold_desert", Surface.RUST, 0xB0633A),
 	LUSH_CAVES("minecraft:lush_caves", Surface.GRASS, 0x5E9A3C),
 	DRIPSTONE_CAVES("minecraft:dripstone_caves", Surface.GRASS, 0x8A7A6A),
 	/** Under hothouses: the game's own sulfur caves (see {@link SulfurCaves}). */
@@ -67,6 +74,8 @@ public enum PlanetBiome {
 		ROCK,
 		/** Red sand strewn with terracotta and granite, red rock in bands on cliffs (hothouses). */
 		RED_DUST,
+		/** Rusty red sand strewn with gravel and dark rock, cliffs in bands of basalt and red stone (cold deserts). */
+		RUST,
 		/** Snow and wind-scoured ice (frozen worlds). */
 		FROST,
 		/** Cloud, as snow blocks (gas giants). */
@@ -99,7 +108,7 @@ public enum PlanetBiome {
 
 	public boolean isOcean() {
 		return switch (this) {
-			case FROZEN_OCEAN, COLD_OCEAN, OCEAN, LUKEWARM_OCEAN, WARM_OCEAN -> true;
+			case FROZEN_OCEAN, COLD_OCEAN, OCEAN, LUKEWARM_OCEAN, WARM_OCEAN, DEEP_FROZEN_OCEAN, DEEP_COLD_OCEAN, DEEP_OCEAN, DEEP_LUKEWARM_OCEAN -> true;
 			default -> false;
 		};
 	}
