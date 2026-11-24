@@ -52,7 +52,7 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 	 * {@code gradlew runClientGameTest -Ptests=survival,fixes}. With no {@code -Ptests}, all of them.
 	 * Starting the game and making the world (about a minute) happens either way.
 	 */
-	private static final String[] SECTIONS = {"faces", "edges", "climb", "terrain", "space", "speed", "system", "belt", "pack", "day", "eclipses", "fixes", "survival", "planets", "performance", "moon", "impacts", "clouds", "types", "hot", "oceans", "sizes", "memory", "bigworld"};
+	private static final String[] SECTIONS = {"faces", "edges", "climb", "terrain", "space", "speed", "system", "belt", "pack", "day", "eclipses", "fixes", "survival", "planets", "performance", "moon", "impacts", "clouds", "types", "frozen", "hot", "oceans", "sizes", "memory", "bigworld"};
 
 	/** Sections too slow for every run: only when asked for by name. */
 	private static final java.util.Set<String> ONLY_WHEN_ASKED = java.util.Set.of("bigworld");
@@ -201,6 +201,11 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 
 			if (wanted("types")) {
 				checkPlanetTypes(context, server, connection, universe);
+			}
+
+			if (wanted("frozen")) {
+				checkFrozenDepths(context, server, connection, universe);
+				checkBlizzardAndCold(context, server, connection, universe);
 			}
 		}
 
@@ -1411,12 +1416,236 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 		});
 		OuterCraft.LOGGER.info("A cavern on {} at {}: biome {}, within 40 blocks {} grass and moss, {} plants, {} logs, {} lights and vines, {} water", body.name(), floor.toShortString(),
 				cavern[0], cavern[1], cavern[2], cavern[3], cavern[4], cavern[5]);
-		check(cavern[0].equals("minecraft:lush_caves"), "a frozen world's caverns should be lush caves: " + cavern[0]);
+		check(cavern[0].equals("minecraft:lush_caves") || cavern[0].equals("minecraft:warm_ocean"), "a frozen world's caverns should be lush caves (or an island in its buried sea): " + cavern[0]);
 		check((int) cavern[1] > 40 && (int) cavern[2] > 10 && (int) cavern[3] > 0 && (int) cavern[4] > 0, "a frozen world's caverns should be green, wooded and lit: " + java.util.Arrays.toString(cavern));
 		context.runOnClient(mc -> mc.gui.hud.getChat().clearMessages(false));
 		context.waitTicks(2);
 		context.takeScreenshot("phase6c4-frozen-cavern-" + body.name().toLowerCase(java.util.Locale.ROOT));
 		server.runCommand("effect clear @p");
+	}
+
+	/** The test world's first frozen world. */
+	private static BodySpec firstFrozen(Universe universe) {
+		BodySpec body = universe.bodies().stream().filter(b -> b.kind() == BodySpec.Kind.PLANET && universe.type(b) == dev.outercraft.universe.PlanetType.FROZEN).findFirst()
+				.orElse(null);
+		check(body != null, "the test world should have a frozen world");
+		return body;
+	}
+
+	/**
+	 * 6c.4 milestone 4: a frozen world's buried sea, round the middle of the face with its basin: the
+	 * game's warm ocean there, with its reef (coral, kelp, seagrass) and chests of sunken treasure (the
+	 * game's buried treasure, with a Heart of the Sea) on its floor; and the ocean monument in the
+	 * basin, built at the sea's depth (its prismarine and gold, its elder guardians), with no water over
+	 * the sea's line (the game's own sea level would have put water up through the crust over it).
+	 * Down there it is warm: a player swimming in the sea does not freeze. A screenshot of the monument
+	 * across the sea.
+	 */
+	private static void checkFrozenDepths(ClientGameTestContext context, TestServerContext server, TestServerConnection connection, Universe universe) {
+		BodySpec body = firstFrozen(universe);
+		dev.outercraft.worldgen.FrozenCaverns caverns = dev.outercraft.worldgen.FrozenCaverns.of(body);
+		CubeFace face = caverns.basinFace();
+		FaceTransform plot = body.faceTransform(face);
+		dev.outercraft.worldgen.BuriedMonuments.Site site = dev.outercraft.worldgen.BuriedMonuments.site(body, face, 0, 0);
+		check(site != null, body.name() + " should have a monument in its buried sea's basin");
+		int waterY = plot.originY() + caverns.topWaterCell();
+		int mx = plot.originX() + site.x(), mz = plot.originZ() + site.z(), base = plot.originY() + site.baseCell();
+		String name = body.name().toLowerCase(java.util.Locale.ROOT);
+
+		server.runOnServer(OuterCraftClientGameTest::letPlayerHover);
+		server.runCommand("gamemode creative @p");
+		server.runCommand("effect give @p night_vision 120 0 true");
+		// Over the sea, looking back across at the monument.
+		teleport(server, mx + 44.5, waterY + 5, mz + 0.5, 90, 12);
+		settle(context, connection);
+		context.waitTicks(40);
+		Object[] monument = server.computeOnServer(s -> {
+			ServerLevel level = s.overworld();
+			int prismarine = 0, gold = 0, waterOver = 0;
+
+			for (int x = mx - 29; x <= mx + 29; x++) {
+				for (int z = mz - 29; z <= mz + 29; z++) {
+					for (int y = base; y <= waterY; y++) {
+						BlockState state = level.getBlockState(new BlockPos(x, y, z));
+						prismarine += state.is(Blocks.PRISMARINE) || state.is(Blocks.PRISMARINE_BRICKS) || state.is(Blocks.DARK_PRISMARINE) || state.is(Blocks.SEA_LANTERN) ? 1 : 0;
+						gold += state.is(Blocks.GOLD_BLOCK) ? 1 : 0;
+					}
+
+					// Still water: the game's water box would fill the space up to its sea level; a spring in the ceiling only sends falls down.
+					for (int y = waterY + 1; y <= waterY + 12; y++) {
+						net.minecraft.world.level.material.FluidState fluid = level.getFluidState(new BlockPos(x, y, z));
+						waterOver += fluid.is(net.minecraft.tags.FluidTags.WATER) && fluid.isSource() ? 1 : 0;
+					}
+				}
+			}
+
+			int elders = level.getEntitiesOfClass(net.minecraft.world.entity.monster.ElderGuardian.class,
+					new net.minecraft.world.phys.AABB(mx - 40, base - 10, mz - 40, mx + 40, waterY + 10, mz + 40)).size();
+			return new Object[] {level.getBiome(new BlockPos(mx + 44, waterY - 4, mz)).getRegisteredName(), prismarine, gold, waterOver, elders};
+		});
+		OuterCraft.LOGGER.info("{}'s buried sea on its {} face (water to {}): biome {}; a monument at {} {} from {} up: {} prismarine, {} gold, {} still water over the sea's line, {} elder guardians",
+				body.name(), face, waterY, monument[0], mx, mz, base, monument[1], monument[2], monument[3], monument[4]);
+		check("minecraft:warm_ocean".equals(monument[0]), body.name() + "'s buried sea should be warm ocean: " + monument[0]);
+		check((int) monument[1] > 2000 && (int) monument[2] >= 4, body.name() + "'s buried sea should hold an ocean monument: " + java.util.Arrays.toString(monument));
+		check((int) monument[3] <= 4, "a buried monument should put no still water above its sea's line (a spring or two aside): " + monument[3]);
+		check((int) monument[4] >= 1, "a buried monument should have its elder guardians: " + monument[4]);
+		// Down here the far end of the sea fades into a dark haze, not daylight.
+		float[] dark = context.computeOnClient(mc -> {
+			float[] haze = dev.outercraft.client.render.Haze.distances(mc.level, mc.gameRenderer.mainCamera());
+			return new float[] {dev.outercraft.client.render.Haze.depths(mc.level, mc.gameRenderer.mainCamera()), haze == null ? -1 : haze[1]};
+		});
+		OuterCraft.LOGGER.info("Over {}'s buried sea: depths {}, hazed out from {} blocks", body.name(), dark[0], dark[1]);
+		check(dark[0] == 1 && dark[1] > 0 && dark[1] <= dev.outercraft.client.render.Haze.DEPTHS_END + 1, "deep in a frozen world the far end of its sea should fade into a dark haze: "
+				+ java.util.Arrays.toString(dark));
+		context.runOnClient(mc -> mc.gui.hud.getChat().clearMessages(false));
+		context.waitTicks(2);
+		context.takeScreenshot("phase6c4-frozen-monument-" + name);
+
+		// Its floor round about: the reef, and the sunken treasure (looked for in the chunks round the monument).
+		int[] floor = server.computeOnServer(s -> {
+			ServerLevel level = s.overworld();
+			ServerPlayer player = s.getPlayerList().getPlayers().get(0);
+			int coral = 0, kelp = 0, seagrass = 0, pickles = 0, chests = 0, hearts = 0;
+
+			for (int cx = (mx - 96) >> 4; cx <= (mx + 96) >> 4; cx++) {
+				for (int cz = (mz - 96) >> 4; cz <= (mz + 96) >> 4; cz++) {
+					net.minecraft.world.level.chunk.LevelChunk chunk = level.getChunk(cx, cz);
+
+					for (net.minecraft.world.level.block.entity.BlockEntity entity : java.util.List.copyOf(chunk.getBlockEntities().values())) {
+						if (entity instanceof net.minecraft.world.level.block.entity.ChestBlockEntity chest && entity.getBlockPos().getY() <= waterY
+								&& net.minecraft.world.level.storage.loot.BuiltInLootTables.BURIED_TREASURE.equals(chest.getLootTable())) {
+							chests++;
+							chest.unpackLootTable(player);
+
+							for (int i = 0; i < chest.getContainerSize(); i++) {
+								hearts += chest.getItem(i).is(net.minecraft.world.item.Items.HEART_OF_THE_SEA) ? 1 : 0;
+							}
+						}
+					}
+				}
+			}
+
+			for (int x = mx - 96; x <= mx + 96; x++) {
+				for (int z = mz - 96; z <= mz + 96; z++) {
+					for (int y = base - 12; y < waterY; y++) {
+						BlockState state = level.getBlockState(new BlockPos(x, y, z));
+						coral += state.is(net.minecraft.tags.BlockTags.CORAL_BLOCKS) ? 1 : 0;
+						kelp += state.is(Blocks.KELP) || state.is(Blocks.KELP_PLANT) ? 1 : 0;
+						seagrass += state.is(Blocks.SEAGRASS) || state.is(Blocks.TALL_SEAGRASS) ? 1 : 0;
+						pickles += state.is(Blocks.SEA_PICKLE) ? 1 : 0;
+					}
+				}
+			}
+
+			return new int[] {coral, kelp, seagrass, pickles, chests, hearts};
+		});
+		OuterCraft.LOGGER.info("{}'s buried sea floor within 96 blocks of its monument: {} coral blocks, {} kelp, {} seagrass, {} sea pickles; {} chests of sunken treasure, {} Hearts of the Sea",
+				body.name(), floor[0], floor[1], floor[2], floor[3], floor[4], floor[5]);
+		check(floor[0] > 20 && floor[1] > 20 && floor[2] > 20, body.name() + "'s buried sea should have a reef: " + java.util.Arrays.toString(floor));
+		check(floor[4] > 0 && floor[5] == floor[4], body.name() + "'s buried sea should have sunken treasure, each with a Heart of the Sea: " + java.util.Arrays.toString(floor));
+
+		// Warm down here: swimming in the sea, a player does not freeze.
+		server.runCommand("gamemode survival @p");
+		teleport(server, mx + 44.5, waterY - 3, mz + 0.5, 90, 0);
+		context.waitTicks(10);
+		server.runOnServer(s -> s.getPlayerList().getPlayers().get(0).setTicksFrozen(0));
+		context.waitTicks(100);
+		int frozen = server.computeOnServer(s -> s.getPlayerList().getPlayers().get(0).getTicksFrozen());
+		OuterCraft.LOGGER.info("Swimming in {}'s buried sea for 5 seconds: frozen {}", body.name(), frozen);
+		check(frozen == 0, "a frozen world's depths should be warm: frozen " + frozen);
+		server.runCommand("gamemode creative @p");
+		server.runCommand("effect clear @p");
+	}
+
+	/**
+	 * 6c.4 milestone 4: up on a frozen world's ice. In a thunderstorm a blizzard closes in, snow blows
+	 * past, and its wind pushes a player standing in it along; in full leather the cold is kept out.
+	 * Bare, the cold freezes a player (about 30 seconds to frozen through) and once frozen through it
+	 * hurts; a campfire beside them thaws them. A screenshot of the blizzard.
+	 */
+	private static void checkBlizzardAndCold(ClientGameTestContext context, TestServerContext server, TestServerConnection connection, Universe universe) {
+		BodySpec body = firstFrozen(universe);
+		FaceTransform plot = body.faceTransform(dev.outercraft.worldgen.FrozenCaverns.of(body).basinFace());
+		int x = plot.originX(), z = plot.originZ() - 60;
+		String name = body.name().toLowerCase(java.util.Locale.ROOT);
+		int y = server.computeOnServer(s -> {
+			s.overworld().getChunk(x >> 4, z >> 4);
+			return s.overworld().getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING, x, z);
+		});
+
+		server.runCommand("weather clear");
+		server.runCommand("gamemode survival @p");
+		server.runOnServer(s -> dress(s.getPlayerList().getPlayers().get(0), true));
+		teleport(server, x + 0.5, y, z + 0.5, 0, 5);
+		settle(context, connection);
+		context.waitTicks(20);
+		float[] calm = context.computeOnClient(mc -> dev.outercraft.client.render.Haze.distances(mc.level, mc.gameRenderer.mainCamera()));
+		int calmParticles = context.computeOnClient(OuterCraftClientGameTest::particleCount);
+		server.runCommand("weather thunder");
+		context.waitTicks(160);
+		float[] storm = context.computeOnClient(mc -> dev.outercraft.client.render.Haze.distances(mc.level, mc.gameRenderer.mainCamera()));
+		int stormParticles = context.computeOnClient(OuterCraftClientGameTest::particleCount);
+		double[] before = context.computeOnClient(mc -> new double[] {mc.player.getX(), mc.player.getZ()});
+		context.waitTicks(60);
+		double[] after = context.computeOnClient(mc -> new double[] {mc.player.getX(), mc.player.getZ()});
+		double drift = Math.hypot(after[0] - before[0], after[1] - before[1]);
+		int frozenInLeather = server.computeOnServer(s -> s.getPlayerList().getPlayers().get(0).getTicksFrozen());
+		context.runOnClient(mc -> mc.gui.hud.getChat().clearMessages(false));
+		context.takeScreenshot("phase6c4-frozen-blizzard-" + name);
+		server.runCommand("weather clear");
+		OuterCraft.LOGGER.info("{}: calm {}, in a blizzard from {} to {} blocks; particles {} calm, {} in the storm; blown {} blocks in 3 seconds; frozen {} in leather", body.name(),
+				java.util.Arrays.toString(calm), storm == null ? "-" : storm[0], storm == null ? "-" : storm[1], calmParticles, stormParticles, drift, frozenInLeather);
+		check(calm == null, body.name() + " should have clear air in fair weather: " + java.util.Arrays.toString(calm));
+		check(storm != null && storm[1] < 80, body.name() + " should have a blizzard in a thunderstorm: " + java.util.Arrays.toString(storm));
+		check(stormParticles - calmParticles > 500, body.name() + "'s blizzard should blow snow past: particles " + calmParticles + " calm, " + stormParticles + " in the storm");
+		check(drift > 1 && drift < 8, "a blizzard's wind should push a player along a little: " + drift + " blocks in 3 seconds");
+		check(frozenInLeather == 0, "full leather should keep the cold out: frozen " + frozenInLeather);
+		context.waitTicks(100);
+
+		// Bare: freezing, then hurting once frozen through, then thawing by a campfire.
+		server.runOnServer(s -> {
+			ServerPlayer player = s.getPlayerList().getPlayers().get(0);
+			dress(player, false);
+			player.setTicksFrozen(0);
+		});
+		context.waitTicks(200);
+		int frozen = server.computeOnServer(s -> s.getPlayerList().getPlayers().get(0).getTicksFrozen());
+		server.runOnServer(s -> {
+			ServerPlayer player = s.getPlayerList().getPlayers().get(0);
+			player.setTicksFrozen(player.getTicksRequiredToFreeze() + 2);
+			player.setHealth(20);
+			// Hungry enough not to heal, which a well-fed player does faster than the cold hurts.
+			player.getFoodData().setFoodLevel(10);
+			player.getFoodData().setSaturation(0);
+		});
+		context.waitTicks(85);
+		float health = server.computeOnServer(s -> s.getPlayerList().getPlayers().get(0).getHealth());
+		BlockPos fire = server.computeOnServer(s -> s.getPlayerList().getPlayers().get(0).blockPosition().east(2));
+		server.runOnServer(s -> s.overworld().setBlock(fire, Blocks.CAMPFIRE.defaultBlockState(), 3));
+		context.waitTicks(60);
+		int thawed = server.computeOnServer(s -> s.getPlayerList().getPlayers().get(0).getTicksFrozen());
+		OuterCraft.LOGGER.info("{}, bare: frozen {} after 10 seconds; frozen through, health {} after 4 seconds; by a campfire, frozen {} after 3 seconds", body.name(), frozen, health,
+				thawed);
+		check(frozen > 25 && frozen < 75, "bare on a frozen world's ice, a player should freeze through in about 30 seconds: frozen " + frozen + " after 10");
+		check(health < 20, "frozen through, the cold should hurt: health " + health);
+		check(thawed < 100, "a campfire should thaw a freezing player: frozen " + thawed);
+		server.runOnServer(s -> {
+			s.overworld().setBlock(fire, Blocks.AIR.defaultBlockState(), 3);
+			ServerPlayer player = s.getPlayerList().getPlayers().get(0);
+			player.setTicksFrozen(0);
+			player.setHealth(20);
+			player.getFoodData().setFoodLevel(20);
+		});
+		server.runCommand("gamemode creative @p");
+		server.runOnServer(OuterCraftClientGameTest::letPlayerHover);
+	}
+
+	/** Puts a full set of leather armor on a player, or takes off whatever they wear. */
+	private static void dress(ServerPlayer player, boolean leather) {
+		player.setItemSlot(net.minecraft.world.entity.EquipmentSlot.HEAD, leather ? new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.LEATHER_HELMET) : net.minecraft.world.item.ItemStack.EMPTY);
+		player.setItemSlot(net.minecraft.world.entity.EquipmentSlot.CHEST, leather ? new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.LEATHER_CHESTPLATE) : net.minecraft.world.item.ItemStack.EMPTY);
+		player.setItemSlot(net.minecraft.world.entity.EquipmentSlot.LEGS, leather ? new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.LEATHER_LEGGINGS) : net.minecraft.world.item.ItemStack.EMPTY);
+		player.setItemSlot(net.minecraft.world.entity.EquipmentSlot.FEET, leather ? new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.LEATHER_BOOTS) : net.minecraft.world.item.ItemStack.EMPTY);
 	}
 
 	/**
@@ -5283,6 +5512,8 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 				.getOrThrow(ResourceKey.create(Registries.WORLD_PRESET, OuterCraft.id("universe")));
 		state.setWorldType(new WorldCreationUiState.WorldTypeEntry(preset));
 		state.setGameMode(WorldCreationUiState.SelectedGameMode.CREATIVE);
+		// As in a world made in the game (the test's own default is without), for frozen worlds' monuments.
+		state.setGenerateStructures(true);
 	}
 
 	private static void teleport(TestServerContext server, double x, double y, double z, float yaw, float pitch) {

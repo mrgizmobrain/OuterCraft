@@ -31,6 +31,7 @@
   "outercraft.plot.enter.plain": "Entering %s",
   "outercraft.plot.leave": "Leaving %s",
   "outercraft.heat": "Lantern's heat %s%% (your protection holds to %s%%)",
+  "outercraft.cold": "Freezing cold: wear leather, keep near a fire, or go down to the warm depths",
   "outercraft.world_size.title": "World Size",
   "outercraft.world_size.slider": "World size: %sx",
   "outercraft.world_size.bodies": "Cradle %s blocks across, Pebble %s, Lantern %s",

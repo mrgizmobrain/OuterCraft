@@ -19,6 +19,7 @@ import net.minecraft.core.HolderGetter;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.core.HolderSet;
 import net.minecraft.core.registries.Registries;
+import net.minecraft.data.worldgen.features.AquaticFeatures;
 import net.minecraft.data.worldgen.features.TreeFeatures;
 import net.minecraft.resources.RegistryOps;
 import net.minecraft.server.level.WorldGenRegion;
@@ -544,10 +545,17 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 				// Grass and moss in wide patches.
 				case FLOOR -> PlanetUnderground.unit(PlanetUnderground.hash(seed + 1, b.x >> 3, b.y >> 3, b.z >> 3)) < 0.5
 						? Blocks.MOSS_BLOCK.defaultBlockState() : Blocks.GRASS_BLOCK.defaultBlockState();
-				case LAKE_BED -> PlanetUnderground.unit(PlanetUnderground.hash(seed + 2, b.x, b.y, b.z)) < 0.6 ? Blocks.CLAY.defaultBlockState() : Blocks.GRAVEL.defaultBlockState();
+				case LAKE_BED -> caverns.seaToward(b.x + 0.5, b.y + 0.5, b.z + 0.5) > 0.5 ? seaBed(b, seed)
+						: PlanetUnderground.unit(PlanetUnderground.hash(seed + 2, b.x, b.y, b.z)) < 0.6 ? Blocks.CLAY.defaultBlockState() : Blocks.GRAVEL.defaultBlockState();
 				// Warm lights in the ceiling, in clumps.
 				case CEILING -> PlanetUnderground.unit(PlanetUnderground.hash(seed + 3, b.x >> 1, b.y >> 1, b.z >> 1)) < 0.06 ? Blocks.SHROOMLIGHT.defaultBlockState() : null;
 			};
+		}
+
+		/** The buried sea's floor: sand, with patches of gravel and clay. */
+		private static BlockState seaBed(Vector3i b, long seed) {
+			double patch = PlanetUnderground.unit(PlanetUnderground.hash(seed + 5, b.x >> 2, b.y >> 2, b.z >> 2));
+			return patch < 0.18 ? Blocks.GRAVEL.defaultBlockState() : patch < 0.32 ? Blocks.CLAY.defaultBlockState() : Blocks.SAND.defaultBlockState();
 		}
 
 		/** What grows on a cavern's floor: grass, ferns, moss, azaleas, a few flowers, or nothing. */
@@ -1037,7 +1045,7 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 	/** Room a cavern tree needs over the floor, and the most worth looking for. */
 	private static final int TREE_ROOM = 7, AZALEA_ROOM = 9, TALL_TREE_ROOM = 14;
 
-	/** The game's own decoration, then trees on the floors of a frozen world's caverns. */
+	/** The game's own decoration, then trees on the floors of a frozen world's caverns, and its buried sea's reef and treasure. */
 	@Override
 	public void applyBiomeDecoration(WorldGenLevel level, ChunkAccess chunk, StructureManager structureManager) {
 		super.applyBiomeDecoration(level, chunk, structureManager);
@@ -1046,7 +1054,130 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 
 		if (column != null && column.caverns != null) {
 			growCavernTrees(level, chunkPos, column, column.caverns);
+			decorateBuriedSea(level, chunkPos, column, column.caverns);
 		}
+	}
+
+	/**
+	 * The game's structures (none yet), then the ocean monuments sunk in frozen worlds' buried seas
+	 * (see {@link BuriedMonuments}): a monument's start goes in the chunk holding its middle, made as
+	 * the game makes one there, so it is made the same again if reloaded before it is finished.
+	 */
+	@Override
+	public void createStructures(net.minecraft.core.RegistryAccess registryAccess, ChunkGeneratorStructureState state, StructureManager structureManager, ChunkAccess chunk,
+			net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplateManager templates,
+			net.minecraft.resources.ResourceKey<net.minecraft.world.level.Level> dimension) {
+		super.createStructures(registryAccess, state, structureManager, chunk, templates, dimension);
+		ChunkPos chunkPos = chunk.getPos();
+		Column column = Column.at(universe(), chunkPos.getMinBlockX() + 8, chunkPos.getMinBlockZ() + 8);
+
+		if (column == null || column.caverns == null) {
+			return;
+		}
+
+		int lx = column.localX(chunkPos.getMinBlockX() + 8), lz = column.localZ(chunkPos.getMinBlockZ() + 8);
+		BuriedMonuments.Site site = BuriedMonuments.site(column.body, column.face, BuriedMonuments.cellOf(lx), BuriedMonuments.cellOf(lz));
+
+		if (site == null) {
+			return;
+		}
+
+		int x = column.transform.originX() + site.x(), z = column.transform.originZ() + site.z();
+
+		if (Math.floorDiv(x, 16) == chunkPos.x() && Math.floorDiv(z, 16) == chunkPos.z()) {
+			WorldgenRandom random = new WorldgenRandom(new LegacyRandomSource(0L));
+			random.setLargeFeatureSeed(state.getLevelSeed(), chunkPos.x(), chunkPos.z());
+			net.minecraft.core.Direction orientation = net.minecraft.core.Direction.Plane.HORIZONTAL.getRandomDirection(random);
+			net.minecraft.world.level.levelgen.structure.StructurePiece building = BuriedMonuments.build(random, x - BuriedMonuments.HALF, z - BuriedMonuments.HALF, orientation,
+					column.transform.originY() + site.baseCell());
+			net.minecraft.world.level.levelgen.structure.Structure monument = registryAccess.lookupOrThrow(Registries.STRUCTURE)
+					.getValueOrThrow(net.minecraft.world.level.levelgen.structure.BuiltinStructures.OCEAN_MONUMENT);
+			structureManager.setStartForStructure(monument, new net.minecraft.world.level.levelgen.structure.StructureStart(monument, chunkPos, 0,
+					new net.minecraft.world.level.levelgen.structure.pieces.PiecesContainer(List.of(building))), chunk);
+		}
+	}
+
+	/** Tries a chunk at the floors of a frozen world's buried sea and lakes, for reef, kelp and seagrass. */
+	private static final int REEF_TRIES = 36;
+	/** Water at least this deep (in cells over the floor) for coral, and the second for kelp; lakes and shallows get only seagrass. */
+	private static final int REEF_DEPTH = 5, KELP_DEPTH = 8;
+	/** The chance a chunk of the buried sea has a chest of sunken treasure on its floor. */
+	static final double TREASURE_CHANCE = 1 / 30.0;
+
+	/**
+	 * The buried sea's floor: the game's own coral (trees, claws and mounds, with sea pickles among
+	 * them), kelp and seagrass, and now and then a chest of sunken treasure (the game's buried treasure,
+	 * always with a Heart of the Sea). Lakes get a little seagrass. The game's own features for these
+	 * are placed by heightmaps, which find the surface far above, so they are placed here at the floor.
+	 */
+	private void decorateBuriedSea(WorldGenLevel level, ChunkPos chunkPos, Column column, FrozenCaverns caverns) {
+		int waterTop = column.transform.originY() + caverns.topWaterCell(), bottom = column.transform.originY() + caverns.lowestCell();
+		var features = level.registryAccess().lookupOrThrow(Registries.FEATURE);
+		BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
+		long seed = column.body.seed() ^ 0x5EA5_EEF5L;
+
+		for (int i = 0; i <= REEF_TRIES; i++) {
+			long h = PlanetUnderground.hash(seed, chunkPos.x(), i, chunkPos.z());
+			int x = chunkPos.getMinBlockX() + 2 + (int) (12 * PlanetUnderground.unit(h * 3 + 1));
+			int z = chunkPos.getMinBlockZ() + 2 + (int) (12 * PlanetUnderground.unit(h * 5 + 2));
+			int floor = seaFloor(level, pos, x, z, waterTop, bottom);
+
+			if (floor == Integer.MIN_VALUE) {
+				continue;
+			}
+
+			int depth = waterTop - floor;
+			BlockPos at = new BlockPos(x, floor + 1, z);
+			WorldgenRandom random = new WorldgenRandom(new LegacyRandomSource(h));
+			boolean sea = level.getBiome(at).is(net.minecraft.world.level.biome.Biomes.WARM_OCEAN);
+
+			// The last try is for treasure.
+			if (i == REEF_TRIES) {
+				if (sea && depth >= 3 && PlanetUnderground.unit(h * 11 + 7) < TREASURE_CHANCE) {
+					sinkTreasure(level, at, random);
+				}
+
+				continue;
+			}
+
+			double roll = PlanetUnderground.unit(h * 7 + 3);
+			net.minecraft.resources.ResourceKey<Feature> feature = !sea || depth < REEF_DEPTH ? (roll < 0.5 ? AquaticFeatures.SEAGRASS_SHORT : null)
+					: roll < 0.32 ? AquaticFeatures.WARM_OCEAN_VEGETATION : roll < 0.55 && depth >= KELP_DEPTH ? AquaticFeatures.KELP
+					: roll < 0.9 ? AquaticFeatures.SEAGRASS_MID : AquaticFeatures.SEA_PICKLE;
+
+			if (feature != null) {
+				features.get(feature).ifPresent(f -> f.value().place(level, this, random, at));
+			}
+		}
+	}
+
+	/**
+	 * The top of a sea or lake floor in a column of a frozen world's cavern layer: the highest sand,
+	 * gravel or clay under water that reaches up to the water line; or {@link Integer#MIN_VALUE} where
+	 * there is no such water over the column.
+	 */
+	private static int seaFloor(WorldGenLevel level, BlockPos.MutableBlockPos pos, int x, int z, int waterTop, int bottom) {
+		if (!level.getBlockState(pos.set(x, waterTop, z)).is(Blocks.WATER)) {
+			return Integer.MIN_VALUE;
+		}
+
+		for (int y = waterTop - 1; y > bottom; y--) {
+			BlockState state = level.getBlockState(pos.set(x, y, z));
+
+			if (!state.is(Blocks.WATER)) {
+				return state.is(Blocks.SAND) || state.is(Blocks.GRAVEL) || state.is(Blocks.CLAY) ? y : Integer.MIN_VALUE;
+			}
+		}
+
+		return Integer.MIN_VALUE;
+	}
+
+	/** A chest of sunken treasure, waterlogged on the sea floor, with the game's buried treasure in it. */
+	private static void sinkTreasure(WorldGenLevel level, BlockPos at, net.minecraft.util.RandomSource random) {
+		BlockState chest = Blocks.CHEST.defaultBlockState().setValue(net.minecraft.world.level.block.ChestBlock.FACING, net.minecraft.core.Direction.Plane.HORIZONTAL.getRandomDirection(random))
+				.setValue(net.minecraft.world.level.block.ChestBlock.WATERLOGGED, true);
+		level.setBlock(at, chest, Block.UPDATE_CLIENTS);
+		net.minecraft.world.RandomizableContainer.setBlockEntityLootTable(level, random, at, net.minecraft.world.level.storage.loot.BuiltInLootTables.BURIED_TREASURE);
 	}
 
 	/**

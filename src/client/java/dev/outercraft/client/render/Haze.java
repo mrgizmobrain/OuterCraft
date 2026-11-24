@@ -15,26 +15,29 @@ import dev.outercraft.universe.Frame;
 import dev.outercraft.universe.PlanetType;
 import dev.outercraft.universe.Universe;
 import dev.outercraft.universe.UniverseDimension;
+import dev.outercraft.worldgen.FrozenCaverns;
 import dev.outercraft.worldgen.PlanetClimate;
 import dev.outercraft.worldgen.PlanetTerrain;
 
 /**
- * Air thick enough to see: a hothouse's toxic haze, always there, and the dust storms of desert worlds,
- * which come with the weather (with sand blowing past in them, see {@link DustStorm}). Near the ground (and in caves) the world fades into it within a few
- * hundred blocks or less; it thins with height over the ground, as real air does, by a factor of e every
- * {@link #SCALE_HEIGHT} blocks, and is gone in space. A hothouse's haze takes the biome's fog color; dust
- * is laid over the fog color here ({@link #tint}). This sets how far the game's fog reaches, how much of
- * the far-off ground's model (drawn beyond the loaded chunks) it hides, and how far off clouds fade.
+ * Air thick enough to see: a hothouse's toxic haze, always there, and the storms of desert and frozen
+ * worlds, which come with the weather: dust storms and blizzards (with grains blowing past on the wind,
+ * see {@link WindStorm}). Near the ground (and in caves) the world fades into it within a few hundred
+ * blocks or less; it thins with height over the ground, as real air does, by a factor of e every
+ * {@link #SCALE_HEIGHT} blocks, and is gone in space. A hothouse's haze takes the biome's fog color; a
+ * storm's is laid over the fog color here ({@link #tint}). This sets how far the game's fog reaches, how
+ * much of the far-off ground's model (drawn beyond the loaded chunks) it hides, and how far off clouds fade.
  */
 public final class Haze {
 	/** At a hothouse's ground, the haze starts this far off and hides everything from the second distance on. */
 	public static final float START = 8, END = 176;
-	/** In a desert world's worst dust storm (in a thunderstorm), the same; in rain the dust is lighter (see {@link #storm}). */
-	public static final float DUST_START = 1, DUST_END = 28;
+	/** In the worst storm (in a thunderstorm), the same; in rain a storm is lighter (see {@link #storm}). */
+	public static final float STORM_START = 1, STORM_END = 28;
 	/** How much of a storm rain alone raises, and thunder on top of it. */
-	private static final float RAIN_DUST = 0.3f, THUNDER_DUST = 0.7f;
-	/** Dust's color in a warm desert (sand) and a cold one (rust), at full daylight. */
-	private static final Vector3f SAND_DUST = new Vector3f(0.80f, 0.65f, 0.45f), RUST_DUST = new Vector3f(0.70f, 0.42f, 0.28f);
+	private static final float RAIN_STORM = 0.3f, THUNDER_STORM = 0.7f;
+	/** Dust's color in a warm desert (sand) and a cold one (rust), and a blizzard's, at full daylight. */
+	private static final Vector3f SAND_DUST = new Vector3f(0.80f, 0.65f, 0.45f), RUST_DUST = new Vector3f(0.70f, 0.42f, 0.28f),
+			SNOW = new Vector3f(0.88f, 0.91f, 0.96f);
 	/** The haze is e times thinner every this many blocks up. */
 	public static final double SCALE_HEIGHT = 80;
 	/** Never thinner than this (so the distances stay finite). */
@@ -56,9 +59,12 @@ public final class Haze {
 		if (LocalAir.air(frame.body()) == PlanetType.Air.TOXIC) {
 			start = START;
 			end = END;
-		} else if (PlanetType.of(frame.body()) == PlanetType.DESERT && (storm = storm(level, camera)) > 0) {
-			start = DUST_START;
-			end = DUST_END;
+		} else if (stormy(frame.body()) && (storm = storm(level, camera)) > 0) {
+			start = STORM_START;
+			end = STORM_END;
+		} else if ((storm = depths(level, camera)) > 0) {
+			// Underground: no height over the ground to thin it, and no thin air's space showing through.
+			return new float[] {DEPTHS_START / storm, DEPTHS_END / storm};
 		} else {
 			return null;
 		}
@@ -71,9 +77,9 @@ public final class Haze {
 	}
 
 	/**
-	 * How much of a dust storm is blowing round the camera on a desert world, 0 to 1: a little in rain, a
-	 * full storm in a thunderstorm; less under cover, and none out of sight of the sky (as the game's own
-	 * rain fog).
+	 * How much of a storm is blowing round the camera on a desert or frozen world, 0 to 1: a little in
+	 * rain, a full storm in a thunderstorm; less under cover, and none out of sight of the sky (as the
+	 * game's own rain fog).
 	 */
 	public static float storm(ClientLevel level, Camera camera) {
 		float weather = weather(level);
@@ -86,45 +92,97 @@ public final class Haze {
 		return weather * Math.clamp((sky - 8) / 7f, 0, 1);
 	}
 
-	/** How much of a dust storm the weather raises on a desert world, under the open sky, 0 to 1 (see {@link #storm}). */
+	/** How much of a storm the weather raises on a desert or frozen world, under the open sky, 0 to 1 (see {@link #storm}). */
 	static float weather(ClientLevel level) {
-		return Math.min(1, RAIN_DUST * level.getRainLevel(1) + THUNDER_DUST * level.getThunderLevel(1));
+		return Math.min(1, RAIN_STORM * level.getRainLevel(1) + THUNDER_STORM * level.getThunderLevel(1));
 	}
 
-	/** The desert world whose face the camera is on, or null anywhere else. */
-	static @Nullable BodySpec desert(ClientLevel level, Camera camera) {
+	/** Whether a body's weather brings storms: dust on a desert world, blizzards on a frozen one. */
+	static boolean stormy(BodySpec body) {
+		PlanetType type = PlanetType.of(body);
+		return type == PlanetType.DESERT || type == PlanetType.FROZEN;
+	}
+
+	/** Whether a body's storms are blizzards (a frozen world's) rather than dust. */
+	static boolean snowy(BodySpec body) {
+		return PlanetType.of(body) == PlanetType.FROZEN;
+	}
+
+	/** The desert or frozen world whose face the camera is on, or null anywhere else. */
+	static @Nullable BodySpec stormyWorld(ClientLevel level, Camera camera) {
 		Frame frame = face(level, camera);
-		return frame == null || PlanetType.of(frame.body()) != PlanetType.DESERT ? null : frame.body();
+		return frame == null || !stormy(frame.body()) ? null : frame.body();
 	}
 
-	/** A desert world's dust at full daylight, as a fresh vector: rust on a cold world, sand on a warm one. */
-	static Vector3f dustColor(BodySpec body) {
-		return new Vector3f(cold(body) ? RUST_DUST : SAND_DUST);
+	/** A storm's color at full daylight, as a fresh vector: a blizzard's white, rust dust on a cold desert, sand on a warm one. */
+	static Vector3f stormColor(BodySpec body) {
+		return new Vector3f(snowy(body) ? SNOW : cold(body) ? RUST_DUST : SAND_DUST);
 	}
 
 	/**
-	 * Lays a dust storm's color over the fog color the game worked out (which the sky fades into at the
+	 * Lays a storm's color over the fog color the game worked out (which the sky fades into at the
 	 * horizon), as much as the storm is blowing.
 	 */
 	public static void tint(ClientLevel level, Camera camera, Vector3f fog) {
-		dust(level, camera, fog, FOG_DUST);
-	}
+		layStorm(level, camera, fog, FOG_STORM);
+		float depths = depths(level, camera);
 
-	/** Veils the sky overhead in a dust storm's color, as much as it is blowing (see {@link #tint}). */
-	public static void tintSky(ClientLevel level, Camera camera, Vector3f sky) {
-		dust(level, camera, sky, SKY_DUST);
+		// In the air: under water the sea's own color stays.
+		if (depths > 0 && camera.getFluidInCamera() == net.minecraft.world.level.material.FogType.NONE) {
+			fog.lerp(DEPTHS, depths);
+		}
 	}
-
-	/** How much of the fog's color, and of the sky's, a full dust storm takes over. */
-	private static final float FOG_DUST = 0.95f, SKY_DUST = 0.9f;
 
 	/**
-	 * Lays dust's color over a color, by {@code share} of a full storm, as bright as the daylight is: the
-	 * color's own brightness, less the darkening the weather has already given it (a dust storm comes
-	 * with the game's thunderstorms, which darken everything).
+	 * Deep in a frozen world (below its crust, where its caverns and buried sea are, so wide that their
+	 * far ends lie past the loaded ground) everything fades into a dark haze from this far off, hidden by
+	 * the second distance, and the sky is dark: no daylight, sunset or stars show through where the
+	 * ground runs out.
 	 */
-	private static void dust(ClientLevel level, Camera camera, Vector3f color, float share) {
-		BodySpec body = desert(level, camera);
+	public static final float DEPTHS_START = 24, DEPTHS_END = 144;
+	private static final Vector3f DEPTHS = new Vector3f(0.02f, 0.05f, 0.06f);
+
+	/**
+	 * How far into a frozen world's warm depths the camera is: 0 in its crust (or anywhere else), 1 a
+	 * few blocks below where the depths start (see {@link FrozenCaverns#warmBelow}).
+	 */
+	public static float depths(ClientLevel level, Camera camera) {
+		Frame frame = face(level, camera);
+
+		if (frame == null || PlanetType.of(frame.body()) != PlanetType.FROZEN) {
+			return 0;
+		}
+
+		Vec3 at = camera.position();
+		Vector3d p = frame.transform().plotToBody(new Vector3d(at.x, at.y, at.z), new Vector3d());
+		double depth = frame.body().halfWidth() - CubeFace.height(p.x, p.y, p.z);
+		return (float) Math.clamp((depth - FrozenCaverns.of(frame.body()).warmBelow() + 2) / 6, 0, 1);
+	}
+
+	/** Darkens the sky deep in a frozen world (see {@link #depths}): its color, as much as the camera is down there. */
+	public static void darkenSky(ClientLevel level, Camera camera, Vector3f sky) {
+		float depths = depths(level, camera);
+
+		if (depths > 0) {
+			sky.lerp(DEPTHS, depths);
+		}
+	}
+
+	/** Veils the sky overhead in a storm's color, as much as it is blowing (see {@link #tint}). */
+	public static void tintSky(ClientLevel level, Camera camera, Vector3f sky) {
+		layStorm(level, camera, sky, SKY_STORM);
+	}
+
+	/** How much of the fog's color, and of the sky's, a full storm takes over. */
+	private static final float FOG_STORM = 0.95f, SKY_STORM = 0.9f;
+
+	/**
+	 * Lays a storm's color over a color, by {@code share} of a full storm, as bright as the daylight is:
+	 * the color's own brightness, less the darkening the weather has already given it (a storm comes with
+	 * the game's thunderstorms, which darken everything).
+	 */
+	private static void layStorm(ClientLevel level, Camera camera, Vector3f color, float share) {
+		BodySpec body = stormyWorld(level, camera);
 
 		if (body == null) {
 			return;
@@ -138,12 +196,12 @@ public final class Haze {
 
 		float weather = (1 - 0.5f * level.getRainLevel(1)) * (1 - 0.5f * level.getThunderLevel(1));
 		float light = Math.min(1, Math.max(color.x, Math.max(color.y, color.z)) / Math.max(weather, 0.1f));
-		color.lerp(dustColor(body).mul(light), share * storm);
+		color.lerp(stormColor(body).mul(light), share * storm);
 	}
 
-	/** How much a dust storm hides the stars and space's black that thin air shows by day, 0 to 1. */
+	/** How much a storm hides the stars and space's black that thin air shows by day, 0 to 1. */
 	public static float veil(ClientLevel level, Camera camera) {
-		return desert(level, camera) == null ? 0 : storm(level, camera);
+		return stormyWorld(level, camera) == null ? 0 : storm(level, camera);
 	}
 
 	/** How high a point (body coordinates) is over the ground under it, or the sea over the ground. */

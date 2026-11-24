@@ -276,7 +276,7 @@ public final class PlanetClimate {
 		if (waste != null) {
 			// A frozen world's life is all in its caverns.
 			if (caverns != null) {
-				return caverns.isCavernZone(bx, by, bz) ? PlanetBiome.LUSH_CAVES : waste;
+				return !caverns.isCavernZone(bx, by, bz) ? waste : caverns.isSeaZone(bx, by, bz) ? PlanetBiome.WARM_OCEAN : PlanetBiome.LUSH_CAVES;
 			}
 
 			// A hothouse's deep ground is mostly the game's sulfur caves.

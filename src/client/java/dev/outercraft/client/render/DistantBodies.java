@@ -713,6 +713,25 @@ public final class DistantBodies {
 			s *= 1 - veil;
 		}
 
+		// Deep in a frozen world: a dark sky where the far ground runs out, without sunset or stars.
+		float depths = Haze.depths(level, camera);
+
+		if (depths > 0) {
+			if (state.skyColor != null) {
+				Vector3f sky = new Vector3f(state.skyColor);
+				Haze.darkenSky(level, camera, sky);
+				state.skyColor = sky;
+			}
+
+			state.starBrightness *= 1 - depths;
+
+			if (state.sunriseAndSunsetColor != null) {
+				state.sunriseAndSunsetColor = new Vector4f(state.sunriseAndSunsetColor).mul(1, 1, 1, 1 - depths);
+			}
+
+			s *= 1 - depths;
+		}
+
 		if (s > 0 && state.skyColor != null) {
 			state.skyColor = new Vector3f(state.skyColor).mul(1 - s);
 			state.starBrightness = state.starBrightness + (1 - state.starBrightness) * s;

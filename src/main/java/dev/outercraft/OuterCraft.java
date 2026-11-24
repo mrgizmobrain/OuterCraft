@@ -91,6 +91,10 @@ public final class OuterCraft implements ModInitializer {
 		ServerTickEvents.END_LEVEL_TICK.register(dev.outercraft.environment.Impacts::tick);
 		ServerEntityEvents.ENTITY_LOAD.register(dev.outercraft.environment.Impacts::onLoad);
 
+		// A frozen world's cold, out in its crust.
+		ServerTickEvents.END_LEVEL_TICK.register(dev.outercraft.environment.Cold::tick);
+		ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> dev.outercraft.environment.Cold.forget(handler.player));
+
 		// Tell each arriving client what the bodies are, so it can draw the ones it has no chunks for,
 		// and how far the universe's clock has been fast-forwarded, so it puts them in the right place.
 		PayloadTypeRegistry.clientboundPlay().register(UniversePayload.TYPE, UniversePayload.CODEC);

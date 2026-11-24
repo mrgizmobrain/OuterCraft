@@ -1,0 +1,155 @@
+package dev.outercraft.worldgen;
+
+import org.joml.Vector3d;
+import org.jspecify.annotations.Nullable;
+
+import net.minecraft.core.Direction;
+import net.minecraft.util.RandomSource;
+import net.minecraft.world.level.levelgen.structure.StructurePiece;
+import net.minecraft.world.level.levelgen.structure.structures.OceanMonumentPieces;
+
+import dev.outercraft.math.CubeFace;
+import dev.outercraft.universe.BodySpec;
+import dev.outercraft.universe.Frame;
+import dev.outercraft.universe.PlanetType;
+import dev.outercraft.universe.Universe;
+
+/**
+ * The game's own ocean monuments, sunk in a frozen world's buried sea (see {@link FrozenCaverns}).
+ * Each face is cut into cells {@link #CELL} blocks across, and a cell holds a monument where the sea
+ * under its whole footprint is deep enough, all of it inside the face's own wedge of the planet at that
+ * depth (what is past it is the neighboring faces'). The building is the game's, made as it makes it;
+ * only its height is the buried sea's: the game builds a monument's base at a fixed height (39) with
+ * its water up to the world's sea level (63, here the planets' surface), so a mixin takes the base from
+ * {@link #BASE} while one is made here (or reloaded), and others keep its water to the buried sea's line.
+ */
+public final class BuriedMonuments {
+	/** Each face is looked over in cells this many blocks across, for at most one monument each. */
+	static final int CELL = 192;
+	/** Half a monument's footprint (it is 58 blocks across), and room kept round it. */
+	static final int HALF = 29, MARGIN = 6;
+	/** Its base is this many cells under the water's top cell; the game's: base 39, roof 61, water to 62. */
+	public static final int BASE_UNDER_WATER = 23;
+	/** The water over a monument's base reaches this high above it (the game's sea level, 63, less its base, 39). */
+	public static final int WATER_OVER_BASE = 24;
+	/** Its pillars reach down to the floor; the face's wedge must hold this far below the base too. */
+	private static final int FOUNDATION = 2;
+	/**
+	 * The sea under its footprint must be at least this deep (from the water's line to the floor) at
+	 * {@link #DEEP_SHARE} of the points checked, and the sea proper everywhere.
+	 */
+	static final double DEEP = 26, DEEP_SHARE = 0.8, SEA = 0.5;
+	/** The chance a cell with room for one has a monument, and how many places in it are tried. */
+	static final double CHANCE = 0.8;
+	private static final int TRIES = 4;
+	/** How many points across the footprint are checked for depth, each way. */
+	private static final int SAMPLES = 5;
+
+	/** While a monument is made here or reloaded: the height its base goes at, in place of the game's 39. */
+	public static final ThreadLocal<Integer> BASE = new ThreadLocal<>();
+
+	private BuriedMonuments() {
+	}
+
+	/** A monument's place on a face: its middle (face-local x and z) and its base (height above the center). */
+	public record Site(int x, int z, int baseCell) {
+	}
+
+	/** The cell of a face holding a face-local position, along one axis: cell 0 is round the face's middle. */
+	public static int cellOf(int local) {
+		return Math.floorDiv(local + CELL / 2, CELL);
+	}
+
+	/**
+	 * The monument in a cell of a face of a frozen world, or null where there is none. A face's wedge
+	 * narrows with depth, so down at the buried sea a monument fits only so far out from the face's
+	 * middle: on most worlds only in the middle cell.
+	 */
+	public static @Nullable Site site(BodySpec body, CubeFace face, int cellX, int cellZ) {
+		long h = PlanetUnderground.hash(body.seed() ^ 0x0CEA_5011L, cellX, face.ordinal(), cellZ);
+		FrozenCaverns caverns = FrozenCaverns.of(body);
+		// The middle of the face with the sea's basin always has one (see FrozenCaverns#basinFace).
+		boolean basin = face == caverns.basinFace() && cellX == 0 && cellZ == 0;
+
+		if (!basin && PlanetUnderground.unit(h) >= CHANCE) {
+			return null;
+		}
+
+		int base = caverns.topWaterCell() - BASE_UNDER_WATER;
+		// Inside the face's own wedge (at height ly a face holds what is less than ly out from its middle) down to its foundations.
+		int limit = base - FOUNDATION - HALF - 1;
+		// Its footprint stays in its own cell, so no two meet.
+		int free = Math.min(CELL / 2 - HALF - MARGIN, limit);
+
+		if (limit < 0) {
+			return null;
+		}
+
+		// First the cell's middle, then places round it.
+		for (int t = 0; t <= TRIES; t++) {
+			int x = cellX * CELL + (t == 0 ? 0 : (int) Math.round((2 * PlanetUnderground.unit(h * 3 + 1 + 17L * t) - 1) * free));
+			int z = cellZ * CELL + (t == 0 ? 0 : (int) Math.round((2 * PlanetUnderground.unit(h * 5 + 2 + 31L * t) - 1) * free));
+
+			if (Math.max(Math.abs(x), Math.abs(z)) <= limit && deepUnder(body, face, caverns, x, z)) {
+				return new Site(x, z, base);
+			}
+		}
+
+		return null;
+	}
+
+	/** Whether the buried sea under a monument's footprint round a face-local middle is sea everywhere and deep nearly everywhere. */
+	private static boolean deepUnder(BodySpec body, CubeFace face, FrozenCaverns caverns, int x, int z) {
+		int r = body.halfWidth(), reach = HALF + MARGIN, deep = 0;
+		Vector3d p = new Vector3d();
+
+		for (int i = 0; i < SAMPLES; i++) {
+			for (int j = 0; j < SAMPLES; j++) {
+				double lx = x - reach + 2.0 * reach * i / (SAMPLES - 1), lz = z - reach + 2.0 * reach * j / (SAMPLES - 1);
+				face.localToBody().apply(p.set(lx, r, lz), p);
+
+				if (caverns.seaAt(p.x, p.y, p.z) < SEA) {
+					return false;
+				}
+
+				deep += caverns.seaDepthAt(p.x, p.y, p.z) >= DEEP ? 1 : 0;
+			}
+		}
+
+		return deep >= DEEP_SHARE * SAMPLES * SAMPLES;
+	}
+
+	/**
+	 * Makes a monument as the game does (the same random draws, so it is made the same again when
+	 * reloaded), with its base at a block height.
+	 */
+	public static StructurePiece build(RandomSource random, int west, int north, Direction orientation, int baseY) {
+		BASE.set(baseY);
+
+		try {
+			return new OceanMonumentPieces.MonumentBuilding(random, west, north, orientation);
+		} finally {
+			BASE.remove();
+		}
+	}
+
+	/** The height a monument's base goes at: the one set while it is made here, else the game's own. */
+	public static int baseY(int game) {
+		Integer base = BASE.get();
+		return base == null ? game : base;
+	}
+
+	/**
+	 * The sea level a monument at a place builds its water to: on a frozen world, the buried sea's
+	 * (one above its water's top cell), else null.
+	 */
+	public static @Nullable Integer seaLevel(int blockX, int blockZ) {
+		Frame frame = Universe.layout().frameAt(blockX + 0.5, blockZ + 0.5);
+
+		if (frame == null || !frame.isFace() || PlanetType.of(frame.body()) != PlanetType.FROZEN) {
+			return null;
+		}
+
+		return frame.transform().originY() + FrozenCaverns.of(frame.body()).topWaterCell() + 1;
+	}
+}

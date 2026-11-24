@@ -580,7 +580,7 @@ public final class OuterCraftCommands {
 			place.add(blocks(body.orbit().semiMajorAxis()) + " out");
 			place.add((moon ? "month " : "year ") + shortDuration(lapTicks));
 			String article = "aeiou".indexOf(type.friendlyName().charAt(0)) >= 0 ? "an" : "a";
-			String life = type.livesBelow() ? " Nothing lives on its surface, but deep below are warm, green caverns."
+			String life = type.livesBelow() ? " Nothing lives on its surface, freezing cold and swept by blizzards; deep below are warm,\ngreen caverns and a buried sea, with sunken treasure and an ocean monument."
 					: type == dev.outercraft.universe.PlanetType.GAS_GIANT
 							? " Nothing lives there. Its clouds are powder snow, which only leather boots walk on;\nunder them is a deep sky with a few islands in it, and a sea of lava."
 					: type == dev.outercraft.universe.PlanetType.HOTHOUSE
