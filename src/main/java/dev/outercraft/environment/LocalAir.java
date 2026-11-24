@@ -7,6 +7,7 @@ import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.damagesource.DamageType;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.MobCategory;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
 
 import dev.outercraft.OuterCraft;
@@ -18,13 +19,16 @@ import dev.outercraft.universe.Universe;
 import dev.outercraft.universe.UniverseDimension;
 
 /**
- * What air there is where, by each body's {@link PlanetType}: on and above the faces of planets
- * whatever their type has, none in space or on moons.
+ * What air there is where, by each body's {@link PlanetType} and how far it has been terraformed
+ * ({@link Terraforming}): on and above the faces of planets whatever their type has, none in space or
+ * on moons (until life is grown there).
  *
- * <p>Air like Cradle's can be breathed, and for now so can the thin air of deserts and frozen worlds.
- * Elsewhere your air runs out exactly as it does underwater: the game's own air bar, with
- * Respiration slowing it, and Water Breathing or Conduit Power stopping it. Any air at all carries
- * sound and sets what comes in fast from space burning.
+ * <p>Air like Cradle's can be breathed. Elsewhere your air runs out as it does underwater: the game's
+ * own air bar, with Respiration slowing it, and Water Breathing or Conduit Power stopping it. In thin
+ * air (deserts', frozen worlds', a terraformed world's on the way) a player's air runs down more slowly,
+ * the harder they work the faster (see {@link ThinAir}), and never refills; other creatures breathe it.
+ * Any air at all carries sound, lets fire burn ({@link Flames}) and sets what comes in fast from space
+ * burning.
  */
 public final class LocalAir {
 	/** Running out of air away from water. */
@@ -33,10 +37,16 @@ public final class LocalAir {
 	private LocalAir() {
 	}
 
-	/** A body's air: its type's, none for the star. */
+	/** A body's air: its type's as far as it has been terraformed, none for the star. */
 	public static Air air(BodySpec body) {
 		PlanetType type = PlanetType.of(body);
-		return type == null ? Air.NONE : type.air();
+		return type == null ? Air.NONE : Terraforming.air(type, Terraforming.progress(body));
+	}
+
+	/** How dense a body's air is (see {@link Air#density}), as far as it has been terraformed: 0 for none. */
+	public static double density(BodySpec body) {
+		PlanetType type = PlanetType.of(body);
+		return type == null ? 0 : Terraforming.density(type, Terraforming.progress(body));
 	}
 
 	/** Whether a body has any air at all. */
@@ -67,12 +77,17 @@ public final class LocalAir {
 	}
 
 	/**
-	 * Whether an entity is somewhere it cannot breathe for want of good air (water aside). Monsters and
+	 * Whether an entity is somewhere its air runs down for want of good air (water aside). Monsters and
 	 * bats are at home in a hothouse's toxic air (its sulfur caves are full of them); nothing breathes
-	 * a vacuum or a giant's gas.
+	 * a vacuum or a giant's gas; thin air is too thin for players alone (see {@link ThinAir}).
 	 */
 	public static boolean cannotBreathe(Entity entity) {
 		Air air = airAround(entity);
+
+		if (air == Air.THIN) {
+			return entity instanceof Player;
+		}
+
 		return !air.breathable() && !(air == Air.TOXIC && breathesFumes(entity));
 	}
 

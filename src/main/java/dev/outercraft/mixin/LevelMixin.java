@@ -1,11 +1,15 @@
 package dev.outercraft.mixin;
 
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.sugar.Local;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import org.jspecify.annotations.Nullable;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.ModifyVariable;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
@@ -15,6 +19,7 @@ import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
 
+import dev.outercraft.environment.Flames;
 import dev.outercraft.environment.LocalSky;
 import dev.outercraft.environment.LocalWeather;
 import dev.outercraft.environment.SkyContext;
@@ -30,7 +35,9 @@ import dev.outercraft.universe.UniverseDimension;
  *   <li>answers "how dark is the sky?" for a place rather than for the whole world, since each face
  *       has its own time of day (see {@link LocalSky});</li>
  *   <li>keeps rain and snow to the faces of planets, and off desert worlds, whose storms are dust (see
- *       {@link LocalWeather#precipitates}).</li>
+ *       {@link LocalWeather#precipitates}), and lets it rain on terraformed worlds whatever their
+ *       ground's climate ({@link LocalWeather#rainsAnyway});</li>
+ *   <li>keeps what a flame lights unlit in a vacuum ({@link Flames}).</li>
  * </ul>
  */
 @Mixin(Level.class)
@@ -94,6 +101,20 @@ abstract class LevelMixin implements SkyContext {
 		if (UniverseDimension.is((Level) (Object) this) && !LocalWeather.precipitates(pos.getX() + 0.5, pos.getZ() + 0.5)) {
 			cir.setReturnValue(Biome.Precipitation.NONE);
 		}
+	}
+
+	/** What a flame lights (a campfire, candle or furnace) is set unlit in a vacuum, however it was lit (see {@link Flames}). */
+	@ModifyVariable(method = "setBlock(Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/block/state/BlockState;II)Z", at = @At("HEAD"), argsOnly = true)
+	private BlockState outercraft$noFlameInAVacuum(BlockState state, @Local(argsOnly = true) BlockPos pos) {
+		return Flames.asItCanBe((Level) (Object) this, pos, state);
+	}
+
+	/** A terraformed world's rain falls even where its ground's own climate has none. */
+	@WrapOperation(method = "precipitationAt", at = @At(value = "INVOKE",
+			target = "Lnet/minecraft/world/level/biome/Biome;getPrecipitationAt(Lnet/minecraft/core/BlockPos;I)Lnet/minecraft/world/level/biome/Biome$Precipitation;"))
+	private Biome.Precipitation outercraft$terraformedRain(Biome biome, BlockPos pos, int seaLevel, Operation<Biome.Precipitation> original) {
+		Biome.Precipitation own = original.call(biome, pos, seaLevel);
+		return UniverseDimension.is((Level) (Object) this) ? LocalWeather.precipitation(biome, pos, seaLevel, own) : own;
 	}
 
 	/** On a client, no rain is seen or heard while the camera is on a moon or in space. */

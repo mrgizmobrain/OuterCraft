@@ -1,0 +1,64 @@
+{
+  "variants": {
+    "hanging=false,kind=lantern": {
+      "model": "outercraft:block/burnt_out_lantern"
+    },
+    "hanging=true,kind=lantern": {
+      "model": "outercraft:block/burnt_out_lantern_hanging"
+    },
+    "hanging=false,kind=soul_lantern": {
+      "model": "outercraft:block/burnt_out_soul_lantern"
+    },
+    "hanging=true,kind=soul_lantern": {
+      "model": "outercraft:block/burnt_out_soul_lantern_hanging"
+    },
+    "hanging=false,kind=copper_lantern": {
+      "model": "outercraft:block/burnt_out_copper_lantern"
+    },
+    "hanging=true,kind=copper_lantern": {
+      "model": "outercraft:block/burnt_out_copper_lantern_hanging"
+    },
+    "hanging=false,kind=exposed_copper_lantern": {
+      "model": "outercraft:block/burnt_out_exposed_copper_lantern"
+    },
+    "hanging=true,kind=exposed_copper_lantern": {
+      "model": "outercraft:block/burnt_out_exposed_copper_lantern_hanging"
+    },
+    "hanging=false,kind=weathered_copper_lantern": {
+      "model": "outercraft:block/burnt_out_weathered_copper_lantern"
+    },
+    "hanging=true,kind=weathered_copper_lantern": {
+      "model": "outercraft:block/burnt_out_weathered_copper_lantern_hanging"
+    },
+    "hanging=false,kind=oxidized_copper_lantern": {
+      "model": "outercraft:block/burnt_out_oxidized_copper_lantern"
+    },
+    "hanging=true,kind=oxidized_copper_lantern": {
+      "model": "outercraft:block/burnt_out_oxidized_copper_lantern_hanging"
+    },
+    "hanging=false,kind=waxed_copper_lantern": {
+      "model": "outercraft:block/burnt_out_copper_lantern"
+    },
+    "hanging=true,kind=waxed_copper_lantern": {
+      "model": "outercraft:block/burnt_out_copper_lantern_hanging"
+    },
+    "hanging=false,kind=waxed_exposed_copper_lantern": {
+      "model": "outercraft:block/burnt_out_exposed_copper_lantern"
+    },
+    "hanging=true,kind=waxed_exposed_copper_lantern": {
+      "model": "outercraft:block/burnt_out_exposed_copper_lantern_hanging"
+    },
+    "hanging=false,kind=waxed_weathered_copper_lantern": {
+      "model": "outercraft:block/burnt_out_weathered_copper_lantern"
+    },
+    "hanging=true,kind=waxed_weathered_copper_lantern": {
+      "model": "outercraft:block/burnt_out_weathered_copper_lantern_hanging"
+    },
+    "hanging=false,kind=waxed_oxidized_copper_lantern": {
+      "model": "outercraft:block/burnt_out_oxidized_copper_lantern"
+    },
+    "hanging=true,kind=waxed_oxidized_copper_lantern": {
+      "model": "outercraft:block/burnt_out_oxidized_copper_lantern_hanging"
+    }
+  }
+}

@@ -33,8 +33,8 @@ public enum PlanetType {
 	public enum Air {
 		/** Air like Cradle's. */
 		BREATHABLE(1, "breathable", "Its air is good to breathe."),
-		/** Thin, but breathable (for now: see {@link #breathable}). */
-		THIN(0.37, "thin air", "Its air is thin, but you can breathe it."),
+		/** Thin: breathable, but a player's air runs down slowly in it (see {@code LocalAir}). */
+		THIN(0.37, "thin air", "Its air is thin: you can breathe it for a while, but your air runs down slowly, the faster the harder you work."),
 		/** Thick and poisonous. */
 		TOXIC(3, "toxic air", "Its thick air is poisonous."),
 		/** A giant's endless gas, unbreathable. */
@@ -67,8 +67,8 @@ public enum PlanetType {
 		}
 
 		/**
-		 * Whether it can be breathed. Thin air can, for now; making it harder going (say, your air
-		 * running down slowly) is to be revisited (see docs/PLAN.md).
+		 * Whether it can be breathed at all: air like Cradle's, and thin air (which creatures live in,
+		 * though a player's air runs down slowly in it).
 		 */
 		public boolean breathable() {
 			return this == BREATHABLE || this == THIN;

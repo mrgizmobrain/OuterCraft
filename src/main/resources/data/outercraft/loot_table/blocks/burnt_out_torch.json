@@ -1,0 +1,45 @@
+{
+  "type": "minecraft:block",
+  "pools": [
+    {
+      "condition": {
+        "type": "minecraft:survives_explosion"
+      },
+      "entries": [
+        {
+          "type": "minecraft:alternatives",
+          "children": [
+            {
+              "type": "minecraft:item",
+              "condition": {
+                "type": "minecraft:match_block",
+                "blocks": "outercraft:burnt_out_torch",
+                "state": {
+                  "kind": "soul_torch"
+                }
+              },
+              "name": "minecraft:soul_torch"
+            },
+            {
+              "type": "minecraft:item",
+              "condition": {
+                "type": "minecraft:match_block",
+                "blocks": "outercraft:burnt_out_torch",
+                "state": {
+                  "kind": "copper_torch"
+                }
+              },
+              "name": "minecraft:copper_torch"
+            },
+            {
+              "type": "minecraft:item",
+              "name": "minecraft:torch"
+            }
+          ]
+        }
+      ],
+      "rolls": 1
+    }
+  ],
+  "random_sequence": "outercraft:blocks/burnt_out_torch"
+}

@@ -326,9 +326,10 @@ public final class CloudShellRenderer {
 	 * @param sun which way the star is, in the body's axes; null to leave every face fully lit
 	 * @param day how much brighter a face squarely lit by the star looks than its night side
 	 * @param nightSide how bright faces turned away from the star look
+	 * @param haze the daylight the air in front scatters over them, as over the planet (black for none)
 	 */
 	static void renderFar(RenderTarget target, BodySpec body, Matrix4f modelView, Vector3d eye, @Nullable Vector3d sun, Vector3f sunlight, float day, float nightSide,
-			float exposure) {
+			float exposure, Vector3f haze) {
 		ClientLevel level = Minecraft.getInstance().level;
 		Shell shell = level == null ? null : shellFor(body, level);
 		Mesh mesh = shell == null ? null : shell.mesh;
@@ -363,7 +364,7 @@ public final class CloudShellRenderer {
 					light.set(sunlight).mul((float) (day * Math.max(0, lit))).add(nightSide, nightSide, nightSide).mul(exposure);
 				}
 
-				pass.setUniform("DynamicTransforms", RenderSystem.getDynamicUniforms().writeTransform(modelView, new Vector4f(light, FAR_OPACITY), new Vector3f(), extra));
+				pass.setUniform("DynamicTransforms", RenderSystem.getDynamicUniforms().writeTransform(modelView, new Vector4f(light, FAR_OPACITY), haze, extra));
 				pass.drawIndexed(mesh.topCount[f] * 6, 1, 0, mesh.topFirst[f] * 4, 0);
 			}
 		}

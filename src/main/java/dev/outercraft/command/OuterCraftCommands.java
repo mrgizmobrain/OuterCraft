@@ -29,6 +29,8 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.phys.Vec3;
 
+import dev.outercraft.environment.LocalAir;
+import dev.outercraft.environment.Terraforming;
 import dev.outercraft.math.CubeFace;
 import dev.outercraft.math.FaceTransform;
 import dev.outercraft.physics.GravityField;
@@ -37,6 +39,7 @@ import dev.outercraft.universe.BodySpec;
 import dev.outercraft.universe.Eclipses;
 import dev.outercraft.universe.Frame;
 import dev.outercraft.universe.OrbitingPlot;
+import dev.outercraft.universe.PlanetType;
 import dev.outercraft.universe.PlotLayout;
 import dev.outercraft.universe.SolarTime;
 import dev.outercraft.universe.Universe;
@@ -59,6 +62,7 @@ import dev.outercraft.worldgen.UniverseChunkGenerator;
  *   <li>{@code /oc time} — the time of day where you are; {@code /oc time skip <ticks>} and {@code /oc time until <sunrise|noon|sunset|midnight>} move the whole solar system forward (operators only)</li>
  *   <li>{@code /oc eclipse} — the next eclipse seen from where you are; {@code /oc eclipse until <start|peak>} moves the solar system forward to it (operators only)</li>
  *   <li>{@code /oc impact} — calls a meteor down somewhere round you (away from players and bases); {@code /oc impact at <x> <z>} onto that column (operators only)</li>
+ *   <li>{@code /oc terraform <body>} — how far life grown on a world has taken it toward breathable air; {@code /oc terraform <body> <percent>} sets it (operators only)</li>
  * </ul>
  */
 public final class OuterCraftCommands {
@@ -126,7 +130,46 @@ public final class OuterCraftCommands {
 						.then(Commands.literal("at")
 								.then(Commands.argument("column", net.minecraft.commands.arguments.coordinates.ColumnPosArgument.columnPos())
 										.executes(context -> impact(context.getSource(),
-												net.minecraft.commands.arguments.coordinates.ColumnPosArgument.getColumnPos(context, "column")))))));
+												net.minecraft.commands.arguments.coordinates.ColumnPosArgument.getColumnPos(context, "column"))))))
+				.then(Commands.literal("terraform")
+						.then(Commands.argument("body", StringArgumentType.word())
+								.suggests(BODY_NAMES)
+								.executes(context -> terraform(context, -1))
+								.then(Commands.argument("percent", DoubleArgumentType.doubleArg(0, 100))
+										.requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
+										.executes(context -> terraform(context, DoubleArgumentType.getDouble(context, "percent")))))));
+	}
+
+	/** Says how far a world has been terraformed, after setting it to {@code percent} if that is not negative. */
+	private static int terraform(CommandContext<CommandSourceStack> context, double percent) {
+		CommandSourceStack source = context.getSource();
+		ServerLevel level = universeLevel(source);
+		BodySpec body = level == null ? null : bodyArgument(context);
+
+		if (body == null) {
+			return 0;
+		}
+
+		PlanetType type = universe(source).type(body);
+
+		if (!Terraforming.terraformable(type)) {
+			source.sendFailure(Component.literal(type == null ? body.name() + " is the star." : type == PlanetType.GAS_GIANT
+					? body.name() + " is a gas giant, with no ground to grow anything on." : body.name() + "'s air is already good to breathe."));
+			return 0;
+		}
+
+		if (percent >= 0) {
+			Terraforming.set(source.getServer(), body, percent / 100);
+		}
+
+		source.sendSuccess(() -> Component.literal(terraformed(body)), percent >= 0);
+		return 1;
+	}
+
+	/** How far life grown on a world has taken it toward breathable air, and what its air is now. */
+	static String terraformed(BodySpec body) {
+		return String.format(Locale.ROOT, "%s is %d%% terraformed: %.1f of the %.1f grown trees' worth it needs.\n%s", body.name(),
+				(int) Math.floor(100 * Terraforming.progress(body)), Terraforming.grown(body), Terraforming.treesNeeded(body), LocalAir.air(body).description());
 	}
 
 	/**
@@ -573,7 +616,16 @@ public final class OuterCraftCommands {
 			double lapTicks = body.orbit().period(GravityField.mu(parent));
 			String lap = duration(lapTicks);
 			dev.outercraft.universe.PlanetType type = universe.type(body);
-			facts.add(type.friendlyName() + ", " + type.air().shortName());
+			double terraformed = Terraforming.progress(body);
+			facts.add(type.friendlyName() + ", " + LocalAir.air(body).shortName());
+
+			if (terraformed > 0) {
+				facts.add((int) Math.floor(100 * terraformed) + "% terraformed");
+			}
+
+			// A desert's weather, until life grown there makes enough air for rain.
+			String weather = Terraforming.wet(type, terraformed) ? "now it rains." : "never rain or snow, but dust storms.";
+
 			facts.add(String.format(Locale.ROOT, "gravity %.2f g", gravity));
 			facts.add(moon ? "faces " + parent.name() : "day " + shortDuration(SolarTime.dayLength(universe, body)));
 			place.add(across);
@@ -593,13 +645,18 @@ public final class OuterCraftCommands {
 							? " Nothing lives there. Its star has baked it bare, and craters cover it;\nit is rich in metal, with ancient debris deep down."
 					: type == dev.outercraft.universe.PlanetType.DESERT
 							? (dev.outercraft.worldgen.PlanetClimate.of(universe, body).baseTemperature() < 0
-									? " Dry and cold, mostly rusty ground; sand and dunes where it is warmest,\nice caps at its poles; never rain or snow, but dust storms. Rich in gold and iron."
-									: " Dry and hot: sand, dunes and badlands, ice caps at its poles;\nnever rain or snow, but dust storms. Rich in gold and iron.")
+									? " Dry and cold, mostly rusty ground; sand and dunes where it is warmest,\nice caps at its poles; " + weather + " Rich in gold and iron."
+									: " Dry and hot: sand, dunes and badlands, ice caps at its poles;\n" + weather + " Rich in gold and iron.")
 					: type == dev.outercraft.universe.PlanetType.OCEAN
 							? " Nearly all deep sea, its land in archipelagos; frozen seas at its poles,\nwarm ones round its equator, ore nodules on the deep sea floor, and flooded caves."
 					: type.lifeless() ? " Nothing lives there." : "";
 			details.append(String.format(Locale.ROOT, "%s, %s %s round %s, %,d blocks across.%n%s%s%nGravity %.2f times the game's own.%n", body.name(), article,
-					type.friendlyName(), parent.name(), 2 * body.halfWidth(), type.air().description(), life, gravity));
+					type.friendlyName(), parent.name(), 2 * body.halfWidth(), LocalAir.air(body).description(), life, gravity));
+
+			if (terraformed > 0) {
+				details.append(String.format(Locale.ROOT, "Life grown there has taken it %d%% of the way to breathable air.\n", (int) Math.floor(100 * terraformed)));
+			}
+
 			details.append(String.format(Locale.ROOT, "Orbits %s blocks from %s (%s to %s), a lap every %s.%n", blocks(body.orbit().semiMajorAxis()), parent.name(),
 					blocks(body.orbit().periapsis()), blocks(body.orbit().apoapsis()), lap));
 			details.append(moon ? "It keeps the same face toward " + parent.name() + ", so its day is its month.\n"

@@ -1,0 +1,49 @@
+{
+  "variants": {
+    "facing=east,kind=torch": {
+      "model": "outercraft:block/burnt_out_wall_torch"
+    },
+    "facing=north,kind=torch": {
+      "model": "outercraft:block/burnt_out_wall_torch",
+      "y": 270
+    },
+    "facing=south,kind=torch": {
+      "model": "outercraft:block/burnt_out_wall_torch",
+      "y": 90
+    },
+    "facing=west,kind=torch": {
+      "model": "outercraft:block/burnt_out_wall_torch",
+      "y": 180
+    },
+    "facing=east,kind=soul_torch": {
+      "model": "outercraft:block/burnt_out_wall_soul_torch"
+    },
+    "facing=north,kind=soul_torch": {
+      "model": "outercraft:block/burnt_out_wall_soul_torch",
+      "y": 270
+    },
+    "facing=south,kind=soul_torch": {
+      "model": "outercraft:block/burnt_out_wall_soul_torch",
+      "y": 90
+    },
+    "facing=west,kind=soul_torch": {
+      "model": "outercraft:block/burnt_out_wall_soul_torch",
+      "y": 180
+    },
+    "facing=east,kind=copper_torch": {
+      "model": "outercraft:block/burnt_out_wall_copper_torch"
+    },
+    "facing=north,kind=copper_torch": {
+      "model": "outercraft:block/burnt_out_wall_copper_torch",
+      "y": 270
+    },
+    "facing=south,kind=copper_torch": {
+      "model": "outercraft:block/burnt_out_wall_copper_torch",
+      "y": 90
+    },
+    "facing=west,kind=copper_torch": {
+      "model": "outercraft:block/burnt_out_wall_copper_torch",
+      "y": 180
+    }
+  }
+}

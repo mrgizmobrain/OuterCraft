@@ -25,6 +25,8 @@ import dev.outercraft.universe.UniversePayload;
 /** Client-only entry point: rendering, camera and input hooks are registered from here. */
 public final class OuterCraftClient implements ClientModInitializer {
 	private static final ForeignFaceRenderer FOREIGN_FACES = new ForeignFaceRenderer();
+	/** What a burnt-out lantern's glass (and the flame drawn in it) is darkened by. */
+	private static final int BURNT_OUT_GLASS = 0xFF4A4A4A;
 
 	@Override
 	public void onInitializeClient() {
@@ -45,12 +47,23 @@ public final class OuterCraftClient implements ClientModInitializer {
 		LevelRenderEvents.END_MAIN.register(dev.outercraft.client.render.CloudShellRenderer::renderNear);
 		LevelRenderEvents.COLLECT_SUBMITS.register(context -> FrameProbe.frame(System.nanoTime()));
 
+		// A burnt-out lantern's glass is dark, with no flame behind it.
+		net.fabricmc.fabric.api.client.rendering.v1.BlockColorRegistry.register(
+				java.util.List.of(net.minecraft.client.color.block.BlockTintSources.constant(BURNT_OUT_GLASS)), dev.outercraft.block.BurntOut.LANTERN);
+
 		DistantBodies.init();
 		ClientPlayNetworking.registerGlobalReceiver(UniversePayload.TYPE, (payload, context) -> context.client().execute(() -> DistantBodies.onUniverse(payload)));
 		ClientPlayNetworking.registerGlobalReceiver(UniverseClockPayload.TYPE, (payload, context) -> context.client().execute(() -> UniverseClock.setSkipped(payload.skipped())));
+		ClientPlayNetworking.registerGlobalReceiver(dev.outercraft.environment.TerraformingPayload.TYPE,
+				(payload, context) -> context.client().execute(() -> dev.outercraft.environment.Terraforming.heard(payload.grown())));
 		ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> client.execute(() -> {
 			DistantBodies.reset();
 			UniverseClock.setSkipped(0);
+
+			// A world played here forgets its own when its server stops (and another may have started by now).
+			if (client.getSingleplayerServer() == null) {
+				dev.outercraft.environment.Terraforming.forget();
+			}
 		}));
 
 		// The sky over the camera decides how dark the world looks and whether it rains, for this client.

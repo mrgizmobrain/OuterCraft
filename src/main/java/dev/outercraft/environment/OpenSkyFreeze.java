@@ -19,7 +19,7 @@ import dev.outercraft.universe.UniverseDimension;
 /**
  * On a frozen world, water and lava left under the open sky freeze as soon as they settle or start to
  * flow: water to ice, lava to obsidian. Under anything at all (a roof, glass, the crust over the
- * warm caverns) they stay liquid.
+ * warm caverns) they stay liquid, and anywhere once the world is terraformed all the way.
  */
 public final class OpenSkyFreeze {
 	private OpenSkyFreeze() {
@@ -36,7 +36,9 @@ public final class OpenSkyFreeze {
 
 		Frame frame = Universe.layout().frameAt(pos.getX(), pos.getZ());
 
-		if (frame == null || !frame.isFace() || PlanetType.of(frame.body()) != PlanetType.FROZEN || !underOpenSky(level, pos)) {
+		// Once a frozen world is terraformed all the way, it is warm enough for water to stay water.
+		if (frame == null || !frame.isFace() || PlanetType.of(frame.body()) != PlanetType.FROZEN || Terraforming.cold(Terraforming.progress(frame.body())) <= 0
+				|| !underOpenSky(level, pos)) {
 			return null;
 		}
 

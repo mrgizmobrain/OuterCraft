@@ -37,5 +37,8 @@
   "outercraft.world_size.bodies": "Cradle %s blocks across, Pebble %s, Lantern %s",
   "outercraft.world_size.times": "Orbits, trips and years take about %sx as long",
   "outercraft.world_size.same": "Day length and gravity stay the same at any size",
-  "outercraft.world_size.slow": "Big worlds generate slowly and need 6 GB of memory"
+  "outercraft.world_size.slow": "Big worlds generate slowly and need 6 GB of memory",
+  "block.outercraft.burnt_out_torch": "Burnt-out Torch",
+  "block.outercraft.burnt_out_wall_torch": "Burnt-out Torch",
+  "block.outercraft.burnt_out_lantern": "Burnt-out Lantern"
 }

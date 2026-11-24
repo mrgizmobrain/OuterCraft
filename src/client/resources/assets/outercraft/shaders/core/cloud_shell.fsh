@@ -15,8 +15,12 @@ layout(location = 0) out vec4 fragColor;
 //             stands for the planet itself (w): clouds whose line of sight passes through it are
 //             behind the planet and left out (0 for none);
 //   column 1: how far off the clouds start to fade (x) and are gone (y) (y 0 for no fading).
+// ModelOffset is the daylight the air between the camera and a far-off planet scatters, laid over its
+// clouds as over the planet itself (see distant_body.fsh): black at night, in space and overhead.
 void main() {
     vec4 color = vertexColor * ColorModulator;
+    vec3 haze = clamp(ModelOffset, 0.0, 1.0);
+    color.rgb = min(color.rgb, vec3(1.0)) + haze * (1.0 - min(color.rgb, vec3(1.0)));
 
     if (TextureMat[1].y > 0.0) {
         color.a *= 1.0 - smoothstep(TextureMat[1].x, TextureMat[1].y, viewDistance);

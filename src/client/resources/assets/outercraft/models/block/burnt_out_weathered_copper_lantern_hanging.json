@@ -1,0 +1,6 @@
+{
+  "parent": "outercraft:block/template_burnt_out_hanging_lantern",
+  "textures": {
+    "lantern": "minecraft:block/weathered_copper_lantern"
+  }
+}

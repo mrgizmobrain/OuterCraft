@@ -21,7 +21,8 @@ import dev.outercraft.universe.Spin;
  * little faster than the ground does), and thickens in rain.
  *
  * <p>Only planets with air have clouds, and how cloudy depends on their type: ocean worlds more than
- * Cradle, deserts few, frozen worlds fewer, hothouses overcast all over.
+ * Cradle, deserts few, frozen worlds fewer, hothouses overcast all over. As a world is terraformed its
+ * clouds turn toward Cradle's; an airless one's first thin air has few.
  */
 public final class CloudShell {
 	/** A cell's width and thickness, in blocks, as the game's clouds. */
@@ -49,6 +50,27 @@ public final class CloudShell {
 		};
 	}
 
+	/** How much clearer than Cradle a world is when it first has air from terraforming. */
+	static final double FIRST_AIR = 0.3;
+
+	/**
+	 * How much clearer or cloudier a world of this type is than Cradle, this far terraformed (see
+	 * {@link Terraforming#progress}): turning toward Cradle's clouds as its air does.
+	 */
+	static double clearer(@Nullable PlanetType type, double progress) {
+		double own = clearer(type);
+
+		if (!Terraforming.terraformable(type) || progress <= 0) {
+			return own;
+		}
+
+		if (!type.air().any()) {
+			return FIRST_AIR * (1 - Math.clamp((progress - Terraforming.THIN_AT) / (1 - Terraforming.THIN_AT), 0, 1));
+		}
+
+		return own * (1 - Math.min(1, progress));
+	}
+
 	private static final Map<BodySpec, CloudShell> CACHE = new ConcurrentHashMap<>();
 
 	private final BodySpec body;
@@ -56,8 +78,8 @@ public final class CloudShell {
 	/** Half the width of the cube the layer's bottom lies on, and the size and number of cells along each side of a face. */
 	private final double half, size;
 	private final int cells;
-	/** This planet's shift of {@link #CLEAR} and {@link #RAIN_CLEAR}, by its type. */
-	private final double clearer;
+	/** The planet's type, which with how far it has been terraformed shifts {@link #CLEAR} and {@link #RAIN_CLEAR}. */
+	private final @Nullable PlanetType type;
 
 	/** A planet's clouds, or null for a body with no air. */
 	public static @Nullable CloudShell of(BodySpec body) {
@@ -67,7 +89,7 @@ public final class CloudShell {
 	CloudShell(BodySpec body) {
 		this.body = body;
 		this.noise = new Noise3(body.seed() ^ 0xC10D_5EEDL);
-		this.clearer = clearer(PlanetType.of(body));
+		this.type = PlanetType.of(body);
 		int r = body.halfWidth();
 		// A gas giant's drawn clouds lie just over the billows of its deck of real cloud.
 		double height = PlanetType.of(body) == PlanetType.GAS_GIANT ? dev.outercraft.worldgen.GiantClouds.DRAWN_CLOUDS
@@ -117,7 +139,7 @@ public final class CloudShell {
 		Vector3d p = face.localToBody().apply(new Vector3d(lx, half, lz), new Vector3d()).mul(body.halfWidth() / half);
 		Spin.turn(p, -t * DRIFT / half, p);
 		double n = noise.fbm(p.x / CLUMPS, p.y / CLUMPS, p.z / CLUMPS, 3);
-		double clear = clearer + CLEAR + (RAIN_CLEAR - CLEAR) * Math.clamp(rain, 0, 1);
+		double clear = clearer(type, Terraforming.progress(body)) + CLEAR + (RAIN_CLEAR - CLEAR) * Math.clamp(rain, 0, 1);
 		double x = Math.clamp((n - clear) / FADE, 0, 1);
 		return (float) (x * x * (3 - 2 * x));
 	}

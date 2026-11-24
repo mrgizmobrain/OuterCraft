@@ -1,5 +1,6 @@
 package dev.outercraft.environment;
 
+import java.util.List;
 import java.util.Set;
 import java.util.function.ToLongFunction;
 
@@ -46,11 +47,20 @@ public final class DayLayers {
 			EnvironmentAttributes.SKY_LIGHT_COLOR, EnvironmentAttributes.SKY_COLOR, EnvironmentAttributes.FOG_COLOR, EnvironmentAttributes.CLOUD_COLOR,
 			EnvironmentAttributes.STAR_BRIGHTNESS, EnvironmentAttributes.MONSTERS_BURN);
 
+	/** What a hothouse's haze colors, which clear toward the universe's own (Cradle's) as it is terraformed. */
+	private static final List<EnvironmentAttribute<?>> CLEARING = List.of(EnvironmentAttributes.SKY_COLOR, EnvironmentAttributes.FOG_COLOR,
+			EnvironmentAttributes.CLOUD_COLOR);
+
 	private DayLayers() {
 	}
 
 	/** Installs the universe's time-dependent layers in place of the game's own ones. */
 	public static void install(EnvironmentAttributeSystem.Builder builder, Level level) {
+		// First, before daylight works on them: a hothouse's colors clearing as it is terraformed.
+		for (EnvironmentAttribute<?> attribute : CLEARING) {
+			addClearing(builder, attribute, level);
+		}
+
 		for (Holder<Timeline> holder : level.dimensionType().timelines()) {
 			Timeline timeline = holder.value();
 
@@ -85,6 +95,19 @@ public final class DayLayers {
 				addWeather(builder, attribute, level);
 			}
 		}
+	}
+
+	/**
+	 * Takes a color its biome gave a place toward the universe's own, as far as a hothouse's haze has
+	 * cleared there ({@link Terraforming#cleared}).
+	 */
+	private static <Value> void addClearing(EnvironmentAttributeSystem.Builder builder, EnvironmentAttribute<Value> attribute, Level level) {
+		Value clear = level.dimensionType().attributes().applyModifier(attribute, attribute.defaultValue());
+
+		builder.addPositionalLayer(attribute, (value, pos, biomes) -> {
+			double cleared = Terraforming.cleared(pos.x, pos.z);
+			return cleared <= 0 ? value : attribute.type().spatialLerp().apply((float) cleared, value, clear);
+		});
 	}
 
 	/** One of a timeline's tracks, read at a time that depends on the place asked about. */

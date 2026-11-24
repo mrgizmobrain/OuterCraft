@@ -52,7 +52,7 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 	 * {@code gradlew runClientGameTest -Ptests=survival,fixes}. With no {@code -Ptests}, all of them.
 	 * Starting the game and making the world (about a minute) happens either way.
 	 */
-	private static final String[] SECTIONS = {"faces", "edges", "climb", "terrain", "space", "speed", "system", "belt", "pack", "day", "eclipses", "fixes", "survival", "planets", "performance", "moon", "impacts", "clouds", "types", "frozen", "giants", "moons", "hot", "oceans", "sizes", "memory", "bigworld"};
+	private static final String[] SECTIONS = {"faces", "edges", "climb", "terrain", "space", "speed", "system", "belt", "pack", "day", "eclipses", "fixes", "survival", "planets", "performance", "moon", "impacts", "clouds", "types", "frozen", "giants", "moons", "terraform", "hot", "oceans", "sizes", "memory", "bigworld"};
 
 	/** Sections too slow for every run: only when asked for by name. */
 	private static final java.util.Set<String> ONLY_WHEN_ASKED = java.util.Set.of("bigworld");
@@ -216,10 +216,14 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 				checkIcyMoon(context, server, connection, universe);
 				checkVolcanicMoon(context, server, connection, universe);
 			}
+
+			if (wanted("terraform")) {
+				checkTerraforming(context, server, connection, universe);
+			}
 		}
 
 		// A second world, with a hothouse and an ocean world.
-		if (wanted("hot") || wanted("oceans") || wanted("moons")) {
+		if (wanted("hot") || wanted("oceans") || wanted("moons") || wanted("terraform")) {
 			checkHothouse(context);
 		}
 
@@ -674,7 +678,11 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 			OuterCraft.LOGGER.info("On {} ({}, {} air): air {} -> {} in 45 ticks, a pig's air {}; vacuum hearing {}, sky like space {}; ground {}, water {} ({} under the open sky)", body.name(),
 					name, air, before, after, pigAir, vacuum, sky, biome, water, openWater);
 
-			if (air.breathable()) {
+			if (air == dev.outercraft.universe.PlanetType.Air.THIN) {
+				// Standing, a player's air runs down eight times slower than under water (5 or 6 in 45 ticks); animals breathe it.
+				check(used >= 3 && used <= 8, body.name() + ": in thin air a player's air should run down slowly, the air bar went " + before + " -> " + after);
+				check(pigAir == 300, body.name() + ": animals breathe " + air + ", the pig's is " + pigAir);
+			} else if (air.breathable()) {
 				check(used == 0, body.name() + ": " + air + " can be breathed, but the air bar went " + before + " -> " + after);
 				check(pigAir == 300, body.name() + ": animals breathe " + air + ", the pig's is " + pigAir);
 			} else {
@@ -1033,6 +1041,10 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 
 			if (wanted("moons")) {
 				checkHothouseVolcano(context, server, connection, universe);
+			}
+
+			if (wanted("terraform")) {
+				checkHothouseClearing(context, server, connection, universe);
 			}
 
 			if (!wanted("hot")) {
@@ -1893,6 +1905,503 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 	 * {@code period} ticks at {@code phase} next starts (a geyser's or volcano's eruption), and tells the
 	 * client at once.
 	 */
+	/**
+	 * 6c.4 milestone 7: terraforming an airless icy moon. Plant blocks placed by hand count for nothing;
+	 * trees grown from saplings with bone meal (and a little: grass spreading, a crop ripening, bone meal
+	 * on grass) give it thin air at 30% (sound carries, the sky turns dark blue, clouds form, and a
+	 * player's air runs down slowly), rain from halfway, and air like Cradle's at the end, when animals
+	 * come to grass. Then a frozen world terraformed all the way: no cold, and water stays water under
+	 * the open sky. Screenshots of the moon at each stage.
+	 */
+	private static void checkTerraforming(ClientGameTestContext context, TestServerContext server, TestServerConnection connection, Universe universe) {
+		BodySpec body = universe.bodies().stream().filter(b -> universe.type(b) == dev.outercraft.universe.PlanetType.ICY_MOON)
+				.min(java.util.Comparator.comparingInt(BodySpec::halfWidth)).orElse(null);
+		check(body != null, "the test world should have an icy moon");
+		String name = body.name().toLowerCase(java.util.Locale.ROOT);
+		double need = dev.outercraft.environment.Terraforming.treesNeeded(body);
+		FaceTransform top = body.faceTransform(CubeFace.POS_Y);
+		// A corner of the top face away from its geysers, where the trees are grown.
+		dev.outercraft.worldgen.IcyMoon icy = PlanetTerrain.of(body).icy();
+		int[] corner = java.util.stream.Stream.of(new int[] {-20, -20}, new int[] {-20, 20}, new int[] {20, -20}, new int[] {20, 20})
+				.max(java.util.Comparator.comparingDouble(c -> icy.geysers().stream().filter(g -> g.face() == CubeFace.POS_Y)
+						.mapToDouble(g -> Math.hypot(g.lx() - c[0], g.lz() - c[1])).min().orElse(1e9))).orElseThrow();
+		int cx = top.originX() + corner[0], cz = top.originZ() + corner[1];
+
+		server.runCommand("gamemode creative @p");
+		server.runOnServer(OuterCraftClientGameTest::letPlayerHover);
+		server.runCommand("weather clear");
+		// Nothing grows by itself meanwhile (grass spreading over the dirt floor), so what is counted is known.
+		server.runCommand("gamerule random_tick_speed 0");
+		server.runCommand("execute as @p run oc tp " + name + " top " + corner[0] + " " + corner[1]);
+		settle(context, connection);
+		// Noon where the player now is (a teleport lands a tick or so later than the command), out of the planet's shadow.
+		server.runCommand("execute as @p at @s run oc time until noon");
+		context.waitTicks(5);
+		outOfShadow(context, server, universe, body);
+		check(server.computeOnServer(s -> dev.outercraft.environment.LocalAir.air(body)) == dev.outercraft.universe.PlanetType.Air.NONE, body.name() + " should start airless");
+		check(context.computeOnClient(mc -> dev.outercraft.environment.LocalAir.isAirless(mc.player)), body.name() + " should start airless on the client");
+
+		// A floor of dirt over the ground, 33 across, with open space over it; saplings on it every 5 blocks.
+		int floor = server.computeOnServer(s -> {
+			ServerLevel level = s.overworld();
+			int highest = Integer.MIN_VALUE;
+
+			for (int x = cx - 16; x <= cx + 16; x++) {
+				for (int z = cz - 16; z <= cz + 16; z++) {
+					highest = Math.max(highest, level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING, x, z));
+				}
+			}
+
+			int y = highest + 2;
+
+			for (int x = cx - 16; x <= cx + 16; x++) {
+				for (int z = cz - 16; z <= cz + 16; z++) {
+					level.setBlock(new BlockPos(x, y, z), Blocks.DIRT.defaultBlockState(), 2);
+
+					for (int dy = 1; dy <= 14; dy++) {
+						level.setBlock(new BlockPos(x, y + dy, z), Blocks.AIR.defaultBlockState(), 2);
+					}
+				}
+			}
+
+			return y;
+		});
+		java.util.List<BlockPos> spots = new java.util.ArrayList<>();
+
+		for (int i = -3; i <= 3; i++) {
+			for (int j = -3; j <= 3; j++) {
+				spots.add(new BlockPos(cx + 5 * i, floor + 1, cz + 5 * j));
+			}
+		}
+
+		java.util.concurrent.atomic.AtomicInteger next = new java.util.concurrent.atomic.AtomicInteger();
+		// Off the grid, at the floor's edges on the side where no trees grow (only the first 28 spots, x up to cx, are used):
+		// a stand for the player and the places for the hand-placed blocks, the grass and the crop.
+		BlockPos stand = new BlockPos(cx + 16, floor + 1, cz + 16), patch = new BlockPos(cx + 16, floor, cz), crop = new BlockPos(cx + 16, floor, cz - 16);
+
+		// Plant blocks placed by hand: a tree's trunk and leaves, grass and a ripe crop. None of it counts.
+		double handPlaced = server.computeOnServer(s -> {
+			ServerLevel level = s.overworld();
+			BlockPos base = new BlockPos(cx + 12, floor + 1, cz - 8);
+
+			for (int dy = 0; dy < 5; dy++) {
+				level.setBlock(base.above(dy), Blocks.OAK_LOG.defaultBlockState(), 3);
+			}
+
+			for (int dx = -2; dx <= 2; dx++) {
+				for (int dz = -2; dz <= 2; dz++) {
+					level.setBlock(base.offset(dx, 5, dz), Blocks.OAK_LEAVES.defaultBlockState(), 3);
+				}
+			}
+
+			level.setBlock(base.offset(2, -1, 0), Blocks.GRASS_BLOCK.defaultBlockState(), 3);
+			level.setBlock(base.offset(0, -1, 2), Blocks.FARMLAND.defaultBlockState(), 3);
+			level.setBlock(base.offset(0, 0, 2), ((net.minecraft.world.level.block.CropBlock) Blocks.WHEAT).getStateForAge(7), 3);
+			return dev.outercraft.environment.Terraforming.grown(body);
+		});
+		check(handPlaced == 0, body.name() + ": blocks placed by hand should count for nothing, counted " + handPlaced);
+
+		// Nothing burns in a vacuum: torches and lanterns go out as they are set down (and give themselves back when broken), and
+		// nothing relights them; redstone torches work.
+		java.util.Map<String, Integer> airless = lightFires(context, server, new BlockPos(cx + 8, floor, cz + 8), "terraform-" + name + "-burnt-out");
+		OuterCraft.LOGGER.info("{} airless: {}", body.name(), airless);
+		check(airless.get("torch") == 0 && airless.get("lantern") == 0 && airless.get("wall torch") == 0 && airless.get("fire") == 0 && airless.get("campfire lit") == 0
+				&& airless.get("furnace lit") == 0 && airless.get("raw iron left") == 8 && airless.get("relit torch") == 0 && airless.get("relit lantern") == 0,
+				body.name() + ": nothing should burn in a vacuum: " + airless);
+		check(airless.get("burnt-out torch") == 1 && airless.get("burnt-out lantern") == 1 && airless.get("burnt-out wall torch") == 1 && airless.get("light at the torch") < 8,
+				body.name() + ": torches and lanterns should go out where they are set down in a vacuum: " + airless);
+		check(airless.get("torch spot drops a torch") == 1 && airless.get("lantern spot drops a lantern") == 1, body.name() + ": a burnt-out torch or lantern should give itself back: " + airless);
+		check(airless.get("redstone torch") == 1, body.name() + ": a redstone torch should still be placed in a vacuum");
+
+		// Trees until its air turns thin.
+		int thinTrees = (int) Math.ceil(dev.outercraft.environment.Terraforming.THIN_AT * need);
+		int grew = growTrees(server, spots, next, thinTrees);
+		double[] thin = server.computeOnServer(s -> new double[] {dev.outercraft.environment.Terraforming.grown(body), dev.outercraft.environment.Terraforming.progress(body)});
+		check(grew == thinTrees && thin[0] == grew, body.name() + ": " + thinTrees + " trees should have grown and counted, " + grew + " grew and " + thin[0] + " counted");
+		check(server.computeOnServer(s -> dev.outercraft.environment.LocalAir.air(body)) == dev.outercraft.universe.PlanetType.Air.THIN,
+				body.name() + " should have thin air at " + thin[1]);
+		teleport(server, stand.getX() + 0.5, stand.getY() + 2, stand.getZ() + 0.5, 135, -10);
+		settle(context, connection);
+		context.waitTicks(30);
+		double clientThin = context.computeOnClient(mc -> dev.outercraft.environment.Terraforming.progress(body));
+		boolean vacuum = context.computeOnClient(mc -> dev.outercraft.environment.LocalAir.isAirless(mc.player));
+		float thinSky = context.computeOnClient(mc -> dev.outercraft.client.render.DistantBodies.spaceness(mc.level, mc.gameRenderer.mainCamera()));
+		boolean clouds = context.computeOnClient(mc -> dev.outercraft.environment.CloudShell.of(body) != null);
+		context.takeScreenshot("terraform-" + name + "-thin");
+
+		// A player's air in thin air, standing: five times slower than under water.
+		server.runCommand("gamemode survival @p");
+		context.waitTicks(10);
+		server.runOnServer(s -> s.getPlayerList().getPlayers().get(0).setAirSupply(300));
+		context.waitTicks(100);
+		int thinAir = server.computeOnServer(s -> s.getPlayerList().getPlayers().get(0).getAirSupply());
+		// Five jumps (as the server counts them) cost a little air each, on top of resting's.
+		server.runOnServer(s -> s.getPlayerList().getPlayers().get(0).setAirSupply(300));
+		context.waitTicks(2);
+		server.runOnServer(s -> {
+			ServerPlayer player = s.getPlayerList().getPlayers().get(0);
+			player.setSprinting(false);
+
+			for (int i = 0; i < 5; i++) {
+				player.jumpFromGround();
+			}
+		});
+		context.waitTicks(16);
+		int jumped = server.computeOnServer(s -> s.getPlayerList().getPlayers().get(0).getAirSupply());
+		server.runOnServer(s -> s.getPlayerList().getPlayers().get(0).setAirSupply(300));
+		server.runCommand("gamemode creative @p");
+		server.runOnServer(OuterCraftClientGameTest::letPlayerHover);
+		OuterCraft.LOGGER.info("{} with {} trees grown ({} of the way; the client hears {}): vacuum hearing {}, sky like space {}, clouds {}, a player's air 300 -> {} in 100 ticks "
+				+ "standing, 300 -> {} in 16 ticks after five jumps", body.name(), grew, thin[1], clientThin, vacuum, thinSky, clouds, thinAir, jumped);
+		check(Math.abs(clientThin - thin[1]) < 1e-6, body.name() + ": the client should hear how far along it is, " + clientThin + " for " + thin[1]);
+		check(!vacuum && clouds && thinSky > 0.2f && thinSky < 0.9f, body.name() + "'s thin air should carry sound, hold clouds and darken the sky to deep blue: "
+				+ vacuum + ", " + clouds + ", " + thinSky);
+		check(300 - thinAir >= 9 && 300 - thinAir <= 16, body.name() + ": thin air should take about 12 air in 100 ticks standing, took " + (300 - thinAir));
+		// 5.5 for the jumps, 2 at rest.
+		check(300 - jumped >= 6 && 300 - jumped <= 9, body.name() + ": five jumps in thin air should take about 5 air more than resting, took " + (300 - jumped) + " in 16 ticks");
+
+		// Thin air lets fire burn, and flint and steel lights burnt-out torches and lanterns again.
+		java.util.Map<String, Integer> burning = lightFires(context, server, new BlockPos(cx + 8, floor, cz + 11), "terraform-" + name + "-relit");
+		OuterCraft.LOGGER.info("{} with thin air: {}", body.name(), burning);
+		check(burning.get("torch") == 1 && burning.get("lantern") == 1 && burning.get("wall torch") == 1 && burning.get("redstone torch") == 1 && burning.get("fire") == 1
+				&& burning.get("campfire lit") == 1 && burning.get("furnace lit") == 1 && burning.get("light at the torch") >= 13,
+				body.name() + ": everything should burn in thin air: " + burning);
+		check(burning.get("relit torch") == 1 && burning.get("relit lantern") == 1, body.name() + ": flint and steel should light burnt-out torches and lanterns where there is air: " + burning);
+
+		// What else grows counts a little: grass spreading onto dirt, a crop ripening, bone meal on grass.
+		double[] small = server.computeOnServer(s -> {
+			ServerLevel level = s.overworld();
+			double before = dev.outercraft.environment.Terraforming.grown(body);
+			level.setBlock(patch, Blocks.GRASS_BLOCK.defaultBlockState(), 3);
+
+			for (int i = 0; i < 400; i++) {
+				level.getBlockState(patch).randomTick(level, patch, level.getRandom());
+			}
+
+			int spread = -1;
+
+			for (BlockPos at : BlockPos.betweenClosed(patch.offset(-1, -3, -1), patch.offset(1, 1, 1))) {
+				spread += level.getBlockState(at).is(Blocks.GRASS_BLOCK) ? 1 : 0;
+			}
+
+			double afterGrass = dev.outercraft.environment.Terraforming.grown(body);
+			level.setBlock(crop, Blocks.FARMLAND.defaultBlockState(), 3);
+			net.minecraft.world.level.block.CropBlock wheat = (net.minecraft.world.level.block.CropBlock) Blocks.WHEAT;
+			level.setBlock(crop.above(), wheat.getStateForAge(6), 3);
+			wheat.growCrops(level, crop.above(), wheat.getStateForAge(6));
+			double afterCrop = dev.outercraft.environment.Terraforming.grown(body);
+			net.minecraft.world.item.BoneMealItem.growCrop(new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.BONE_MEAL), level, patch);
+			double afterBloom = dev.outercraft.environment.Terraforming.grown(body);
+			return new double[] {spread, afterGrass - before, afterCrop - afterGrass, afterBloom - afterCrop, level.getMaxLocalRawBrightness(patch.above()),
+					level.getBrightness(net.minecraft.world.level.LightLayer.SKY, patch.above())};
+		});
+		OuterCraft.LOGGER.info("{}: grass spread onto {} blocks (light over it {}, sky light {}), counted {}; a crop ripening {}; bone meal on grass {}", body.name(), (int) small[0],
+				(int) small[4], (int) small[5], small[1], small[2], small[3]);
+		check(small[0] > 0 && Math.abs(small[1] - small[0] / dev.outercraft.environment.Terraforming.BLOCKS_PER_TREE) < 1e-9,
+				body.name() + ": grass spreading onto " + small[0] + " blocks should count " + small[0] / dev.outercraft.environment.Terraforming.BLOCKS_PER_TREE + ", counted " + small[1]);
+		check(Math.abs(small[2] - 0.01) < 1e-9 && Math.abs(small[3] - 0.01) < 1e-9, body.name() + ": a crop ripening and bone meal on grass should count 0.01 each: " + small[2] + ", " + small[3]);
+
+		// Trees until halfway: rain.
+		int wetTrees = (int) Math.ceil(dev.outercraft.environment.Terraforming.WET_AT * need - server.computeOnServer(s -> dev.outercraft.environment.Terraforming.grown(body)));
+		growTrees(server, spots, next, wetTrees);
+		server.runCommand("weather rain");
+		context.waitTicks(80);
+		Object[] rain = server.computeOnServer(s -> {
+			ServerLevel level = s.overworld();
+			BlockPos open = level.getHeightmapPos(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING, stand.offset(0, 0, -3));
+			return new Object[] {dev.outercraft.environment.Terraforming.progress(body), level.precipitationAt(open), open};
+		});
+		Object clientRain = context.computeOnClient(mc -> mc.level.getPrecipitationAt((BlockPos) rain[2]));
+		float rainLevel = context.computeOnClient(mc -> mc.level.getRainLevel(1));
+		context.takeScreenshot("terraform-" + name + "-rain");
+		server.runCommand("weather clear");
+		OuterCraft.LOGGER.info("{} {} of the way: rain {} on the server, {} on the client, rain level {}", body.name(), rain[0], rain[1], clientRain, rainLevel);
+		check(rain[1] == Biome.Precipitation.RAIN && clientRain == Biome.Precipitation.RAIN && rainLevel > 0.3f,
+				body.name() + " should have rain from halfway (" + rain[0] + "): " + rain[1] + ", " + clientRain + ", " + rainLevel);
+
+		// Trees until its air is breathable.
+		int lastTrees = (int) Math.ceil(need - server.computeOnServer(s -> dev.outercraft.environment.Terraforming.grown(body)));
+		growTrees(server, spots, next, lastTrees);
+		check(server.computeOnServer(s -> dev.outercraft.environment.Terraforming.progress(body)) >= 1
+				&& server.computeOnServer(s -> dev.outercraft.environment.LocalAir.air(body)) == dev.outercraft.universe.PlanetType.Air.BREATHABLE,
+				body.name() + "'s air should be breathable once " + need + " trees' worth has grown (" + next.get() + " saplings planted)");
+		context.waitTicks(30);
+		float clearSky = context.computeOnClient(mc -> dev.outercraft.client.render.DistantBodies.spaceness(mc.level, mc.gameRenderer.mainCamera()));
+		server.runCommand("gamemode survival @p");
+		context.waitTicks(10);
+		server.runOnServer(s -> s.getPlayerList().getPlayers().get(0).setAirSupply(280));
+		context.waitTicks(45);
+		int breathing = server.computeOnServer(s -> s.getPlayerList().getPlayers().get(0).getAirSupply());
+		server.runCommand("gamemode creative @p");
+		server.runOnServer(OuterCraftClientGameTest::letPlayerHover);
+		context.takeScreenshot("terraform-" + name + "-breathable");
+		// Its own clouds overhead, and its planet in the day sky.
+		teleport(server, stand.getX() + 0.5, stand.getY() + 1, stand.getZ() + 0.5, 135, -35);
+		context.waitTicks(20);
+		context.runOnClient(mc -> mc.gui.hud.getChat().clearMessages(false));
+		context.takeScreenshot("terraform-" + name + "-clouds");
+		OuterCraft.LOGGER.info("{} terraformed: sky like space {} (thin air's {}), a player's air 280 -> {}", body.name(), clearSky, thinSky, breathing);
+		check(clearSky < thinSky - 0.1f, body.name() + "'s sky should be bluer with breathable air: " + clearSky + " against " + thinSky);
+		check(breathing == 300, body.name() + ": a player's air should fill up in breathable air, is " + breathing);
+
+		// Animals come to grass round the player: grass laid over the face's ground, looked round every second.
+		server.runOnServer(s -> {
+			ServerLevel level = s.overworld();
+			int edge = body.halfWidth() - 4;
+
+			for (int x = top.originX() - edge; x <= top.originX() + edge; x++) {
+				for (int z = top.originZ() - edge; z <= top.originZ() + edge; z++) {
+					if (Math.abs(x - cx) <= 17 && Math.abs(z - cz) <= 17) {
+						continue;
+					}
+
+					BlockPos at = level.getHeightmapPos(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, new BlockPos(x, 0, z)).below();
+
+					if (!level.getBlockState(at).isAir() && level.getFluidState(at).isEmpty()) {
+						level.setBlock(at, Blocks.GRASS_BLOCK.defaultBlockState(), 2);
+					}
+				}
+			}
+
+			dev.outercraft.environment.Herds.every = 20;
+		});
+		server.runCommand("gamerule spawn_mobs true");
+		context.waitTicks(200);
+		int animals = server.computeOnServer(s -> {
+			ServerPlayer player = s.getPlayerList().getPlayers().get(0);
+			return s.overworld().getEntitiesOfClass(net.minecraft.world.entity.animal.Animal.class, player.getBoundingBox().inflate(64)).size();
+		});
+		context.takeScreenshot("terraform-" + name + "-animals");
+		server.runOnServer(s -> dev.outercraft.environment.Herds.every = 200);
+		server.runCommand("gamerule spawn_mobs false");
+		OuterCraft.LOGGER.info("{} terraformed: {} animals came round in 200 ticks", body.name(), animals);
+		check(animals >= 2, body.name() + ": animals should come to grass once its air is breathable, " + animals + " came");
+		server.runOnServer(s -> s.overworld().getEntitiesOfClass(net.minecraft.world.entity.animal.Animal.class,
+				s.getPlayerList().getPlayers().get(0).getBoundingBox().inflate(96)).forEach(net.minecraft.world.entity.Entity::discard));
+		server.runCommand("oc terraform " + name + " 0");
+		server.runCommand("gamerule random_tick_speed 3");
+
+		// A frozen world terraformed all the way: no cold, and water stays water under the open sky.
+		BodySpec frozen = universe.bodies().stream().filter(b -> universe.type(b) == dev.outercraft.universe.PlanetType.FROZEN).findFirst().orElse(null);
+
+		if (frozen == null) {
+			OuterCraft.LOGGER.info("No frozen world in this test world to warm");
+			return;
+		}
+
+		String frozenName = frozen.name().toLowerCase(java.util.Locale.ROOT);
+		FaceTransform frozenTop = frozen.faceTransform(CubeFace.POS_Y);
+		server.runCommand("oc terraform " + frozenName + " 100");
+		server.runCommand("execute as @p run oc tp " + frozenName + " top");
+		settle(context, connection);
+		int ground = server.computeOnServer(s -> {
+			ServerLevel level = s.overworld();
+			int y = level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING, frozenTop.originX(), frozenTop.originZ());
+
+			for (int dx = -3; dx <= 3; dx++) {
+				for (int dz = -3; dz <= 3; dz++) {
+					level.setBlock(new BlockPos(frozenTop.originX() + dx, y, frozenTop.originZ() + dz), Blocks.STONE.defaultBlockState(), 2);
+
+					for (int dy = 1; dy <= 3; dy++) {
+						level.setBlock(new BlockPos(frozenTop.originX() + dx, y + dy, frozenTop.originZ() + dz), Blocks.AIR.defaultBlockState(), 2);
+					}
+				}
+			}
+
+			level.setBlock(new BlockPos(frozenTop.originX() + 3, y + 1, frozenTop.originZ() + 3), Blocks.WATER.defaultBlockState(), 3);
+			return y + 1;
+		});
+		teleport(server, frozenTop.originX() + 0.5, ground, frozenTop.originZ() + 0.5, 0, 0);
+		server.runCommand("gamemode survival @p");
+		context.waitTicks(100);
+		int[] warm = server.computeOnServer(s -> new int[] {s.getPlayerList().getPlayers().get(0).getTicksFrozen(),
+				s.overworld().getBlockState(new BlockPos(frozenTop.originX() + 3, ground, frozenTop.originZ() + 3)).is(Blocks.WATER) ? 1 : 0});
+		server.runCommand("gamemode creative @p");
+		server.runCommand("oc terraform " + frozenName + " 0");
+		OuterCraft.LOGGER.info("{} terraformed all the way: frost {} after 100 ticks bare, water under the open sky {}", frozen.name(), warm[0], warm[1] == 1 ? "stays" : "froze");
+		check(warm[0] == 0 && warm[1] == 1, frozen.name() + " terraformed should be warm: frost " + warm[0] + ", water " + (warm[1] == 1 ? "stays" : "froze"));
+	}
+
+	/**
+	 * Moves the system forward a little at a time while the player is in a shadow: a moon that keeps
+	 * a face toward its planet has the planet in front of its star at that face's noon.
+	 */
+	private static void outOfShadow(ClientGameTestContext context, TestServerContext server, Universe universe, BodySpec body) {
+		long step = Math.max(1, (long) (dev.outercraft.universe.SolarTime.dayLength(universe, body) / 30));
+
+		for (int i = 0; i < 10; i++) {
+			double[] sky = server.computeOnServer(s -> {
+				ServerPlayer player = s.getPlayerList().getPlayers().get(0);
+				double dark = Eclipses.darkness(Eclipses.hiddenAt(universe, player.getX(), player.getY(), player.getZ(), dev.outercraft.universe.UniverseClock.time(s.overworld())));
+				return new double[] {dark, s.overworld().environmentAttributes().getValue(net.minecraft.world.attribute.EnvironmentAttributes.SKY_LIGHT_LEVEL, player.position())};
+			});
+			OuterCraft.LOGGER.info("On {}: eclipse darkness {}, sky light {}", body.name(), sky[0], sky[1]);
+
+			if (sky[0] <= 0) {
+				return;
+			}
+
+			server.runCommand("oc time skip " + step);
+			context.waitTicks(5);
+		}
+	}
+
+	/**
+	 * Lights what there is to light on a row of the floor eastward from {@code start}, as a player does
+	 * (through the game's own handling of a click on a block): a torch and a lantern set on the ground, a
+	 * torch on the side of a pillar, a redstone torch, flint and steel struck on the ground, a campfire,
+	 * and a furnace with coal and raw iron in it; then flint and steel struck on a burnt-out torch and a
+	 * burnt-out lantern. Two seconds on, what each spot holds (1 if so), the raw iron left, the light at
+	 * the torch, and whether the torch and lantern spots would drop a torch and a lantern; a screenshot of
+	 * the row. The row is cleared after.
+	 */
+	private static java.util.Map<String, Integer> lightFires(ClientGameTestContext context, TestServerContext server, BlockPos start, String screenshot) {
+		BlockPos pillar = start.east(6).above(), wallTorch = pillar.south(), burntTorch = start.east(7).above(), burntLantern = start.east(8).above();
+		java.util.Map<String, Integer> what = new java.util.LinkedHashMap<>();
+		server.runOnServer(s -> {
+			ServerLevel level = s.overworld();
+			ServerPlayer player = s.getPlayerList().getPlayers().get(0);
+
+			for (int i = 0; i < 9; i++) {
+				level.setBlock(start.east(i), Blocks.DIRT.defaultBlockState(), 3);
+
+				for (int dy = 1; dy <= 2; dy++) {
+					level.setBlock(start.east(i).above(dy), Blocks.AIR.defaultBlockState(), 3);
+					level.setBlock(start.east(i).above(dy).south(), Blocks.AIR.defaultBlockState(), 3);
+				}
+			}
+
+			level.setBlock(pillar, Blocks.STONE.defaultBlockState(), 3);
+			level.setBlock(burntTorch, dev.outercraft.block.BurntOut.TORCH.defaultBlockState(), 3);
+			level.setBlock(burntLantern, dev.outercraft.block.BurntOut.LANTERN.defaultBlockState(), 3);
+			net.minecraft.world.item.Item[] items = {net.minecraft.world.item.Items.TORCH, net.minecraft.world.item.Items.LANTERN, net.minecraft.world.item.Items.REDSTONE_TORCH,
+					net.minecraft.world.item.Items.FLINT_AND_STEEL, net.minecraft.world.item.Items.CAMPFIRE};
+
+			for (int i = 0; i < items.length; i++) {
+				click(player, level, items[i], start.east(i), net.minecraft.core.Direction.UP);
+			}
+
+			click(player, level, net.minecraft.world.item.Items.TORCH, pillar, net.minecraft.core.Direction.SOUTH);
+			click(player, level, net.minecraft.world.item.Items.FLINT_AND_STEEL, burntTorch, net.minecraft.core.Direction.UP);
+			click(player, level, net.minecraft.world.item.Items.FLINT_AND_STEEL, burntLantern, net.minecraft.core.Direction.UP);
+			BlockPos furnace = start.east(5).above();
+			level.setBlock(furnace, Blocks.FURNACE.defaultBlockState(), 3);
+
+			if (level.getBlockEntity(furnace) instanceof net.minecraft.world.level.block.entity.AbstractFurnaceBlockEntity oven) {
+				oven.setItem(0, new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.RAW_IRON, 8));
+				oven.setItem(1, new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.COAL, 4));
+			}
+
+			// Fire on the ground goes out by itself in a while, so it is looked for at once.
+			what.put("fire", level.getBlockState(start.east(3).above()).is(Blocks.FIRE) ? 1 : 0);
+		});
+		teleport(server, start.getX() + 4.5, start.getY() + 2.2, start.getZ() - 2, 0, 32);
+		context.waitTicks(40);
+		// Without the chat over the row.
+		context.runOnClient(mc -> mc.gui.hud.getChat().clearMessages(false));
+		context.waitTicks(2);
+		context.takeScreenshot(screenshot);
+		server.runOnServer(s -> {
+			ServerLevel level = s.overworld();
+			java.util.function.BiFunction<BlockPos, Block, Integer> is = (at, block) -> level.getBlockState(at).is(block) ? 1 : 0;
+			java.util.function.Predicate<BlockState> lit = state -> state.getValue(net.minecraft.world.level.block.state.properties.BlockStateProperties.LIT);
+			java.util.function.BiFunction<BlockPos, net.minecraft.world.item.Item, Integer> drops = (at, item) ->
+					Block.getDrops(level.getBlockState(at), level, at, null).stream().anyMatch(stack -> stack.is(item)) ? 1 : 0;
+			BlockState campfire = level.getBlockState(start.east(4).above()), furnace = level.getBlockState(start.east(5).above());
+			what.put("torch", is.apply(start.above(), Blocks.TORCH));
+			what.put("burnt-out torch", is.apply(start.above(), dev.outercraft.block.BurntOut.TORCH));
+			what.put("lantern", is.apply(start.east(1).above(), Blocks.LANTERN));
+			what.put("burnt-out lantern", is.apply(start.east(1).above(), dev.outercraft.block.BurntOut.LANTERN));
+			what.put("wall torch", is.apply(wallTorch, Blocks.WALL_TORCH));
+			what.put("burnt-out wall torch", is.apply(wallTorch, dev.outercraft.block.BurntOut.WALL_TORCH));
+			what.put("redstone torch", is.apply(start.east(2).above(), Blocks.REDSTONE_TORCH));
+			what.put("campfire lit", campfire.is(Blocks.CAMPFIRE) && lit.test(campfire) ? 1 : 0);
+			what.put("furnace lit", furnace.is(Blocks.FURNACE) && lit.test(furnace) ? 1 : 0);
+			what.put("raw iron left", level.getBlockEntity(start.east(5).above()) instanceof net.minecraft.world.level.block.entity.AbstractFurnaceBlockEntity f ? f.getItem(0).getCount() : -1);
+			what.put("relit torch", is.apply(burntTorch, Blocks.TORCH));
+			what.put("relit lantern", is.apply(burntLantern, Blocks.LANTERN));
+			what.put("light at the torch", level.getBrightness(net.minecraft.world.level.LightLayer.BLOCK, start.above()));
+			what.put("torch spot drops a torch", drops.apply(start.above(), net.minecraft.world.item.Items.TORCH));
+			what.put("lantern spot drops a lantern", drops.apply(start.east(1).above(), net.minecraft.world.item.Items.LANTERN));
+
+			for (int i = 0; i < 9; i++) {
+				level.setBlock(start.east(i).above(), Blocks.AIR.defaultBlockState(), 3);
+				level.setBlock(start.east(i).above().south(), Blocks.AIR.defaultBlockState(), 3);
+			}
+		});
+		return what;
+	}
+
+	/** A player using an item on a block's face, as a click does (the block first, then the item). */
+	private static void click(ServerPlayer player, ServerLevel level, net.minecraft.world.item.Item item, BlockPos on, net.minecraft.core.Direction face) {
+		net.minecraft.world.item.ItemStack stack = new net.minecraft.world.item.ItemStack(item);
+		player.setItemInHand(InteractionHand.MAIN_HAND, stack);
+		net.minecraft.world.phys.Vec3 hit = net.minecraft.world.phys.Vec3.atCenterOf(on).add(face.getStepX() * 0.5, face.getStepY() * 0.5, face.getStepZ() * 0.5);
+		player.gameMode.useItemOn(player, level, stack, InteractionHand.MAIN_HAND, new BlockHitResult(hit, face, on, false));
+		player.setItemInHand(InteractionHand.MAIN_HAND, net.minecraft.world.item.ItemStack.EMPTY);
+	}
+
+	/** Grows trees from oak saplings with bone meal at the spots in turn until {@code count} have grown or the spots run out; how many grew. */
+	private static int growTrees(TestServerContext server, java.util.List<BlockPos> spots, java.util.concurrent.atomic.AtomicInteger next, int count) {
+		return server.computeOnServer(s -> {
+			ServerLevel level = s.overworld();
+			int grown = 0;
+
+			while (grown < count && next.get() < spots.size()) {
+				BlockPos at = spots.get(next.getAndIncrement());
+				level.setBlock(at, Blocks.OAK_SAPLING.defaultBlockState(), 3);
+
+				for (int i = 0; i < 60 && level.getBlockState(at).is(Blocks.OAK_SAPLING); i++) {
+					net.minecraft.world.item.BoneMealItem.growCrop(new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.BONE_MEAL), level, at);
+				}
+
+				grown += level.getBlockState(at).is(Blocks.OAK_LOG) ? 1 : 0;
+			}
+
+			return grown;
+		});
+	}
+
+	/**
+	 * 6c.4 milestone 7: a hothouse terraformed. Its toxic haze thins as life grows (the fog reaching
+	 * farther), its air turns thin at 30% and its orange sky Cradle's blue; at the end the haze is gone
+	 * and the air breathable. Screenshots before, partway and after.
+	 */
+	private static void checkHothouseClearing(ClientGameTestContext context, TestServerContext server, TestServerConnection connection, Universe universe) {
+		BodySpec body = universe.bodies().stream().filter(b -> universe.type(b) == dev.outercraft.universe.PlanetType.HOTHOUSE).findFirst().orElse(null);
+		check(body != null, "the world of seed " + HOTHOUSE_SEED + " should have a hothouse");
+		String name = body.name().toLowerCase(java.util.Locale.ROOT);
+		server.runCommand("gamemode creative @p");
+		server.runOnServer(OuterCraftClientGameTest::letPlayerHover);
+		server.runCommand("execute as @p run oc tp " + name + " top");
+		settle(context, connection);
+		server.runCommand("execute as @p at @s run oc time until noon");
+		context.waitTicks(20);
+		float[][] haze = new float[3][];
+		org.joml.Vector3fc[] sky = new org.joml.Vector3fc[3];
+		dev.outercraft.universe.PlanetType.Air[] air = new dev.outercraft.universe.PlanetType.Air[3];
+		String[] stages = {"haze", "clearing", "clear"};
+		int[] percent = {0, 60, 100};
+
+		for (int i = 0; i < 3; i++) {
+			server.runCommand("oc terraform " + name + " " + percent[i]);
+			context.waitTicks(40);
+			haze[i] = context.computeOnClient(mc -> dev.outercraft.client.render.Haze.distances(mc.level, mc.gameRenderer.mainCamera()));
+			sky[i] = context.computeOnClient(mc -> new org.joml.Vector3f(mc.level.environmentAttributes().getValue(net.minecraft.world.attribute.EnvironmentAttributes.SKY_COLOR,
+					mc.gameRenderer.mainCamera().position())));
+			air[i] = context.computeOnClient(mc -> dev.outercraft.environment.LocalAir.air(body));
+			context.takeScreenshot("terraform-" + name + "-" + stages[i]);
+			OuterCraft.LOGGER.info("{} {}% terraformed: {} on the client, haze {}, sky {}", body.name(), percent[i], air[i], haze[i] == null ? "none" : java.util.Arrays.toString(haze[i]), sky[i]);
+		}
+
+		server.runCommand("oc terraform " + name + " 0");
+		check(air[0] == dev.outercraft.universe.PlanetType.Air.TOXIC && air[1] == dev.outercraft.universe.PlanetType.Air.THIN
+				&& air[2] == dev.outercraft.universe.PlanetType.Air.BREATHABLE, body.name() + "'s air should go toxic, thin, breathable: " + java.util.Arrays.toString(air));
+		check(haze[0] != null && haze[1] != null && haze[1][1] >= 2 * haze[0][1], body.name() + "'s haze should thin as it is terraformed");
+		check(haze[2] == null || haze[2][1] > 10 * haze[0][1], body.name() + "'s haze should be gone once terraformed");
+		check(sky[0].x() > sky[0].z() && sky[2].z() > sky[2].x(), body.name() + "'s sky should turn from orange to blue: " + sky[0] + " to " + sky[2]);
+	}
+
 	private static void startSoon(TestServerContext server, int period, int phase, int lead) {
 		server.runOnServer(s -> {
 			ServerLevel level = s.overworld();

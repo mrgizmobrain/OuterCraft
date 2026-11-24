@@ -1,0 +1,10 @@
+{
+  "values": [
+    "#minecraft:campfires",
+    "#minecraft:candles",
+    "#minecraft:candle_cakes",
+    "minecraft:furnace",
+    "minecraft:blast_furnace",
+    "minecraft:smoker"
+  ]
+}

@@ -1,0 +1,122 @@
+{
+  "type": "minecraft:block",
+  "pools": [
+    {
+      "condition": {
+        "type": "minecraft:survives_explosion"
+      },
+      "entries": [
+        {
+          "type": "minecraft:alternatives",
+          "children": [
+            {
+              "type": "minecraft:item",
+              "condition": {
+                "type": "minecraft:match_block",
+                "blocks": "outercraft:burnt_out_lantern",
+                "state": {
+                  "kind": "soul_lantern"
+                }
+              },
+              "name": "minecraft:soul_lantern"
+            },
+            {
+              "type": "minecraft:item",
+              "condition": {
+                "type": "minecraft:match_block",
+                "blocks": "outercraft:burnt_out_lantern",
+                "state": {
+                  "kind": "copper_lantern"
+                }
+              },
+              "name": "minecraft:copper_lantern"
+            },
+            {
+              "type": "minecraft:item",
+              "condition": {
+                "type": "minecraft:match_block",
+                "blocks": "outercraft:burnt_out_lantern",
+                "state": {
+                  "kind": "exposed_copper_lantern"
+                }
+              },
+              "name": "minecraft:exposed_copper_lantern"
+            },
+            {
+              "type": "minecraft:item",
+              "condition": {
+                "type": "minecraft:match_block",
+                "blocks": "outercraft:burnt_out_lantern",
+                "state": {
+                  "kind": "weathered_copper_lantern"
+                }
+              },
+              "name": "minecraft:weathered_copper_lantern"
+            },
+            {
+              "type": "minecraft:item",
+              "condition": {
+                "type": "minecraft:match_block",
+                "blocks": "outercraft:burnt_out_lantern",
+                "state": {
+                  "kind": "oxidized_copper_lantern"
+                }
+              },
+              "name": "minecraft:oxidized_copper_lantern"
+            },
+            {
+              "type": "minecraft:item",
+              "condition": {
+                "type": "minecraft:match_block",
+                "blocks": "outercraft:burnt_out_lantern",
+                "state": {
+                  "kind": "waxed_copper_lantern"
+                }
+              },
+              "name": "minecraft:waxed_copper_lantern"
+            },
+            {
+              "type": "minecraft:item",
+              "condition": {
+                "type": "minecraft:match_block",
+                "blocks": "outercraft:burnt_out_lantern",
+                "state": {
+                  "kind": "waxed_exposed_copper_lantern"
+                }
+              },
+              "name": "minecraft:waxed_exposed_copper_lantern"
+            },
+            {
+              "type": "minecraft:item",
+              "condition": {
+                "type": "minecraft:match_block",
+                "blocks": "outercraft:burnt_out_lantern",
+                "state": {
+                  "kind": "waxed_weathered_copper_lantern"
+                }
+              },
+              "name": "minecraft:waxed_weathered_copper_lantern"
+            },
+            {
+              "type": "minecraft:item",
+              "condition": {
+                "type": "minecraft:match_block",
+                "blocks": "outercraft:burnt_out_lantern",
+                "state": {
+                  "kind": "waxed_oxidized_copper_lantern"
+                }
+              },
+              "name": "minecraft:waxed_oxidized_copper_lantern"
+            },
+            {
+              "type": "minecraft:item",
+              "name": "minecraft:lantern"
+            }
+          ]
+        }
+      ],
+      "rolls": 1
+    }
+  ],
+  "random_sequence": "outercraft:blocks/burnt_out_lantern"
+}

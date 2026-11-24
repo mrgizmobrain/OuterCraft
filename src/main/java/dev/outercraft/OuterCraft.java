@@ -60,6 +60,8 @@ public final class OuterCraft implements ModInitializer {
 		Registry.register(BuiltInRegistries.CHUNK_GENERATOR, id("universe"), UniverseChunkGenerator.CODEC);
 		Registry.register(BuiltInRegistries.BIOME_SOURCE, id("planets"), PlanetBiomeSource.CODEC);
 		OuterCraftItems.init();
+		// Torches and lanterns gone out for want of air.
+		dev.outercraft.block.BurntOut.init();
 		OuterCraftSounds.init();
 
 		Registry.register(BuiltInRegistries.TICKET_TYPE, id("foreign_view"), FOREIGN_VIEW_TICKET);
@@ -94,6 +96,7 @@ public final class OuterCraft implements ModInitializer {
 		// A frozen world's cold, out in its crust.
 		ServerTickEvents.END_LEVEL_TICK.register(dev.outercraft.environment.Cold::tick);
 		ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> dev.outercraft.environment.Cold.forget(handler.player));
+		ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> dev.outercraft.environment.ThinAir.forget(handler.player));
 
 		// Squid and glow squid swimming in gas giants' gas.
 		ServerTickEvents.END_LEVEL_TICK.register(dev.outercraft.environment.GiantGas::tick);
@@ -103,6 +106,11 @@ public final class OuterCraft implements ModInitializer {
 		ServerTickEvents.END_LEVEL_TICK.register(dev.outercraft.environment.HiddenOcean::tick);
 		ServerTickEvents.END_LEVEL_TICK.register(dev.outercraft.environment.Eruptions::tick);
 
+		// Terraforming: what has grown on each world, told to clients; animals come to the ones made breathable.
+		PayloadTypeRegistry.clientboundPlay().register(dev.outercraft.environment.TerraformingPayload.TYPE, dev.outercraft.environment.TerraformingPayload.CODEC);
+		ServerTickEvents.END_SERVER_TICK.register(dev.outercraft.environment.Terraforming::tick);
+		ServerTickEvents.END_LEVEL_TICK.register(dev.outercraft.environment.Herds::tick);
+
 		// Tell each arriving client what the bodies are, so it can draw the ones it has no chunks for,
 		// and how far the universe's clock has been fast-forwarded, so it puts them in the right place.
 		PayloadTypeRegistry.clientboundPlay().register(UniversePayload.TYPE, UniversePayload.CODEC);
@@ -111,6 +119,7 @@ public final class OuterCraft implements ModInitializer {
 			if (server.overworld().getChunkSource().getGenerator() instanceof UniverseChunkGenerator) {
 				sender.sendPacket(new UniversePayload(UniverseDimension.universe(server.overworld())));
 				sender.sendPacket(new UniverseClockPayload(UniverseClock.skipped()));
+				sender.sendPacket(dev.outercraft.environment.Terraforming.everything());
 			}
 		});
 		ServerLevelEvents.LOAD.register((server, level) -> {
@@ -119,8 +128,10 @@ public final class OuterCraft implements ModInitializer {
 			}
 		});
 		ServerLifecycleEvents.SERVER_STARTED.register(UniverseClock::load);
+		ServerLifecycleEvents.SERVER_STARTED.register(dev.outercraft.environment.Terraforming::load);
 		ServerLifecycleEvents.SERVER_STOPPED.register(server -> {
 			UniverseClock.setSkipped(0);
+			dev.outercraft.environment.Terraforming.forget();
 			EclipseWatchers.clear();
 			dev.outercraft.environment.Impacts.clear();
 		});

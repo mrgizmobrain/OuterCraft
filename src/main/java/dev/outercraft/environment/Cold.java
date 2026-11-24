@@ -33,7 +33,9 @@ import dev.outercraft.worldgen.FrozenCaverns;
  * game's frost creeps over the screen, and once frozen through the cold hurts (the game's freezing
  * damage). Bare, that takes {@link #BARE_SECONDS} seconds; each piece of leather armor slows it by a
  * quarter, and a full set keeps the cold out. Near heat (a block of {@link #WARMS}: fire, lit
- * campfires and furnaces, lava, magma) or burning, it thaws instead, as it does anywhere else.
+ * campfires and furnaces, lava, magma) or burning, it thaws instead, as it does anywhere else. As
+ * the world is terraformed the cold eases, and once it is all the way there is none (see
+ * {@link Terraforming#cold}).
  *
  * <p>The game itself takes {@value #GAME_THAW} ticks of frost off every tick out of powder snow, so the
  * cold adds those back first. It hurts as the game would; where some leather keeps the game from it
@@ -137,7 +139,8 @@ public final class Cold {
 			leather += player.getItemBySlot(slot).is(ItemTags.FREEZE_IMMUNE_WEARABLES) ? 1 : 0;
 		}
 
-		return perTick(leather, player.getTicksRequiredToFreeze());
+		// The cold eases as the world is terraformed.
+		return perTick(leather, player.getTicksRequiredToFreeze()) * Terraforming.cold(Terraforming.progress(frame.body()));
 	}
 
 	/**

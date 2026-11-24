@@ -326,7 +326,7 @@ public final class DistantBodies {
 				Matrix4f modelView = RenderSystem.getModelViewMatrixCopy().translate((float) center.x * shrink, (float) center.y * shrink, (float) center.z * shrink)
 						.scale(shrink).mul(new Matrix4f().set(ClientSky.toFloat(bodyToMap)));
 				Vector3d eye = new Matrix3d(bodyToMap).transpose().transform(new Vector3d(center).negate());
-				CloudShellRenderer.renderFar(target, body, modelView, eye, lightInBody, sunlight(shadow), 1 - NIGHT_SIDE, (float) (NIGHT_SIDE * (1 - 0.9 * inFront)), exposure);
+				CloudShellRenderer.renderFar(target, body, modelView, eye, lightInBody, sunlight(shadow), 1 - NIGHT_SIDE, (float) (NIGHT_SIDE * (1 - 0.9 * inFront)), exposure, haze(draw));
 			}
 
 			drawn++;
@@ -678,7 +678,7 @@ public final class DistantBodies {
 		}
 
 		Vector3d p = frame.transform().plotToBody(new Vector3d(at.x, at.y, at.z), new Vector3d());
-		return (float) Math.max(thinSky(LocalAir.air(frame.body()).density()), GravityField.blend(frame.body(), p.x, p.y, p.z));
+		return (float) Math.max(thinSky(LocalAir.density(frame.body())), GravityField.blend(frame.body(), p.x, p.y, p.z));
 	}
 
 	/**

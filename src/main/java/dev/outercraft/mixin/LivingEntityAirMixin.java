@@ -6,20 +6,25 @@ import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.damagesource.DamageSources;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.player.Player;
 
 import dev.outercraft.environment.LocalAir;
+import dev.outercraft.environment.ThinAir;
 
 /**
  * Where the air cannot be breathed (space, airless worlds, toxic air or gas: see {@link LocalAir}),
  * breathing works as it does with your head underwater: the air bar runs down (slower with
  * Respiration, not at all with Water Breathing or Conduit Power), and
- * when it is empty you take damage, with no drowning bubbles.
+ * when it is empty you take damage, with no drowning bubbles. In thin air a player's runs down
+ * the same way, only more slowly, by how hard they work ({@link ThinAir}).
  */
 @Mixin(LivingEntity.class)
 abstract class LivingEntityAirMixin {
@@ -42,6 +47,14 @@ abstract class LivingEntityAirMixin {
 
 		if (event != DROWNING_BUBBLES || !LocalAir.cannotBreathe(self) || self.isInWater()) {
 			original.call(level, entity, event);
+		}
+	}
+
+	/** In thin air a player's air bar runs down by how hard they work; under water and where there is none, one a tick. */
+	@Inject(method = "decreaseAirSupply", at = @At("HEAD"), cancellable = true)
+	private void outercraft$thinAirLastsLonger(int currentSupply, CallbackInfoReturnable<Integer> cir) {
+		if ((Object) this instanceof Player player && ThinAir.inThinAir(player)) {
+			cir.setReturnValue(ThinAir.breathe(player, currentSupply));
 		}
 	}
 

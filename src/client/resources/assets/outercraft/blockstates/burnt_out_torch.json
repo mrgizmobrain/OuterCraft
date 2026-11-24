@@ -1,0 +1,13 @@
+{
+  "variants": {
+    "kind=torch": {
+      "model": "outercraft:block/burnt_out_torch"
+    },
+    "kind=soul_torch": {
+      "model": "outercraft:block/burnt_out_soul_torch"
+    },
+    "kind=copper_torch": {
+      "model": "outercraft:block/burnt_out_copper_torch"
+    }
+  }
+}

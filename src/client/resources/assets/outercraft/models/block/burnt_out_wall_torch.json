@@ -1,0 +1,7 @@
+{
+  "parent": "outercraft:block/template_burnt_out_torch_wall",
+  "textures": {
+    "torch": "minecraft:block/torch",
+    "char": "minecraft:block/coal_block"
+  }
+}

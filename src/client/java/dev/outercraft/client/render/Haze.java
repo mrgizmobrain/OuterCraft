@@ -8,7 +8,7 @@ import net.minecraft.client.Camera;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.world.phys.Vec3;
 
-import dev.outercraft.environment.LocalAir;
+import dev.outercraft.environment.Terraforming;
 import dev.outercraft.math.CubeFace;
 import dev.outercraft.universe.BodySpec;
 import dev.outercraft.universe.Frame;
@@ -20,7 +20,7 @@ import dev.outercraft.worldgen.PlanetClimate;
 import dev.outercraft.worldgen.PlanetTerrain;
 
 /**
- * Air thick enough to see: a hothouse's toxic haze, always there, and the storms of desert and frozen
+ * Air thick enough to see: a hothouse's toxic haze, always there (until it is terraformed), and the storms of desert and frozen
  * worlds, which come with the weather: dust storms and blizzards (with grains blowing past on the wind,
  * see {@link WindStorm}). Near the ground (and in caves) the world fades into it within a few hundred
  * blocks or less; it thins with height over the ground, as real air does, by a factor of e every
@@ -55,10 +55,13 @@ public final class Haze {
 		}
 
 		float start, end, storm = 1;
+		// A hothouse's haze, as much as is left as it is terraformed.
+		float toxic = (float) Terraforming.haze(PlanetType.of(frame.body()), Terraforming.progress(frame.body()));
 
-		if (LocalAir.air(frame.body()) == PlanetType.Air.TOXIC) {
+		if (toxic > 0) {
 			start = START;
 			end = END;
+			storm = toxic;
 		} else if (stormy(frame.body()) && (storm = storm(level, camera)) > 0) {
 			start = STORM_START;
 			end = STORM_END;
@@ -97,10 +100,13 @@ public final class Haze {
 		return Math.min(1, RAIN_STORM * level.getRainLevel(1) + THUNDER_STORM * level.getThunderLevel(1));
 	}
 
-	/** Whether a body's weather brings storms: dust on a desert world, blizzards on a frozen one. */
+	/**
+	 * Whether a body's weather brings storms: dust on a desert world (until it is terraformed far enough
+	 * for rain), blizzards on a frozen one.
+	 */
 	static boolean stormy(BodySpec body) {
 		PlanetType type = PlanetType.of(body);
-		return type == PlanetType.DESERT || type == PlanetType.FROZEN;
+		return type == PlanetType.DESERT && !Terraforming.wet(type, Terraforming.progress(body)) || type == PlanetType.FROZEN;
 	}
 
 	/** Whether a body's storms are blizzards (a frozen world's) rather than dust. */

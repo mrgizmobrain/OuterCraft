@@ -4,6 +4,7 @@ import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 import net.minecraft.core.BlockPos;
@@ -15,6 +16,7 @@ import net.minecraft.world.phys.Vec3;
 
 import dev.outercraft.OuterCraftSounds;
 import dev.outercraft.environment.LocalAir;
+import dev.outercraft.environment.ThinAir;
 import dev.outercraft.physics.Weightless;
 import dev.outercraft.universe.Seams;
 import dev.outercraft.universe.UniverseDimension;
@@ -27,6 +29,7 @@ import dev.outercraft.universe.UniverseDimension;
  *   <li>A turtle shell keeps topping up Water Breathing while your head is out of water. Where there
  *       is no air to breathe your head counts as under, so it gives its usual few seconds and no more; and out of
  *       air there, what you hear is your suit leaking ({@link OuterCraftSounds#SUIT_LEAK}).</li>
+ *   <li>In thin air, what makes a player hungrier makes them breathe harder ({@link ThinAir}).</li>
  * </ul>
  */
 @Mixin(Player.class)
@@ -41,6 +44,12 @@ abstract class PlayerMixin {
 	@ModifyExpressionValue(method = "tick", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/player/Player;isEyeInFluid(Lnet/minecraft/tags/TagKey;)Z"))
 	private boolean outercraft$noTurtleAirInSpace(boolean underwater) {
 		return underwater || LocalAir.cannotBreathe((Player) (Object) this);
+	}
+
+	/** In thin air, whatever makes a player hungrier (jumping, fighting, mining, being hurt) costs air too ({@link ThinAir#tired}). */
+	@Inject(method = "causeFoodExhaustion", at = @At("HEAD"))
+	private void outercraft$outOfBreath(float exhaustion, CallbackInfo ci) {
+		ThinAir.tired((Player) (Object) this, exhaustion);
 	}
 
 	/** Out of air where there is none, what you hear is your suit losing what it had, not drowning. */
