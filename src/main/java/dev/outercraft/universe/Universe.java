@@ -98,8 +98,25 @@ public final class Universe {
 
 	/** What kind of world a body of this universe is; null for the star. */
 	public @Nullable PlanetType type(BodySpec body) {
+		if (holds(body)) {
+			return types.get(body.index());
+		}
+
+		// A body from another universe (a tool's or a test's): typed in the one it is from, if that is known,
+		// as a moon's type needs its planet.
+		for (Universe other : CACHE.values()) {
+			if (other != this && other.holds(body)) {
+				return other.types.get(body.index());
+			}
+		}
+
+		return PlanetType.of(body, null);
+	}
+
+	/** Whether this very body is one of this universe's. */
+	private boolean holds(BodySpec body) {
 		BodySpec same = body.index() < types.size() ? bodies.get(body.index()) : null;
-		return same != null && (same == body || same.equals(body)) ? types.get(body.index()) : PlanetType.of(body, null);
+		return same != null && (same == body || same.equals(body));
 	}
 
 	/**

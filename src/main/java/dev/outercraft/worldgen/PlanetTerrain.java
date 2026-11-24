@@ -28,7 +28,10 @@ import dev.outercraft.universe.PlanetType;
  *
  * <p>The heights come from 3D noise sampled at the point on the cube's surface, so the pattern runs
  * on over the edges with no seam. Moons have hills, dark seas and craters ({@link CraterField}), and
- * hold no water. Planets have landforms in layers:
+ * hold no water on their surface; an icy moon is smooth young ice with few craters, crossed by the
+ * ridges of its cracks, with mounds round its geysers ({@link IcyMoon}); a volcanic moon keeps almost
+ * no craters and has volcanoes ({@link VolcanoField}), as hothouses do, with lakes of lava in their
+ * craters ({@link #lavaTop}). Planets have landforms in layers:
  * continents and ocean basins (a share of the surface by the planet's type: a third on Cradle, most of
  * an ocean world, little of a desert), the hills over them, and well inland
  * mountain ranges, which stand lower toward the edges of faces (see {@link #RANGE_STEEPEST}). Toward
@@ -181,6 +184,10 @@ public final class PlanetTerrain {
 	private final Noise3 darkSeas;
 	/** A moon's craters, else null. */
 	private final @Nullable CraterField craters;
+	/** An icy moon's crust, cracks, geysers and hidden ocean, else null. */
+	private final @Nullable IcyMoon icy;
+	/** A volcanic moon's or a hothouse's volcanoes, else null. */
+	private final @Nullable VolcanoField volcanoes;
 	private final int r;
 	/** How far from the center the top of the ground may reach. */
 	private final double reach;
@@ -230,9 +237,17 @@ public final class PlanetTerrain {
 
 		this.reach = body.buildRadius() - BUILD_MARGIN;
 		int amplitude = body.terrainAmplitude();
-		// Moons and scorched worlds keep their craters; a scorched world's are stamped over its landforms.
-		this.craters = body.kind() == BodySpec.Kind.MOON ? new CraterField(body, this::moonGround, this::sea)
+		// Moons and scorched worlds keep their craters; a scorched world's are stamped over its landforms. An
+		// icy moon's young ice keeps few, shallow ones; a volcanic moon's lava buries nearly all.
+		PlanetType own = body.kind() == BodySpec.Kind.MOON ? PlanetType.of(body) : type;
+		this.icy = own == PlanetType.ICY_MOON ? IcyMoon.of(body) : null;
+		CraterField.Surface surface = own == PlanetType.ICY_MOON ? CraterField.Surface.ICY : own == PlanetType.VOLCANIC_MOON ? CraterField.Surface.VOLCANIC : CraterField.Surface.OLD;
+		CraterField field = body.kind() == BodySpec.Kind.MOON ? new CraterField(body, this::moonGround, this::sea, surface)
 				: cratered ? new CraterField(body, this::landform, this::sea) : null;
+		this.craters = field;
+		// Volcanoes rise over the craters (on a volcanic moon) or the landforms (on a hothouse, out of its lava seas).
+		this.volcanoes = own == PlanetType.VOLCANIC_MOON ? new VolcanoField(body, (x, y, z) -> field.heightAt(x, y, z, moonGround(x, y, z)), true, Double.NEGATIVE_INFINITY)
+				: own == PlanetType.HOTHOUSE ? new VolcanoField(body, this::landform, false, SEA_LEVEL_OFFSET + 3) : null;
 
 		if (landforms && craters != null) {
 			this.riseLimit = PEAK_LIMIT * amplitude + 2 * craters.highestRim();
@@ -240,7 +255,8 @@ public final class PlanetTerrain {
 			this.riseLimit = flat ? GiantClouds.TOP : PEAK_LIMIT * amplitude;
 		} else if (craters != null) {
 			// Rims and ejecta stack where craters overlap; twice the biggest rim covers it, eased in above that.
-			this.riseLimit = amplitude + 2 * craters.highestRim();
+			this.riseLimit = amplitude + 2 * craters.highestRim() + (icy != null ? IcyMoon.RIDGE_HEIGHT * Math.sqrt(body.scale()) + IcyMoon.MOUND_HEIGHT * Math.sqrt(body.scale()) : 0)
+					+ (volcanoes != null ? volcanoes.tallest() : 0);
 		} else {
 			this.riseLimit = amplitude;
 		}
@@ -248,13 +264,21 @@ public final class PlanetTerrain {
 		this.maxRise = (int) Math.min(Math.ceil(riseLimit), Math.ceil(reach - r));
 		// The floor of the deepest ocean or crater stays well clear of the core.
 		double deepest = flat ? 0 : landforms ? depthLimit * amplitude + (craters != null ? 1.5 * craters.deepest() : 0)
-				: craters != null ? amplitude + 1.5 * craters.deepest() : amplitude;
+				: craters != null ? amplitude + 1.5 * craters.deepest() + (volcanoes != null ? volcanoes.deepestPit() : 0) : amplitude;
 		this.maxDepth = (int) Math.min(Math.ceil(deepest), r - body.coreHalfWidth() - 8);
 	}
 
-	/** A moon's ground before craters: hills, lower and flatter in its dark seas. */
+	/** An icy moon's young ice keeps this share of a moon's hills. */
+	private static final double ICY_HILLS = 0.45;
+
+	/** A moon's ground before craters: hills, lower and flatter in its dark seas; an icy moon's smooth, with no seas. */
 	private double moonGround(double sx, double sy, double sz) {
 		double hills = body.terrainAmplitude() * Math.max(-1, Math.min(1, noise.fbm(sx * frequency, sy * frequency, sz * frequency, OCTAVES) + LAND_BIAS));
+
+		if (icy != null) {
+			return ICY_HILLS * hills;
+		}
+
 		double sea = sea(sx, sy, sz);
 		return hills + sea * (DARK_SEA_LEVEL * body.terrainAmplitude() - (1 - DARK_SEA_HILLS) * hills);
 	}
@@ -269,7 +293,8 @@ public final class PlanetTerrain {
 			return cratered ? smoothstep(SMOOTH_PLAINS_FROM, SMOOTH_PLAINS_FULL, -inland(sx, sy, sz)) : 0;
 		}
 
-		if (body.kind() != BodySpec.Kind.MOON) {
+		// An icy moon has none: its ice has covered them over.
+		if (body.kind() != BodySpec.Kind.MOON || icy != null) {
 			return 0;
 		}
 
@@ -281,6 +306,61 @@ public final class PlanetTerrain {
 	/** A moon's craters, or null for other bodies. */
 	public @Nullable CraterField craters() {
 		return craters;
+	}
+
+	/** An icy moon's crust, cracks, geysers and hidden ocean, or null for other bodies. */
+	public @Nullable IcyMoon icy() {
+		return icy;
+	}
+
+	/** A volcanic moon's or a hothouse's volcanoes, or null for other bodies. */
+	public @Nullable VolcanoField volcanoes() {
+		return volcanoes;
+	}
+
+	/** Columns this many blocks out from a crater are looked at for lava: a column's cells lean outward with height, so its lower ones look out from farther along. */
+	private static final double LAVA_LEAN = 4;
+
+	/**
+	 * The top of the lava over one block column of a face, in a volcano's crater, measured as
+	 * {@link #groundOffset} is: the column's cells over its ground up to {@code halfWidth + this - 1} are
+	 * lava. {@link #NO_GROUND} where there is none.
+	 *
+	 * <p>Each cell is lava if it is under the lake's surface in its own direction (as each is ground or
+	 * not by the ground's height in its own direction, see {@link #isGround}), so the rim round a lake,
+	 * which stands higher than its surface all round, holds it in every cell; and every cell under the
+	 * highest such cell down to the ground is lava too, so no lava hangs over air. Eased in as the ground
+	 * is.
+	 *
+	 * @param groundOffset the column's {@link #groundOffset}
+	 */
+	public int lavaTop(CubeFace face, int lx, int lz, int groundOffset) {
+		if (volcanoes == null || groundOffset == NO_GROUND) {
+			return NO_GROUND;
+		}
+
+		Vector3d s = surfacePoint(face, lx, lz, groundOffset, new Vector3d());
+		double lake = volcanoes.lakeNear(s.x, s.y, s.z, LAVA_LEAN);
+
+		if (Double.isNaN(lake)) {
+			return NO_GROUND;
+		}
+
+		Rot90 toBody = face.localToBody();
+		double cx = lx + 0.5, cz = lz + 0.5;
+		int highest = r + (int) Math.round(eased(lake, Math.sqrt(s.x * s.x + s.y * s.y + s.z * s.z))) - 1;
+
+		for (int ly = highest; ly > r + groundOffset - 1; ly--) {
+			double cy = ly + 0.5, k = r / Math.max(cy, Math.max(Math.abs(cx), Math.abs(cz)));
+			double px = toBody.applyX(cx * k, cy * k, cz * k), py = toBody.applyY(cx * k, cy * k, cz * k), pz = toBody.applyZ(cx * k, cy * k, cz * k);
+			double surface = volcanoes.lakeAt(px, py, pz);
+
+			if (!Double.isNaN(surface) && cy < r + Math.round(eased(surface, Math.sqrt(px * px + py * py + pz * pz)))) {
+				return ly - r + 1;
+			}
+		}
+
+		return NO_GROUND;
 	}
 
 	/** Whether the body holds seas below its nominal surface (planets of types with water or lava seas do; moons' hollows stay dry). */
@@ -322,8 +402,18 @@ public final class PlanetTerrain {
 		}
 
 		if (craters != null) {
-			double height = Math.max(craters.heightAt(sx, sy, sz, landforms ? landform(sx, sy, sz) : moonGround(sx, sy, sz)), -maxDepth);
-			return (int) Math.round(eased(height, Math.sqrt(sx * sx + sy * sy + sz * sz)));
+			double height = craters.heightAt(sx, sy, sz, landforms ? landform(sx, sy, sz) : moonGround(sx, sy, sz));
+
+			// An icy moon's cracks and geysers, a volcanic moon's volcanoes, over its craters.
+			if (icy != null) {
+				height += icy.relief(sx, sy, sz);
+			}
+
+			if (volcanoes != null) {
+				height = volcanoes.heightAt(sx, sy, sz, height);
+			}
+
+			return (int) Math.round(eased(Math.max(height, -maxDepth), Math.sqrt(sx * sx + sy * sy + sz * sz)));
 		}
 
 		if (!landforms) {
@@ -332,7 +422,14 @@ public final class PlanetTerrain {
 			return (int) Math.round(eased(height, Math.sqrt(sx * sx + sy * sy + sz * sz)));
 		}
 
-		return (int) Math.round(eased(Math.max(landform(sx, sy, sz), -maxDepth), Math.sqrt(sx * sx + sy * sy + sz * sz)));
+		double height = landform(sx, sy, sz);
+
+		// A hothouse's volcanoes.
+		if (volcanoes != null) {
+			height = volcanoes.heightAt(sx, sy, sz, height);
+		}
+
+		return (int) Math.round(eased(Math.max(height, -maxDepth), Math.sqrt(sx * sx + sy * sy + sz * sz)));
 	}
 
 	/**

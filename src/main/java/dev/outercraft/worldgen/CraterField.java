@@ -107,11 +107,30 @@ public final class CraterField {
 	private final double largest;
 
 	CraterField(BodySpec body, Ground base, Ground sea) {
+		this(body, base, sea, Surface.OLD);
+	}
+
+	/**
+	 * How young a body's surface is, which says how many craters it keeps and how deep: an old one (a
+	 * rocky moon's, a scorched world's) keeps them all; an icy moon's ice flows and heals over them,
+	 * leaving a few shallow ones; a volcanic moon's lava buries nearly all of them.
+	 *
+	 * @param largest the biggest crater's radius, as a share of the body's half-width
+	 * @param density how crowded they are (see {@link #DENSITY})
+	 * @param depth how deep floors and how high rims are, as a share of an old surface's
+	 */
+	public record Surface(double largest, double density, double depth) {
+		public static final Surface OLD = new Surface(LARGEST, DENSITY, 1);
+		public static final Surface ICY = new Surface(0.2, 1.5, 0.45);
+		public static final Surface VOLCANIC = new Surface(0.12, 0.6, 0.7);
+	}
+
+	CraterField(BodySpec body, Ground base, Ground sea, Surface surface) {
 		int r = body.halfWidth();
-		this.largest = LARGEST * r;
+		this.largest = surface.largest() * r;
 		double smallest = Math.min(largest / 2, SMALLEST * Math.sqrt(body.scale()));
 		this.cell = Math.max(8, 4 * smallest);
-		int count = (int) Math.round(DENSITY * (largest / smallest) * (largest / smallest));
+		int count = Math.max(1, (int) Math.round(surface.density() * (largest / smallest) * (largest / smallest)));
 		SplittableRandom random = new SplittableRandom(body.seed() ^ 0xC7A7_E25L);
 		double floor = (smallest / largest) * (smallest / largest);
 		List<double[]> made = new ArrayList<>();
@@ -140,7 +159,7 @@ public final class CraterField {
 			double radius = p[3];
 			double complexity = smoothstep(0.7 * COMPLEX * largest, 1.3 * COMPLEX * largest, radius);
 			// Small craters are deep bowls; big ones shallower for their size, with lower rims.
-			double depth = radius * (0.4 - 0.16 * complexity), rim = radius * (0.13 - 0.03 * complexity);
+			double depth = surface.depth() * radius * (0.4 - 0.16 * complexity), rim = surface.depth() * radius * (0.13 - 0.03 * complexity);
 			// The ground at its middle as the older craters (all indexed so far) left it.
 			double level = base.at(p[0], p[1], p[2]);
 			List<Integer> older = lists.get(key((long) Math.floor(p[0] / cell), (long) Math.floor(p[1] / cell), (long) Math.floor(p[2] / cell)));

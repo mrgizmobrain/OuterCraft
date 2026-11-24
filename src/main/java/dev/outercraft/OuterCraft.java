@@ -98,6 +98,11 @@ public final class OuterCraft implements ModInitializer {
 		// Squid and glow squid swimming in gas giants' gas.
 		ServerTickEvents.END_LEVEL_TICK.register(dev.outercraft.environment.GiantGas::tick);
 
+		// Icy moons' geysers and the glow squid of their hidden oceans; volcanoes' eruptions.
+		ServerTickEvents.END_LEVEL_TICK.register(dev.outercraft.environment.Geysers::tick);
+		ServerTickEvents.END_LEVEL_TICK.register(dev.outercraft.environment.HiddenOcean::tick);
+		ServerTickEvents.END_LEVEL_TICK.register(dev.outercraft.environment.Eruptions::tick);
+
 		// Tell each arriving client what the bodies are, so it can draw the ones it has no chunks for,
 		// and how far the universe's clock has been fast-forwarded, so it puts them in the right place.
 		PayloadTypeRegistry.clientboundPlay().register(UniversePayload.TYPE, UniversePayload.CODEC);

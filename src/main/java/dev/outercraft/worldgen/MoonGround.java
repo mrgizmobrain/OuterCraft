@@ -23,6 +23,12 @@ import dev.outercraft.universe.BodySpec;
  * floors and never any ice. It is rich in metal (as a real world that close to its star is, its iron
  * core a big share of it): more ore in its craters, most of it iron, gold and copper, and bright
  * gravel and calcite thrown out round fresh craters.
+ *
+ * <p>An icy moon's crust is far thicker (see {@link IcyMoon}): snow over packed ice, bluer deeper
+ * down, its cracks stained brown, its few craters' floors bare ice, and under it the ocean. A volcanic
+ * moon's plains are sulfur in every shade, white frost through yellow and orange to red, in patches;
+ * its dark seas are old flows of lava; under the top its rock is streaked with sulfur and cinnabar.
+ * Its volcanoes' own ground is {@link VolcanoField}'s.
  */
 public final class MoonGround {
 	/** Blocks under the top that belong to the crust; below it is deepslate. */
@@ -52,11 +58,33 @@ public final class MoonGround {
 		GOLD_ORE,
 		REDSTONE_ORE,
 		LAPIS_ORE,
-		DIAMOND_ORE
+		DIAMOND_ORE,
+		// An icy moon's.
+		AIR,
+		SNOW,
+		BLUE_ICE,
+		TERRACOTTA,
+		BROWN_TERRACOTTA,
+		// A volcanic moon's.
+		SULFUR,
+		CINNABAR,
+		WHITE_TERRACOTTA,
+		YELLOW_TERRACOTTA,
+		ORANGE_TERRACOTTA,
+		RED_TERRACOTTA,
+		RED_SAND
 	}
 
 	/** What one column's surface is: where it is among the craters, how much of a dark sea, and the meteorite near it if any. */
-	public record Column(CraterField.Spot spot, double sea, CraterField.@Nullable Crater meteorite, double mx, double my, double mz) {}
+	public record Column(CraterField.Spot spot, double sea, CraterField.@Nullable Crater meteorite, double mx, double my, double mz, IcyMoon.@Nullable Column icy) {}
+
+	/** What kind of cratered body it is. */
+	public enum Kind {
+		ROCKY,
+		SCORCHED,
+		ICY,
+		VOLCANIC
+	}
 
 	private static final Map<BodySpec, MoonGround> CACHE = new ConcurrentHashMap<>();
 
@@ -65,6 +93,9 @@ public final class MoonGround {
 	private final CraterField craters;
 	private final Noise3 drifts;
 	private final long seed;
+	/** What kind of cratered body it is, and an icy moon's crust and ocean (else null). */
+	private final Kind kind;
+	private final @Nullable IcyMoon icyMoon;
 	/** A scorched world (a planet), not a moon. */
 	private final boolean scorched;
 
@@ -80,6 +111,10 @@ public final class MoonGround {
 		this.drifts = new Noise3(body.seed() ^ 0xD21F_75L);
 		this.seed = body.seed() ^ 0x300D_6E0DL;
 		this.scorched = body.kind() == BodySpec.Kind.PLANET;
+		dev.outercraft.universe.PlanetType type = dev.outercraft.universe.PlanetType.of(body);
+		this.kind = scorched ? Kind.SCORCHED : type == dev.outercraft.universe.PlanetType.ICY_MOON ? Kind.ICY
+				: type == dev.outercraft.universe.PlanetType.VOLCANIC_MOON ? Kind.VOLCANIC : Kind.ROCKY;
+		this.icyMoon = terrain.icy();
 	}
 
 	/** Whether this is a scorched world's ground (over a planet's rock), not a moon's (over deepslate). */
@@ -87,12 +122,32 @@ public final class MoonGround {
 		return scorched;
 	}
 
-	/** The surface of the column whose top is in the direction of a point of the cube's surface. */
+	/** What kind of cratered body it is. */
+	public Kind kind() {
+		return kind;
+	}
+
+	/** An icy moon's crust and hidden ocean, or null for other bodies. */
+	public @Nullable IcyMoon icyMoon() {
+		return icyMoon;
+	}
+
+	/** The surface of the column whose top is in the direction of a point of the cube's surface (on the face that point is on). */
 	public Column column(double sx, double sy, double sz) {
+		dev.outercraft.math.CubeFace face = dev.outercraft.math.CubeFace.owner(sx, sy, sz);
+		dev.outercraft.math.Rot90 toLocal = face.bodyToLocal();
+		return column(face, (int) Math.floor(toLocal.applyX(sx, sy, sz)), (int) Math.floor(toLocal.applyZ(sx, sy, sz)), sx, sy, sz);
+	}
+
+	/**
+	 * The surface of a block column of a face (face-local {@code lx, lz}), whose top is in the direction
+	 * of a point of the cube's surface.
+	 */
+	public Column column(dev.outercraft.math.CubeFace face, int lx, int lz, double sx, double sy, double sz) {
 		CraterField.Spot spot = craters.spotAt(sx, sy, sz);
 		CraterField.Crater meteorite = craters.meteoriteNear(sx, sy, sz, 2);
 		Vector3d m = meteorite == null ? new Vector3d() : meteorite.meteoriteCenter(body.halfWidth(), new Vector3d());
-		return new Column(spot, terrain.sea(sx, sy, sz), meteorite, m.x, m.y, m.z);
+		return new Column(spot, terrain.sea(sx, sy, sz), meteorite, m.x, m.y, m.z, icyMoon == null ? null : icyMoon.column(face, lx, lz, sx, sy, sz));
 	}
 
 	/** The seed a crater's meteorite is mixed by. */
@@ -110,8 +165,16 @@ public final class MoonGround {
 	 * null below the crust, where the body is its usual rock (with the usual ores).
 	 */
 	public @Nullable Block blockAt(Column column, int bx, int by, int bz, int depth) {
+		if (column.icy() != null) {
+			return depth < column.icy().thickness() ? ice(column, bx, by, bz, depth) : null;
+		}
+
 		if (depth >= CRUST) {
 			return null;
+		}
+
+		if (kind == Kind.VOLCANIC) {
+			return volcanic(column, bx, by, bz, depth);
 		}
 
 		CraterField.Spot spot = column.spot();
@@ -184,6 +247,122 @@ public final class MoonGround {
 		return roll < 0.5 ? Block.STONE : roll < 0.75 ? Block.ANDESITE : roll < 0.9 ? Block.TUFF : Block.CALCITE;
 	}
 
+	/** Within this many blocks of a crack's middle its groove is stained dark brown, a block deep. */
+	static final double GROOVE_STAIN = 1.2;
+	/** Round a geyser's shaft, out to this many blocks from its middle, its mouth is bright blue ice. */
+	static final double GEYSER_MOUTH = 3;
+
+	/**
+	 * An icy moon's crust: snow over packed ice, bluer deeper down; the cracks' grooves dark brown and
+	 * their ridges stained a lighter brown fading into the snow; crater floors bare ice; round a
+	 * geyser's shaft (which is open) blue ice.
+	 */
+	private Block ice(Column column, int bx, int by, int bz, int depth) {
+		IcyMoon.Column ice = column.icy();
+		double roll = PlanetUnderground.unit(PlanetUnderground.hash(seed + 11, bx, by, bz));
+		double clump = PlanetUnderground.unit(PlanetUnderground.hash(seed + 12, bx >> 1, by >> 1, bz >> 1));
+
+		if (ice.geyser() != null && ice.fromGeyser() <= IcyMoon.SHAFT) {
+			return Block.AIR;
+		}
+
+		if (ice.geyser() != null && ice.fromGeyser() < GEYSER_MOUTH && depth < 3) {
+			return roll < 0.65 ? Block.BLUE_ICE : Block.PACKED_ICE;
+		}
+
+		if (depth == 0) {
+			CraterField.Spot spot = column.spot();
+
+			if (spot.zone() == CraterField.Zone.FLOOR || spot.zone() == CraterField.Zone.PEAK) {
+				return clump < 0.4 ? Block.BLUE_ICE : Block.PACKED_ICE;
+			}
+
+			double crack = ice.crack(), stain = icyMoon.stain();
+
+			if (crack < GROOVE_STAIN) {
+				return roll < 0.7 ? Block.BROWN_TERRACOTTA : Block.TERRACOTTA;
+			}
+
+			// The ridges' stain, fading out into the snow.
+			if (crack < stain && roll < 1.1 - 0.9 * (crack - GROOVE_STAIN) / (stain - GROOVE_STAIN)) {
+				return roll < 0.15 ? Block.BROWN_TERRACOTTA : Block.TERRACOTTA;
+			}
+		}
+
+		if (depth == 1 && ice.crack() < GROOVE_STAIN) {
+			return Block.BROWN_TERRACOTTA;
+		}
+
+		if (depth <= 2) {
+			return clump < 0.12 ? Block.PACKED_ICE : Block.SNOW;
+		}
+
+		return depth < 0.55 * ice.thickness() ? clump < 0.25 ? Block.BLUE_ICE : Block.PACKED_ICE : clump < 0.5 ? Block.BLUE_ICE : Block.PACKED_ICE;
+	}
+
+	/** A volcanic moon's plains change color over this many blocks at 1x. */
+	static final double PATCHES = 18;
+	/** In its crust under the top two blocks, the share of sulfur and cinnabar. */
+	static final double CRUST_SULFUR = 0.25, CRUST_CINNABAR = 0.1;
+
+	/**
+	 * A volcanic moon's crust: plains of sulfur in patches of every shade from white frost through
+	 * yellow and orange to red; dark flows of old lava where a rocky moon has its seas; crater floors of
+	 * fresh melt; under the top, rock streaked with sulfur and cinnabar.
+	 */
+	private Block volcanic(Column column, int bx, int by, int bz, int depth) {
+		CraterField.Spot spot = column.spot();
+		double roll = PlanetUnderground.unit(PlanetUnderground.hash(seed + 21, bx, by, bz));
+
+		if (spot.zone() == CraterField.Zone.FLOOR && depth < MELT) {
+			return roll < 0.5 ? Block.BLACKSTONE : Block.SMOOTH_BASALT;
+		}
+
+		if (spot.zone() == CraterField.Zone.PEAK) {
+			return Block.TUFF;
+		}
+
+		if (depth >= 2) {
+			double vein = PlanetUnderground.unit(PlanetUnderground.hash(seed + 22, bx >> 2, by >> 2, bz >> 2));
+			return vein < CRUST_SULFUR ? Block.SULFUR : vein < CRUST_SULFUR + CRUST_CINNABAR ? Block.CINNABAR : roll < 0.5 ? Block.TUFF : roll < 0.8 ? Block.BASALT : Block.STONE;
+		}
+
+		if (column.sea() > 0.5) {
+			return depth > 0 ? Block.BASALT : roll < 0.4 ? Block.BLACKSTONE : roll < 0.7 ? Block.SMOOTH_BASALT : Block.BASALT;
+		}
+
+		double scale = PATCHES * Math.sqrt(body.scale());
+		double shade = drifts.sample(bx / scale, by / scale, bz / scale);
+
+		// Now and then a block of the next shade over, so the patches mottle into one another.
+		if (roll < 0.12) {
+			shade += roll < 0.06 ? 0.25 : -0.25;
+		}
+
+		return shade(shade, roll);
+	}
+
+	/** A volcanic moon's plains by shade: white frost, sulfur, yellow, orange, red. */
+	private static Block shade(double shade, double roll) {
+		if (shade < -0.4) {
+			return roll < 0.75 ? Block.WHITE_TERRACOTTA : Block.CALCITE;
+		}
+
+		if (shade < -0.1) {
+			return Block.SULFUR;
+		}
+
+		if (shade < 0.15) {
+			return Block.YELLOW_TERRACOTTA;
+		}
+
+		if (shade < 0.4) {
+			return Block.ORANGE_TERRACOTTA;
+		}
+
+		return roll < 0.5 ? Block.RED_SAND : Block.RED_TERRACOTTA;
+	}
+
 	/** Ore for a crater: a moon's of every kind; a scorched world's mostly metal. */
 	private Block ore(double roll) {
 		if (scorched) {
@@ -206,6 +385,43 @@ public final class MoonGround {
 				case EJECTA -> 0xB9B4AA;
 				case WALL -> sea ? 0x3D3936 : 0x77716A;
 				case PLAIN -> sea ? 0x2F2C2A : 0x7E7770;
+			};
+		}
+
+		if (icyMoon != null) {
+			double crack = icyMoon.crack(sx, sy, sz);
+			return spot.zone() == CraterField.Zone.FLOOR || spot.zone() == CraterField.Zone.PEAK ? 0xB4CCE6
+					: crack < GROOVE_STAIN ? 0x6E4A34 : crack < icyMoon.stain() ? 0x9C6E50 : 0xE6ECF0;
+		}
+
+		if (kind == Kind.VOLCANIC) {
+			VolcanoField volcanoes = terrain.volcanoes();
+			VolcanoField.Spot on = volcanoes == null ? null : volcanoes.spotAt(sx, sy, sz, !Double.isNaN(volcanoes.lakeAt(sx, sy, sz)));
+
+			if (on != null) {
+				return switch (on.zone()) {
+					case LAKE_BED -> 0xE0621C;
+					case CRATER -> 0x2A2624;
+					case RIM -> 0x6A6252;
+					case FLANK, APRON -> on.flow() ? 0x26221F : 0x4C4740;
+				};
+			}
+
+			if (spot.zone() == CraterField.Zone.FLOOR) {
+				return 0x34302C;
+			}
+
+			if (sea) {
+				return 0x302C29;
+			}
+
+			double scale = PATCHES * Math.sqrt(body.scale());
+			return switch (shade(drifts.sample(sx / scale, sy / scale, sz / scale), 0.3)) {
+				case WHITE_TERRACOTTA -> 0xE2DAC4;
+				case SULFUR -> 0xD6C23E;
+				case YELLOW_TERRACOTTA -> 0xBA8524;
+				case ORANGE_TERRACOTTA -> 0xA05325;
+				default -> 0x8F4A2C;
 			};
 		}
 

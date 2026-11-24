@@ -584,7 +584,11 @@ public final class OuterCraftCommands {
 					: type == dev.outercraft.universe.PlanetType.GAS_GIANT
 							? " Its clouds are powder snow, which only leather boots walk on; under them is a deep sky\nwhere squid swim in the gas, with islands rich in ore (netherite deep down), the deepest rooted\nthrough a sea of lava in a core rich in metal, with caves of lava."
 					: type == dev.outercraft.universe.PlanetType.HOTHOUSE
-							? " Nothing lives on its surface, a red waste with seas of lava under a thick haze;\ndeep below are sulfur caves, where monsters breathe the fumes."
+							? " Nothing lives on its surface, a red waste with seas of lava under a thick haze,\nand volcanoes with lakes of lava that erupt now and then; deep below are sulfur caves,\nwhere monsters breathe the fumes."
+					: type == dev.outercraft.universe.PlanetType.ICY_MOON
+							? " Young ice crossed by brown cracks, over a hidden ocean with warm vents, prismarine\nand ore on its floor and glow squid in the dark; geysers on the cracks erupt now and then,\nthrowing whatever is over them off the moon."
+					: type == dev.outercraft.universe.PlanetType.VOLCANIC_MOON
+							? " Plains of sulfur in every shade, and volcanoes with lakes of lava that erupt now and\nthen, throwing bombs of magma; gold and obsidian on their slopes, ancient debris deep\nunder the biggest."
 					: type == dev.outercraft.universe.PlanetType.SCORCHED
 							? " Nothing lives there. Its star has baked it bare, and craters cover it;\nit is rich in metal, with ancient debris deep down."
 					: type == dev.outercraft.universe.PlanetType.DESERT

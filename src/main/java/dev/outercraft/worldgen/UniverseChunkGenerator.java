@@ -37,6 +37,7 @@ import net.minecraft.world.level.levelgen.LegacyRandomSource;
 import net.minecraft.world.level.levelgen.RandomSupport;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.BubbleColumnBlock;
 import net.minecraft.world.level.block.CaveVines;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.ChunkAccess;
@@ -182,14 +183,23 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 			return type == PlanetType.FROZEN;
 		}
 
-		/** On a moon or a scorched world, what a column's surface is (among its craters and seas); else null. */
-		MoonGround.@Nullable Column moonColumn(int blockX, int blockZ, int groundOffset, org.joml.Vector3d scratch) {
-			if (moon == null) {
-				return null;
+		/**
+		 * What a column's surface is: on a moon or a scorched world, where it is among its craters and seas
+		 * (and on an icy moon its crust); on a volcano, where it is on it, and the top of any lava in its crater.
+		 */
+		Surface surfaceOf(int blockX, int blockZ, int groundOffset, org.joml.Vector3d scratch) {
+			VolcanoField volcanoes = terrain.volcanoes();
+
+			if (moon == null && volcanoes == null) {
+				return Surface.PLAIN;
 			}
 
-			terrain.surfacePoint(face, localX(blockX), localZ(blockZ), groundOffset, scratch);
-			return moon.column(scratch.x, scratch.y, scratch.z);
+			int lx = localX(blockX), lz = localZ(blockZ);
+			terrain.surfacePoint(face, lx, lz, groundOffset, scratch);
+			MoonGround.Column moonColumn = moon == null ? null : moon.column(face, lx, lz, scratch.x, scratch.y, scratch.z);
+			int lavaTop = terrain.lavaTop(face, lx, lz, groundOffset);
+			VolcanoField.Spot volcano = volcanoes == null ? null : volcanoes.spotAt(scratch.x, scratch.y, scratch.z, lavaTop != PlanetTerrain.NO_GROUND && groundOffset < lavaTop);
+			return new Surface(moonColumn, volcano, lavaTop);
 		}
 
 		int localX(int blockX) {
@@ -212,7 +222,7 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 			return climate.surfaceBiome(face, localX(blockX), localZ(blockZ), groundOffset);
 		}
 
-		BlockState stateAt(int blockX, int blockY, int blockZ, int groundOffset, PlanetBiome biome, boolean steep, MoonGround.@Nullable Column moonColumn, Vector3i scratch) {
+		BlockState stateAt(int blockX, int blockY, int blockZ, int groundOffset, PlanetBiome biome, boolean steep, Surface surface, Vector3i scratch) {
 			int ly = localY(blockY);
 
 			if (ly < 0 || !transform.ownsPlotCell(blockX, blockY, blockZ)) {
@@ -223,7 +233,8 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 
 			switch (material) {
 				case AIR:
-					return AIR;
+					// A volcano's lake of lava, in its crater.
+					return surface.lavaTop() != PlanetTerrain.NO_GROUND && ly <= body.halfWidth() + surface.lavaTop() - 1 ? Blocks.LAVA.defaultBlockState() : AIR;
 				case CORE:
 					return Blocks.BEDROCK.defaultBlockState();
 				case WATER:
@@ -244,7 +255,18 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 			Vector3i b = transform.plotCellToBody(blockX, blockY, blockZ, scratch);
 
 			if (moon != null) {
-				return moonState(b, depth, ly, blockY, underWater, moonColumn);
+				return moonState(b, depth, ly, blockY, underWater, surface, localX(blockX), localZ(blockZ));
+			}
+
+			VolcanoField volcanoes = terrain.volcanoes();
+
+			// A hothouse's volcanoes: the chamber of magma under the biggest, and their rock.
+			if (volcanoes != null) {
+				VolcanoField.Block chamber = volcanoes.chamberAt(b.x, b.y, b.z);
+
+				if (chamber != null) {
+					return volcanoBlock(chamber);
+				}
 			}
 
 			// A gas giant: a deck of cloud over a deep sky with islands in it, a lava sea, a small rocky core.
@@ -271,8 +293,16 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 				}
 			}
 
-			if (underground.isCave(b.x, b.y, b.z, depth, ly, underWater)) {
+			if (surface.cavesAllowed() && underground.isCave(b.x, b.y, b.z, depth, ly, underWater)) {
 				return caveFill(underground.fill(ly));
+			}
+
+			if (surface.volcano() != null) {
+				VolcanoField.Block rock = volcanoes.blockAt(surface.volcano(), b.x, b.y, b.z, depth);
+
+				if (rock != null) {
+					return volcanoBlock(rock);
+				}
 			}
 
 			// A hothouse's sulfur caves: their rock banded with sulfur and cinnabar, between the ores.
@@ -360,7 +390,19 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 		 * {@link MoonGround} says, and below it a moon's deepslate with the usual ores, or a scorched
 		 * world's rock as any planet's.
 		 */
-		private BlockState moonState(Vector3i b, int depth, int ly, int blockY, boolean underWater, MoonGround.@Nullable Column column) {
+		private BlockState moonState(Vector3i b, int depth, int ly, int blockY, boolean underWater, Surface surface, int lx, int lz) {
+			MoonGround.Column column = surface.moon();
+			VolcanoField volcanoes = terrain.volcanoes();
+
+			// A volcanic moon's chambers of magma, under its biggest volcanoes.
+			if (volcanoes != null) {
+				VolcanoField.Block chamber = volcanoes.chamberAt(b.x, b.y, b.z);
+
+				if (chamber != null) {
+					return volcanoBlock(chamber);
+				}
+			}
+
 			if (column != null && column.meteorite() != null) {
 				CraterField.Crater crater = column.meteorite();
 				Meteorite.Material found = Meteorite.at(b.x + 0.5 - column.mx(), b.y + 0.5 - column.my(), b.z + 0.5 - column.mz(), crater.meteorite(), moon.meteoriteSeed(crater),
@@ -375,8 +417,23 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 				return moon.scorched() ? plainRock(blockY, b) : Blocks.DEEPSLATE.defaultBlockState();
 			}
 
-			if (underground.isCave(b.x, b.y, b.z, depth, ly, underWater)) {
+			// An icy moon: its crust of ice, and under it the hidden ocean, its floor, and the rock below.
+			IcyMoon.Column ice = column == null ? null : column.icy();
+
+			if (ice != null && depth >= ice.thickness()) {
+				return hiddenOcean(moon.icyMoon(), b, lx, ly, lz, depth, underWater);
+			}
+
+			if (ice == null && surface.cavesAllowed() && underground.isCave(b.x, b.y, b.z, depth, ly, underWater)) {
 				return caveFill(underground.fill(ly));
+			}
+
+			if (surface.volcano() != null) {
+				VolcanoField.Block rock = volcanoes.blockAt(surface.volcano(), b.x, b.y, b.z, depth);
+
+				if (rock != null) {
+					return volcanoBlock(rock);
+				}
 			}
 
 			MoonGround.Block crust = column == null ? null : moon.blockAt(column, b.x, b.y, b.z, depth);
@@ -391,6 +448,47 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 
 			PlanetUnderground.Ore ore = underground.oreAt(b.x, b.y, b.z, underground.depthShare(ly));
 			return ore != null ? ore(ore, true) : Blocks.DEEPSLATE.defaultBlockState();
+		}
+
+		/** Caves come no nearer an icy moon's ocean floor than this many blocks under its highest. */
+		private static final int UNDER_OCEAN = 8;
+
+		/**
+		 * Under an icy moon's crust (see {@link IcyMoon}): the ocean, bubbles rising from vents, the floor
+		 * with its nodules, vents and outcrops, and the moon's deepslate under it, with caves only well below it.
+		 */
+		private BlockState hiddenOcean(IcyMoon icy, Vector3i b, int lx, int ly, int lz, int depth, boolean underWater) {
+			long seed = body.seed() ^ 0x1C0_CEA4L;
+			double roll = PlanetUnderground.unit(PlanetUnderground.hash(seed, b.x, b.y, b.z));
+
+			return switch (icy.under(face, lx, ly, lz, b.x, b.y, b.z)) {
+				case WATER -> Blocks.WATER.defaultBlockState();
+				case BUBBLES -> Blocks.BUBBLE_COLUMN.defaultBlockState().setValue(BubbleColumnBlock.DRAG_DOWN, false);
+				case FLOOR -> seaBed(b, seed);
+				case UNDER_FLOOR -> Blocks.GRAVEL.defaultBlockState();
+				case NODULE -> icyNodule(roll);
+				case CHIMNEY -> roll < 0.45 ? Blocks.BLACKSTONE.defaultBlockState() : roll < 0.8 ? Blocks.BASALT.defaultBlockState() : Blocks.MAGMA_BLOCK.defaultBlockState();
+				case CHIMNEY_TOP -> Blocks.SOUL_SAND.defaultBlockState();
+				case WARM -> Blocks.MAGMA_BLOCK.defaultBlockState();
+				case PRISMARINE -> roll < 0.5 ? Blocks.PRISMARINE.defaultBlockState() : roll < 0.75 ? Blocks.PRISMARINE_BRICKS.defaultBlockState()
+						: roll < 0.9 ? Blocks.DARK_PRISMARINE.defaultBlockState() : Blocks.SEA_LANTERN.defaultBlockState();
+				case ROCK -> {
+					if (ly < icy.highestFloor() - UNDER_OCEAN && underground.isCave(b.x, b.y, b.z, depth, ly, underWater)) {
+						yield caveFill(underground.fill(ly));
+					}
+
+					PlanetUnderground.Ore ore = underground.oreAt(b.x, b.y, b.z, underground.depthShare(ly));
+					yield ore != null ? ore(ore, true) : Blocks.DEEPSLATE.defaultBlockState();
+				}
+			};
+		}
+
+		/** A nodule of ore on an icy moon's ocean floor. */
+		private static BlockState icyNodule(double roll) {
+			double kind = roll * 997 % 1;
+			return kind < 0.3 ? Blocks.IRON_ORE.defaultBlockState() : kind < 0.55 ? Blocks.COPPER_ORE.defaultBlockState()
+					: kind < 0.7 ? Blocks.GOLD_ORE.defaultBlockState() : kind < 0.82 ? Blocks.LAPIS_ORE.defaultBlockState()
+					: kind < 0.94 ? Blocks.REDSTONE_ORE.defaultBlockState() : Blocks.DIAMOND_ORE.defaultBlockState();
 		}
 
 		/**
@@ -659,7 +757,59 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 			case REDSTONE_ORE -> Blocks.REDSTONE_ORE.defaultBlockState();
 			case LAPIS_ORE -> Blocks.LAPIS_ORE.defaultBlockState();
 			case DIAMOND_ORE -> Blocks.DIAMOND_ORE.defaultBlockState();
+			case AIR -> AIR;
+			case SNOW -> Blocks.SNOW_BLOCK.defaultBlockState();
+			case BLUE_ICE -> Blocks.BLUE_ICE.defaultBlockState();
+			case TERRACOTTA -> Blocks.TERRACOTTA.defaultBlockState();
+			case BROWN_TERRACOTTA -> Blocks.DYED_TERRACOTTA.pick(DyeColor.BROWN).defaultBlockState();
+			case SULFUR -> Blocks.SULFUR.defaultBlockState();
+			case CINNABAR -> Blocks.CINNABAR.defaultBlockState();
+			case WHITE_TERRACOTTA -> Blocks.DYED_TERRACOTTA.pick(DyeColor.WHITE).defaultBlockState();
+			case YELLOW_TERRACOTTA -> Blocks.DYED_TERRACOTTA.pick(DyeColor.YELLOW).defaultBlockState();
+			case ORANGE_TERRACOTTA -> Blocks.DYED_TERRACOTTA.pick(DyeColor.ORANGE).defaultBlockState();
+			case RED_TERRACOTTA -> Blocks.DYED_TERRACOTTA.pick(DyeColor.RED).defaultBlockState();
+			case RED_SAND -> Blocks.RED_SAND.defaultBlockState();
 		};
+	}
+
+	/** A volcano's blocks (on volcanic moons and hothouses alike). */
+	private static BlockState volcanoBlock(VolcanoField.Block block) {
+		return switch (block) {
+			case BASALT -> Blocks.BASALT.defaultBlockState();
+			case SMOOTH_BASALT -> Blocks.SMOOTH_BASALT.defaultBlockState();
+			case BLACKSTONE -> Blocks.BLACKSTONE.defaultBlockState();
+			case MAGMA -> Blocks.MAGMA_BLOCK.defaultBlockState();
+			case OBSIDIAN -> Blocks.OBSIDIAN.defaultBlockState();
+			case TUFF -> Blocks.TUFF.defaultBlockState();
+			case GRAVEL -> Blocks.GRAVEL.defaultBlockState();
+			case SULFUR -> Blocks.SULFUR.defaultBlockState();
+			case GOLD_ORE -> Blocks.GOLD_ORE.defaultBlockState();
+			case ANCIENT_DEBRIS -> Blocks.ANCIENT_DEBRIS.defaultBlockState();
+			case LAVA -> Blocks.LAVA.defaultBlockState();
+		};
+	}
+
+	/**
+	 * What one column's surface is, beyond its ground's height: on a moon or a scorched world its place
+	 * among the craters and seas (see {@link MoonGround}); on a volcano where on it, and the top of the
+	 * lava in its crater ({@link PlanetTerrain#lavaTop}, or {@link PlanetTerrain#NO_GROUND}).
+	 */
+	record Surface(MoonGround.@Nullable Column moon, VolcanoField.@Nullable Spot volcano, int lavaTop) {
+		static final Surface PLAIN = new Surface(null, null, PlanetTerrain.NO_GROUND);
+
+		/**
+		 * Whether caves may open in this column: not in or round a volcano's crater, so its lava stays in
+		 * it, nor where the column holds lava.
+		 */
+		boolean cavesAllowed() {
+			return lavaTop == PlanetTerrain.NO_GROUND
+					&& (volcano == null || volcano.zone() != VolcanoField.Zone.LAKE_BED && volcano.zone() != VolcanoField.Zone.CRATER && volcano.zone() != VolcanoField.Zone.RIM);
+		}
+
+		/** The highest offset (as {@link PlanetTerrain#groundOffset} measures) that holds anything: the ground, or the lava over it. */
+		int top(int ground) {
+			return lavaTop == PlanetTerrain.NO_GROUND ? ground : Math.max(ground, lavaTop);
+		}
 	}
 
 	/** The depth a gas giant's core's caves are found as if at: deep enough for big caverns as well as tunnels. */
@@ -762,9 +912,9 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 
 				PlanetBiome biome = column.surfaceBiome(x, z, ground);
 				boolean steep = steep(grounds, dx + 1, dz + 1);
-				MoonGround.Column moonColumn = column.moonColumn(x, z, ground, point);
-				// Highest cell that can hold anything: the ground surface or the water surface.
-				int topY = originY + r + (column.terrain.hasSeas() ? Math.max(ground, PlanetTerrain.SEA_LEVEL_OFFSET) : ground) - 1;
+				Surface surface = column.surfaceOf(x, z, ground, point);
+				// Highest cell that can hold anything: the ground surface, the water surface, or lava in a crater.
+				int topY = originY + r + surface.top(column.terrain.hasSeas() ? Math.max(ground, PlanetTerrain.SEA_LEVEL_OFFSET) : ground) - 1;
 				// The column's cells below the lowest it can hold are a neighboring face's.
 				int fromY = originY + Math.max(0, PlanetTerrain.lowestHeld(column.localX(x), column.localZ(z)) - 1);
 
@@ -776,7 +926,7 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 						continue;
 					}
 
-					BlockState state = column.stateAt(x, y, z, ground, biome, steep, moonColumn, scratch);
+					BlockState state = column.stateAt(x, y, z, ground, biome, steep, surface, scratch);
 
 					// The chunk starts as plain air; caves are written as the game's own cave air.
 					if (state != AIR) {
@@ -999,8 +1149,15 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 			return heightAccessor.getMinY();
 		}
 
-		boolean countsWater = column.terrain.hasSeas() && type != Heightmap.Types.OCEAN_FLOOR && type != Heightmap.Types.OCEAN_FLOOR_WG;
+		boolean floor = type == Heightmap.Types.OCEAN_FLOOR || type == Heightmap.Types.OCEAN_FLOOR_WG;
+		boolean countsWater = column.terrain.hasSeas() && !floor;
 		int offset = countsWater ? Math.max(ground, PlanetTerrain.SEA_LEVEL_OFFSET) : ground;
+
+		// The lava in a volcano's crater, as the sea's water.
+		if (!floor) {
+			int lava = column.terrain.lavaTop(column.face, column.localX(x), column.localZ(z), ground);
+			offset = lava == PlanetTerrain.NO_GROUND ? offset : Math.max(offset, lava);
+		}
 
 		// Beside a valley or lake that runs over an edge, a column may hold none of it: its top is a
 		// neighboring face's cell.
@@ -1017,11 +1174,11 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 		Column column = Column.at(universe(randomState), x, z);
 		int ground = column == null ? PlanetTerrain.NO_GROUND : column.groundOffset(x, z);
 		PlanetBiome biome = ground == PlanetTerrain.NO_GROUND ? null : column.surfaceBiome(x, z, ground);
-		MoonGround.Column moonColumn = biome == null ? null : column.moonColumn(x, z, ground, new org.joml.Vector3d());
+		Surface surface = biome == null ? Surface.PLAIN : column.surfaceOf(x, z, ground, new org.joml.Vector3d());
 		Vector3i scratch = new Vector3i();
 
 		for (int i = 0; i < states.length; i++) {
-			states[i] = biome == null ? AIR : column.stateAt(x, heightAccessor.getMinY() + i, z, ground, biome, false, moonColumn, scratch);
+			states[i] = biome == null ? AIR : column.stateAt(x, heightAccessor.getMinY() + i, z, ground, biome, false, surface, scratch);
 		}
 
 		return new NoiseColumn(heightAccessor.getMinY(), states);

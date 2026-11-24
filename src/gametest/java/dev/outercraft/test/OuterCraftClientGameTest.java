@@ -52,7 +52,7 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 	 * {@code gradlew runClientGameTest -Ptests=survival,fixes}. With no {@code -Ptests}, all of them.
 	 * Starting the game and making the world (about a minute) happens either way.
 	 */
-	private static final String[] SECTIONS = {"faces", "edges", "climb", "terrain", "space", "speed", "system", "belt", "pack", "day", "eclipses", "fixes", "survival", "planets", "performance", "moon", "impacts", "clouds", "types", "frozen", "giants", "hot", "oceans", "sizes", "memory", "bigworld"};
+	private static final String[] SECTIONS = {"faces", "edges", "climb", "terrain", "space", "speed", "system", "belt", "pack", "day", "eclipses", "fixes", "survival", "planets", "performance", "moon", "impacts", "clouds", "types", "frozen", "giants", "moons", "hot", "oceans", "sizes", "memory", "bigworld"};
 
 	/** Sections too slow for every run: only when asked for by name. */
 	private static final java.util.Set<String> ONLY_WHEN_ASKED = java.util.Set.of("bigworld");
@@ -211,10 +211,15 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 			if (wanted("giants")) {
 				checkGasGiantRewards(context, server, connection, universe);
 			}
+
+			if (wanted("moons")) {
+				checkIcyMoon(context, server, connection, universe);
+				checkVolcanicMoon(context, server, connection, universe);
+			}
 		}
 
 		// A second world, with a hothouse and an ocean world.
-		if (wanted("hot") || wanted("oceans")) {
+		if (wanted("hot") || wanted("oceans") || wanted("moons")) {
 			checkHothouse(context);
 		}
 
@@ -1024,6 +1029,10 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 
 			if (wanted("oceans")) {
 				checkOceanWorld(context, server, connection, universe);
+			}
+
+			if (wanted("moons")) {
+				checkHothouseVolcano(context, server, connection, universe);
 			}
 
 			if (!wanted("hot")) {
@@ -1877,6 +1886,318 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 		server.runOnServer(OuterCraftClientGameTest::letPlayerHover);
 		OuterCraft.LOGGER.info("Sinking through {}'s powder snow: {} blocks in a second (the game's own powder snow lets a player sink about 2.4 at the usual gravity)", body.name(), sank);
 		check(sank > 4.5 && sank < 20, "a gas giant's deck should let a player sink about three times as fast as the game's powder snow: " + sank + " blocks in a second");
+	}
+
+	/**
+	 * Moves the game's clock on (never back) to {@code lead} ticks before something that happens every
+	 * {@code period} ticks at {@code phase} next starts (a geyser's or volcano's eruption), and tells the
+	 * client at once.
+	 */
+	private static void startSoon(TestServerContext server, int period, int phase, int lead) {
+		server.runOnServer(s -> {
+			ServerLevel level = s.overworld();
+			long time = level.getGameTime(), until = (period - Math.floorMod(time + phase, period)) % period;
+
+			if (until < lead) {
+				until += period;
+			}
+
+			((net.minecraft.world.level.storage.ServerLevelData) level.getLevelData()).setGameTime(time + until - lead);
+			s.forceGameTimeSynchronization();
+		});
+		// The sun moves on with the clock; back to noon where the player is, for the screenshots.
+		server.runCommand("execute as @p at @s run oc time until noon");
+	}
+
+	/**
+	 * 6c.4 milestone 6: an icy moon. Its crust is snow and ice, stained brown along its cracks; a
+	 * geyser's shaft goes down through it to the ocean under it; on the ocean's floor are vents (soul
+	 * sand on a chimney, bubbles streaming up), prismarine and nodules of ore, and glow squid come to
+	 * a swimmer. The geyser erupts and throws a player off the moon. Screenshots of the geyser, its
+	 * eruption and the ocean.
+	 */
+	private static void checkIcyMoon(ClientGameTestContext context, TestServerContext server, TestServerConnection connection, Universe universe) {
+		BodySpec body = universe.bodies().stream().filter(b -> universe.type(b) == dev.outercraft.universe.PlanetType.ICY_MOON).findFirst().orElse(null);
+		check(body != null, "the test world should have an icy moon");
+		String name = body.name().toLowerCase(java.util.Locale.ROOT);
+		dev.outercraft.worldgen.PlanetTerrain terrain = dev.outercraft.worldgen.PlanetTerrain.of(body);
+		dev.outercraft.worldgen.IcyMoon icy = terrain.icy();
+		check(icy != null && !icy.geysers().isEmpty(), body.name() + " should be an icy moon with geysers");
+		// A geyser, on the top face if one is there.
+		dev.outercraft.worldgen.IcyMoon.Geyser geyser = icy.geysers().stream().min(java.util.Comparator.comparingInt(g -> g.face() == CubeFace.POS_Y ? 0 : 1)).orElseThrow();
+		FaceTransform face = body.faceTransform(geyser.face());
+		int r = body.halfWidth(), oy = face.originY(), glx = (int) Math.floor(geyser.lx()), glz = (int) Math.floor(geyser.lz());
+		int gx = face.originX() + glx, gz = face.originZ() + glz, mouth = oy + r + terrain.groundOffset(geyser.face(), glx, glz);
+
+		// The crust and ocean round the geyser, as built, and its shaft down to the water.
+		int[] round = server.computeOnServer(s -> {
+			ServerLevel level = s.overworld();
+			int snow = 0, packed = 0, blue = 0, brown = 0, water = 0, shaft = 0;
+
+			for (int x = gx - 24; x <= gx + 24; x++) {
+				for (int z = gz - 24; z <= gz + 24; z++) {
+					for (int y = mouth + 4; y > oy + r - dev.outercraft.worldgen.IcyMoon.THICKEST - 20; y--) {
+						BlockState state = level.getBlockState(new BlockPos(x, y, z));
+						snow += state.is(Blocks.SNOW_BLOCK) ? 1 : 0;
+						packed += state.is(Blocks.PACKED_ICE) ? 1 : 0;
+						blue += state.is(Blocks.BLUE_ICE) ? 1 : 0;
+						brown += state.is(Blocks.DYED_TERRACOTTA.pick(net.minecraft.world.item.DyeColor.BROWN)) ? 1 : 0;
+						water += state.is(Blocks.WATER) ? 1 : 0;
+					}
+				}
+			}
+
+			int y = mouth - 1;
+
+			while (y > oy + r - 40 && level.getBlockState(new BlockPos(gx, y, gz)).isAir()) {
+				shaft++;
+				y--;
+			}
+
+			return new int[] {snow, packed, blue, brown, water, shaft, level.getBlockState(new BlockPos(gx, y, gz)).is(Blocks.WATER) ? 1 : 0};
+		});
+		OuterCraft.LOGGER.info("{}'s crust round a geyser on its {} face: {} snow, {} packed ice, {} blue ice, {} brown terracotta; {} water under it; the shaft {} blocks down to water {}",
+				body.name(), geyser.face().friendlyName(), round[0], round[1], round[2], round[3], round[4], round[5], round[6] == 1);
+		check(round[0] > 0 && round[1] > 0 && round[2] > 0, body.name() + "'s crust should be snow, packed ice and blue ice: " + java.util.Arrays.toString(round));
+		check(round[3] > 0, body.name() + "'s cracks should be stained brown: " + java.util.Arrays.toString(round));
+		check(round[4] > 1000, "an ocean should lie under " + body.name() + "'s crust: " + round[4]);
+		check(round[5] >= dev.outercraft.worldgen.IcyMoon.THINNEST && round[6] == 1, "a geyser's shaft should go down through the crust to the water: " + java.util.Arrays.toString(round));
+
+		// The geyser from beside it, at noon, a while before it erupts.
+		server.runOnServer(OuterCraftClientGameTest::letPlayerHover);
+		server.runCommand("gamemode creative @p");
+		teleport(server, gx + 0.5, mouth + 7, gz + 22.5, 180, 15);
+		settle(context, connection);
+		server.runCommand("execute as @p at @s run oc time until noon");
+		startSoon(server, geyser.period(), geyser.phase(), 300);
+		context.waitTicks(40);
+		context.runOnClient(mc -> mc.gui.hud.getChat().clearMessages(false));
+		context.waitTicks(5);
+		context.takeScreenshot("phase6c4m6-icy-geyser-" + name);
+
+		// Erupting.
+		startSoon(server, geyser.period(), geyser.phase(), 20);
+		context.waitTicks(60);
+		boolean seen = context.computeOnClient(mc -> geyser.erupting(mc.level.getGameTime()));
+		context.takeScreenshot("phase6c4m6-icy-geyser-erupting-" + name);
+		check(seen, "the client should see the geyser erupting at the moment the server does");
+
+		// Thrown off the moon: dropped into the shaft just before it erupts, not flying.
+		startSoon(server, geyser.period(), geyser.phase(), 30);
+		server.runOnServer(s -> {
+			ServerPlayer player = s.getPlayerList().getPlayers().get(0);
+			player.getAbilities().flying = false;
+			player.onUpdateAbilities();
+		});
+		teleport(server, gx + 0.5, mouth + 1, gz + 0.5, 0, 0);
+		context.waitTicks(30);
+		double highest = Double.NEGATIVE_INFINITY;
+		boolean left = false;
+
+		for (int i = 0; i < 100; i++) {
+			context.waitTicks(2);
+			double[] at = context.computeOnClient(mc -> new double[] {mc.player.getX(), mc.player.getY(), mc.player.getZ()});
+			Frame frame = universe.frameAt(at[0], at[2]);
+			left |= frame != null && frame.isSpace();
+
+			if (frame != null && frame.isFace() && frame.body().equals(body)) {
+				highest = Math.max(highest, at[1]);
+			}
+		}
+
+		OuterCraft.LOGGER.info("Thrown by a geyser on {} (throwing at {} blocks a tick): rose {} blocks over its mouth while on the moon; left the moon {}", body.name(),
+				dev.outercraft.environment.Geysers.speed(body), highest - mouth, left);
+		check(highest - mouth > 40, "an erupting geyser should throw a player high: " + (highest - mouth));
+		check(left, "a geyser should throw a player off a light moon");
+
+		// Down in the ocean by a vent: soul sand on a chimney, bubbles rising over it, and glow squid.
+		int[] vent = null;
+		CubeFace ventFace = null;
+		int inner = (int) icy.highestFloor() - 3;
+
+		for (CubeFace f : CubeFace.values()) {
+			for (int lx = -inner; lx < inner && vent == null; lx++) {
+				for (int lz = -inner; lz < inner && vent == null; lz++) {
+					for (int ly = (int) icy.highestFloor() + 8; ly > (int) icy.highestFloor() - 12 && vent == null; ly--) {
+						org.joml.Vector3i b = f.localToBody().applyCell(lx, ly, lz, new org.joml.Vector3i());
+
+						if (icy.under(f, lx, ly, lz, b.x, b.y, b.z) == dev.outercraft.worldgen.IcyMoon.Cell.CHIMNEY_TOP) {
+							vent = new int[] {lx, ly, lz};
+						}
+					}
+				}
+			}
+
+			if (vent != null) {
+				ventFace = f;
+				break;
+			}
+		}
+
+		check(vent != null, body.name() + "'s ocean floor should have a vent");
+		FaceTransform vf = body.faceTransform(ventFace);
+		int vx = vf.originX() + vent[0], vy = vf.originY() + vent[1], vz = vf.originZ() + vent[2];
+		Object[] floor = server.computeOnServer(s -> {
+			ServerLevel level = s.overworld();
+			int prismarine = 0, lanterns = 0, nodules = 0, magma = 0;
+			// Every face's share of the floor.
+			for (CubeFace f : CubeFace.values()) {
+				FaceTransform ft = body.faceTransform(f);
+				int lowest = ft.originY() + (int) icy.highestFloor() - 12, ceiling = ft.originY() + (int) icy.highestFloor() + 8;
+
+				for (int x = ft.originX() - inner; x < ft.originX() + inner; x++) {
+					for (int z = ft.originZ() - inner; z < ft.originZ() + inner; z++) {
+						for (int y = lowest; y < ceiling; y++) {
+							BlockState state = level.getBlockState(new BlockPos(x, y, z));
+							prismarine += state.is(Blocks.PRISMARINE) || state.is(Blocks.PRISMARINE_BRICKS) || state.is(Blocks.DARK_PRISMARINE) ? 1 : 0;
+							lanterns += state.is(Blocks.SEA_LANTERN) ? 1 : 0;
+							nodules += state.is(Blocks.IRON_ORE) || state.is(Blocks.COPPER_ORE) || state.is(Blocks.GOLD_ORE) || state.is(Blocks.LAPIS_ORE)
+									|| state.is(Blocks.REDSTONE_ORE) || state.is(Blocks.DIAMOND_ORE) ? 1 : 0;
+							magma += state.is(Blocks.MAGMA_BLOCK) ? 1 : 0;
+						}
+					}
+				}
+			}
+
+			BlockState top = level.getBlockState(new BlockPos(vx, vy, vz)), above = level.getBlockState(new BlockPos(vx, vy + 3, vz));
+			return new Object[] {prismarine, lanterns, nodules, magma, top.getBlock().toString(), above.toString()};
+		});
+		OuterCraft.LOGGER.info("{}'s ocean floor, all round: {} prismarine, {} sea lanterns, {} nodules of ore, {} magma; a vent on its {} face at {} {} {} topped with {}, over it {}",
+				body.name(), floor[0], floor[1], floor[2], floor[3], ventFace.friendlyName(), vx, vy, vz, floor[4], floor[5]);
+		check((int) floor[0] > 0 && (int) floor[2] > 0 && (int) floor[3] > 0, body.name() + "'s ocean floor should have prismarine, ore and warm vents: " + java.util.Arrays.toString(floor));
+		check(((String) floor[4]).contains("soul_sand") && ((String) floor[5]).contains("bubble_column") && ((String) floor[5]).contains("drag=false"),
+				"a vent should be soul sand with bubbles rising over it: " + java.util.Arrays.toString(floor));
+		server.runCommand("gamerule spawn_mobs true");
+		server.runCommand("effect give @p night_vision 120 0 true");
+		server.runOnServer(OuterCraftClientGameTest::letPlayerHover);
+		teleport(server, vx + 6.5, vy + 2, vz + 0.5, 90, 10);
+		settle(context, connection);
+		context.waitTicks(300);
+		int glow = server.computeOnServer(s -> s.overworld().getEntitiesOfClass(net.minecraft.world.entity.animal.squid.GlowSquid.class,
+				s.getPlayerList().getPlayers().get(0).getBoundingBox().inflate(48)).size());
+		context.runOnClient(mc -> mc.gui.hud.getChat().clearMessages(false));
+		context.waitTicks(5);
+		context.takeScreenshot("phase6c4m6-icy-ocean-vent-" + name);
+		server.runCommand("gamerule spawn_mobs false");
+		server.runCommand("kill @e[type=minecraft:glow_squid]");
+		server.runCommand("effect clear @p");
+		OuterCraft.LOGGER.info("Swimming in {}'s ocean for 15 seconds: {} glow squid came", body.name(), glow);
+		check(glow >= 2, "glow squid should swim in " + body.name() + "'s ocean: " + glow);
+	}
+
+	/**
+	 * 6c.4 milestone 6: a volcanic moon. Its plains are sulfur in every shade; its biggest volcano holds
+	 * a lake of lava in its crater, gold and obsidian in its slopes, ancient debris in the walls of its
+	 * chamber of magma; it erupts, throwing bombs of magma. Screenshots of the volcano, its lake, the
+	 * plains and an eruption.
+	 */
+	private static void checkVolcanicMoon(ClientGameTestContext context, TestServerContext server, TestServerConnection connection, Universe universe) {
+		BodySpec body = universe.bodies().stream().filter(b -> universe.type(b) == dev.outercraft.universe.PlanetType.VOLCANIC_MOON).findFirst().orElse(null);
+		check(body != null, "the test world should have a volcanic moon");
+		checkVolcano(context, server, connection, body, true);
+	}
+
+	/** 6c.4 milestone 6: a hothouse's biggest volcano, as {@link #checkVolcanicMoon}'s, with smoke rising from it in the thick air. */
+	private static void checkHothouseVolcano(ClientGameTestContext context, TestServerContext server, TestServerConnection connection, Universe universe) {
+		BodySpec body = universe.bodies().stream().filter(b -> universe.type(b) == dev.outercraft.universe.PlanetType.HOTHOUSE).findFirst().orElse(null);
+		check(body != null, "the world of seed " + HOTHOUSE_SEED + " should have a hothouse");
+		checkVolcano(context, server, connection, body, false);
+	}
+
+	/** A body's biggest volcano, as built, and erupting (see {@link #checkVolcanicMoon}). */
+	private static void checkVolcano(ClientGameTestContext context, TestServerContext server, TestServerConnection connection, BodySpec body, boolean moon) {
+		String name = body.name().toLowerCase(java.util.Locale.ROOT);
+		dev.outercraft.worldgen.PlanetTerrain terrain = dev.outercraft.worldgen.PlanetTerrain.of(body);
+		dev.outercraft.worldgen.VolcanoField.Volcano v = terrain.volcanoes().volcanoes().get(0);
+		FaceTransform face = body.faceTransform(v.face());
+		int r = body.halfWidth(), cx = face.originX() + (int) Math.floor(v.lx()), cz = face.originZ() + (int) Math.floor(v.lz());
+		int summit = face.originY() + r + dev.outercraft.environment.Eruptions.summit(terrain, v), reach = (int) Math.ceil(v.radius());
+		double[] chamber = v.chamberCenter(r);
+		org.joml.Vector3d chamberAt = face.bodyToPlot(new org.joml.Vector3d(chamber[0], chamber[1], chamber[2]), new org.joml.Vector3d());
+
+		int[] built = server.computeOnServer(s -> {
+			ServerLevel level = s.overworld();
+			int lava = 0, dark = 0, gold = 0, obsidian = 0, plains = 0, shades = 0, debris = 0, chamberLava = 0;
+
+			for (int x = cx - 3 * reach; x <= cx + 3 * reach; x++) {
+				for (int z = cz - 3 * reach; z <= cz + 3 * reach; z++) {
+					// Only the face's own square; its chunks made first (the level's own height lookup takes unloaded ones as empty).
+					if (Math.abs(x - face.originX()) >= r - 1 || Math.abs(z - face.originZ()) >= r - 1) {
+						continue;
+					}
+
+					double out = Math.sqrt((x - cx) * (x - cx) + (z - cz) * (z - cz)) / v.radius();
+					int top = level.getChunk(x >> 4, z >> 4).getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.WORLD_SURFACE, x & 15, z & 15);
+
+					if (out < 1) {
+						for (int y = top; y > top - 4; y--) {
+							BlockState state = level.getBlockState(new BlockPos(x, y, z));
+							lava += state.is(Blocks.LAVA) ? 1 : 0;
+							dark += state.is(Blocks.BASALT) || state.is(Blocks.BLACKSTONE) || state.is(Blocks.MAGMA_BLOCK) ? 1 : 0;
+							gold += state.is(Blocks.GOLD_ORE) ? 1 : 0;
+							obsidian += state.is(Blocks.OBSIDIAN) ? 1 : 0;
+						}
+					} else if (out > 1.6) {
+						BlockState state = level.getBlockState(new BlockPos(x, top, z));
+						plains++;
+						shades += state.is(Blocks.SULFUR) || state.is(Blocks.DYED_TERRACOTTA.pick(net.minecraft.world.item.DyeColor.YELLOW)) || state.is(Blocks.DYED_TERRACOTTA.pick(net.minecraft.world.item.DyeColor.ORANGE)) || state.is(Blocks.DYED_TERRACOTTA.pick(net.minecraft.world.item.DyeColor.WHITE))
+								|| state.is(Blocks.DYED_TERRACOTTA.pick(net.minecraft.world.item.DyeColor.RED)) || state.is(Blocks.RED_SAND) || state.is(Blocks.CALCITE) ? 1 : 0;
+					}
+				}
+			}
+
+			int c = (int) Math.ceil(v.chamber());
+
+			for (BlockPos pos : BlockPos.betweenClosed(BlockPos.containing(chamberAt.x - c, chamberAt.y - c, chamberAt.z - c), BlockPos.containing(chamberAt.x + c, chamberAt.y + c,
+					chamberAt.z + c))) {
+				BlockState state = level.getBlockState(pos);
+				debris += state.is(Blocks.ANCIENT_DEBRIS) ? 1 : 0;
+				chamberLava += state.is(Blocks.LAVA) ? 1 : 0;
+			}
+
+			return new int[] {lava, dark, gold, obsidian, plains, shades, debris, chamberLava};
+		});
+		OuterCraft.LOGGER.info("{}'s biggest volcano ({} across, {} high, on its {} face, summit y {}): {} lava, {} dark rock, {} gold ore, {} obsidian at its top; {} of {} plains round it sulfur's shades; its chamber {} ancient debris, {} lava",
+				body.name(), (int) (2 * v.radius()), (int) v.height(), v.face().friendlyName(), summit, built[0], built[1], built[2], built[3], built[5], built[4], built[6], built[7]);
+		check(built[0] >= 4, body.name() + "'s biggest volcano should hold a lake of lava: " + java.util.Arrays.toString(built));
+		check(built[1] > 0 && built[2] > 0 && built[3] > 0, body.name() + "'s biggest volcano should have dark flows, gold and obsidian: " + java.util.Arrays.toString(built));
+		check(built[6] > 0 && built[7] > 0, body.name() + "'s biggest volcano should have a chamber of lava with ancient debris in its walls: " + java.util.Arrays.toString(built));
+
+		if (moon) {
+			check(built[5] > 0.5 * built[4], body.name() + "'s plains should be mostly sulfur's shades: " + java.util.Arrays.toString(built));
+		}
+
+		server.runOnServer(OuterCraftClientGameTest::letPlayerHover);
+		server.runCommand("gamemode creative @p");
+		server.runCommand("execute as @p at @s run oc time until noon");
+		// From afar (from toward the middle of its face, so on the same face), then over its lake.
+		double back = Math.min(moon ? 2.4 * v.radius() : 1.6 * v.radius(), Math.max(Math.abs(v.lx()), Math.abs(v.lz())) + r - 8), length = Math.max(1, Math.hypot(v.lx(), v.lz()));
+		double ux = v.lx() / length, uz = v.lz() / length, viewX = cx + 0.5 - ux * back, viewZ = cz + 0.5 - uz * back;
+		float yaw = (float) Math.toDegrees(Math.atan2(-ux, uz));
+		teleport(server, viewX, summit + 6, viewZ, yaw, 12);
+		settle(context, connection);
+		context.runOnClient(mc -> mc.gui.hud.getChat().clearMessages(false));
+		context.waitTicks(20);
+		context.takeScreenshot("phase6c4m6-volcano-" + name);
+		teleport(server, cx + 0.5 - ux * (v.crater() + 4), summit + 9, cz + 0.5 - uz * (v.crater() + 4), yaw, 55);
+		settle(context, connection);
+		context.waitTicks(10);
+		context.takeScreenshot("phase6c4m6-volcano-lake-" + name);
+
+		// Erupting, from afar.
+		startSoon(server, v.period(), v.phase(), 20);
+		teleport(server, viewX, summit + 6, viewZ, yaw, 8);
+		context.waitTicks(100);
+		boolean seen = context.computeOnClient(mc -> v.erupting(mc.level.getGameTime()));
+		int bombs = server.computeOnServer(s -> s.overworld().getEntitiesOfClass(net.minecraft.world.entity.item.FallingBlockEntity.class,
+				new net.minecraft.world.phys.AABB(cx - 4 * reach, summit - 40, cz - 4 * reach, cx + 4 * reach, summit + 120, cz + 4 * reach)).size());
+		context.runOnClient(mc -> mc.gui.hud.getChat().clearMessages(false));
+		context.takeScreenshot("phase6c4m6-volcano-erupting-" + name);
+		OuterCraft.LOGGER.info("{}'s biggest volcano erupting: {} lava bombs in the air; the client sees it erupting {}", body.name(), bombs, seen);
+		check(seen, "the client should see the volcano erupting at the moment the server does");
+		check(bombs > 0, body.name() + "'s volcano should throw lava bombs as it erupts");
+		context.waitTicks(Math.max(20, v.duration() - 100 + 120));
+		server.runCommand("kill @e[type=minecraft:falling_block]");
 	}
 
 	/** Puts a full set of leather armor on a player, or takes off whatever they wear. */
