@@ -62,6 +62,7 @@ public final class OuterCraft implements ModInitializer {
 		OuterCraftItems.init();
 		// Torches and lanterns gone out for want of air.
 		dev.outercraft.block.BurntOut.init();
+		dev.outercraft.worldgen.alien.AlienStructures.init();
 		OuterCraftSounds.init();
 
 		Registry.register(BuiltInRegistries.TICKET_TYPE, id("foreign_view"), FOREIGN_VIEW_TICKET);
@@ -96,7 +97,10 @@ public final class OuterCraft implements ModInitializer {
 		// A frozen world's cold, out in its crust.
 		ServerTickEvents.END_LEVEL_TICK.register(dev.outercraft.environment.Cold::tick);
 		ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> dev.outercraft.environment.Cold.forget(handler.player));
-		ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> dev.outercraft.environment.ThinAir.forget(handler.player));
+		ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> {
+			dev.outercraft.environment.ThinAir.forget(handler.player);
+			dev.outercraft.environment.SealedRooms.forget(handler.player);
+		});
 
 		// Squid and glow squid swimming in gas giants' gas.
 		ServerTickEvents.END_LEVEL_TICK.register(dev.outercraft.environment.GiantGas::tick);
@@ -109,6 +113,9 @@ public final class OuterCraft implements ModInitializer {
 		// Terraforming: what has grown on each world, told to clients; animals come to the ones made breathable.
 		PayloadTypeRegistry.clientboundPlay().register(dev.outercraft.environment.TerraformingPayload.TYPE, dev.outercraft.environment.TerraformingPayload.CODEC);
 		ServerTickEvents.END_SERVER_TICK.register(dev.outercraft.environment.Terraforming::tick);
+		// Sealed rooms: found round players where the world's air is not breathable, their air told to them.
+		PayloadTypeRegistry.clientboundPlay().register(dev.outercraft.environment.RoomAirPayload.TYPE, dev.outercraft.environment.RoomAirPayload.CODEC);
+		ServerTickEvents.END_SERVER_TICK.register(dev.outercraft.environment.SealedRooms::tick);
 		ServerTickEvents.END_LEVEL_TICK.register(dev.outercraft.environment.Herds::tick);
 
 		// Tell each arriving client what the bodies are, so it can draw the ones it has no chunks for,
@@ -133,6 +140,7 @@ public final class OuterCraft implements ModInitializer {
 			UniverseClock.setSkipped(0);
 			dev.outercraft.environment.Terraforming.forget();
 			EclipseWatchers.clear();
+			dev.outercraft.environment.SealedRooms.forget();
 			dev.outercraft.environment.Impacts.clear();
 		});
 

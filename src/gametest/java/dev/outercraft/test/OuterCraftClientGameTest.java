@@ -52,7 +52,7 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 	 * {@code gradlew runClientGameTest -Ptests=survival,fixes}. With no {@code -Ptests}, all of them.
 	 * Starting the game and making the world (about a minute) happens either way.
 	 */
-	private static final String[] SECTIONS = {"faces", "edges", "climb", "terrain", "space", "speed", "system", "belt", "pack", "day", "eclipses", "fixes", "survival", "planets", "performance", "moon", "impacts", "clouds", "types", "frozen", "giants", "moons", "terraform", "hot", "oceans", "sizes", "memory", "bigworld"};
+	private static final String[] SECTIONS = {"faces", "edges", "climb", "terrain", "space", "speed", "system", "belt", "pack", "day", "eclipses", "fixes", "survival", "planets", "performance", "moon", "impacts", "clouds", "types", "frozen", "giants", "moons", "terraform", "structures", "rooms", "aliens", "hot", "oceans", "sizes", "memory", "bigworld"};
 
 	/** Sections too slow for every run: only when asked for by name. */
 	private static final java.util.Set<String> ONLY_WHEN_ASKED = java.util.Set.of("bigworld");
@@ -220,10 +220,23 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 			if (wanted("terraform")) {
 				checkTerraforming(context, server, connection, universe);
 			}
+
+			if (wanted("structures")) {
+				checkStructures(context, server, connection, universe);
+				checkDungeons(context, server, connection, universe);
+			}
+
+			if (wanted("rooms")) {
+				checkSealedRooms(context, server, connection, universe);
+			}
+
+			if (wanted("aliens")) {
+				checkAlienStructures(context, server, connection, universe);
+			}
 		}
 
 		// A second world, with a hothouse and an ocean world.
-		if (wanted("hot") || wanted("oceans") || wanted("moons") || wanted("terraform")) {
+		if (wanted("hot") || wanted("oceans") || wanted("moons") || wanted("terraform") || wanted("structures")) {
 			checkHothouse(context);
 		}
 
@@ -1045,6 +1058,10 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 
 			if (wanted("terraform")) {
 				checkHothouseClearing(context, server, connection, universe);
+			}
+
+			if (wanted("structures")) {
+				checkOtherWorldsStructures(server, universe);
 			}
 
 			if (!wanted("hot")) {
@@ -1913,6 +1930,563 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 	 * come to grass. Then a frozen world terraformed all the way: no cold, and water stays water under
 	 * the open sky. Screenshots of the moon at each stage.
 	 */
+	/** Every valid structure start made in the chunks of one face's square (out to its ground's edge), by name, and how many of them do not fit that face. */
+	private static Object[] startsOnFace(ServerLevel level, Universe universe, BodySpec body, CubeFace face) {
+		FaceTransform map = body.faceTransform(face);
+		int reach = body.halfWidth() + body.terrainAmplitude() + 16;
+		var structures = level.registryAccess().lookupOrThrow(Registries.STRUCTURE);
+		java.util.Map<String, Integer> kinds = new java.util.TreeMap<>();
+		int misfits = 0;
+
+		for (int cx = (map.originX() - reach) >> 4; cx <= (map.originX() + reach) >> 4; cx++) {
+			for (int cz = (map.originZ() - reach) >> 4; cz <= (map.originZ() + reach) >> 4; cz++) {
+				var chunk = level.getChunk(cx, cz, net.minecraft.world.level.chunk.status.ChunkStatus.STRUCTURE_STARTS, true);
+
+				for (var entry : chunk.getAllStarts().entrySet()) {
+					if (entry.getValue().isValid()) {
+						kinds.merge(structures.getKey(entry.getKey()).getPath(), 1, Integer::sum);
+
+						for (var piece : entry.getValue().getPieces()) {
+							var box = piece.getBoundingBox();
+
+							if (!dev.outercraft.worldgen.FacedStructures.fits(universe, box)) {
+								misfits++;
+								OuterCraft.LOGGER.warn("A piece of {} on {}'s {} face does not fit it: {}, local to the face {} {} {} to {} {} {}", structures.getKey(entry.getKey()),
+										body.name(), face, box, box.minX() - map.originX(), box.minY() - map.originY(), box.minZ() - map.originZ(), box.maxX() - map.originX(),
+										box.maxY() - map.originY(), box.maxZ() - map.originZ());
+							}
+						}
+					}
+				}
+			}
+		}
+
+		return new Object[] {kinds, misfits};
+	}
+
+	/**
+	 * 6e milestone 1, in the world of seed {@link #HOTHOUSE_SEED}: the structures started on each kind of
+	 * world in it, none on a gas giant, and the game's own ocean monuments in an ocean world's deep seas
+	 * standing on the sea floor (its base no more than a little above it, its top under the water).
+	 */
+	private static void checkOtherWorldsStructures(TestServerContext server, Universe universe) {
+		for (BodySpec body : universe.bodies()) {
+			var type = universe.type(body);
+
+			if (type == null || body.halfWidth() > 400) {
+				continue;
+			}
+
+			java.util.Map<String, Integer> all = new java.util.TreeMap<>();
+			int misfits = 0;
+
+			for (CubeFace face : CubeFace.values()) {
+				Object[] starts = server.computeOnServer(s -> startsOnFace(s.overworld(), universe, body, face));
+				@SuppressWarnings("unchecked")
+				java.util.Map<String, Integer> kinds = (java.util.Map<String, Integer>) starts[0];
+				kinds.forEach((kind, n) -> all.merge(kind, n, Integer::sum));
+				misfits += (int) starts[1];
+			}
+
+			OuterCraft.LOGGER.info("Structures started on {} ({}): {}; {} pieces not fitting their face", body.name(), type, all, misfits);
+			check(misfits == 0, misfits + " structure pieces on " + body.name() + " do not fit their face");
+			check(type != dev.outercraft.universe.PlanetType.GAS_GIANT || all.isEmpty(), "a gas giant should have none of the game's structures: " + all);
+
+			if (type == dev.outercraft.universe.PlanetType.OCEAN) {
+				int[] monuments = server.computeOnServer(s -> {
+					ServerLevel level = s.overworld();
+					var monument = level.registryAccess().lookupOrThrow(Registries.STRUCTURE).getValueOrThrow(net.minecraft.world.level.levelgen.structure.BuiltinStructures.OCEAN_MONUMENT);
+					int found = 0, wrong = 0;
+
+					for (CubeFace face : CubeFace.values()) {
+						FaceTransform map = body.faceTransform(face);
+						int reach = body.halfWidth();
+
+						for (int cx = (map.originX() - reach) >> 4; cx <= (map.originX() + reach) >> 4; cx++) {
+							for (int cz = (map.originZ() - reach) >> 4; cz <= (map.originZ() + reach) >> 4; cz++) {
+								var start = level.getChunk(cx, cz, net.minecraft.world.level.chunk.status.ChunkStatus.STRUCTURE_STARTS, true).getStartForStructure(monument);
+
+								if (start != null && start.isValid()) {
+									var box = start.getBoundingBox();
+									int floor = level.getChunkSource().getGenerator().getBaseHeight(box.getCenter().getX(), box.getCenter().getZ(),
+											net.minecraft.world.level.levelgen.Heightmap.Types.OCEAN_FLOOR_WG, level, level.getChunkSource().randomState());
+									found++;
+									OuterCraft.LOGGER.info("An ocean monument on {}'s {} face: base {}, top {}, sea floor under its middle {}", body.name(), face, box.minY(), box.maxY(), floor);
+
+									if (floor > box.minY() + 6 || box.maxY() >= level.getSeaLevel()) {
+										wrong++;
+									}
+								}
+							}
+						}
+					}
+
+					return new int[] {found, wrong};
+				});
+				check(monuments[1] == 0, monuments[1] + " of " + monuments[0] + " ocean monuments on " + body.name() + " are buried or stand out of the sea");
+			}
+		}
+	}
+
+	/**
+	 * 6e milestone 4: alien structures. Each kind is found somewhere in the system by the game's own
+	 * locating (outposts only on airless bodies), fits its face, and holds its chests' loot (the end
+	 * city's in ships and monoliths, supplies in outposts); inside an outpost on its airless moon the
+	 * air is breathable and the player loses none, outside it they do. Screenshots of each.
+	 */
+	private static void checkAlienStructures(ClientGameTestContext context, TestServerContext server, TestServerConnection connection, Universe universe) {
+		java.util.Map<String, Integer> all = new java.util.TreeMap<>();
+
+		for (BodySpec body : universe.bodies()) {
+			if (universe.type(body) == null || body.halfWidth() > 400) {
+				continue;
+			}
+
+			for (CubeFace face : CubeFace.values()) {
+				Object[] starts = server.computeOnServer(s -> startsOnFace(s.overworld(), universe, body, face));
+				@SuppressWarnings("unchecked")
+				java.util.Map<String, Integer> kinds = (java.util.Map<String, Integer>) starts[0];
+				kinds.forEach((kind, n) -> {
+					if (kind.equals("crashed_ship") || kind.equals("monolith") || kind.equals("alien_outpost")) {
+						all.merge(kind + " on " + body.name() + " (" + universe.type(body) + ")", n, Integer::sum);
+					}
+				});
+				check((int) starts[1] == 0, "structures on " + body.name() + " should fit their faces");
+			}
+		}
+
+		OuterCraft.LOGGER.info("Alien structures started: {}", all);
+		server.runCommand("gamemode creative @p");
+		server.runOnServer(OuterCraftClientGameTest::letPlayerHover);
+		server.runCommand("weather clear");
+
+		for (String kind : new String[] {"crashed_ship", "monolith", "alien_outpost"}) {
+			// The first of this kind on any face of any body, by the game's locating from each face's middle.
+			BlockPos found = null;
+			BodySpec on = null;
+
+			for (BodySpec body : universe.bodies()) {
+				if (universe.type(body) == null || found != null) {
+					continue;
+				}
+
+				for (CubeFace face : CubeFace.values()) {
+					FaceTransform map = body.faceTransform(face);
+					BlockPos at = server.computeOnServer(s -> {
+						ServerLevel level = s.overworld();
+						var structures = level.registryAccess().lookupOrThrow(Registries.STRUCTURE);
+						var holder = structures.getOrThrow(ResourceKey.create(Registries.STRUCTURE, OuterCraft.id(kind)));
+						var nearest = level.getChunkSource().getGenerator().findNearestMapStructure(level, net.minecraft.core.HolderSet.direct(holder),
+								new BlockPos(map.originX(), PlotLayout.SURFACE_Y, map.originZ()), 1, false);
+						return nearest == null ? null : nearest.getFirst();
+					});
+
+					if (at != null && universe.bodyAt(at.getX(), at.getZ()) == body) {
+						found = at;
+						on = body;
+						break;
+					}
+				}
+			}
+
+			check(found != null, "there should be a " + kind + " somewhere in the system: " + all);
+			BlockPos start = found;
+			BodySpec body = on;
+			teleport(server, start.getX() + 0.5, PlotLayout.SURFACE_Y + 40, start.getZ() + 0.5, 0, 90);
+			settle(context, connection);
+			server.runCommand("execute as @p at @s run oc time until noon");
+			context.waitTicks(5);
+			outOfShadow(context, server, universe, body);
+			// Its box, its own frame's origin, and its chests' loot.
+			Object[] seen = server.computeOnServer(s -> {
+				ServerLevel level = s.overworld();
+				var structure = level.registryAccess().lookupOrThrow(Registries.STRUCTURE).getValueOrThrow(ResourceKey.create(Registries.STRUCTURE, OuterCraft.id(kind)));
+				var startHere = level.getChunk(start.getX() >> 4, start.getZ() >> 4).getStartForStructure(structure);
+				var box = startHere.getBoundingBox();
+
+				// Every chunk it reaches built, so its blocks are all there.
+				for (int cx = box.minX() >> 4; cx <= box.maxX() >> 4; cx++) {
+					for (int cz = box.minZ() >> 4; cz <= box.maxZ() >> 4; cz++) {
+						level.getChunk(cx, cz);
+					}
+				}
+
+				int endCity = 0, supplies = 0;
+
+				for (BlockPos pos : BlockPos.betweenClosed(box.minX(), box.minY(), box.minZ(), box.maxX(), box.maxY(), box.maxZ())) {
+					if (level.getBlockEntity(pos) instanceof net.minecraft.world.level.block.entity.ChestBlockEntity chest && chest.getLootTable() != null) {
+						if (chest.getLootTable().equals(net.minecraft.world.level.storage.loot.BuiltInLootTables.END_CITY_TREASURE)) {
+							endCity++;
+						} else if (chest.getLootTable().equals(dev.outercraft.worldgen.alien.AlienBlueprints.OUTPOST_SUPPLIES)) {
+							supplies++;
+						}
+					}
+				}
+
+				var piece = (dev.outercraft.worldgen.alien.AlienPiece) startHere.getPieces().getFirst();
+				BlockPos origin = piece.origin();
+				return new Object[] {box, origin, endCity, supplies, dev.outercraft.worldgen.FacedStructures.fits(universe, box)};
+			});
+			OuterCraft.LOGGER.info("A {} on {} ({}): box {}, origin {}, {} chests of the end city's loot, {} of supplies, fits its face {}", kind, body.name(), universe.type(body), seen[0],
+					seen[1], seen[2], seen[3], seen[4]);
+			check((boolean) seen[4], "the " + kind + " should fit its face");
+			check(kind.equals("alien_outpost") ? (int) seen[3] >= 1 : (int) seen[2] >= 1, "the " + kind + " should hold its loot: " + java.util.Arrays.toString(seen));
+			BlockPos origin = (BlockPos) seen[1];
+
+			if (!kind.equals("alien_outpost")) {
+				var box = (net.minecraft.world.level.levelgen.structure.BoundingBox) seen[0];
+				teleport(server, box.getCenter().getX() + 0.5, box.maxY() + 14, box.minZ() - 10.5, 0, 40);
+				settle(context, connection);
+				context.runOnClient(mc -> mc.gui.hud.getChat().clearMessages(false));
+				context.waitTicks(2);
+				context.takeScreenshot("phase6e-" + kind.replace('_', '-'));
+
+				if (kind.equals("monolith")) {
+					// Its hidden way down: marked stone flush with the ground a couple of blocks from the pillar, a ladder under it all the way to the chamber's floor.
+					Object[] shaft = server.computeOnServer(s -> {
+						ServerLevel level = s.overworld();
+						var structure = level.registryAccess().lookupOrThrow(Registries.STRUCTURE).getValueOrThrow(ResourceKey.create(Registries.STRUCTURE, OuterCraft.id(kind)));
+						var piece = (dev.outercraft.worldgen.alien.AlienPiece) level.getChunk(start.getX() >> 4, start.getZ() >> 4).getStartForStructure(structure).getPieces().getFirst();
+						int ladders = 0;
+
+						for (int y = -11; y <= -2; y++) {
+							if (level.getBlockState(piece.place(new BlockPos(4, y, 0))).is(net.minecraft.world.level.block.Blocks.LADDER)) {
+								ladders++;
+							}
+						}
+
+						return new Object[] {level.getBlockState(piece.place(new BlockPos(4, -1, 0))), ladders, piece.place(new BlockPos(4, -3, 0))};
+					});
+					OuterCraft.LOGGER.info("The monolith's way down: {} over it, {} of its 10 ladders", shaft[0], shaft[1]);
+					check(((net.minecraft.world.level.block.state.BlockState) shaft[0]).is(net.minecraft.world.level.block.Blocks.CHISELED_POLISHED_BLACKSTONE),
+							"the monolith's ladder should be hidden under chiseled blackstone: " + shaft[0]);
+					check((int) shaft[1] == 10, "the monolith's ladder should go all the way down: " + shaft[1]);
+					BlockPos inShaft = (BlockPos) shaft[2];
+					teleport(server, inShaft.getX() + 0.5, inShaft.getY(), inShaft.getZ() + 0.5, 0, 90);
+					settle(context, connection);
+					context.runOnClient(mc -> mc.gui.hud.getChat().clearMessages(false));
+					context.waitTicks(2);
+					context.takeScreenshot("phase6e-monolith-ladder");
+				}
+
+				continue;
+			}
+
+			// Inside the outpost: its own air.
+			check(server.computeOnServer(s -> dev.outercraft.environment.LocalAir.air(body)) == dev.outercraft.universe.PlanetType.Air.NONE, "an outpost should be on an airless body");
+			teleport(server, origin.getX() + 0.5, origin.getY(), origin.getZ() + 0.5, 180, 10);
+			settle(context, connection);
+			server.runCommand("gamemode survival @p");
+			context.waitTicks(20);
+			Object[] room = roomAroundPlayer(server);
+			int inside = airUsed(context, server, 40);
+			context.runOnClient(mc -> mc.gui.hud.getChat().clearMessages(false));
+			context.waitTicks(2);
+			context.takeScreenshot("phase6e-alien-outpost-inside");
+			server.runCommand("gamemode creative @p");
+			OuterCraft.LOGGER.info("Inside the outpost: room {}, {} air used in 40 ticks", room == null ? "none" : java.util.Arrays.toString(room), inside);
+			check(room != null && room[3] == dev.outercraft.universe.PlanetType.Air.BREATHABLE, "an outpost's dome should be a sealed room with breathable air: "
+					+ (room == null ? null : java.util.Arrays.toString(room)));
+			check(inside <= 0, "the player should lose no air inside the outpost: " + inside);
+			server.runOnServer(s -> s.getPlayerList().getPlayers().get(0).setAirSupply(300));
+			teleport(server, origin.getX() + 0.5, origin.getY() + 14, origin.getZ() - 22.5, 0, 25);
+			settle(context, connection);
+			context.runOnClient(mc -> mc.gui.hud.getChat().clearMessages(false));
+			context.waitTicks(2);
+			context.takeScreenshot("phase6e-alien-outpost");
+		}
+	}
+
+	/** The sealed room round the player's eyes, on the server: {volume, plants, made, air (or null), leaking}, or null for none. */
+	private static Object[] roomAroundPlayer(TestServerContext server) {
+		return server.computeOnServer(s -> {
+			ServerPlayer player = s.getPlayerList().getPlayers().get(0);
+			var room = dev.outercraft.environment.SealedRooms.roomAt(player.level(), BlockPos.containing(player.getEyePosition()));
+			return room == null ? null : new Object[] {room.volume(), room.plants(), room.made(), room.air(), room.leaking()};
+		});
+	}
+
+	/** How much air the player (in survival) uses in this many ticks, from a full bar. */
+	private static int airUsed(ClientGameTestContext context, TestServerContext server, int ticks) {
+		server.runOnServer(s -> s.getPlayerList().getPlayers().get(0).setAirSupply(300));
+		context.waitTicks(2);
+		int before = server.computeOnServer(s -> s.getPlayerList().getPlayers().get(0).getAirSupply());
+		context.waitTicks(ticks);
+		return before - server.computeOnServer(s -> s.getPlayerList().getPlayers().get(0).getAirSupply());
+	}
+
+	/**
+	 * 6e milestone 3: sealed air rooms, on airless Pebble. A glass room built round the player is found but
+	 * starts empty (just closed); four grass blocks in its floor are the plants its 75 blocks of air need,
+	 * and over about a minute its air turns thin, then breathable (on the client too): the player stops
+	 * losing air, a torch set in it stays lit. A pane broken lets the air out at once: the torch burns out
+	 * and the player's air runs down. Closed again, it starts empty and fills again. Screenshots.
+	 */
+	private static void checkSealedRooms(ClientGameTestContext context, TestServerContext server, TestServerConnection connection, Universe universe) {
+		BodySpec pebble = universe.bodies().get(dev.outercraft.universe.SystemGenerator.HOME_MOON);
+		FaceTransform top = pebble.faceTransform(CubeFace.POS_Y);
+		int x0 = top.originX() + 10, z0 = top.originZ() + 10;
+		server.runCommand("gamemode creative @p");
+		server.runOnServer(OuterCraftClientGameTest::letPlayerHover);
+		teleport(server, x0 + 2.5, PlotLayout.SURFACE_Y + 30, z0 + 2.5, 0, 0);
+		settle(context, connection);
+		server.runCommand("execute as @p at @s run oc time until noon");
+		context.waitTicks(5);
+		outOfShadow(context, server, universe, pebble);
+
+		// Stone under it, a floor of stone, 5 by 3 by 5 of air inside glass walls and roof.
+		int floor = server.computeOnServer(s -> {
+			ServerLevel level = s.overworld();
+			int highest = Integer.MIN_VALUE;
+
+			for (int x = x0 - 1; x <= x0 + 5; x++) {
+				for (int z = z0 - 1; z <= z0 + 5; z++) {
+					highest = Math.max(highest, level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING, x, z));
+				}
+			}
+
+			int y = highest;
+
+			for (int x = x0 - 1; x <= x0 + 5; x++) {
+				for (int z = z0 - 1; z <= z0 + 5; z++) {
+					for (int dy = -4; dy <= 4; dy++) {
+						boolean wall = x == x0 - 1 || x == x0 + 5 || z == z0 - 1 || z == z0 + 5 || dy == 4;
+						net.minecraft.world.level.block.state.BlockState state = dy <= 0 ? net.minecraft.world.level.block.Blocks.STONE.defaultBlockState()
+								: wall ? net.minecraft.world.level.block.Blocks.GLASS.defaultBlockState() : net.minecraft.world.level.block.Blocks.AIR.defaultBlockState();
+						level.setBlock(new BlockPos(x, y + dy, z), state, 3);
+					}
+				}
+			}
+
+			return y;
+		});
+		check(server.computeOnServer(s -> dev.outercraft.environment.LocalAir.air(pebble)) == dev.outercraft.universe.PlanetType.Air.NONE, pebble.name() + " should be airless");
+		teleport(server, x0 + 2.5, floor + 1, z0 + 2.5, 0, 10);
+		settle(context, connection);
+		Object[] empty = roomAroundPlayer(server);
+		OuterCraft.LOGGER.info("A glass room just built on {}: {}", pebble.name(), empty == null ? "none found" : java.util.Arrays.toString(empty));
+		check(empty != null && (int) empty[0] == 75 && (int) empty[1] == 0 && empty[3] == null, "a room just built should be found, 75 blocks of air, no plants, no air yet: "
+				+ (empty == null ? null : java.util.Arrays.toString(empty)));
+
+		// Four plants: grass in the floor's corners.
+		server.runOnServer(s -> {
+			for (int[] c : new int[][] {{0, 0}, {4, 0}, {0, 4}, {4, 4}}) {
+				s.overworld().setBlock(new BlockPos(x0 + c[0], floor, z0 + c[1]), net.minecraft.world.level.block.Blocks.GRASS_BLOCK.defaultBlockState(), 3);
+			}
+		});
+		// Puffs rising from the grass while it fills (the player looking across at a corner, the sky behind).
+		teleport(server, x0 + 2.5, floor + 1, z0 + 2.5, 135, 5);
+		context.waitTicks(40);
+		context.runOnClient(mc -> mc.gui.hud.getChat().clearMessages(false));
+		context.takeScreenshot("phase6e-sealed-room-filling");
+		teleport(server, x0 + 2.5, floor + 1, z0 + 2.5, 0, 10);
+		context.waitTicks(360);
+		Object[] thin = roomAroundPlayer(server);
+		OuterCraft.LOGGER.info("The room with four grass blocks, 400 ticks on: {}", thin == null ? "none" : java.util.Arrays.toString(thin));
+		check(thin != null && (int) thin[1] == 4 && thin[3] == dev.outercraft.universe.PlanetType.Air.THIN, "the room's air should be thin by now: " + java.util.Arrays.toString(thin));
+		context.waitTicks(820);
+		Object[] full = roomAroundPlayer(server);
+		OuterCraft.LOGGER.info("The room, 1220 ticks on: {}", java.util.Arrays.toString(full));
+		check(full != null && full[3] == dev.outercraft.universe.PlanetType.Air.BREATHABLE, "the room's air should be breathable by now: " + java.util.Arrays.toString(full));
+		check(context.computeOnClient(mc -> dev.outercraft.environment.LocalAir.airAround(mc.player)) == dev.outercraft.universe.PlanetType.Air.BREATHABLE,
+				"the client should be told the room's air is breathable");
+
+		// A torch in it stays lit; the player breathes.
+		BlockPos torch = new BlockPos(x0 + 1, floor + 1, z0 + 3);
+		server.runOnServer(s -> s.overworld().setBlock(torch, net.minecraft.world.level.block.Blocks.TORCH.defaultBlockState(), 3));
+		check(server.computeOnServer(s -> s.overworld().getBlockState(torch).is(net.minecraft.world.level.block.Blocks.TORCH)), "a torch in the breathable room should stay lit");
+		server.runCommand("gamemode survival @p");
+		int breathing = airUsed(context, server, 40);
+		context.runOnClient(mc -> mc.gui.hud.getChat().clearMessages(false));
+		context.waitTicks(2);
+		context.takeScreenshot("phase6e-sealed-room");
+
+		// A pane broken: the air leaks out (75 blocks of it in under 2 seconds), then the torch goes out and breath runs down.
+		BlockPos pane = new BlockPos(x0 + 5, floor + 2, z0 + 2);
+		server.runOnServer(s -> s.overworld().setBlock(pane, net.minecraft.world.level.block.Blocks.AIR.defaultBlockState(), 3));
+		context.waitTicks(6);
+		Object[] leaking = roomAroundPlayer(server);
+		boolean litWhileLeaking = server.computeOnServer(s -> s.overworld().getBlockState(torch).is(net.minecraft.world.level.block.Blocks.TORCH));
+		context.runOnClient(mc -> mc.gui.hud.getChat().clearMessages(false));
+		context.takeScreenshot("phase6e-sealed-room-leaking");
+		context.waitTicks(80);
+		Object[] broken = roomAroundPlayer(server);
+		boolean torchOut = server.computeOnServer(s -> dev.outercraft.block.BurntOut.lit(s.overworld().getBlockState(torch)) != null);
+		int choking = airUsed(context, server, 40);
+		boolean vacuum = context.computeOnClient(mc -> dev.outercraft.environment.LocalAir.isAirless(mc.player));
+		OuterCraft.LOGGER.info("In the room: {} air used in 40 ticks; broken open: 6 ticks on {} (torch lit {}), 86 ticks on {}, torch burnt out {}, {} air used in 40 ticks, a vacuum on the client {}",
+				breathing, leaking == null ? "gone" : java.util.Arrays.toString(leaking), litWhileLeaking, broken == null ? "gone" : java.util.Arrays.toString(broken), torchOut, choking,
+				vacuum);
+		check(breathing <= 0, "the player should not lose air in the breathable room: " + breathing);
+		check(leaking != null && (boolean) leaking[4] && (double) leaking[2] > 0.5 && (double) leaking[2] < 1, "a room just broken open should be leaking its air: "
+				+ java.util.Arrays.toString(leaking));
+		check(litWhileLeaking, "the torch should stay lit while there is still air");
+		check(broken == null, "a room broken open should be empty and gone after its time");
+		check(torchOut, "the torch should burn out when the room's air is gone");
+		check(choking > 10, "the player should lose air once the room is broken open: " + choking);
+		check(vacuum, "the client should be told the air is gone");
+		context.runOnClient(mc -> mc.gui.hud.getChat().clearMessages(false));
+		context.waitTicks(2);
+		context.takeScreenshot("phase6e-sealed-room-broken");
+
+		// Closed again: empty at first, then filling.
+		server.runOnServer(s -> s.overworld().setBlock(pane, net.minecraft.world.level.block.Blocks.GLASS.defaultBlockState(), 3));
+		context.waitTicks(15);
+		Object[] closed = roomAroundPlayer(server);
+		context.waitTicks(400);
+		Object[] refilled = roomAroundPlayer(server);
+		OuterCraft.LOGGER.info("Closed again: {}; 400 ticks on: {}", closed == null ? "none" : java.util.Arrays.toString(closed), refilled == null ? "none" : java.util.Arrays.toString(refilled));
+		check(closed != null && (double) closed[2] < 0.05, "a room closed again should start empty: " + java.util.Arrays.toString(closed));
+		check(refilled != null && refilled[3] == dev.outercraft.universe.PlanetType.Air.THIN, "a room closed again should fill again: " + java.util.Arrays.toString(refilled));
+		server.runOnServer(s -> s.getPlayerList().getPlayers().get(0).setAirSupply(300));
+		server.runCommand("gamemode creative @p");
+	}
+
+	/**
+	 * 6e milestone 2: creeper dungeons. Under the middle of Cradle's top face there are dungeons, some
+	 * with creeper spawners, as {@code Dungeons.creeper} says, and those rooms' chests hold the creeper
+	 * dungeon's loot (gunpowder); the others the game's. A screenshot inside a creeper dungeon.
+	 */
+	private static void checkDungeons(ClientGameTestContext context, TestServerContext server, TestServerConnection connection, Universe universe) {
+		BodySpec home = universe.bodies().get(dev.outercraft.universe.SystemGenerator.HOME);
+		FaceTransform top = home.faceTransform(CubeFace.POS_Y);
+		int across = 8;
+		// Each dungeon's spawner, whether a creeper's, whether Dungeons says so, and how many of its chests have the creeper loot or the game's.
+		java.util.List<Object[]> rooms = server.computeOnServer(s -> {
+			ServerLevel level = s.overworld();
+			java.util.List<Object[]> found = new java.util.ArrayList<>();
+
+			for (int cx = (top.originX() >> 4) - across / 2; cx < (top.originX() >> 4) + across / 2; cx++) {
+				for (int cz = (top.originZ() >> 4) - across / 2; cz < (top.originZ() >> 4) + across / 2; cz++) {
+					var chunk = level.getChunk(cx, cz);
+
+					for (var entity : java.util.List.copyOf(chunk.getBlockEntities().values())) {
+						if (entity instanceof net.minecraft.world.level.block.entity.SpawnerBlockEntity spawner) {
+							BlockPos pos = spawner.getBlockPos();
+							var shown = spawner.getSpawner().getOrCreateDisplayEntity(level, pos);
+							boolean creeper = shown != null && shown.getType() == net.minecraft.world.entity.EntityTypes.CREEPER;
+							int gunpowder = 0, plain = 0;
+
+							for (BlockPos near : BlockPos.betweenClosed(pos.offset(-4, -1, -4), pos.offset(4, 1, 4))) {
+								if (level.getBlockEntity(near) instanceof net.minecraft.world.level.block.entity.ChestBlockEntity chest && chest.getLootTable() != null) {
+									if (chest.getLootTable().equals(dev.outercraft.worldgen.Dungeons.CREEPER_CHEST)) {
+										gunpowder++;
+									} else if (chest.getLootTable().equals(net.minecraft.world.level.storage.loot.BuiltInLootTables.SIMPLE_DUNGEON)) {
+										plain++;
+									}
+								}
+							}
+
+							found.add(new Object[] {pos.immutable(), creeper, dev.outercraft.worldgen.Dungeons.creeper(level.getSeed(), pos.getX(), pos.getY(), pos.getZ()), gunpowder, plain});
+						}
+					}
+				}
+			}
+
+			return found;
+		});
+
+		long creepers = rooms.stream().filter(r -> (boolean) r[1]).count();
+		OuterCraft.LOGGER.info("Dungeons under {} chunks across the middle of {}'s top face: {}, {} with creeper spawners", across, home.name(), rooms.size(), creepers);
+
+		for (Object[] room : rooms) {
+			OuterCraft.LOGGER.info("  a dungeon at {}: creeper spawner {} (expected {}), {} chests of the creeper loot, {} of the game's", room[0], room[1], room[2], room[3], room[4]);
+			check(room[1] == room[2], "a dungeon's spawner should be a creeper's exactly when Dungeons says so: " + java.util.Arrays.toString(room));
+			check((boolean) room[1] ? (int) room[4] == 0 : (int) room[3] == 0, "a dungeon's chests should match its spawner: " + java.util.Arrays.toString(room));
+		}
+
+		check(rooms.size() >= 4, "there should be dungeons under Cradle: " + rooms.size());
+		check(creepers >= 1, "some dungeons should have creeper spawners");
+		Object[] room = rooms.stream().filter(r -> (boolean) r[1] && (int) r[3] > 0).findFirst().orElse(rooms.stream().filter(r -> (boolean) r[1]).findFirst().orElseThrow());
+		BlockPos at = (BlockPos) room[0];
+		teleport(server, at.getX() + 2.5, at.getY(), at.getZ() + 0.5, 90, 15);
+		settle(context, connection);
+		context.runOnClient(mc -> mc.gui.hud.getChat().clearMessages(false));
+		context.waitTicks(2);
+		context.takeScreenshot("phase6e-creeper-dungeon");
+	}
+
+	/**
+	 * 6e milestone 1: the game's structures on faces. Every structure started on Cradle's faces lies
+	 * wholly inside its face; Cradle has villages, and one visited stands on the ground, inside its face,
+	 * with villagers; mineshafts are there too. A moon's ruined portals and anything else on it are
+	 * counted. A screenshot of the village from above.
+	 */
+	private static void checkStructures(ClientGameTestContext context, TestServerContext server, TestServerConnection connection, Universe universe) {
+		BodySpec home = universe.bodies().get(dev.outercraft.universe.SystemGenerator.HOME);
+		BodySpec pebble = universe.bodies().get(dev.outercraft.universe.SystemGenerator.HOME_MOON);
+		java.util.Map<String, Integer> all = new java.util.TreeMap<>();
+		java.util.Map<String, Integer> onPebble = new java.util.TreeMap<>();
+		int misfits = 0;
+
+		for (CubeFace face : CubeFace.values()) {
+			for (BodySpec body : java.util.List.of(home, pebble)) {
+				Object[] starts = server.computeOnServer(s -> startsOnFace(s.overworld(), universe, body, face));
+				@SuppressWarnings("unchecked")
+				java.util.Map<String, Integer> kinds = (java.util.Map<String, Integer>) starts[0];
+				kinds.forEach((kind, n) -> (body == home ? all : onPebble).merge(kind, n, Integer::sum));
+				misfits += (int) starts[1];
+			}
+		}
+
+		OuterCraft.LOGGER.info("Structures started on {}: {}; on {}: {}; {} not fitting their face", home.name(), all, pebble.name(), onPebble, misfits);
+		check(misfits == 0, misfits + " structures were started that do not fit their face");
+		check(all.keySet().stream().anyMatch(k -> k.startsWith("village")), home.name() + " should have a village: " + all);
+		check(all.containsKey("mineshaft"), home.name() + " should have mineshafts: " + all);
+		check(!all.containsKey("stronghold"), "no strongholds on planets: " + all);
+
+		// The nearest village to the middle of each face, as the game's own locating finds it.
+		BlockPos village = null;
+
+		for (CubeFace face : CubeFace.values()) {
+			FaceTransform map = home.faceTransform(face);
+			BlockPos found = server.computeOnServer(s -> {
+				ServerLevel level = s.overworld();
+				var villages = level.registryAccess().lookupOrThrow(Registries.STRUCTURE).getOrThrow(net.minecraft.tags.StructureTags.VILLAGE);
+				var nearest = level.getChunkSource().getGenerator().findNearestMapStructure(level, villages, new BlockPos(map.originX(), PlotLayout.SURFACE_Y, map.originZ()), 2, false);
+				return nearest == null ? null : nearest.getFirst();
+			});
+
+			if (found != null && universe.bodyAt(found.getX(), found.getZ()) == home && village == null) {
+				village = found;
+			}
+		}
+
+		check(village != null, "locating should find a village on " + home.name());
+		BlockPos at = village;
+		server.runCommand("gamemode creative @p");
+		server.runOnServer(OuterCraftClientGameTest::letPlayerHover);
+		server.runCommand("weather clear");
+		teleport(server, at.getX() + 0.5, PlotLayout.SURFACE_Y + 60, at.getZ() + 0.5, 0, 80);
+		settle(context, connection);
+		server.runCommand("execute as @p at @s run oc time until noon");
+		context.waitTicks(40);
+		connection.waitForChunksRender();
+
+		Object[] seen = server.computeOnServer(s -> {
+			ServerLevel level = s.overworld();
+			var chunk = level.getChunk(at.getX() >> 4, at.getZ() >> 4);
+			var start = chunk.getAllStarts().values().stream().filter(net.minecraft.world.level.levelgen.structure.StructureStart::isValid).findFirst().orElse(null);
+
+			if (start == null) {
+				return new Object[] {false, 0, 0, 0};
+			}
+
+			var box = start.getBoundingBox();
+			int villagers = level.getEntitiesOfClass(net.minecraft.world.entity.npc.villager.Villager.class,
+					net.minecraft.world.phys.AABB.of(box).inflate(16)).size();
+			int ground = level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.WORLD_SURFACE, box.getCenter().getX(), box.getCenter().getZ());
+			return new Object[] {dev.outercraft.worldgen.FacedStructures.fits(universe, box), villagers, ground - box.minY(), box.getXSpan()};
+		});
+		OuterCraft.LOGGER.info("A village on {} at {}: fits its face {}, {} villagers, ground {} over its box's bottom, {} across", home.name(), at, seen[0], seen[1], seen[2], seen[3]);
+		check((boolean) seen[0], "the village should fit its face");
+		check((int) seen[1] >= 1, "the village should have villagers: " + seen[1]);
+		check(Math.abs((int) seen[2]) <= 24, "the village should stand on the ground: " + seen[2]);
+		context.runOnClient(mc -> mc.gui.hud.getChat().clearMessages(false));
+		context.waitTicks(2);
+		context.takeScreenshot("phase6e-village");
+	}
+
 	private static void checkTerraforming(ClientGameTestContext context, TestServerContext server, TestServerConnection connection, Universe universe) {
 		BodySpec body = universe.bodies().stream().filter(b -> universe.type(b) == dev.outercraft.universe.PlanetType.ICY_MOON)
 				.min(java.util.Comparator.comparingInt(BodySpec::halfWidth)).orElse(null);

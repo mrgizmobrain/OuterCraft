@@ -1,5 +1,8 @@
 package dev.outercraft.environment;
 
+import org.jspecify.annotations.Nullable;
+
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceKey;
@@ -29,6 +32,8 @@ import dev.outercraft.universe.UniverseDimension;
  * the harder they work the faster (see {@link ThinAir}), and never refills; other creatures breathe it.
  * Any air at all carries sound, lets fire burn ({@link Flames}) and sets what comes in fast from space
  * burning.
+ *
+ * <p>A sealed room with plants in it ({@link SealedRooms}) can have better air than the world round it.
  */
 public final class LocalAir {
 	/** Running out of air away from water. */
@@ -66,9 +71,48 @@ public final class LocalAir {
 		return frame.isFace() ? air(frame.body()) : Air.NONE;
 	}
 
-	/** The air around an entity: always breathable outside the universe dimension. */
+	/**
+	 * The air at a block of the universe dimension: the world's, or a sealed room's if better. A client
+	 * knows only the room round its player, and takes a block it asks about (one placed within reach) to
+	 * be in it, so a torch it sets in a room with air is not shown burnt out before the server says.
+	 */
+	public static Air airAt(Level level, BlockPos pos) {
+		Air world = airAt(pos.getX() + 0.5, pos.getZ() + 0.5);
+
+		if (world == Air.BREATHABLE) {
+			return world;
+		}
+
+		return better(world, level.isClientSide() ? SealedRooms.clientAir : SealedRooms.airAt(level, pos));
+	}
+
+	/**
+	 * The air around an entity (at its eyes): always breathable outside the universe dimension; a sealed
+	 * room's if better than the world's (on a client, for players, as the server last said).
+	 */
 	public static Air airAround(Entity entity) {
-		return UniverseDimension.is(entity.level()) ? airAt(entity.getX(), entity.getZ()) : Air.BREATHABLE;
+		if (!UniverseDimension.is(entity.level())) {
+			return Air.BREATHABLE;
+		}
+
+		Air world = airAt(entity.getX(), entity.getZ());
+
+		if (world == Air.BREATHABLE) {
+			return world;
+		}
+
+		Air room = entity.level().isClientSide() ? entity instanceof Player ? SealedRooms.clientAir : null
+				: SealedRooms.airAt(entity.level(), BlockPos.containing(entity.getEyePosition()));
+		return better(world, room);
+	}
+
+	/** A room's air where it is better to breathe than the world's: breathable over all, thin over none, toxic or gas. */
+	static Air better(Air world, @Nullable Air room) {
+		if (room == null || world == Air.BREATHABLE || room == world) {
+			return world;
+		}
+
+		return room == Air.BREATHABLE || room == Air.THIN && world != Air.THIN ? room : world;
 	}
 
 	/** Whether an entity is somewhere with no air at all: a vacuum, where sound does not carry. */

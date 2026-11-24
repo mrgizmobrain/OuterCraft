@@ -54,11 +54,14 @@ public final class OuterCraftClient implements ClientModInitializer {
 		DistantBodies.init();
 		ClientPlayNetworking.registerGlobalReceiver(UniversePayload.TYPE, (payload, context) -> context.client().execute(() -> DistantBodies.onUniverse(payload)));
 		ClientPlayNetworking.registerGlobalReceiver(UniverseClockPayload.TYPE, (payload, context) -> context.client().execute(() -> UniverseClock.setSkipped(payload.skipped())));
+		ClientPlayNetworking.registerGlobalReceiver(dev.outercraft.environment.RoomAirPayload.TYPE,
+				(payload, context) -> context.client().execute(() -> dev.outercraft.environment.SealedRooms.heard(payload.air())));
 		ClientPlayNetworking.registerGlobalReceiver(dev.outercraft.environment.TerraformingPayload.TYPE,
 				(payload, context) -> context.client().execute(() -> dev.outercraft.environment.Terraforming.heard(payload.grown())));
 		ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> client.execute(() -> {
 			DistantBodies.reset();
 			UniverseClock.setSkipped(0);
+			dev.outercraft.environment.SealedRooms.clientAir = null;
 
 			// A world played here forgets its own when its server stops (and another may have started by now).
 			if (client.getSingleplayerServer() == null) {

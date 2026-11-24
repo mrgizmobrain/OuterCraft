@@ -109,6 +109,14 @@ abstract class LevelMixin implements SkyContext {
 		return Flames.asItCanBe((Level) (Object) this, pos, state);
 	}
 
+	/** A block set may close, change or break a sealed room (see {@link dev.outercraft.environment.SealedRooms}). */
+	@Inject(method = "setBlock(Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/block/state/BlockState;II)Z", at = @At("RETURN"))
+	private void outercraft$roomsChanged(BlockPos pos, BlockState state, int flags, int limit, CallbackInfoReturnable<Boolean> cir) {
+		if (cir.getReturnValueZ()) {
+			dev.outercraft.environment.SealedRooms.changed((Level) (Object) this, pos, state);
+		}
+	}
+
 	/** A terraformed world's rain falls even where its ground's own climate has none. */
 	@WrapOperation(method = "precipitationAt", at = @At(value = "INVOKE",
 			target = "Lnet/minecraft/world/level/biome/Biome;getPrecipitationAt(Lnet/minecraft/core/BlockPos;I)Lnet/minecraft/world/level/biome/Biome$Precipitation;"))

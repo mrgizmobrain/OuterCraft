@@ -5,7 +5,6 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
-import java.util.stream.Stream;
 
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.MapCodec;
@@ -1201,15 +1200,85 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 
 	/**
 	 * Called once when the level starts, with the world seed: the moment this generator learns which
-	 * universe it is building. Also declares that there are no vanilla structures yet (they need
-	 * fitting to a face).
+	 * universe it is building. Also hands over the game's structure sets, spaced for planets' small
+	 * faces (see {@link FacedStructures}).
 	 */
 	@Override
 	public ChunkGeneratorStructureState createState(HolderLookup<StructureSet> structureSets, RandomState randomState, long levelSeed) {
 		this.universe = Universe.forSeed(levelSeed, scale);
 		Universe.setCurrent(this.universe);
 		((PlanetBiomeSource) biomeSource).setUniverse(this.universe);
-		return ChunkGeneratorStructureState.createForFlat(randomState, levelSeed, getOrigin(randomState), biomeSource, Stream.empty());
+		return ChunkGeneratorStructureState.createForFlat(randomState, levelSeed, getOrigin(randomState), biomeSource, FacedStructures.sets(structureSets));
+	}
+
+	/**
+	 * Whether the game may try a structure starting in this chunk: only on a body (not in space or an
+	 * orbiting plot), and only where its world allows it (see {@link FacedStructures#allows}).
+	 */
+	public boolean mayStartStructure(Holder<net.minecraft.world.level.levelgen.structure.Structure> structure, ChunkPos chunkPos) {
+		BodySpec body = universe().bodyAt(chunkPos.getMiddleBlockX(), chunkPos.getMiddleBlockZ());
+		return body != null && !body.isStar() && FacedStructures.allows(structure, PlanetType.of(universe(), body), scale);
+	}
+
+	/** Where a structure the game puts at a fixed height starts in this chunk's body (see {@link FacedStructures#deepStart}). */
+	public int deepStart(int height, ChunkPos chunkPos) {
+		BodySpec body = universe().bodyAt(chunkPos.getMiddleBlockX(), chunkPos.getMiddleBlockZ());
+		return body == null ? height : FacedStructures.deepStart(height, body.halfWidth());
+	}
+
+	/**
+	 * A structure the game has laid out, fitted to the face it starts on: one that must be whole
+	 * ({@link FacedStructures#whole}) is kept only if all of it fits; others, made of many pieces
+	 * (villages, mineshafts, ocean ruins), are kept if their first piece (their middle) fits, without the
+	 * pieces that do not. INVALID if it is not kept.
+	 */
+	public net.minecraft.world.level.levelgen.structure.StructureStart fitted(Holder<net.minecraft.world.level.levelgen.structure.Structure> structure,
+			net.minecraft.world.level.levelgen.structure.StructureStart start) {
+		var invalid = net.minecraft.world.level.levelgen.structure.StructureStart.INVALID_START;
+
+		if (FacedStructures.whole(structure)) {
+			return fitsFace(start.getBoundingBox()) ? start : invalid;
+		}
+
+		List<net.minecraft.world.level.levelgen.structure.StructurePiece> pieces = start.getPieces();
+
+		if (!fitsFace(pieces.getFirst().getBoundingBox())) {
+			return invalid;
+		}
+
+		List<net.minecraft.world.level.levelgen.structure.StructurePiece> kept = pieces.stream().filter(piece -> fitsFace(piece.getBoundingBox())).toList();
+		return kept.size() == pieces.size() ? start : new net.minecraft.world.level.levelgen.structure.StructureStart(start.getStructure(), start.getChunkPos(),
+				start.getReferences(), new net.minecraft.world.level.levelgen.structure.pieces.PiecesContainer(kept));
+	}
+
+	/**
+	 * Whether a box lies wholly inside one face (see {@link FacedStructures#fits}). Some structures
+	 * (shipwrecks, ocean ruins) are laid out at a height of the game's choosing and settle onto the
+	 * ground only when built, so the ground under each corner must be this face's own, and the face's
+	 * wedge must still hold the box down there, a little sunk in ({@link FacedStructures#SETTLE}).
+	 */
+	private boolean fitsFace(net.minecraft.world.level.levelgen.structure.BoundingBox box) {
+		if (!FacedStructures.fits(universe(), box)) {
+			return false;
+		}
+
+		LevelHeightAccessor heights = LevelHeightAccessor.create(getMinY(), getGenDepth());
+		int lowest = box.minY();
+
+		for (int x : new int[] {box.minX() - FacedStructures.MARGIN, box.maxX() + FacedStructures.MARGIN}) {
+			for (int z : new int[] {box.minZ() - FacedStructures.MARGIN, box.maxZ() + FacedStructures.MARGIN}) {
+				int ground = getBaseHeight(x, z, Heightmap.Types.OCEAN_FLOOR_WG, heights, null);
+
+				if (ground <= getMinY()) {
+					return false;
+				}
+
+				lowest = Math.min(lowest, ground - FacedStructures.SETTLE);
+			}
+		}
+
+		return lowest >= box.minY()
+				|| FacedStructures.fits(universe(), new net.minecraft.world.level.levelgen.structure.BoundingBox(box.minX(), lowest, box.minZ(), box.maxX(), box.maxY(), box.maxZ()));
 	}
 
 	/** Animals that come with new land (as the game's own generator does): whatever each biome lists. */

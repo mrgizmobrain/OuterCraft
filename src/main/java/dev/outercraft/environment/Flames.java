@@ -37,9 +37,9 @@ public final class Flames {
 	private Flames() {
 	}
 
-	/** Whether a place has no air for fire to burn in: a vacuum in the universe dimension (any level but one being generated). */
+	/** Whether a place has no air for fire to burn in: a vacuum in the universe dimension (any level but one being generated), not in a sealed room with air. */
 	public static boolean vacuumAt(LevelReader level, BlockPos pos) {
-		return level instanceof Level real && UniverseDimension.is(real) && !LocalAir.airAt(pos.getX() + 0.5, pos.getZ() + 0.5).any();
+		return level instanceof Level real && UniverseDimension.is(real) && !LocalAir.airAt(real, pos).any();
 	}
 
 	/** Whether a block cannot be at a place for want of air: fire in a vacuum. */

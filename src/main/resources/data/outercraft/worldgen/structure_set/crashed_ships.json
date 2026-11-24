@@ -1,0 +1,14 @@
+{
+	"placement": {
+		"type": "minecraft:random_spread",
+		"salt": 71420317,
+		"separation": 8,
+		"spacing": 24
+	},
+	"structures": [
+		{
+			"structure": "outercraft:crashed_ship",
+			"weight": 1
+		}
+	]
+}

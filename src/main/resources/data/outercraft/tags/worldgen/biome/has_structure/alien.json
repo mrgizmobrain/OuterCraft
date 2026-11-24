@@ -1,0 +1,9 @@
+{
+	"values": [
+		"#minecraft:is_overworld",
+		"outercraft:barren",
+		"outercraft:red_waste",
+		"outercraft:frozen_waste",
+		"outercraft:cold_desert"
+	]
+}

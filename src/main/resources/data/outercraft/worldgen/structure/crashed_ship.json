@@ -1,0 +1,7 @@
+{
+	"type": "outercraft:alien",
+	"kind": "crashed_ship",
+	"biomes": "#outercraft:has_structure/alien",
+	"spawn_overrides": {},
+	"step": "surface_structures"
+}

@@ -137,7 +137,23 @@ public final class OuterCraftCommands {
 								.executes(context -> terraform(context, -1))
 								.then(Commands.argument("percent", DoubleArgumentType.doubleArg(0, 100))
 										.requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
-										.executes(context -> terraform(context, DoubleArgumentType.getDouble(context, "percent")))))));
+										.executes(context -> terraform(context, DoubleArgumentType.getDouble(context, "percent"))))))
+				.then(Commands.literal("room")
+						.executes(context -> room(context.getSource()))));
+	}
+
+	/** Says what sealed room the player is in, if any (see {@link dev.outercraft.environment.SealedRooms}): its size, plants and air. */
+	private static int room(CommandSourceStack source) {
+		ServerLevel level = universeLevel(source);
+		net.minecraft.world.entity.Entity entity = source.getEntity();
+
+		if (level == null || entity == null) {
+			return 0;
+		}
+
+		source.sendSuccess(() -> Component.literal(dev.outercraft.environment.SealedRooms.describe(
+				dev.outercraft.environment.SealedRooms.roomAt(level, net.minecraft.core.BlockPos.containing(entity.getEyePosition())))), false);
+		return 1;
 	}
 
 	/** Says how far a world has been terraformed, after setting it to {@code percent} if that is not negative. */
