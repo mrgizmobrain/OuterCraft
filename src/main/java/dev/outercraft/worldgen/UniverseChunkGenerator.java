@@ -252,6 +252,11 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 				return giant(b, ly);
 			}
 
+			// The outer layer of a gas giant's rocky core, rich in metal, however deep it is.
+			if (clouds != null && clouds.inRichCore(ly)) {
+				return richCore(b, ly, blockY);
+			}
+
 			if (material == Material.ROCK && depth > PlanetUnderground.PLAIN_BELOW) {
 				return plainRock(blockY, b);
 			}
@@ -301,12 +306,45 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 				case SKY -> AIR;
 				case CLOUD -> Blocks.POWDER_SNOW.defaultBlockState();
 				case LAVA -> Blocks.LAVA.defaultBlockState();
-				case ISLAND -> island(clouds.band(ly), b, ly);
+				case ISLAND -> island(clouds.bandAt(ly, b.x, b.y, b.z), b, ly);
 			};
 		}
 
-		/** An island's block, by its band: white ice, the belts' colors in bands, blue ice, or dark rock with embers. */
+		/**
+		 * The rich outer layer of a gas giant's rocky core: caves full of lava, and in the rock round them
+		 * veins of raw iron and gold, and plenty of deep ore, in plain rock.
+		 */
+		private BlockState richCore(Vector3i b, int ly, int blockY) {
+			if (underground.isCave(b.x, b.y, b.z, CORE_CAVE_DEPTH, ly, false)) {
+				return Blocks.LAVA.defaultBlockState();
+			}
+
+			GiantClouds.Metal metal = clouds.metalAt(b.x, b.y, b.z);
+
+			if (metal != null) {
+				return metal == GiantClouds.Metal.RAW_GOLD ? Blocks.RAW_GOLD_BLOCK.defaultBlockState() : Blocks.RAW_IRON_BLOCK.defaultBlockState();
+			}
+
+			PlanetUnderground.Ore ore = underground.oreAt(b.x, b.y, b.z, GiantClouds.CORE_SHARE);
+			return ore != null ? ore(ore, true) : plainRock(blockY, b);
+		}
+
+		/** An island's block, by its band: white ice, the belts' colors in bands, blue ice, or dark rock with embers; or the ore it holds. */
 		private BlockState island(GiantClouds.Band band, Vector3i b, int ly) {
+			GiantClouds.IslandOre ore = clouds.islandOre(band, b.x, b.y, b.z);
+
+			if (ore != null) {
+				return switch (ore) {
+					case COPPER -> Blocks.COPPER_ORE.defaultBlockState();
+					case GOLD -> Blocks.GOLD_ORE.defaultBlockState();
+					case REDSTONE -> Blocks.REDSTONE_ORE.defaultBlockState();
+					case LAPIS -> Blocks.LAPIS_ORE.defaultBlockState();
+					case DIAMOND -> Blocks.DIAMOND_ORE.defaultBlockState();
+					case GILDED_BLACKSTONE -> Blocks.GILDED_BLACKSTONE.defaultBlockState();
+					case ANCIENT_DEBRIS -> Blocks.ANCIENT_DEBRIS.defaultBlockState();
+				};
+			}
+
 			double roll = PlanetUnderground.unit(PlanetUnderground.hash(body.seed() ^ 0x15_1A_4DL, b.x, b.y, b.z));
 			return switch (band) {
 				case AMMONIA -> roll < 0.8 ? Blocks.SNOW_BLOCK.defaultBlockState() : Blocks.PACKED_ICE.defaultBlockState();
@@ -624,6 +662,9 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 		};
 	}
 
+	/** The depth a gas giant's core's caves are found as if at: deep enough for big caverns as well as tunnels. */
+	private static final int CORE_CAVE_DEPTH = 100;
+
 	/** What a cave cell holds: the game's cave air, an ocean world's flooding water, or the deepest caves' lava. */
 	private static BlockState caveFill(PlanetUnderground.Fill fill) {
 		return switch (fill) {
@@ -921,9 +962,9 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 		// Deepest plain cell everywhere in the chunk; widest the chunk reaches from the face's middle.
 		int plainTop = r + lowestGround - 2 - PlanetUnderground.PLAIN_BELOW;
 
-		// A gas giant's open sky and lava sea are never plain rock: only its rocky core.
+		// A gas giant's open sky and lava sea are never plain rock, nor the rich outer layer of its rocky core: only the core under that.
 		if (column.clouds != null) {
-			plainTop = Math.min(plainTop, column.clouds.rockTop() - 1);
+			plainTop = Math.min(plainTop, column.clouds.rockTop() - GiantClouds.RICH_LAYER - 1);
 		}
 		int reach = Math.max(Math.max(Math.abs(lx0), Math.abs(lx0 + 15)), Math.max(Math.abs(lz0), Math.abs(lz0 + 15))) + 1;
 		int originY = column.transform.originY();

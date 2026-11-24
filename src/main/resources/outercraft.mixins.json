@@ -3,6 +3,7 @@
 	"package": "dev.outercraft.mixin",
 	"compatibilityLevel": "JAVA_25",
 	"mixins": [
+		"AgeableWaterCreatureMixin",
 		"ChunkGeneratorMixin",
 		"ChunkMapMixin",
 		"DaylightDetectorBlockMixin",
@@ -26,9 +27,12 @@
 		"PhantomSpawnerMixin",
 		"PlayerListMixin",
 		"PlayerMixin",
+		"PowderSnowBlockMixin",
 		"ServerGamePacketListenerImplMixin",
 		"ServerLevelMixin",
 		"ServerPlayerMixin",
+		"SquidMixin",
+		"SquidRandomMovementGoalMixin",
 		"ServerPlayerGameModeMixin",
 		"TrackedEntityMixin",
 		"WorldGenRegionMixin"

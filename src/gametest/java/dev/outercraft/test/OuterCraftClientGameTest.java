@@ -52,7 +52,7 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 	 * {@code gradlew runClientGameTest -Ptests=survival,fixes}. With no {@code -Ptests}, all of them.
 	 * Starting the game and making the world (about a minute) happens either way.
 	 */
-	private static final String[] SECTIONS = {"faces", "edges", "climb", "terrain", "space", "speed", "system", "belt", "pack", "day", "eclipses", "fixes", "survival", "planets", "performance", "moon", "impacts", "clouds", "types", "frozen", "hot", "oceans", "sizes", "memory", "bigworld"};
+	private static final String[] SECTIONS = {"faces", "edges", "climb", "terrain", "space", "speed", "system", "belt", "pack", "day", "eclipses", "fixes", "survival", "planets", "performance", "moon", "impacts", "clouds", "types", "frozen", "giants", "hot", "oceans", "sizes", "memory", "bigworld"};
 
 	/** Sections too slow for every run: only when asked for by name. */
 	private static final java.util.Set<String> ONLY_WHEN_ASKED = java.util.Set.of("bigworld");
@@ -206,6 +206,10 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 			if (wanted("frozen")) {
 				checkFrozenDepths(context, server, connection, universe);
 				checkBlizzardAndCold(context, server, connection, universe);
+			}
+
+			if (wanted("giants")) {
+				checkGasGiantRewards(context, server, connection, universe);
 			}
 		}
 
@@ -1638,6 +1642,241 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 		});
 		server.runCommand("gamemode creative @p");
 		server.runOnServer(OuterCraftClientGameTest::letPlayerHover);
+	}
+
+	/**
+	 * 6c.4 milestone 5: what a gas giant gives. Its islands hold ore by their band (copper, gold and
+	 * redstone in the belts, lapis and diamonds in the blue ice, gilded blackstone and ancient debris
+	 * over the lava); the outer layer of its rocky core has veins of raw iron and gold and plenty of
+	 * deep ore. Squid and glow squid come round a player down in its gas, swim there without falling or
+	 * running out of air. Screenshots of a room cut in the core and of squid in the gas.
+	 */
+	private static void checkGasGiantRewards(ClientGameTestContext context, TestServerContext server, TestServerConnection connection, Universe universe) {
+		BodySpec body = universe.bodies().stream().filter(b -> b.kind() == BodySpec.Kind.PLANET && universe.type(b) == dev.outercraft.universe.PlanetType.GAS_GIANT).findFirst()
+				.orElse(null);
+		check(body != null, "the test world should have a gas giant");
+		dev.outercraft.worldgen.GiantClouds clouds = dev.outercraft.worldgen.GiantClouds.of(body);
+		FaceTransform top = body.faceTransform(CubeFace.POS_Y);
+		String name = body.name().toLowerCase(java.util.Locale.ROOT);
+		int ox = top.originX(), oy = top.originY(), oz = top.originZ();
+
+		// The islands round the middle of the top face.
+		int[] islands = server.computeOnServer(s -> {
+			ServerLevel level = s.overworld();
+			int belts = 0, ice = 0, gilded = 0, debris = 0, island = 0;
+
+			for (int x = ox - 64; x < ox + 64; x++) {
+				for (int z = oz - 64; z < oz + 64; z++) {
+					for (int ly = clouds.seaTop(); ly < clouds.deckBase(); ly++) {
+						BlockState state = level.getBlockState(new BlockPos(x, oy + ly, z));
+
+						if (state.isAir() || state.is(Blocks.LAVA)) {
+							continue;
+						}
+
+						island++;
+						belts += state.is(Blocks.COPPER_ORE) || state.is(Blocks.GOLD_ORE) || state.is(Blocks.REDSTONE_ORE) ? 1 : 0;
+						ice += state.is(Blocks.LAPIS_ORE) || state.is(Blocks.DIAMOND_ORE) ? 1 : 0;
+						gilded += state.is(Blocks.GILDED_BLACKSTONE) ? 1 : 0;
+						debris += state.is(Blocks.ANCIENT_DEBRIS) ? 1 : 0;
+					}
+				}
+			}
+
+			return new int[] {island, belts, ice, gilded, debris};
+		});
+		OuterCraft.LOGGER.info("{}'s islands within 64 blocks of its top face's middle: {} blocks; {} copper, gold and redstone ore; {} lapis and diamond ore; {} gilded blackstone; {} ancient debris",
+				body.name(), islands[0], islands[1], islands[2], islands[3], islands[4]);
+		check(islands[1] > 0 && islands[2] > 0 && islands[3] > 0 && islands[4] > 0, body.name() + "'s islands should hold ore by their band, and ancient debris deep down: "
+				+ java.util.Arrays.toString(islands));
+
+		// The deck's lumpy underside and the clear air under it.
+		int[] underside = server.computeOnServer(s -> {
+			ServerLevel level = s.overworld();
+			int hanging = 0, inTheAir = 0;
+
+			for (int x = ox - 64; x < ox + 64; x++) {
+				for (int z = oz - 64; z < oz + 64; z++) {
+					for (int ly = clouds.islandTop(); ly < clouds.deckBase(); ly++) {
+						BlockState state = level.getBlockState(new BlockPos(x, oy + ly, z));
+						hanging += state.is(Blocks.POWDER_SNOW) ? 1 : 0;
+						inTheAir += !state.isAir() && !state.is(Blocks.POWDER_SNOW) ? 1 : 0;
+					}
+				}
+			}
+
+			return new int[] {hanging, inTheAir};
+		});
+		OuterCraft.LOGGER.info("Under {}'s deck within 64 blocks of its top face's middle: {} powder snow hanging below its base, {} other blocks in the clear air", body.name(),
+				underside[0], underside[1]);
+		check(underside[0] > 0 && underside[1] == 0, body.name() + "'s deck should hang in lumps over clear air: " + java.util.Arrays.toString(underside));
+		server.runOnServer(OuterCraftClientGameTest::letPlayerHover);
+		server.runCommand("gamemode creative @p");
+		teleport(server, ox + 0.5, oy + clouds.islandTop() - 3, oz + 0.5, 0, -20);
+		settle(context, connection);
+		context.runOnClient(mc -> mc.gui.hud.getChat().clearMessages(false));
+		context.waitTicks(10);
+		context.takeScreenshot("phase6c5-giant-deck-underside-" + name);
+
+		// The core's rich outer layer under the middle of the top face, and a room cut in it.
+		int[] core = server.computeOnServer(s -> {
+			ServerLevel level = s.overworld();
+			int iron = 0, gold = 0, diamonds = 0, debris = 0, lava = 0;
+
+			for (int x = ox - 40; x < ox + 40; x++) {
+				for (int z = oz - 40; z < oz + 40; z++) {
+					for (int ly = clouds.rockTop() - dev.outercraft.worldgen.GiantClouds.RICH_LAYER; ly < clouds.rockTop(); ly++) {
+						BlockState state = level.getBlockState(new BlockPos(x, oy + ly, z));
+						iron += state.is(Blocks.RAW_IRON_BLOCK) ? 1 : 0;
+						gold += state.is(Blocks.RAW_GOLD_BLOCK) ? 1 : 0;
+						diamonds += state.is(Blocks.DEEPSLATE_DIAMOND_ORE) ? 1 : 0;
+						debris += state.is(Blocks.ANCIENT_DEBRIS) ? 1 : 0;
+						lava += state.is(Blocks.LAVA) ? 1 : 0;
+					}
+				}
+			}
+
+			return new int[] {iron, gold, diamonds, debris, lava};
+		});
+		OuterCraft.LOGGER.info("{}'s core within 40 blocks of the middle of its top face: {} raw iron blocks, {} raw gold blocks, {} diamond ore, {} ancient debris, {} lava in caves",
+				body.name(), core[0], core[1], core[2], core[3], core[4]);
+		check(core[0] > 0 && core[1] > 0 && core[2] > 0 && core[3] > 0, body.name() + "'s core should be rich in metal: " + java.util.Arrays.toString(core));
+		check(core[4] > 0, body.name() + "'s core should have caves of lava: " + core[4]);
+
+		// The deep islands' roots, standing in the lava sea down to the core (within the top face's wedge there).
+		int reach = clouds.rockTop() - 2;
+		int[] roots = server.computeOnServer(s -> {
+			ServerLevel level = s.overworld();
+			int columns = 0, whole = 0, nearX = Integer.MIN_VALUE, nearZ = 0;
+
+			for (int x = ox - reach; x < ox + reach; x++) {
+				for (int z = oz - reach; z < oz + reach; z++) {
+					boolean any = false, all = true;
+
+					for (int ly = clouds.rockTop(); ly < clouds.seaTop(); ly++) {
+						boolean rock = !level.getBlockState(new BlockPos(x, oy + ly, z)).is(Blocks.LAVA);
+						any |= rock;
+						all &= rock;
+					}
+
+					columns += any ? 1 : 0;
+					whole += all ? 1 : 0;
+
+					if (all && (nearX == Integer.MIN_VALUE || Math.abs(x - ox) + Math.abs(z - oz) < Math.abs(nearX - ox) + Math.abs(nearZ - oz))) {
+						nearX = x;
+						nearZ = z;
+					}
+				}
+			}
+
+			return new int[] {columns, whole, nearX, nearZ};
+		});
+		OuterCraft.LOGGER.info("{}'s lava sea within {} blocks of the middle of its top face: rock in {} columns, through the whole sea in {}", body.name(), reach, roots[0], roots[1]);
+		check(roots[1] > 0, body.name() + "'s deep islands should have roots through the lava sea to the core: " + java.util.Arrays.toString(roots));
+		// A root from beside it, over the lava.
+		teleport(server, roots[2] + 14.5, oy + clouds.seaTop() + 6, roots[3] + 0.5, 90, 25);
+		settle(context, connection);
+		context.runOnClient(mc -> mc.gui.hud.getChat().clearMessages(false));
+		context.waitTicks(10);
+		context.takeScreenshot("phase6c5-giant-roots-" + name);
+		int roomY = oy + clouds.rockTop() - 12;
+		server.runOnServer(s -> {
+			for (BlockPos pos : BlockPos.betweenClosed(ox - 6, roomY, oz - 6, ox + 6, roomY + 6, oz + 6)) {
+				s.overworld().setBlock(pos, Blocks.AIR.defaultBlockState(), 2);
+			}
+		});
+		server.runOnServer(OuterCraftClientGameTest::letPlayerHover);
+		server.runCommand("gamemode creative @p");
+		server.runCommand("effect give @p night_vision 120 0 true");
+		teleport(server, ox + 0.5, roomY + 2, oz - 4.5, 0, 10);
+		settle(context, connection);
+		context.runOnClient(mc -> mc.gui.hud.getChat().clearMessages(false));
+		context.waitTicks(10);
+		context.takeScreenshot("phase6c5-giant-core-" + name);
+
+		// Squid in the gas, halfway down the sky.
+		server.runCommand("gamerule spawn_mobs true");
+		int skyY = oy + (clouds.seaTop() + clouds.deckBase()) / 2;
+		teleport(server, ox + 0.5, skyY, oz + 0.5, 0, 0);
+		settle(context, connection);
+		context.waitTicks(200);
+		Object[] squid = server.computeOnServer(s -> {
+			ServerLevel level = s.overworld();
+			ServerPlayer player = s.getPlayerList().getPlayers().get(0);
+			java.util.List<net.minecraft.world.entity.animal.squid.Squid> found = level.getEntitiesOfClass(net.minecraft.world.entity.animal.squid.Squid.class,
+					player.getBoundingBox().inflate(64));
+			int glow = 0, short_of_air = 0;
+			double[] ys = new double[found.size()];
+
+			for (int i = 0; i < found.size(); i++) {
+				glow += found.get(i) instanceof net.minecraft.world.entity.animal.squid.GlowSquid ? 1 : 0;
+				short_of_air += found.get(i).getAirSupply() < 280 ? 1 : 0;
+				ys[i] = found.get(i).getY();
+			}
+
+			return new Object[] {found, glow, short_of_air, ys};
+		});
+		@SuppressWarnings("unchecked")
+		java.util.List<net.minecraft.world.entity.animal.squid.Squid> found = (java.util.List<net.minecraft.world.entity.animal.squid.Squid>) squid[0];
+		double[] before = (double[]) squid[3];
+		// Looking at the nearest one.
+		context.runOnClient(mc -> {
+			net.minecraft.world.entity.animal.squid.Squid nearest = mc.level.getEntitiesOfClass(net.minecraft.world.entity.animal.squid.Squid.class,
+					mc.player.getBoundingBox().inflate(64)).stream().min(java.util.Comparator.comparingDouble(e -> e.distanceToSqr(mc.player))).orElse(null);
+
+			if (nearest != null) {
+				mc.player.lookAt(net.minecraft.commands.arguments.EntityAnchorArgument.Anchor.EYES, nearest.position());
+			}
+
+			mc.gui.hud.getChat().clearMessages(false);
+		});
+		context.waitTicks(40);
+		double fell = server.computeOnServer(s -> {
+			double most = 0;
+
+			for (int i = 0; i < found.size(); i++) {
+				most = Math.max(most, found.get(i).isAlive() ? before[i] - found.get(i).getY() : 0);
+			}
+
+			return most;
+		});
+		boolean alive = server.computeOnServer(s -> found.stream().allMatch(net.minecraft.world.entity.Entity::isAlive));
+		context.takeScreenshot("phase6c5-giant-squid-" + name);
+		server.runCommand("gamerule spawn_mobs false");
+		server.runCommand("kill @e[type=minecraft:squid]");
+		server.runCommand("kill @e[type=minecraft:glow_squid]");
+		server.runCommand("effect clear @p");
+		OuterCraft.LOGGER.info("In {}'s gas for 10 seconds: {} squid round, {} of them glow squid, {} short of air; in 2 seconds more the most any went down {} blocks, all alive {}",
+				body.name(), found.size(), squid[1], squid[2], fell, alive);
+		check(found.size() >= 3, body.name() + "'s gas should have squid swimming in it: " + found.size());
+		check((int) squid[2] == 0 && alive, "squid should breathe a gas giant's gas: " + squid[2] + " short of air, all alive " + alive);
+		check(fell < 6, "squid should swim in a gas giant's gas, not fall: the most any went down in 2 seconds " + fell);
+
+		// Sinking through the deck's powder snow, bare-footed: a column of it, high over the deck, dropped into.
+		int snowTop = oy + clouds.deckTop() + 30;
+		server.runOnServer(s -> {
+			for (BlockPos pos : BlockPos.betweenClosed(ox - 1, snowTop - 24, oz - 1, ox + 1, snowTop, oz + 1)) {
+				s.overworld().setBlock(pos, Blocks.POWDER_SNOW.defaultBlockState(), 2);
+			}
+		});
+		server.runCommand("gamemode survival @p");
+		server.runOnServer(s -> dress(s.getPlayerList().getPlayers().get(0), false));
+		teleport(server, ox + 0.5, snowTop - 1, oz + 0.5, 0, 0);
+		context.waitTicks(10);
+		double startY = context.computeOnClient(mc -> mc.player.getY());
+		context.waitTicks(20);
+		double sank = startY - context.computeOnClient(mc -> mc.player.getY());
+		server.runOnServer(s -> {
+			for (BlockPos pos : BlockPos.betweenClosed(ox - 1, snowTop - 24, oz - 1, ox + 1, snowTop, oz + 1)) {
+				s.overworld().setBlock(pos, Blocks.AIR.defaultBlockState(), 2);
+			}
+
+			s.getPlayerList().getPlayers().get(0).setTicksFrozen(0);
+		});
+		server.runCommand("gamemode creative @p");
+		server.runOnServer(OuterCraftClientGameTest::letPlayerHover);
+		OuterCraft.LOGGER.info("Sinking through {}'s powder snow: {} blocks in a second (the game's own powder snow lets a player sink about 2.4 at the usual gravity)", body.name(), sank);
+		check(sank > 4.5 && sank < 20, "a gas giant's deck should let a player sink about three times as fast as the game's powder snow: " + sank + " blocks in a second");
 	}
 
 	/** Puts a full set of leather armor on a player, or takes off whatever they wear. */

@@ -43,7 +43,7 @@ public final class PlanetUnderground {
 		GOLD(0.5, 1.0, 0.026, 1.0, 1.35),
 		REDSTONE(0.6, 1.0, 0.032, 1.1, 1.45),
 		DIAMOND(0.8, 1.0, 0.014, 0.8, 1.1),
-		/** Only on scorched worlds (see {@link #chance}). */
+		/** Only on scorched worlds and in gas giants' cores (see {@link #chance}). */
 		ANCIENT_DEBRIS(0.75, 1.0, 0, 0.7, 1.05);
 
 		/** Shallowest and deepest share of the way down to the core where it is found. */
@@ -85,6 +85,8 @@ public final class PlanetUnderground {
 	static final double SCORCHED_METALS = 2, SCORCHED_DEBRIS = 0.008;
 	/** On a desert world gold is this many times as common, and iron the second. */
 	static final double DESERT_GOLD = 2, DESERT_IRON = 1.5;
+	/** In a gas giant's rocky core iron and gold are this many times as common, diamonds the second; and this is its chance of ancient debris. */
+	static final double GIANT_METALS = 2, GIANT_DIAMONDS = 3, GIANT_DEBRIS = 0.006;
 
 	private final BodySpec body;
 	private final Noise3 cheese, tunnelA, tunnelB;
@@ -205,7 +207,9 @@ public final class PlanetUnderground {
 	/**
 	 * The chance one ore cube holds a blob of an ore, within its range of depths, on a planet of a
 	 * type (null for moons): as {@link Ore#chance}, but a scorched world, whose iron core is a big share
-	 * of it, has twice the iron, gold and copper, and ancient debris deep down, which nowhere else has.
+	 * of it, has twice the iron, gold and copper, and ancient debris deep down; a desert more gold and
+	 * iron; and a gas giant (whose rocky core is of metal, see {@link GiantClouds#RICH_LAYER}) twice the
+	 * iron and gold, three times the diamonds, and ancient debris. Elsewhere there is no ancient debris.
 	 */
 	static double chance(Ore ore, @Nullable PlanetType type) {
 		if (type == PlanetType.DESERT) {
@@ -213,6 +217,16 @@ public final class PlanetUnderground {
 			return switch (ore) {
 				case GOLD -> ore.chance * DESERT_GOLD;
 				case IRON -> ore.chance * DESERT_IRON;
+				default -> ore.chance;
+			};
+		}
+
+		if (type == PlanetType.GAS_GIANT) {
+			// A giant's rocky core, as a real one's of metal (see GiantClouds#RICH_LAYER).
+			return switch (ore) {
+				case IRON, GOLD -> ore.chance * GIANT_METALS;
+				case DIAMOND -> ore.chance * GIANT_DIAMONDS;
+				case ANCIENT_DEBRIS -> GIANT_DEBRIS;
 				default -> ore.chance;
 			};
 		}

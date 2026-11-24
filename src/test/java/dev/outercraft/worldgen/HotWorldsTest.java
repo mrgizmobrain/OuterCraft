@@ -192,7 +192,7 @@ class HotWorldsTest {
 		assertEquals(0, usual[PlanetUnderground.Ore.ANCIENT_DEBRIS.ordinal()], "Cradle should have none");
 
 		for (PlanetType type : PlanetType.values()) {
-			assertEquals(type == PlanetType.SCORCHED, PlanetUnderground.chance(PlanetUnderground.Ore.ANCIENT_DEBRIS, type) > 0, type + ": ancient debris");
+			assertEquals(type == PlanetType.SCORCHED || type == PlanetType.GAS_GIANT, PlanetUnderground.chance(PlanetUnderground.Ore.ANCIENT_DEBRIS, type) > 0, type + ": ancient debris");
 		}
 	}
 

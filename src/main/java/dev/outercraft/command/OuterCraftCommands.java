@@ -582,7 +582,7 @@ public final class OuterCraftCommands {
 			String article = "aeiou".indexOf(type.friendlyName().charAt(0)) >= 0 ? "an" : "a";
 			String life = type.livesBelow() ? " Nothing lives on its surface, freezing cold and swept by blizzards; deep below are warm,\ngreen caverns and a buried sea, with sunken treasure and an ocean monument."
 					: type == dev.outercraft.universe.PlanetType.GAS_GIANT
-							? " Nothing lives there. Its clouds are powder snow, which only leather boots walk on;\nunder them is a deep sky with a few islands in it, and a sea of lava."
+							? " Its clouds are powder snow, which only leather boots walk on; under them is a deep sky\nwhere squid swim in the gas, with islands rich in ore (netherite deep down), the deepest rooted\nthrough a sea of lava in a core rich in metal, with caves of lava."
 					: type == dev.outercraft.universe.PlanetType.HOTHOUSE
 							? " Nothing lives on its surface, a red waste with seas of lava under a thick haze;\ndeep below are sulfur caves, where monsters breathe the fumes."
 					: type == dev.outercraft.universe.PlanetType.SCORCHED

@@ -95,6 +95,9 @@ public final class OuterCraft implements ModInitializer {
 		ServerTickEvents.END_LEVEL_TICK.register(dev.outercraft.environment.Cold::tick);
 		ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> dev.outercraft.environment.Cold.forget(handler.player));
 
+		// Squid and glow squid swimming in gas giants' gas.
+		ServerTickEvents.END_LEVEL_TICK.register(dev.outercraft.environment.GiantGas::tick);
+
 		// Tell each arriving client what the bodies are, so it can draw the ones it has no chunks for,
 		// and how far the universe's clock has been fast-forwarded, so it puts them in the right place.
 		PayloadTypeRegistry.clientboundPlay().register(UniversePayload.TYPE, UniversePayload.CODEC);
