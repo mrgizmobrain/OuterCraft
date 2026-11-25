@@ -179,7 +179,7 @@ public final class SealedRooms {
 		return (x, y, z) -> {
 			at.set(x, y, z);
 
-			if (y < level.getMinY() || y >= level.getMaxY() || !level.isLoaded(at) || !Seams.ownsCell(x, y, z)) {
+			if (y < level.getMinY() || y >= level.getMaxY() || !level.isLoaded(at) || !Seams.holdsCell(x, y, z)) {
 				return RoomFinder.Cell.LEAK;
 			}
 

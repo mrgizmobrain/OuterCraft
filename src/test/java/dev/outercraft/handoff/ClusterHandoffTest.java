@@ -105,7 +105,8 @@ class ClusterHandoffTest {
 
 		// What was plausible before still is.
 		assertTrue(Handoff.plausible(UNIVERSE, home.frame(CubeFace.POS_Y), home.frame(CubeFace.POS_X)));
-		assertFalse(Handoff.plausible(UNIVERSE, home.frame(CubeFace.POS_Y), home.frame(CubeFace.NEG_Y)));
+		// Since 6d, a face and the one on the far side too: through the hollow core.
+		assertTrue(Handoff.plausible(UNIVERSE, home.frame(CubeFace.POS_Y), home.frame(CubeFace.NEG_Y)));
 		assertTrue(Handoff.plausible(UNIVERSE, home.frame(CubeFace.NEG_Z), home.spaceFrame()));
 		assertTrue(Handoff.plausible(UNIVERSE, home.spaceFrame(), SPACE));
 		assertFalse(Handoff.plausible(UNIVERSE, SPACE, SPACE));

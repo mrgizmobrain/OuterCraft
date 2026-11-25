@@ -82,7 +82,34 @@ public final class SeamInteraction {
 			}
 		}
 
-		return nearest;
+		return toOwner(nearest);
+	}
+
+	/**
+	 * A hit on a copy of a cell kept in more than one face's map (see {@code SharedCells}) as the same
+	 * hit on the cell in its owner's map, so what is done to it is done there (and copied back), and
+	 * what the block keeps (a chest's contents) is the owner's. Anything else as it is.
+	 */
+	public static HitResult toOwner(HitResult hit) {
+		if (!(hit instanceof BlockHitResult block) || hit.getType() != HitResult.Type.BLOCK) {
+			return hit;
+		}
+
+		BlockPos pos = block.getBlockPos();
+		java.util.List<Seams.Copy> copies = Seams.copiesOf(pos.getX(), pos.getY(), pos.getZ());
+
+		if (copies.isEmpty() || !copies.getFirst().owner()) {
+			return hit;
+		}
+
+		Seams.Pair pair = Seams.between(pos.getX(), pos.getZ(), copies.getFirst().pos().getX(), copies.getFirst().pos().getZ());
+
+		if (pair == null) {
+			return hit;
+		}
+
+		Vec3 normal = pair.rotate(Vec3.atLowerCornerOf(block.getDirection().getUnitVec3i()));
+		return new BlockHitResult(pair.map(block.getLocation()), Direction.getApproximateNearest(normal.x, normal.y, normal.z), copies.getFirst().pos(), block.isInside());
 	}
 
 	/**
@@ -97,6 +124,17 @@ public final class SeamInteraction {
 	public static InteractionResult useItemOn(Player player, Level level, BlockHitResult hit, Function<BlockHitResult, InteractionResult> vanilla) {
 		if (!UniverseDimension.is(level)) {
 			return vanilla.apply(hit);
+		}
+
+		// Something set into a copy of a cell on a boundary is set into its owner's cell instead (the copy only mirrors it).
+		BlockPos target = hit.getBlockPos().relative(hit.getDirection());
+
+		if (Seams.isCopy(target.getX(), target.getY(), target.getZ())) {
+			BlockHitResult first = redirect(level, hit);
+
+			if (first != null) {
+				return seenFrom(player, first.getBlockPos(), () -> vanilla.apply(first));
+			}
 		}
 
 		InteractionResult result = seenFrom(player, hit.getBlockPos(), () -> vanilla.apply(hit));

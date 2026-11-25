@@ -11,6 +11,7 @@
 		"ChunkMapMixin",
 		"CropBlockMixin",
 		"DaylightDetectorBlockMixin",
+		"EnderEyeItemMixin",
 		"EndermanAccessor",
 		"EntityGravityMixin",
 		"EntityMixin",

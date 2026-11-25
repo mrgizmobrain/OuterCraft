@@ -149,23 +149,31 @@ public final class Haze {
 	private static final Vector3f DEPTHS = new Vector3f(0.02f, 0.05f, 0.06f);
 
 	/**
-	 * How far into a frozen world's warm depths the camera is: 0 in its crust (or anywhere else), 1 a
-	 * few blocks below where the depths start (see {@link FrozenCaverns#warmBelow}).
+	 * How far into a world's depths the camera is: a frozen world's warm depths (1 a few blocks below where
+	 * they start, see {@link FrozenCaverns#warmBelow}), or any planet's deep layers with their caverns (1 a
+	 * dozen blocks below {@link dev.outercraft.worldgen.PlanetUnderground#PLAIN_BELOW}); 0 anywhere else.
 	 */
 	public static float depths(ClientLevel level, Camera camera) {
 		Frame frame = face(level, camera);
 
-		if (frame == null || PlanetType.of(frame.body()) != PlanetType.FROZEN) {
+		if (frame == null || !frame.body().hasSurface()) {
 			return 0;
 		}
 
 		Vec3 at = camera.position();
 		Vector3d p = frame.transform().plotToBody(new Vector3d(at.x, at.y, at.z), new Vector3d());
 		double depth = frame.body().halfWidth() - CubeFace.height(p.x, p.y, p.z);
-		return (float) Math.clamp((depth - FrozenCaverns.of(frame.body()).warmBelow() + 2) / 6, 0, 1);
+		// Any planet's deep layers, where its huge caverns run on past what is drawn: dark, not the sky's color.
+		float deep = (float) Math.clamp((depth - dev.outercraft.worldgen.PlanetUnderground.PLAIN_BELOW) / 12, 0, 1);
+
+		if (PlanetType.of(frame.body()) != PlanetType.FROZEN) {
+			return deep;
+		}
+
+		return Math.max(deep, (float) Math.clamp((depth - FrozenCaverns.of(frame.body()).warmBelow() + 2) / 6, 0, 1));
 	}
 
-	/** Darkens the sky deep in a frozen world (see {@link #depths}): its color, as much as the camera is down there. */
+	/** Darkens the sky in the depths (see {@link #depths}): its color, as much as the camera is down there. */
 	public static void darkenSky(ClientLevel level, Camera camera, Vector3f sky) {
 		float depths = depths(level, camera);
 

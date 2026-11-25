@@ -29,7 +29,7 @@ import dev.outercraft.universe.UniverseDimension;
 abstract class FlowingFluidMixin {
 	@Inject(method = "canMaybePassThrough", at = @At("HEAD"), cancellable = true)
 	private void outercraft$stopAtCubeEdge(BlockGetter level, BlockPos sourcePos, BlockState sourceState, Direction direction, BlockPos testPos, BlockState testState, FluidState testFluidState, CallbackInfoReturnable<Boolean> cir) {
-		if (level instanceof Level real && UniverseDimension.is(real) && !Seams.ownsCell(testPos.getX(), testPos.getY(), testPos.getZ())) {
+		if (level instanceof Level real && UniverseDimension.is(real) && !Seams.holdsCell(testPos.getX(), testPos.getY(), testPos.getZ())) {
 			cir.setReturnValue(false);
 		}
 	}

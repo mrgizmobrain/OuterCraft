@@ -42,6 +42,41 @@ public final class BodyGravity {
 		return factor > JUMPS_A_BLOCK_UP_TO ? Math.sqrt(factor / JUMPS_A_BLOCK_UP_TO) : 1;
 	}
 
+	/**
+	 * How much of a body's pull is left this far from its center (the height above it, along the face's
+	 * axis): all of it down to twice the hollow core's half-width, then less and less, and none at all
+	 * in the core itself, where all six faces' pulls meet and cancel.
+	 */
+	public static double coreFade(BodySpec body, double height) {
+		int core = body.coreHalfWidth();
+		return Math.clamp((height - core) / core, 0, 1);
+	}
+
+	/**
+	 * The multiple at a place, with its height: as {@link #factorAt(Level, double, double)}, less deep
+	 * inside a body toward its hollow core ({@link #coreFade}).
+	 */
+	public static double factorAt(Level level, double x, double y, double z) {
+		double factor = factorAt(level, x, z);
+
+		if (factor == 0 || !UniverseDimension.is(level)) {
+			return factor;
+		}
+
+		Frame frame = Universe.layout().frameAt(x, z);
+		return frame != null && frame.isFace() && frame.body().hasSurface() ? factor * coreFade(frame.body(), y - frame.transform().originY()) : factor;
+	}
+
+	/** Whether a place is inside a body's hollow core, where nothing pulls at all. */
+	public static boolean inCore(Level level, double x, double y, double z) {
+		if (!UniverseDimension.is(level)) {
+			return false;
+		}
+
+		Frame frame = Universe.layout().frameAt(x, z);
+		return frame != null && frame.isFace() && frame.body().hasSurface() && y - frame.transform().originY() < frame.body().coreHalfWidth();
+	}
+
 	/** The multiple at a place: that of the body whose face map it is in, none at all in weightless places (an asteroid cluster), 1 anywhere else. */
 	public static double factorAt(Level level, double x, double z) {
 		if (!UniverseDimension.is(level)) {

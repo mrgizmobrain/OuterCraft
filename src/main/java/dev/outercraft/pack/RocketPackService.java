@@ -65,7 +65,7 @@ public final class RocketPackService {
 
 		if (keys.up() > 0) {
 			double downward = -player.getKnownMovement().y;
-			player.fallDistance = Math.min(player.fallDistance, RocketPack.fallFor(downward, BodyGravity.factorAt(level, player.getX(), player.getZ())));
+			player.fallDistance = Math.min(player.fallDistance, RocketPack.fallFor(downward, BodyGravity.factorAt(level, player.getX(), player.getY(), player.getZ())));
 		}
 
 		level.sendParticles(ParticleTypes.FIREWORK, player.getX(), player.getY() + 0.5, player.getZ(), 1, 0.1, 0.05, 0.1, 0.02);

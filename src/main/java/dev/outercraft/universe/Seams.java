@@ -5,6 +5,7 @@ import org.jspecify.annotations.Nullable;
 
 import net.minecraft.world.phys.Vec3;
 
+import dev.outercraft.math.CubeFace;
 import dev.outercraft.math.FaceTransform;
 import dev.outercraft.math.Rot90;
 
@@ -47,6 +48,114 @@ public final class Seams {
 
 		double dx = x + 0.5 - map.originX(), dy = y + 0.5 - map.originY(), dz = z + 0.5 - map.originZ();
 		return dx * dx + dy * dy + dz * dz < body.buildRadius() * body.buildRadius();
+	}
+
+	/**
+	 * Whether a block may be in this cell, counting cells shared by two faces' maps (those exactly on a
+	 * boundary, see {@link #shared}) as each one's: as {@link #ownsCell} otherwise.
+	 */
+	public static boolean holdsCell(int x, int y, int z) {
+		BodySpec body = Universe.layout().bodyAt(x, z);
+
+		if (body == null) {
+			return ownsCell(x, y, z);
+		}
+
+		FaceTransform map = body.faceTransform(PlotLayout.faceAt(x));
+
+		if (!map.holdsPlotCell(x, y, z)) {
+			return false;
+		}
+
+		double dx = x + 0.5 - map.originX(), dy = y + 0.5 - map.originY(), dz = z + 0.5 - map.originZ();
+		return dx * dx + dy * dy + dz * dz < body.buildRadius() * body.buildRadius();
+	}
+
+	/**
+	 * The same cell in the other faces' maps that hold it, if it lies exactly on a boundary and so is
+	 * kept in more than one (empty otherwise), each with the turn from this map's terms to that one's.
+	 * The first of them, or this map if none is, is the cell's owner ({@link CubeFace#owner}).
+	 */
+	public static java.util.List<Copy> copiesOf(int x, int y, int z) {
+		BodySpec body = Universe.layout().bodyAt(x, z);
+
+		if (body == null) {
+			return java.util.List.of();
+		}
+
+		CubeFace here = PlotLayout.faceAt(x);
+		FaceTransform map = body.faceTransform(here);
+		org.joml.Vector3i cell = map.plotCellToBody(x, y, z, new org.joml.Vector3i());
+		double bx = cell.x + 0.5, by = cell.y + 0.5, bz = cell.z + 0.5;
+
+		if (!CubeFace.holds(here, bx, by, bz)) {
+			return java.util.List.of();
+		}
+
+		CubeFace owner = CubeFace.owner(bx, by, bz);
+		java.util.List<Copy> copies = new java.util.ArrayList<>(2);
+
+		for (CubeFace face : CubeFace.values()) {
+			if (face != here && CubeFace.holds(face, bx, by, bz)) {
+				FaceTransform there = body.faceTransform(face);
+				org.joml.Vector3i at = there.bodyCellToPlot(cell.x, cell.y, cell.z, new org.joml.Vector3i());
+				Copy copy = new Copy(new net.minecraft.core.BlockPos(at.x, at.y, at.z), map.rotationTo(there), face == owner);
+
+				if (copy.owner()) {
+					copies.addFirst(copy);
+				} else {
+					copies.add(copy);
+				}
+			}
+		}
+
+		return copies;
+	}
+
+	/**
+	 * Whether a cell is a copy: kept in this map because it lies exactly on a boundary, but owned by
+	 * another face's map (see {@code SharedCells}). A copy only mirrors its owner's cell.
+	 */
+	public static boolean isCopy(int x, int y, int z) {
+		BodySpec body = Universe.layout().bodyAt(x, z);
+
+		if (body == null) {
+			return false;
+		}
+
+		CubeFace here = PlotLayout.faceAt(x);
+		org.joml.Vector3i cell = body.faceTransform(here).plotCellToBody(x, y, z, new org.joml.Vector3i());
+		double bx = cell.x + 0.5, by = cell.y + 0.5, bz = cell.z + 0.5;
+		return CubeFace.holds(here, bx, by, bz) && CubeFace.owner(bx, by, bz) != here;
+	}
+
+	/** Whether a cell lies exactly on a boundary between faces, so is kept in more than one map. */
+	public static boolean shared(int x, int y, int z) {
+		BodySpec body = Universe.layout().bodyAt(x, z);
+
+		if (body == null) {
+			return false;
+		}
+
+		CubeFace here = PlotLayout.faceAt(x);
+		org.joml.Vector3i cell = body.faceTransform(here).plotCellToBody(x, y, z, new org.joml.Vector3i());
+		double bx = cell.x + 0.5, by = cell.y + 0.5, bz = cell.z + 0.5;
+
+		if (!CubeFace.holds(here, bx, by, bz)) {
+			return false;
+		}
+
+		for (CubeFace face : CubeFace.values()) {
+			if (face != here && CubeFace.holds(face, bx, by, bz)) {
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	/** A shared cell's place in another map, the turn from the first map's terms to its, and whether that map owns it. */
+	public record Copy(net.minecraft.core.BlockPos pos, Rot90 rotation, boolean owner) {
 	}
 
 	/** The two frames' maps involved when something at {@code from} deals with something at {@code to}. */

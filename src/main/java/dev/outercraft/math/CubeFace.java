@@ -115,6 +115,17 @@ public enum CubeFace {
 		}
 	}
 
+	/**
+	 * Whether a face holds a point given in body coordinates: it owns it, or ties for it with the face
+	 * that does (a point exactly on a 45-degree boundary is held by every face it lies between). A
+	 * cell held by more than one face is kept in each of their maps, the same in all of them.
+	 */
+	public static boolean holds(CubeFace face, double bx, double by, double bz) {
+		double along = face.sign * (face.axis == 0 ? bx : face.axis == 1 ? by : bz);
+		double across = face.axis == 0 ? Math.max(Math.abs(by), Math.abs(bz)) : face.axis == 1 ? Math.max(Math.abs(bx), Math.abs(bz)) : Math.max(Math.abs(bx), Math.abs(by));
+		return along > 0 && along >= across;
+	}
+
 	/** Owner of the block cell whose minimum corner is the given integer body position. */
 	public static CubeFace ownerOfCell(int bx, int by, int bz) {
 		return owner(bx + 0.5, by + 0.5, bz + 0.5);

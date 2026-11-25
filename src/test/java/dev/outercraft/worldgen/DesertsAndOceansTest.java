@@ -269,7 +269,8 @@ class DesertsAndOceansTest {
 		PlanetUnderground dry = new PlanetUnderground(desert);
 		assertFalse(dry.flooded());
 		assertEquals(PlanetUnderground.Fill.AIR, dry.fill(desert.halfWidth() - 20));
-		assertEquals(PlanetUnderground.Fill.LAVA, dry.fill(desert.coreHalfWidth() + 4));
+		// Since 6d the deepest caves run on into the hollow core, air rather than lava.
+		assertEquals(PlanetUnderground.Fill.AIR, dry.fill(desert.coreHalfWidth() + 4));
 
 		assertTrue(openingsInTheSeaFloor(wet, ocean) > 0, ocean.name() + "'s caves should open into its sea floor");
 		assertEquals(0, openingsInTheSeaFloor(dry, desert), desert.name() + "'s sea beds should stay sealed");

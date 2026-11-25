@@ -18,7 +18,7 @@ import dev.outercraft.physics.Weightless;
 abstract class FallingBlockMixin {
 	@Inject(method = "tick", at = @At("HEAD"), cancellable = true)
 	private void outercraft$noFallingWhereWeightless(BlockState state, ServerLevel level, BlockPos pos, RandomSource random, CallbackInfo ci) {
-		if (Weightless.at(level, pos.getX(), pos.getZ())) {
+		if (Weightless.at(level, pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5)) {
 			ci.cancel();
 		}
 	}

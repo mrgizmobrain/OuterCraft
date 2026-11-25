@@ -18,7 +18,7 @@ abstract class EntityGravityMixin {
 
 		if (gravity != 0) {
 			Entity self = (Entity) (Object) this;
-			cir.setReturnValue(gravity * BodyGravity.factorAt(self.level(), self.getX(), self.getZ()));
+			cir.setReturnValue(gravity * BodyGravity.factorAt(self.level(), self.getX(), self.getY(), self.getZ()));
 		}
 	}
 }

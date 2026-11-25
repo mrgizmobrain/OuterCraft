@@ -55,7 +55,7 @@ abstract class LevelMixin implements SkyContext {
 
 	@Inject(method = "setBlock(Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/block/state/BlockState;II)Z", at = @At("HEAD"), cancellable = true)
 	private void outercraft$keepUnownedCellsEmpty(BlockPos pos, BlockState state, int flags, int limit, CallbackInfoReturnable<Boolean> cir) {
-		if (!state.isAir() && UniverseDimension.is((Level) (Object) this) && !Seams.ownsCell(pos.getX(), pos.getY(), pos.getZ())) {
+		if (!state.isAir() && UniverseDimension.is((Level) (Object) this) && !Seams.holdsCell(pos.getX(), pos.getY(), pos.getZ())) {
 			cir.setReturnValue(false);
 		}
 	}
@@ -109,10 +109,15 @@ abstract class LevelMixin implements SkyContext {
 		return Flames.asItCanBe((Level) (Object) this, pos, state);
 	}
 
-	/** A block set may close, change or break a sealed room (see {@link dev.outercraft.environment.SealedRooms}). */
+	/**
+	 * A block set in a cell on a boundary is copied into the other faces' maps that keep it (see
+	 * {@link dev.outercraft.universe.SharedCells}); it may close, change or break a sealed room (see
+	 * {@link dev.outercraft.environment.SealedRooms}).
+	 */
 	@Inject(method = "setBlock(Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/block/state/BlockState;II)Z", at = @At("RETURN"))
 	private void outercraft$roomsChanged(BlockPos pos, BlockState state, int flags, int limit, CallbackInfoReturnable<Boolean> cir) {
 		if (cir.getReturnValueZ()) {
+			dev.outercraft.universe.SharedCells.changed((Level) (Object) this, pos);
 			dev.outercraft.environment.SealedRooms.changed((Level) (Object) this, pos, state);
 		}
 	}

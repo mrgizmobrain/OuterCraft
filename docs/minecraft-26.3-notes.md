@@ -430,6 +430,17 @@ The first seam renderer replayed every vertex of every neighboring-face section 
 - **Particles without a registered type**, made only on the client: a subclass of `SingleQuadParticle` with a sprite taken from the particle atlas (`minecraft.getAtlasManager().getAtlasOrThrow(AtlasIds.PARTICLES).getSprite(Identifier.withDefaultNamespace("generic_0"))`), handed to `minecraft.particleEngine.add`. The four-argument constructor gives it no motion of its own (the seven-argument one randomizes the motion it is given); `friction = 1` and `gravity = 0` keep the motion set, and `Layer.TRANSLUCENT` lets `alpha` fade it. The game's `generic_0` to `generic_7` sprites go from a speck (white ash uses `generic_0`) to a full puff (smoke runs from `generic_7` down).
 - **Azalea trees come up from below:** the lush caves' rooted azalea (`RootSystemFeature`) is placed on a cave's ceiling and pushes roots up through the rock to grow a tree on the ground over it, whatever the biome up there.
 
+## Phase 6d, milestone 1: edges kept in step (2026-11-24)
+
+- **Ticks to stop for some cells:** `ServerLevel.tickBlock(BlockPos, Block)` and `tickFluid(BlockPos, Fluid)` (private) run scheduled ticks; random ticks are `BlockState.randomTick` and `FluidState.randomTick` called from `ServerLevel.tickChunk`. Cancelling them for a cell keeps water from flowing, sand from falling and leaves from decaying there.
+- **A block's facing and axis** are properties whose values are `Direction` and `Direction.Axis`; turning a block by a quarter turn about any axis means mapping those values (`StateHolder.getProperties()`, `setValue`) and keeping the old one where the new is not allowed (stairs cannot lie on their side). `BlockState.rotate(Rotation)` only turns about the vertical.
+- **Fabric's chunk load event** is `ServerChunkEvents.CHUNK_LOAD` with `(ServerLevel, LevelChunk, boolean generated)`; changing blocks there is best left to a later tick.
+
+## Phase 6d, milestone 3: the way to the End (2026-11-24)
+
+- **An Eye of Ender** (`EnderEyeItem.use`) asks `ServerLevel.findNearestMapStructure(StructureTags.EYE_OF_ENDER_LOCATED, playerPos, 100, false)`; with no answer the throw does nothing. The eye (`EyeOfEnder.signalTo`) flies straight at the target if it is within 12 blocks across, otherwise 12 blocks toward it and 8 up; so a target 10 blocks off the way something really is points it in any direction, down included.
+- **End portal frames** (`EndPortalFrameBlock`: `FACING`, the way into the ring; `HAS_EYE`): the last eye put in by a player checks the ring and fills its 3 by 3 middle with `END_PORTAL` blocks, at any height and with nothing under it.
+
 ## Phase 6e, milestone 1: the game's structures on faces (2026-11-24)
 
 - **A generator chooses its structure sets in `createState`**: `ChunkGeneratorStructureState.createForFlat(randomState, seed, origin, biomeSource, Stream<Holder<StructureSet>>)` takes any sets, so made-up ones can be handed over as `Holder.direct(new StructureSet(entries, placement))` without touching the game's data (sets whose structures have none of the biome source's biomes are dropped by it). `createForNormal` takes them all from the registry.

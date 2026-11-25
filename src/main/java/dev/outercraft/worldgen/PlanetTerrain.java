@@ -834,7 +834,7 @@ public final class PlanetTerrain {
 	public Material materialAt(int lx, int ly, int lz, int groundOffset) {
 		int core = body.coreHalfWidth();
 
-		// The core is a cube around the center. This face only ever sees the slice of it that it owns.
+		// The core is a hollow cube around the center. This face only ever sees the slice of it that it owns.
 		if (ly < core) {
 			return Material.CORE;
 		}

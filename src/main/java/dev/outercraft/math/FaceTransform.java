@@ -87,6 +87,16 @@ public final class FaceTransform {
 		return CubeFace.owner(r.applyX(lx, ly, lz), r.applyY(lx, ly, lz), r.applyZ(lx, ly, lz)) == face;
 	}
 
+	/**
+	 * Whether this face holds the given block cell of its own plot: owns it, or shares it with the face
+	 * that does, the cell lying exactly on the boundary between them (see {@link CubeFace#holds}).
+	 */
+	public boolean holdsPlotCell(int x, int y, int z) {
+		Rot90 r = face.localToBody();
+		double lx = x - originX + 0.5, ly = y - originY + 0.5, lz = z - originZ + 0.5;
+		return CubeFace.holds(face, r.applyX(lx, ly, lz), r.applyY(lx, ly, lz), r.applyZ(lx, ly, lz));
+	}
+
 	/** The rotation taking directions in this face's plot to directions in {@code other}'s plot. */
 	public Rot90 rotationTo(FaceTransform other) {
 		return face.localToBody().then(other.face.bodyToLocal());

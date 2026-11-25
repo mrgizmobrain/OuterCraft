@@ -52,7 +52,7 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 	 * {@code gradlew runClientGameTest -Ptests=survival,fixes}. With no {@code -Ptests}, all of them.
 	 * Starting the game and making the world (about a minute) happens either way.
 	 */
-	private static final String[] SECTIONS = {"faces", "edges", "climb", "terrain", "space", "speed", "system", "belt", "pack", "day", "eclipses", "fixes", "survival", "planets", "performance", "moon", "impacts", "clouds", "types", "frozen", "giants", "moons", "terraform", "structures", "rooms", "aliens", "hot", "oceans", "sizes", "memory", "bigworld"};
+	private static final String[] SECTIONS = {"faces", "edges", "climb", "terrain", "space", "speed", "system", "belt", "pack", "day", "eclipses", "fixes", "survival", "planets", "performance", "moon", "impacts", "clouds", "types", "frozen", "giants", "moons", "terraform", "structures", "rooms", "aliens", "core", "caverns", "hot", "oceans", "sizes", "memory", "bigworld"};
 
 	/** Sections too slow for every run: only when asked for by name. */
 	private static final java.util.Set<String> ONLY_WHEN_ASKED = java.util.Set.of("bigworld");
@@ -103,6 +103,7 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 
 			if (wanted("edges")) {
 				flattenHomeEdge(server, universe.home());
+				checkSharedCells(context, server, universe.home());
 				checkNeighboringFaceChunksArrive(context, server, connection, universe.home());
 				checkBuildingAcrossAnEdge(context, server, connection, universe.home());
 				server.runCommand("execute as @p run oc tp cradle top");
@@ -233,6 +234,10 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 			if (wanted("aliens")) {
 				checkAlienStructures(context, server, connection, universe);
 			}
+
+			if (wanted("core")) {
+				checkHollowCore(context, server, connection, universe);
+			}
 		}
 
 		// A second world, with a hothouse and an ocean world.
@@ -240,7 +245,7 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 			checkHothouse(context);
 		}
 
-		if (wanted("sizes")) {
+		if (wanted("sizes") || wanted("caverns")) {
 			checkWorldSizes(context);
 		}
 
@@ -1247,7 +1252,7 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 
 						for (int up = 0; up < 3 && open; up++) {
 							top.plotCellToBody(x, y + up, z, b);
-							open = under.isCave(b.x, b.y, b.z, depth - up, ly + up, underSea) && !under.isLavaLevel(ly + up);
+							open = under.isCave(b.x, b.y, b.z, depth - up, ly + up, underSea);
 						}
 
 						top.plotCellToBody(x, y - 1, z, b);
@@ -3588,7 +3593,8 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 	 * the right size, the world is tall enough, and every body can be stood on.
 	 */
 	private static void checkWorldSizes(ClientGameTestContext context) {
-		for (double scale : new double[] {0.25, 4}) {
+		// Only the 4x world when just the deep caverns are wanted (it has them; 6d).
+		for (double scale : wanted("sizes") ? new double[] {0.25, 4} : new double[] {4}) {
 			boolean[] customizable = {false};
 
 			try (TestSingleplayerContext world = context.worldBuilder().adjustSettings(state -> {
@@ -3621,6 +3627,10 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 					String where = context.computeOnClient(mc -> describe(mc.player.getX(), mc.player.getY(), mc.player.getZ(), mc.player.onGround()));
 					OuterCraft.LOGGER.info("  On {} ({} blocks across): {}", body.name(), 2 * body.halfWidth(), where);
 					check(context.computeOnClient(mc -> isIn(mc.player.getX(), mc.player.getZ(), top)), "should be on " + body.name() + "'s top face: " + where);
+				}
+
+				if (scale == 4 && (wanted("caverns") || wanted("sizes"))) {
+					checkDeepCaverns(context, server, connection, universe);
 				}
 
 				server.runCommand("execute as @p run oc tp cradle top");
@@ -4115,6 +4125,367 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 
 	/** Whether the strip of Cradle's top-east edge that the edge checks use has been made flat. */
 	private static boolean homeEdgeFlattened;
+
+	/**
+	 * 6d milestone 4: deep caverns. On the test world's biggest planet, the only one with deep layers at
+	 * 1.5x, a cell the caverns' noise opens more than 200 blocks down is open in the world, and so is the
+	 * space round it; a screenshot inside.
+	 */
+	private static void checkDeepCaverns(ClientGameTestContext context, TestServerContext server, TestServerConnection connection, Universe universe) {
+		BodySpec big = universe.bodies().stream().filter(b -> universe.type(b) != null && universe.type(b) != dev.outercraft.universe.PlanetType.GAS_GIANT
+				&& b.kind() == BodySpec.Kind.PLANET).max(java.util.Comparator.comparingInt(BodySpec::halfWidth)).orElseThrow();
+		dev.outercraft.worldgen.PlanetUnderground under = dev.outercraft.worldgen.PlanetUnderground.of(big);
+		PlanetTerrain terrain = PlanetTerrain.of(big);
+		FaceTransform top = big.faceTransform(CubeFace.POS_Y);
+		int r = big.halfWidth();
+		int[] found = null;
+
+		// The first open cell down the columns near the top face's middle.
+		for (int lx = -40; lx <= 40 && found == null; lx += 4) {
+			for (int lz = -40; lz <= 40 && found == null; lz += 4) {
+				int ground = terrain.groundOffset(CubeFace.POS_Y, lx, lz);
+
+				// Below where they fade in, so at their full size.
+				for (int depth = dev.outercraft.worldgen.PlanetUnderground.PLAIN_BELOW + 60; r + ground - 1 - depth > 2 * big.coreHalfWidth() && found == null; depth++) {
+					int ly = r + ground - 1 - depth;
+
+					if (under.isCavern(lx, ly, lz, depth) && under.isCavern(lx, ly + 1, lz, depth - 1) && !under.isCavernLava(lx, ly, lz, depth, 0, -1, 0)) {
+						found = new int[] {lx, ly, lz, depth};
+					}
+				}
+			}
+		}
+
+		OuterCraft.LOGGER.info("Deep caverns on {} (half-width {}): first open cell found {}", big.name(), r, found == null ? "none" : java.util.Arrays.toString(found));
+		check(found != null, big.name() + " should have deep caverns");
+		BlockPos at = new BlockPos(top.originX() + found[0], top.originY() + found[1], top.originZ() + found[2]);
+		server.runCommand("gamemode creative @p");
+		server.runCommand("effect give @p minecraft:night_vision 600 0 true");
+		teleport(server, at.getX() + 0.5, at.getY(), at.getZ() + 0.5, 0, 10);
+		settle(context, connection);
+		int[] open = server.computeOnServer(s -> {
+			ServerLevel level = s.overworld();
+			int air = 0, cells = 0, lava = 0;
+
+			for (BlockPos pos : BlockPos.betweenClosed(at.offset(-12, -12, -12), at.offset(12, 12, 12))) {
+				cells++;
+				BlockState state = level.getBlockState(pos);
+				air += state.isAir() ? 1 : 0;
+				lava += state.is(Blocks.LAVA) ? 1 : 0;
+			}
+
+			return new int[] {level.getBlockState(at).isAir() ? 1 : 0, air, cells, lava};
+		});
+		OuterCraft.LOGGER.info("Round the deep cavern cell at {} ({} below the ground): open {}, {} of {} cells round it open, {} lava", at, found[3], open[0] == 1, open[1], open[2], open[3]);
+		check(open[0] == 1, "the cavern cell should be open in the world");
+		check(open[1] > open[2] / 6, "a deep cavern should be huge: " + open[1] + " of " + open[2]);
+		context.runOnClient(mc -> mc.gui.hud.getChat().clearMessages(false));
+		context.waitTicks(2);
+		// Deep down the chunks round take a while to come.
+		context.waitTicks(60);
+		connection.waitForChunksRender();
+		context.takeScreenshot("phase6d-deep-cavern");
+		server.runCommand("effect clear @p minecraft:night_vision");
+	}
+
+	/**
+	 * 6d milestone 3: the way to the End. In Pebble's core floats an End portal frame, twelve blocks facing
+	 * in, a few with eyes in. An Eye of Ender thrown on Cradle heads the way Pebble's core really is. The
+	 * other frame blocks filled with eyes from inside the chamber, the portal opens. Screenshots.
+	 */
+	private static void checkWayToTheEnd(ClientGameTestContext context, TestServerContext server, TestServerConnection connection, Universe universe, BodySpec pebble) {
+		FaceTransform top = pebble.faceTransform(CubeFace.POS_Y);
+		int ring = dev.outercraft.universe.EndPortalCore.height(pebble);
+		java.util.function.Function<int[], BlockPos> at = c -> new BlockPos(top.originX() + c[0], top.originY() + ring, top.originZ() + c[1]);
+		java.util.List<int[]> frameCells = new java.util.ArrayList<>();
+
+		for (int x = -2; x <= 2; x++) {
+			for (int z = -2; z <= 2; z++) {
+				if (Math.abs(x) == 2 && Math.abs(z) <= 1 || Math.abs(z) == 2 && Math.abs(x) <= 1) {
+					frameCells.add(new int[] {x, z});
+				}
+			}
+		}
+
+		// The Orrery round it: the heart at the middle, and the spoke out to the east wall, built in the east face's map, its pillar standing up there.
+		int core = pebble.coreHalfWidth();
+		Object[] orrery = server.computeOnServer(s -> {
+			ServerLevel level = s.overworld();
+			Vector3i plot = new Vector3i();
+			pebble.faceTransform(CubeFace.NEG_X).bodyCellToPlot(-2, 0, 0, plot);
+			BlockState heart = level.getBlockState(new BlockPos(plot.x, plot.y, plot.z));
+			pebble.faceTransform(CubeFace.POS_X).bodyCellToPlot(core - 2, 0, 0, plot);
+			BlockState spoke = level.getBlockState(new BlockPos(plot.x, plot.y, plot.z));
+			return new Object[] {heart, spoke};
+		});
+		OuterCraft.LOGGER.info("The Orrery in {}'s core: {} at the heart, {} on the east spoke (in the east face's map)", pebble.name(), orrery[0], orrery[1]);
+		check(((BlockState) orrery[0]).is(Blocks.CRYING_OBSIDIAN), "the Orrery's heart should be crying obsidian: " + orrery[0]);
+		check(((BlockState) orrery[1]).is(Blocks.PURPUR_PILLAR) && ((BlockState) orrery[1]).getValue(net.minecraft.world.level.block.RotatedPillarBlock.AXIS) == net.minecraft.core.Direction.Axis.Y,
+				"the east spoke should be purpur pillar standing up in the east face's map: " + orrery[1]);
+		// From a corner of the chamber, looking at the middle.
+		double corner = core - 2.5;
+		teleport(server, top.originX() + corner, top.originY() + corner, top.originZ() + corner, 135, 35);
+		settle(context, connection);
+		server.runOnServer(s -> s.getPlayerList().getPlayers().get(0).setDeltaMovement(net.minecraft.world.phys.Vec3.ZERO));
+		context.runOnClient(mc -> mc.gui.hud.getChat().clearMessages(false));
+		context.waitTicks(2);
+		context.takeScreenshot("phase6d-orrery");
+
+		int[] frame = server.computeOnServer(s -> {
+			int frames = 0, eyes = 0;
+
+			for (int[] c : frameCells) {
+				BlockState state = s.overworld().getBlockState(at.apply(c));
+
+				if (state.is(Blocks.END_PORTAL_FRAME)) {
+					frames++;
+					eyes += state.getValue(net.minecraft.world.level.block.EndPortalFrameBlock.HAS_EYE) ? 1 : 0;
+				}
+			}
+
+			return new int[] {frames, eyes};
+		});
+		OuterCraft.LOGGER.info("The End portal frame in {}'s core: {} frame blocks, {} with eyes", pebble.name(), frame[0], frame[1]);
+		check(frame[0] == 12 && frame[1] == dev.outercraft.universe.EndPortalCore.EYES_IN, "Pebble's core should hold a frame of 12 with a few eyes in: "
+				+ java.util.Arrays.toString(frame));
+		teleport(server, top.originX() + 0.5, top.originY() + ring + 4, top.originZ() + 0.5, 0, 90);
+		settle(context, connection);
+		context.runOnClient(mc -> mc.gui.hud.getChat().clearMessages(false));
+		context.waitTicks(2);
+		context.takeScreenshot("phase6d-end-portal-frame");
+
+		// An eye thrown on Cradle's top face: it should go the way Pebble's core is from there.
+		FaceTransform home = universe.home().faceTransform(CubeFace.POS_Y);
+		teleport(server, home.originX() + 0.5, PlotLayout.SURFACE_Y + 40, home.originZ() + 0.5, 0, 0);
+		settle(context, connection);
+		double[] eye = server.computeOnServer(s -> {
+			ServerLevel level = s.overworld();
+			ServerPlayer player = s.getPlayerList().getPlayers().get(0);
+			BlockPos aim = dev.outercraft.universe.EndPortalCore.eyeTarget(level, player.getBlockX() + 0.5, player.getBlockY() + 1.0, player.getBlockZ() + 0.5);
+			net.minecraft.world.item.ItemStack stack = new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.ENDER_EYE);
+			player.setItemInHand(InteractionHand.MAIN_HAND, stack);
+			player.gameMode.useItem(player, level, stack, InteractionHand.MAIN_HAND);
+			player.setItemInHand(InteractionHand.MAIN_HAND, net.minecraft.world.item.ItemStack.EMPTY);
+			return new double[] {aim.getX() + 0.5 - player.getX(), aim.getY() - player.getY(), aim.getZ() + 0.5 - player.getZ(), player.getX(), player.getY(), player.getZ()};
+		});
+		context.waitTicks(15);
+		double[] flown = server.computeOnServer(s -> {
+			var eyes = s.overworld().getEntitiesOfClass(net.minecraft.world.entity.projectile.EyeOfEnder.class, new net.minecraft.world.phys.AABB(eye[3] - 20, eye[4] - 20, eye[5] - 20,
+					eye[3] + 20, eye[4] + 20, eye[5] + 20));
+			return eyes.isEmpty() ? null : new double[] {eyes.getFirst().getX() - eye[3], eyes.getFirst().getY() - eye[4], eyes.getFirst().getZ() - eye[5]};
+		});
+		OuterCraft.LOGGER.info("An Eye of Ender thrown on {}: sent toward {} {} {}, gone {}", universe.home().name(), eye[0], eye[1], eye[2],
+				flown == null ? "nowhere (none flew)" : flown[0] + " " + flown[1] + " " + flown[2]);
+		check(flown != null, "an Eye of Ender thrown on Cradle should fly");
+		double along = (flown[0] * eye[0] + flown[1] * eye[1] + flown[2] * eye[2]) / Math.sqrt((flown[0] * flown[0] + flown[1] * flown[1] + flown[2] * flown[2])
+				* (eye[0] * eye[0] + eye[1] * eye[1] + eye[2] * eye[2]));
+		check(along > 0.6, "the eye should fly the way Pebble's core is: " + along);
+
+		// The rest of the frame filled with eyes from inside the chamber: the portal opens.
+		teleport(server, top.originX() + 0.5, top.originY() + ring + 2, top.originZ() + 0.5, 0, 90);
+		settle(context, connection);
+		int portal = server.computeOnServer(s -> {
+			ServerLevel level = s.overworld();
+			ServerPlayer player = s.getPlayerList().getPlayers().get(0);
+
+			for (int[] c : frameCells) {
+				if (!level.getBlockState(at.apply(c)).getValue(net.minecraft.world.level.block.EndPortalFrameBlock.HAS_EYE)) {
+					click(player, level, net.minecraft.world.item.Items.ENDER_EYE, at.apply(c), net.minecraft.core.Direction.UP);
+				}
+			}
+
+			int open = 0;
+
+			for (int x = -1; x <= 1; x++) {
+				for (int z = -1; z <= 1; z++) {
+					open += level.getBlockState(at.apply(new int[] {x, z})).is(Blocks.END_PORTAL) ? 1 : 0;
+				}
+			}
+
+			return open;
+		});
+		OuterCraft.LOGGER.info("The frame filled: {} of the 9 portal blocks open", portal);
+		check(portal == 9, "filling Pebble's frame should open the End portal: " + portal);
+		context.runOnClient(mc -> mc.gui.hud.getChat().clearMessages(false));
+		context.waitTicks(10);
+		context.takeScreenshot("phase6d-end-portal-open");
+	}
+
+	/**
+	 * 6d milestone 2: the hollow core. Pebble's core is an open chamber (at least 12 blocks across) in rock;
+	 * there is no pull at its middle. A shaft bored straight through the moon along its axis: the player,
+	 * dropped down it from the top face, falls into the chamber, floats through, and comes out into the
+	 * bottom face's map, going up its side of the shaft. A screenshot down the shaft through the chamber.
+	 */
+	private static void checkHollowCore(ClientGameTestContext context, TestServerContext server, TestServerConnection connection, Universe universe) {
+		BodySpec pebble = universe.bodies().get(dev.outercraft.universe.SystemGenerator.HOME_MOON);
+		int core = pebble.coreHalfWidth(), shaft = core + 14;
+		FaceTransform top = pebble.faceTransform(CubeFace.POS_Y);
+
+		// The chamber, and the rock round it, as generated.
+		Object[] made = server.computeOnServer(s -> {
+			ServerLevel level = s.overworld();
+			BlockState middle = level.getBlockState(new BlockPos(top.originX(), top.originY() + core - 1, top.originZ()));
+			BlockState wall = level.getBlockState(new BlockPos(top.originX(), top.originY() + core + 1, top.originZ()));
+			return new Object[] {middle, wall, dev.outercraft.physics.BodyGravity.factorAt(level, top.originX() + 0.5, top.originY() + 1, top.originZ() + 0.5),
+					dev.outercraft.physics.BodyGravity.factorAt(level, top.originX() + 0.5, top.originY() + 3 * core, top.originZ() + 0.5)};
+		});
+		OuterCraft.LOGGER.info("{}'s core ({} across): {} inside, {} in its wall; pull {} at the middle, {} at three times its half-width", pebble.name(), 2 * core, made[0], made[1], made[2],
+				made[3]);
+		check(((BlockState) made[0]).isAir(), pebble.name() + "'s core should be hollow: " + made[0]);
+		check(!((BlockState) made[1]).isAir(), pebble.name() + "'s core should be walled in rock: " + made[1]);
+		check((double) made[2] == 0 && (double) made[3] > 0, "no pull in the core, the body's own away from it: " + made[2] + ", " + made[3]);
+
+		// A shaft through the middle along the body's y axis, each cell cleared in the map that has it.
+		server.runOnServer(s -> {
+			ServerLevel level = s.overworld();
+			Vector3i plot = new Vector3i();
+
+			for (int by = -shaft; by <= shaft; by++) {
+				for (CubeFace face : CubeFace.values()) {
+					for (int bx = -1; bx <= 1; bx++) {
+						for (int bz = -1; bz <= 1; bz++) {
+							if (CubeFace.holds(face, bx + 0.5, by + 0.5, bz + 0.5)) {
+								pebble.faceTransform(face).bodyCellToPlot(bx, by, bz, plot);
+								level.setBlock(new BlockPos(plot.x, plot.y, plot.z), Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
+							}
+						}
+					}
+				}
+			}
+		});
+		server.runCommand("gamemode creative @p");
+		server.runCommand("effect give @p minecraft:night_vision 600 0 true");
+		teleport(server, top.originX() + 0.5, top.originY() + shaft - 1, top.originZ() + 0.5, 0, 90);
+		settle(context, connection);
+		server.runOnServer(s -> {
+			ServerPlayer player = s.getPlayerList().getPlayers().get(0);
+			player.getAbilities().flying = false;
+			player.onUpdateAbilities();
+		});
+		context.runOnClient(mc -> mc.gui.hud.getChat().clearMessages(false));
+		context.waitTicks(2);
+		context.takeScreenshot("phase6d-hollow-core-shaft");
+
+		// Dropped down it: watch which face's map the player is in, and how high above the middle.
+		java.util.List<String> path = new java.util.ArrayList<>();
+		boolean through = false, goingUp = false;
+
+		for (int t = 0; t < 300 && !(through && goingUp); t++) {
+			context.waitTicks(1);
+			Object[] at = server.computeOnServer(s -> {
+				ServerPlayer player = s.getPlayerList().getPlayers().get(0);
+				var frame = universe.frameAt(player.getX(), player.getZ());
+				return new Object[] {frame == null || !frame.isFace() ? null : frame.face(), frame == null ? 0.0 : player.getY() - frame.transform().originY(), player.getDeltaMovement().y};
+			});
+
+			if (path.isEmpty() || !path.getLast().startsWith(String.valueOf(at[0]))) {
+				path.add(at[0] + String.format(java.util.Locale.ROOT, " at %.1f moving %.2f", (double) at[1], (double) at[2]));
+			}
+
+			through |= at[0] == CubeFace.NEG_Y;
+			goingUp = through && (double) at[2] > 0;
+		}
+
+		OuterCraft.LOGGER.info("Dropped down the shaft through {}: {}", pebble.name(), path);
+		check(through, "the player should come out in the far face's map: " + path);
+		check(goingUp, "the player should be going up the far side's shaft: " + path);
+
+		// Inside the chamber, looking across it, and down into the far side's shaft.
+		teleport(server, top.originX() + 0.5, top.originY() + core / 2.0, top.originZ() + 0.5, 0, 0);
+		settle(context, connection);
+		server.runOnServer(s -> s.getPlayerList().getPlayers().get(0).setDeltaMovement(net.minecraft.world.phys.Vec3.ZERO));
+		context.runOnClient(mc -> mc.gui.hud.getChat().clearMessages(false));
+		context.waitTicks(2);
+		context.takeScreenshot("phase6d-hollow-core-inside");
+		checkWayToTheEnd(context, server, connection, universe, pebble);
+		server.runCommand("effect clear @p minecraft:night_vision");
+	}
+
+	/**
+	 * 6d milestone 1: cells exactly on the boundary between two faces are kept in both faces' maps. Along
+	 * the flattened stretch of Cradle's edge between its top and east faces, each such cell in the top
+	 * face's map (their owner) and in the east face's is the same block (turned to each map's terms). A
+	 * log set in the owner's map appears in the other's, turned; stone set in the other's (the copy) is put back as the
+	 * owner's log, which is left as it was; air set in the owner's clears both.
+	 */
+	private static void checkSharedCells(ClientGameTestContext context, TestServerContext server, BodySpec home) {
+		context.waitTicks(20);
+		int r = home.halfWidth();
+		int[] counts = server.computeOnServer(s -> {
+			ServerLevel level = s.overworld();
+			int cells = 0, solid = 0, different = 0;
+			Vector3i plot = new Vector3i();
+
+			for (int z = 0; z <= 60; z += 3) {
+				for (int u = r - 6; u <= r + 2; u++) {
+					int[] b = bodyCell(CubeFace.POS_Y, CubeFace.POS_X, u, u, z);
+					home.faceTransform(CubeFace.POS_Y).bodyCellToPlot(b[0], b[1], b[2], plot);
+					BlockPos owner = new BlockPos(plot.x, plot.y, plot.z);
+					java.util.List<dev.outercraft.universe.Seams.Copy> copies = dev.outercraft.universe.Seams.copiesOf(owner.getX(), owner.getY(), owner.getZ());
+
+					if (copies.size() != 1 || copies.getFirst().owner()) {
+						different += 1000;
+						continue;
+					}
+
+					BlockState there = level.getBlockState(copies.getFirst().pos());
+					BlockState expected = dev.outercraft.universe.SharedCells.turned(level.getBlockState(owner), copies.getFirst().rotation());
+					cells++;
+					solid += expected.isAir() ? 0 : 1;
+					different += there.equals(expected) ? 0 : 1;
+				}
+			}
+
+			return new int[] {cells, solid, different};
+		});
+		OuterCraft.LOGGER.info("Cells on the edge between {}'s top and east faces: {} looked at, {} solid, {} not the same in both maps", home.name(), counts[0], counts[1], counts[2]);
+		check(counts[0] > 100 && counts[1] > 40 && counts[2] == 0, "cells on the boundary should be kept, the same, in both faces' maps: " + java.util.Arrays.toString(counts));
+
+		// Kept in step as they change, from either side.
+		Object[] steps = server.computeOnServer(s -> {
+			ServerLevel level = s.overworld();
+			Vector3i plot = new Vector3i();
+			int[] b = bodyCell(CubeFace.POS_Y, CubeFace.POS_X, r, r, 20);
+			home.faceTransform(CubeFace.POS_Y).bodyCellToPlot(b[0], b[1], b[2], plot);
+			BlockPos owner = new BlockPos(plot.x, plot.y, plot.z);
+			var copy = dev.outercraft.universe.Seams.copiesOf(owner.getX(), owner.getY(), owner.getZ()).getFirst();
+			BlockState log = Blocks.OAK_LOG.defaultBlockState();
+			level.setBlock(owner, log, Block.UPDATE_ALL);
+			BlockState logThere = level.getBlockState(copy.pos());
+			level.setBlock(copy.pos(), Blocks.STONE.defaultBlockState(), Block.UPDATE_ALL);
+			BlockState stoneHere = level.getBlockState(owner);
+			BlockState copyAfter = level.getBlockState(copy.pos());
+			level.setBlock(owner, Blocks.AIR.defaultBlockState(), Block.UPDATE_ALL);
+			BlockState airThere = level.getBlockState(copy.pos());
+			return new Object[] {logThere, dev.outercraft.universe.SharedCells.turned(log, copy.rotation()), stoneHere, airThere, copyAfter};
+		});
+		OuterCraft.LOGGER.info("A log set in the owner's map: {} in the other's (expected {}); stone set there: {} in the owner's, {} there after; cleared: {} there", steps[0], steps[1], steps[2], steps[4], steps[3]);
+		check(steps[0].equals(steps[1]), "a log set on the boundary should appear in the other map, turned: " + steps[0] + " vs " + steps[1]);
+		check(((BlockState) steps[0]).getValue(net.minecraft.world.level.block.RotatedPillarBlock.AXIS) != net.minecraft.core.Direction.Axis.Y,
+				"the top face's upright log should lie along another axis in the east face's map: " + steps[0]);
+		check(((BlockState) steps[2]).is(Blocks.OAK_LOG), "stone set in a copy should leave the owner's log: " + steps[2]);
+		check(steps[4].equals(steps[1]), "a copy changed should be put back as its owner's: " + steps[4]);
+		check(((BlockState) steps[3]).isAir(), "a block cleared in the owner's map should be cleared in the other's: " + steps[3]);
+
+		// A torch set from the east face on the ground right at the edge stands on the copy of that ground: before, the east face's map had nothing there.
+		BlockState torch = server.computeOnServer(s -> {
+			ServerLevel level = s.overworld();
+			Vector3i plot = new Vector3i();
+			int[] b = bodyCell(CubeFace.POS_Y, CubeFace.POS_X, r - 1, r - 1, 26);
+			home.faceTransform(CubeFace.POS_X).bodyCellToPlot(b[0], b[1], b[2], plot);
+			BlockPos onIt = new BlockPos(plot.x, plot.y + 1, plot.z);
+			level.setBlock(onIt, Blocks.TORCH.defaultBlockState(), Block.UPDATE_ALL);
+			// Something changing beside it makes the game ask whether it can still stand there.
+			level.setBlock(onIt.above(), Blocks.STONE.defaultBlockState(), Block.UPDATE_ALL);
+			level.setBlock(onIt.above(), Blocks.AIR.defaultBlockState(), Block.UPDATE_ALL);
+			BlockState there = level.getBlockState(onIt);
+			level.setBlock(onIt, Blocks.AIR.defaultBlockState(), Block.UPDATE_ALL);
+			return there;
+		});
+		OuterCraft.LOGGER.info("A torch set on the edge's ground from the east face: {}", torch);
+		check(torch.is(Blocks.TORCH), "a torch set from the east face on the ground at the edge should stand: " + torch);
+	}
 
 	private static void flattenHomeEdge(TestServerContext server, BodySpec home) {
 		if (!homeEdgeFlattened) {
@@ -7218,8 +7589,9 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 			for (CubeFace face : CubeFace.values()) {
 				FaceTransform t = body.faceTransform(face);
 
-				// The core, seen from every face.
-				expect(level, t.originX(), t.originY() + 2, t.originZ(), Blocks.BEDROCK, body, face, "core");
+				// The hollow core, seen from every face (6d: open, no longer bedrock).
+				BlockState coreState = level.getBlockState(new BlockPos(t.originX(), t.originY() + 2, t.originZ()));
+				check(coreState.isAir() || dev.outercraft.universe.EndPortalCore.holdsIt(body), body.name() + " " + face + " core should be hollow, is " + coreState);
 
 				// Solid ground or lake bed at the middle of the face (unless a cave, or a gas giant's hole,
 				// comes up right there), with nothing solid above it but what the game's own features
@@ -7265,6 +7637,18 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 			BlockState state = level.getBlockState(new BlockPos(plot.x, plot.y, plot.z));
 
 			if (face != owner) {
+				// A cell exactly on the boundary is kept in every face's map that ties for it (6d), as its owner's is.
+				if (CubeFace.holds(face, bx + 0.5, by + 0.5, bz + 0.5)) {
+					Vector3i own = body.faceTransform(owner).bodyCellToPlot(bx, by, bz, new Vector3i());
+					// This check makes chunks within one call, so their shared cells are put in step here, as loading them does a tick later.
+					dev.outercraft.universe.SharedCells.inStep(level, new net.minecraft.world.level.ChunkPos(own.x >> 4, own.z >> 4));
+					state = level.getBlockState(new BlockPos(plot.x, plot.y, plot.z));
+					BlockState owned = level.getBlockState(new BlockPos(own.x, own.y, own.z));
+					check(state.isAir() == owned.isAir() && state.getBlock() == owned.getBlock(), body.name() + " cell " + bx + "," + by + "," + bz + " on a boundary is "
+							+ owned + " in " + owner + "'s map but " + state + " in " + face + "'s");
+					continue;
+				}
+
 				check(state.isAir(), body.name() + " cell " + bx + "," + by + "," + bz + " belongs to " + owner + " but " + face + "'s map has " + state);
 			} else if (!state.isAir()) {
 				solidCopies++;

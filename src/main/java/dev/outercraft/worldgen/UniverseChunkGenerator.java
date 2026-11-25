@@ -224,7 +224,7 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 		BlockState stateAt(int blockX, int blockY, int blockZ, int groundOffset, PlanetBiome biome, boolean steep, Surface surface, Vector3i scratch) {
 			int ly = localY(blockY);
 
-			if (ly < 0 || !transform.ownsPlotCell(blockX, blockY, blockZ)) {
+			if (ly < 0 || !transform.holdsPlotCell(blockX, blockY, blockZ)) {
 				return AIR;
 			}
 
@@ -234,8 +234,25 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 				case AIR:
 					// A volcano's lake of lava, in its crater.
 					return surface.lavaTop() != PlanetTerrain.NO_GROUND && ly <= body.halfWidth() + surface.lavaTop() - 1 ? Blocks.LAVA.defaultBlockState() : AIR;
-				case CORE:
-					return Blocks.BEDROCK.defaultBlockState();
+				case CORE: {
+					// The hollow core: a weightless chamber of open space; in the home moon's, the End portal frame floating.
+					// An ocean world's core is under its water, as its caves are.
+					if (underground.isFlooded(ly)) {
+						return Blocks.WATER.defaultBlockState();
+					}
+
+					// The home moon's: the Orrery round the End portal frame, laid out in the body's terms and turned to this face's.
+					if (dev.outercraft.universe.EndPortalCore.holdsIt(body)) {
+						transform.plotCellToBody(blockX, blockY, blockZ, scratch);
+						BlockState room = dev.outercraft.universe.EndPortalCore.roomAt(body, scratch.x, scratch.y, scratch.z);
+
+						if (room != null) {
+							return dev.outercraft.universe.SharedCells.turned(room, face.bodyToLocal());
+						}
+					}
+
+					return Blocks.CAVE_AIR.defaultBlockState();
+				}
 				case WATER:
 					if (terrain.seasAreLava()) {
 						return Blocks.LAVA.defaultBlockState();
@@ -279,6 +296,12 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 			}
 
 			if (material == Material.ROCK && depth > PlanetUnderground.PLAIN_BELOW) {
+				// The deep caverns: plain air (left unwritten, so a sub-chunk wholly inside one costs nothing), lava lakes on their floors.
+				if (underground.isCavern(b.x, b.y, b.z, depth)) {
+					return underground.isCavernLava(b.x, b.y, b.z, depth, -face.sign() * (face.axis() == 0 ? 1 : 0), -face.sign() * (face.axis() == 1 ? 1 : 0),
+							-face.sign() * (face.axis() == 2 ? 1 : 0)) ? Blocks.LAVA.defaultBlockState() : AIR;
+				}
+
 				return plainRock(blockY, b);
 			}
 
@@ -498,7 +521,7 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 			return blockY < 0 || blockY < 8 && PlanetUnderground.unit(PlanetUnderground.hash(body.seed(), b.x, b.y, b.z)) * 8 < 8 - blockY;
 		}
 
-		/** Rock too deep for caves, ores or patches (see {@link PlanetUnderground#PLAIN_BELOW}). */
+		/** Rock too deep for caves, ores or patches (see {@link PlanetUnderground#PLAIN_BELOW}), but for the deep caverns. */
 		private BlockState plainRock(int blockY, Vector3i b) {
 			return deep(blockY, b) ? Blocks.DEEPSLATE.defaultBlockState() : Blocks.STONE.defaultBlockState();
 		}
@@ -984,7 +1007,7 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 					for (int ly = Math.max(lowest, (int) Math.floor(base - FrozenShards.BURIED)); ly < base + spike.height(); ly++) {
 						int y = originY + ly;
 
-						if (!spike.fills(cx, ly + 0.5 - base, cz) || !column.transform.ownsPlotCell(x, y, z)) {
+						if (!spike.fills(cx, ly + 0.5 - base, cz) || !column.transform.holdsPlotCell(x, y, z)) {
 							continue;
 						}
 
@@ -1122,7 +1145,7 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 			int y0 = chunk.getSectionYFromSectionIndex(i) * 16, ly0 = y0 - originY;
 			// Above the core, inside the face's share of the planet (which narrows toward the center), deep
 			// enough to be plain, and all deepslate or all stone.
-			boolean plainRock = ly0 >= column.body.coreHalfWidth() && ly0 > reach && ly0 + 15 <= plainTop && (y0 + 15 < 0 || y0 >= 8);
+			boolean plainRock = ly0 >= column.body.coreHalfWidth() && ly0 > reach && ly0 + 15 <= plainTop && (y0 + 15 < 0 || y0 >= 8) && noCavern(column, x0, y0, z0);
 
 			if (plainRock) {
 				BlockState rock = y0 < 0 || column.moon != null && !column.moon.scorched() ? Blocks.DEEPSLATE.defaultBlockState() : Blocks.STONE.defaultBlockState();
@@ -1132,6 +1155,16 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 		}
 
 		return filled;
+	}
+
+	/** Whether no deep cavern comes into the sub-chunk from this corner, so it can be plain rock (see {@link PlanetUnderground#noCavernIn}). */
+	private static boolean noCavern(Column column, int x0, int y0, int z0) {
+		if (column.moon != null || column.clouds != null) {
+			return true;
+		}
+
+		Vector3i a = column.transform.plotCellToBody(x0, y0, z0, new Vector3i()), b = column.transform.plotCellToBody(x0 + 15, y0 + 15, z0 + 15, new Vector3i());
+		return column.underground.noCavernIn(Math.min(a.x, b.x), Math.min(a.y, b.y), Math.min(a.z, b.z), Math.max(a.x, b.x), Math.max(a.y, b.y), Math.max(a.z, b.z));
 	}
 
 	@Override

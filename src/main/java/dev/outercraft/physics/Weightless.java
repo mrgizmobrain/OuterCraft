@@ -42,9 +42,14 @@ public final class Weightless {
 		return frame != null && frame.isWeightless();
 	}
 
-	/** Whether an entity is somewhere weightless. */
+	/** Whether a place is weightless, counting a body's hollow core. */
+	public static boolean at(Level level, double x, double y, double z) {
+		return at(level, x, z) || BodyGravity.inCore(level, x, y, z);
+	}
+
+	/** Whether an entity is somewhere weightless: an asteroid cluster, or a body's hollow core. */
 	public static boolean of(Entity entity) {
-		return at(entity.level(), entity.getX(), entity.getZ());
+		return at(entity.level(), entity.getX(), entity.getY() + entity.getBbHeight() / 2, entity.getZ());
 	}
 
 	/**

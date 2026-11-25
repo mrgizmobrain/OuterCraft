@@ -89,7 +89,7 @@ public final class PlanetUnderground {
 	static final double GIANT_METALS = 2, GIANT_DIAMONDS = 3, GIANT_DEBRIS = 0.006;
 
 	private final BodySpec body;
-	private final Noise3 cheese, tunnelA, tunnelB;
+	private final Noise3 cheese, tunnelA, tunnelB, cavern, pillar, lake;
 	private final long oreSeed, patchSeed;
 	/** Each ore's chance on this body, by {@link Ore#ordinal}. */
 	private final double[] chances;
@@ -120,6 +120,9 @@ public final class PlanetUnderground {
 		this.cheese = new Noise3(body.seed() ^ 0x0C4E_E5E0L);
 		this.tunnelA = new Noise3(body.seed() ^ 0x7A11_0A0AL);
 		this.tunnelB = new Noise3(body.seed() ^ 0x7A11_0B0BL);
+		this.cavern = new Noise3(body.seed() ^ 0xDEE9_CA7EL);
+		this.pillar = new Noise3(body.seed() ^ 0x9111_A125L);
+		this.lake = new Noise3(body.seed() ^ 0x1A7A_1A4EL);
 		this.oreSeed = body.seed() ^ 0x0BE5_0BE5L;
 		this.patchSeed = body.seed() ^ 0x9A7C_4E50L;
 	}
@@ -138,6 +141,94 @@ public final class PlanetUnderground {
 	 * as one value instead of 4096 blocks, which is what makes 10x worlds fit in memory.
 	 */
 	public static final int PLAIN_BELOW = 200;
+
+	/** How large the deep caverns' shapes are, and how much of the noise opens one. */
+	static final double CAVERN_SCALE = 110, CAVERN_THRESHOLD = 0.12;
+	/** Over this many blocks below {@link #PLAIN_BELOW} the deep caverns fade in, so the layer above is not holed. */
+	static final int CAVERN_FADE = 24;
+	/** The pillars' noise: read by direction from the center, at this radius and scale, standing where it is above this. */
+	static final double PILLAR_RADIUS = 256, PILLAR_SCALE = 9, PILLAR_THRESHOLD = 0.55;
+	/** Lava lakes: on level cavern floors where their noise (also by direction) is above this, this deep. */
+	static final double LAKE_SCALE = 40, LAKE_THRESHOLD = 0.15;
+	public static final int LAKE_DEPTH = 1;
+
+	/**
+	 * Whether a cell this deep (blocks below the top of its column's ground) is open in a deep cavern: the
+	 * huge caverns of a big planet's deep layers, below {@link #PLAIN_BELOW}, fading in over
+	 * {@link #CAVERN_FADE}; except where a pillar stands through it, a column pointing at the center.
+	 */
+	public boolean isCavern(int bx, int by, int bz, int depth) {
+		if (depth <= PLAIN_BELOW) {
+			return false;
+		}
+
+		double x = bx + 0.5, y = by + 0.5, z = bz + 0.5;
+		double fade = Math.min(1, (depth - PLAIN_BELOW) / (double) CAVERN_FADE);
+		double n = cavern.fbm(x / CAVERN_SCALE, y / CAVERN_SCALE * 1.5, z / CAVERN_SCALE, 2);
+
+		if (n <= CAVERN_THRESHOLD + (1 - fade) * 0.5) {
+			return false;
+		}
+
+		double far = Math.sqrt(x * x + y * y + z * z), k = PILLAR_RADIUS / Math.max(1, far) / PILLAR_SCALE;
+		return pillar.sample(x * k, y * k, z * k) <= PILLAR_THRESHOLD;
+	}
+
+	/**
+	 * Whether an open cell of a deep cavern is lava: a pool on the cavern's floor, where the lakes' noise
+	 * has one, on level ground only (rock right under it, and under each open cell beside it), so it lies
+	 * still. Down is toward the center ({@code down}, a unit step in body coordinates).
+	 */
+	public boolean isCavernLava(int bx, int by, int bz, int depth, int downX, int downY, int downZ) {
+		double x = bx + 0.5, y = by + 0.5, z = bz + 0.5, far = Math.sqrt(x * x + y * y + z * z), k = PILLAR_RADIUS / Math.max(1, far) / LAKE_SCALE;
+
+		if (lake.sample(x * k, y * k, z * k) <= LAKE_THRESHOLD) {
+			return false;
+		}
+
+		// Only on a level floor, so it lies still: rock right under it, and under each open cell beside it.
+		if (isCavern(bx + downX, by + downY, bz + downZ, depth + 1)) {
+			return false;
+		}
+
+		// The two axes square to down, each both ways.
+		int[][] across = downX != 0 ? new int[][] {{0, 1, 0}, {0, 0, 1}} : downY != 0 ? new int[][] {{1, 0, 0}, {0, 0, 1}} : new int[][] {{1, 0, 0}, {0, 1, 0}};
+
+		for (int[] axis : across) {
+			for (int sign = -1; sign <= 1; sign += 2) {
+				int nx = bx + sign * axis[0], ny = by + sign * axis[1], nz = bz + sign * axis[2];
+
+				if (isCavern(nx, ny, nz, depth) && isCavern(nx + downX, ny + downY, nz + downZ, depth + 1)) {
+					return false;
+				}
+			}
+		}
+
+		return true;
+	}
+
+	/**
+	 * Whether no deep cavern can come into a box of cells (body coordinates), going by the caverns'
+	 * noise every 4 blocks over it with a margin: so the box can be filled as plain rock in one go.
+	 */
+	public boolean noCavernIn(int minX, int minY, int minZ, int maxX, int maxY, int maxZ) {
+		for (int x = minX; x <= maxX + 3; x += 4) {
+			for (int y = minY; y <= maxY + 3; y += 4) {
+				for (int z = minZ; z <= maxZ + 3; z += 4) {
+					double n = cavern.fbm(Math.min(x, maxX) / CAVERN_SCALE, Math.min(y, maxY) / CAVERN_SCALE * 1.5, Math.min(z, maxZ) / CAVERN_SCALE, 2);
+
+					if (n > CAVERN_THRESHOLD - CAVERN_MARGIN) {
+						return false;
+					}
+				}
+			}
+		}
+
+		return true;
+	}
+
+	/** How far below the threshold the coarse look of {@link #noCavernIn} still takes for a cavern near. */
+	private static final double CAVERN_MARGIN = 0.12;
 
 	/**
 	 * Share of the way from the nominal surface (0) down to the top of the core, or {@link #DEEPEST_LAYERS}
@@ -158,8 +249,8 @@ public final class PlanetUnderground {
 	 *     world whose caves are flooded anyway, where caves may open into the sea floor)
 	 */
 	public boolean isCave(int bx, int by, int bz, int depth, int ly, boolean underWater) {
-		// Keep a shell over the core, and keep lake beds watertight.
-		if (ly < body.coreHalfWidth() + 3 || underWater && depth < 8 && !flooded) {
+		// Keep lake beds watertight. (Caves may run on into the hollow core, as anywhere else.)
+		if (underWater && depth < 8 && !flooded) {
 			return false;
 		}
 
@@ -180,23 +271,24 @@ public final class PlanetUnderground {
 		return false;
 	}
 
-	/** Whether a cave cell this low fills with lava rather than air, as the game's deepest caves do. */
-	public boolean isLavaLevel(int ly) {
-		return ly < body.coreHalfWidth() + 7;
-	}
-
 	/**
-	 * What fills a cave cell this high (its height above the center on its own face): lava at the bottom
-	 * of the deepest caves ({@link #isLavaLevel}), air above. But an ocean world's seas soak through its
-	 * rock, so its caves are water all the way down, up to the sea's level; only inside its islands is
-	 * there air, above that.
+	 * What fills a cave cell this high (its height above the center on its own face): air. (The deepest
+	 * caves were lava until 6d, when the core was hollowed: they run on into it now, and lava there would
+	 * pour in.) But an ocean world's seas soak through its rock, so its caves are water all the way down,
+	 * up to the sea's level, and its hollow core with them; only inside its islands is there air, above
+	 * that.
 	 */
 	public Fill fill(int ly) {
-		if (flooded && ly < body.halfWidth() + PlanetTerrain.SEA_LEVEL_OFFSET) {
+		if (isFlooded(ly)) {
 			return Fill.WATER;
 		}
 
-		return isLavaLevel(ly) ? Fill.LAVA : Fill.AIR;
+		return Fill.AIR;
+	}
+
+	/** Whether caves (and the hollow core) this high are under an ocean world's water. */
+	public boolean isFlooded(int ly) {
+		return flooded && ly < body.halfWidth() + PlanetTerrain.SEA_LEVEL_OFFSET;
 	}
 
 	/** Whether this body's caves are flooded up to the sea's level (see {@link #fill}). */

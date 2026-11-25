@@ -71,4 +71,42 @@ abstract class ServerLevelMixin {
 	private boolean outercraft$snowOnlyOnPlanets(ServerLevel level, Operation<Boolean> original, @Local(argsOnly = true) BlockPos pos) {
 		return original.call(level) && (!UniverseDimension.is(level) || LocalWeather.precipitates(pos.getX() + 0.5, pos.getZ() + 0.5));
 	}
+
+	/** Copies of cells on a boundary only mirror their owner's (see {@link dev.outercraft.universe.SharedCells}): nothing ticks in them. */
+	@org.spongepowered.asm.mixin.injection.Inject(method = "tickBlock", at = @At("HEAD"), cancellable = true)
+	private void outercraft$copiesStill(BlockPos pos, net.minecraft.world.level.block.Block type, CallbackInfo ci) {
+		if (copy(pos)) {
+			ci.cancel();
+		}
+	}
+
+	@org.spongepowered.asm.mixin.injection.Inject(method = "tickFluid", at = @At("HEAD"), cancellable = true)
+	private void outercraft$copiesStillWater(BlockPos pos, net.minecraft.world.level.material.Fluid type, CallbackInfo ci) {
+		if (copy(pos)) {
+			ci.cancel();
+		}
+	}
+
+	@WrapOperation(method = "tickChunk", at = @At(value = "INVOKE",
+			target = "Lnet/minecraft/world/level/block/state/BlockState;randomTick(Lnet/minecraft/server/level/ServerLevel;Lnet/minecraft/core/BlockPos;Lnet/minecraft/util/RandomSource;)V"))
+	private void outercraft$copiesNotRandomlyTicked(net.minecraft.world.level.block.state.BlockState state, ServerLevel level, BlockPos pos, net.minecraft.util.RandomSource random,
+			Operation<Void> original) {
+		if (!copy(pos)) {
+			original.call(state, level, pos, random);
+		}
+	}
+
+	@WrapOperation(method = "tickChunk", at = @At(value = "INVOKE",
+			target = "Lnet/minecraft/world/level/material/FluidState;randomTick(Lnet/minecraft/server/level/ServerLevel;Lnet/minecraft/core/BlockPos;Lnet/minecraft/util/RandomSource;)V"))
+	private void outercraft$copiesNotRandomlyTickedWater(net.minecraft.world.level.material.FluidState state, ServerLevel level, BlockPos pos, net.minecraft.util.RandomSource random,
+			Operation<Void> original) {
+		if (!copy(pos)) {
+			original.call(state, level, pos, random);
+		}
+	}
+
+	@org.spongepowered.asm.mixin.Unique
+	private boolean copy(BlockPos pos) {
+		return UniverseDimension.is((ServerLevel) (Object) this) && Seams.isCopy(pos.getX(), pos.getY(), pos.getZ());
+	}
 }

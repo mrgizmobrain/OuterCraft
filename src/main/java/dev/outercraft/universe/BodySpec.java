@@ -124,9 +124,13 @@ public record BodySpec(int index, String name, int halfWidth, long seed, int ter
 		return kind != Kind.STAR;
 	}
 
-	/** Half-width of the solid, indestructible core that hides the point where the six faces' pyramids meet. */
+	/**
+	 * Half-width of the hollow core: a weightless chamber where the six faces' pyramids meet, about an
+	 * eighth of the body's width across and never less than 12 blocks, so that a body can be dug
+	 * straight through (see {@link dev.outercraft.physics.BodyGravity#coreFade}).
+	 */
 	public int coreHalfWidth() {
-		return Math.max(4, halfWidth / 8);
+		return Math.max(6, halfWidth / 8);
 	}
 
 	/** How far below the ceiling gravity starts fading from the game's own to orbital. */

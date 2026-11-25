@@ -303,9 +303,9 @@ public final class Handoff {
 
 	/**
 	 * Whether something could have gone straight from one frame to the other: neighboring faces, a face
-	 * and its own body's space, a body's space and its parent's or child's space, or an orbiting plot
-	 * and the space of the body it goes round. Never a face and the one on the far side of the planet,
-	 * and never anything else and an orbiting plot.
+	 * and its own body's space, a body's space and its parent's or child's space, an orbiting plot and
+	 * the space of the body it goes round, or a face and the one on the far side of the body (through
+	 * its hollow core). Never anything else and an orbiting plot.
 	 */
 	public static boolean plausible(Universe universe, Frame from, Frame to) {
 		if (from.isPlot() || to.isPlot()) {
@@ -320,7 +320,8 @@ public final class Handoff {
 			return false;
 		}
 
-		return from.isSpace() || to.isSpace() || from.face() != to.face().opposite();
+		// Opposite faces too: through the hollow core.
+		return true;
 	}
 
 	/**

@@ -43,7 +43,7 @@ class PlanetUndergroundTest {
 	}
 
 	@Test
-	void lakeBedsAndTheCoreStaySealed() {
+	void lakeBedsStaySealedAndCavesReachTheCore() {
 		int r = CRADLE.halfWidth();
 
 		for (int x = -60; x < 60; x++) {
@@ -51,12 +51,20 @@ class PlanetUndergroundTest {
 				for (int depth = 0; depth < 8; depth++) {
 					assertFalse(UNDER.isCave(x, r - 10 - depth, z, depth, r - 10 - depth, true), "lake bed opened at " + x + " " + z);
 				}
-
-				for (int ly = 0; ly < CRADLE.coreHalfWidth() + 3; ly++) {
-					assertFalse(UNDER.isCave(x, ly, z, r - ly, ly, false), "cave next to the core at " + x + " " + ly + " " + z);
-				}
 			}
 		}
+
+		// Since 6d caves run on into the hollow core where they would anyway: some reach its walls.
+		int reaching = 0;
+
+		for (int x = -60; x < 60; x++) {
+			for (int z = -60; z < 60; z++) {
+				int ly = CRADLE.coreHalfWidth();
+				reaching += UNDER.isCave(x, ly, z, r - ly, ly, false) ? 1 : 0;
+			}
+		}
+
+		assertTrue(reaching > 0, "no caves reach the core");
 	}
 
 	@Test

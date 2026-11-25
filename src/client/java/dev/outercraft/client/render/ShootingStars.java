@@ -64,7 +64,7 @@ public final class ShootingStars {
 		Vec3 camera = minecraft.gameRenderer.mainCamera().position();
 		Frame frame = Universe.layout().frameAt(camera.x, camera.z);
 
-		// None seen deep in a frozen world, where the sky is dark (see Haze#depths).
+		// None seen in the depths, where the sky is dark (see Haze#depths).
 		if (frame == null || !frame.isFace() || !LocalAir.hasAir(frame.body()) || Haze.depths(level, minecraft.gameRenderer.mainCamera()) > 0) {
 			return;
 		}
