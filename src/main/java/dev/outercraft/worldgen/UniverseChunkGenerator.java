@@ -296,10 +296,9 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 			}
 
 			if (material == Material.ROCK && depth > PlanetUnderground.PLAIN_BELOW) {
-				// The deep caverns: plain air (left unwritten, so a sub-chunk wholly inside one costs nothing), lava lakes on their floors.
+				// The deep caverns: plain air (left unwritten, so a sub-chunk wholly inside one costs nothing).
 				if (underground.isCavern(b.x, b.y, b.z, depth)) {
-					return underground.isCavernLava(b.x, b.y, b.z, depth, -face.sign() * (face.axis() == 0 ? 1 : 0), -face.sign() * (face.axis() == 1 ? 1 : 0),
-							-face.sign() * (face.axis() == 2 ? 1 : 0)) ? Blocks.LAVA.defaultBlockState() : AIR;
+					return AIR;
 				}
 
 				return plainRock(blockY, b);
@@ -884,6 +883,20 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 			BiomeManager biomeManager,
 			@Nullable WorldGenRegion carverBiomeRegion,
 			Set<Holder<Biome>> possibleBiomes) {
+		long start = System.nanoTime();
+
+		try {
+			return buildTerrain(chunk, randomState);
+		} finally {
+			TERRAIN_NANOS.add(System.nanoTime() - start);
+			TERRAIN_CHUNKS.increment();
+		}
+	}
+
+	/** For measuring: time spent laying out chunks' blocks (see {@link #buildTerrain}), and how many chunks. */
+	public static final java.util.concurrent.atomic.LongAdder TERRAIN_NANOS = new java.util.concurrent.atomic.LongAdder(), TERRAIN_CHUNKS = new java.util.concurrent.atomic.LongAdder();
+
+	private CompletableFuture<ChunkAccess> buildTerrain(ChunkAccess chunk, RandomState randomState) {
 		ChunkPos chunkPos = chunk.getPos();
 		int x0 = chunkPos.getMinBlockX(), z0 = chunkPos.getMinBlockZ();
 		// A plot is a whole number of chunks, so one lookup covers the entire chunk.
@@ -908,10 +921,6 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 			return CompletableFuture.completedFuture(chunk);
 		}
 
-		BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
-		Vector3i scratch = new Vector3i();
-		org.joml.Vector3d point = new org.joml.Vector3d();
-		int originY = column.transform.originY();
 		// The ground of every column of the chunk and of the ring round it, which says how steep each is.
 		int[] grounds = new int[RING * RING];
 
@@ -922,6 +931,36 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 		}
 
 		boolean[] plain = fillPlainSections(chunk, column, x0, z0, grounds);
+		// Written straight into the sub-chunks, each locked once (as the game's own terrain is made), with
+		// the heightmaps worked out once at the end rather than block by block.
+		LevelChunkSection[] sections = chunk.getSections();
+
+		for (LevelChunkSection section : sections) {
+			section.acquire();
+		}
+
+		try {
+			fillColumns(chunk, column, x0, z0, grounds, plain, sections);
+		} finally {
+			for (LevelChunkSection section : sections) {
+				section.release();
+			}
+		}
+
+		Heightmap.primeHeightmaps(chunk, java.util.EnumSet.of(Heightmap.Types.OCEAN_FLOOR_WG, Heightmap.Types.WORLD_SURFACE_WG));
+
+		if (column.frozen()) {
+			addShards(chunk, column, x0, z0, grounds);
+		}
+
+		return CompletableFuture.completedFuture(chunk);
+	}
+
+	/** Every column of a chunk on a face, from the lowest cell it holds to the top of its ground (or sea), but for its plain sub-chunks. */
+	private static void fillColumns(ChunkAccess chunk, Column column, int x0, int z0, int[] grounds, boolean[] plain, LevelChunkSection[] sections) {
+		Vector3i scratch = new Vector3i();
+		org.joml.Vector3d point = new org.joml.Vector3d();
+		int r = column.body.halfWidth(), originY = column.transform.originY();
 
 		for (int dx = 0; dx < 16; dx++) {
 			for (int dz = 0; dz < 16; dz++) {
@@ -952,17 +991,11 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 
 					// The chunk starts as plain air; caves are written as the game's own cave air.
 					if (state != AIR) {
-						chunk.setBlockState(pos.set(x, y, z), state);
+						sections[section].setBlockState(dx, y & 15, dz, state, false);
 					}
 				}
 			}
 		}
-
-		if (column.frozen()) {
-			addShards(chunk, column, x0, z0, grounds);
-		}
-
-		return CompletableFuture.completedFuture(chunk);
 	}
 
 	/**

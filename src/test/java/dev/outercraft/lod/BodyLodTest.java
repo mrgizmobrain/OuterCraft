@@ -115,4 +115,72 @@ class BodyLodTest {
 		assertTrue(green > model.tileCount() / 2, "mostly land");
 		assertTrue(blue > 0, "some water");
 	}
+
+	@Test
+	void changedGroundIsLaidOverTheModel() {
+		BodyLod model = BodyLod.build(HOME);
+		int n = (int) Math.round(Math.sqrt(model.tilesPerFace())), face = 2;
+		// Four tiles in a square, wholly changed to red and 8 blocks higher; one more half changed, not moved.
+		int[] square = {tile(n, face, 60, 60), tile(n, face, 60, 61), tile(n, face, 61, 60), tile(n, face, 61, 61)};
+		int half = tile(n, face, 90, 90);
+		int[] changes = new int[3 * 5];
+
+		for (int k = 0; k < 4; k++) {
+			changes[3 * k] = square[k];
+			changes[3 * k + 1] = 0xFFFF0000;
+			changes[3 * k + 2] = 8;
+		}
+
+		changes[12] = half;
+		changes[13] = 0x80000000 | 0x0000FF;
+		changes[14] = 0;
+		BodyLod patched = model.patched(changes);
+
+		assertEquals(0xFFFF0000, patched.colors()[square[0]]);
+		int was = model.colors()[half], now = patched.colors()[half];
+		assertTrue((now & 0xFF) > (was & 0xFF) && (now & 0xFF) < 0xFF, "a tile half changed should be half way to its new color");
+		int[] before = model.colors();
+		int changed = 0;
+
+		for (int tile = 0; tile < before.length; tile++) {
+			changed += before[tile] != patched.colors()[tile] ? 1 : 0;
+		}
+
+		assertEquals(5, changed, "only the changed tiles' colors should change");
+		// The model itself is left as it was.
+		assertEquals(was, BodyLod.build(HOME).colors()[half]);
+
+		// The corner shared by the four is wholly raised, 8 blocks straight out from the center; the
+		// corners round the square partly; corners farther off not at all.
+		assertEquals(8, height(patched, square[3], 0) - height(model, square[3], 0), 1e-3);
+		double edge = height(patched, square[0], 0) - height(model, square[0], 0);
+		assertEquals(2, edge, 1e-3, "a corner of the square's border is shared with three unchanged tiles");
+		int far = tile(n, face, 63, 63);
+		assertEquals(height(model, far, 0), height(patched, far, 0), 1e-6);
+	}
+
+	@Test
+	void changesAtAFacesEdgeLeaveItsEdgeWhereItIs() {
+		BodyLod model = BodyLod.build(HOME);
+		int n = (int) Math.round(Math.sqrt(model.tilesPerFace()));
+		int corner = tile(n, 0, 0, 0);
+		BodyLod patched = model.patched(new int[] {corner, 0xFF00FF00, 20});
+
+		// The tile's corner at (1, 1) is inside the face and moves; the other three are on its edges and stay, so the faces still meet.
+		for (int c = 0; c < 4; c++) {
+			double moved = height(patched, corner, c) - height(model, corner, c);
+			assertEquals(c == 2 ? 5 : 0, moved, 1e-3, "corner " + c);
+		}
+	}
+
+	private static int tile(int n, int face, int i, int j) {
+		return (face * n + i) * n + j;
+	}
+
+	/** How far out from the center one corner of a tile is, as the ground is measured. */
+	private static double height(BodyLod model, int tile, int corner) {
+		float[] p = model.positions();
+		int at = (tile * 4 + corner) * 3;
+		return dev.outercraft.math.CubeFace.height(p[at], p[at + 1], p[at + 2]);
+	}
 }

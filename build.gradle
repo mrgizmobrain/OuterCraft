@@ -23,6 +23,8 @@ loom {
 	// (see OuterCraftClientGameTest.SECTIONS); without -Ptests, all of them.
 	runs.matching { it.name == "clientGameTest" }.configureEach {
 		vmArg "-Doutercraft.tests=${project.findProperty('tests') ?: ''}"
+		// -Pprofile=<file.jfr> records where the time goes while the bigworld section's chunks are made, and logs what fills memory.
+		vmArg "-Doutercraft.profile=${project.findProperty('profile') ?: ''}"
 	}
 
 	// Big worlds (up to 10x) are very tall, and the game keeps every 16-block slice of every loaded

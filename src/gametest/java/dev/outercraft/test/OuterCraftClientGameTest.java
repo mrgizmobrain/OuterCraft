@@ -52,7 +52,7 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 	 * {@code gradlew runClientGameTest -Ptests=survival,fixes}. With no {@code -Ptests}, all of them.
 	 * Starting the game and making the world (about a minute) happens either way.
 	 */
-	private static final String[] SECTIONS = {"faces", "edges", "climb", "terrain", "space", "speed", "system", "belt", "pack", "day", "eclipses", "fixes", "survival", "planets", "performance", "moon", "impacts", "clouds", "types", "frozen", "giants", "moons", "terraform", "structures", "rooms", "aliens", "core", "caverns", "hot", "oceans", "sizes", "memory", "bigworld"};
+	private static final String[] SECTIONS = {"faces", "edges", "climb", "terrain", "space", "speed", "system", "belt", "pack", "day", "eclipses", "fixes", "survival", "planets", "performance", "moon", "impacts", "clouds", "types", "frozen", "giants", "moons", "terraform", "structures", "rooms", "aliens", "core", "far", "caverns", "hot", "oceans", "sizes", "memory", "bigworld"};
 
 	/** Sections too slow for every run: only when asked for by name. */
 	private static final java.util.Set<String> ONLY_WHEN_ASKED = java.util.Set.of("bigworld");
@@ -237,6 +237,10 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 
 			if (wanted("core")) {
 				checkHollowCore(context, server, connection, universe);
+			}
+
+			if (wanted("far")) {
+				checkFarBuilds(context, server, connection, universe);
 			}
 		}
 
@@ -1174,7 +1178,8 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 			// Just under the overcast near a corner of the top face, looking up at where three faces' clouds
 			// meet: the layer turns each edge with no line along it (it used to be doubled there).
 			dev.outercraft.environment.CloudShell shell = dev.outercraft.environment.CloudShell.of(body);
-			double half = shell.bottom();
+			// (Near a corner the layer may come lower, where the ceiling is nearer.)
+			double half = shell.lowest();
 			org.joml.Vector3d under = top.bodyToPlot(new org.joml.Vector3d(half - 40.5, half - 22.5, half - 40.5), new org.joml.Vector3d());
 			server.runOnServer(OuterCraftClientGameTest::letPlayerHover);
 			teleport(server, under.x, under.y, under.z, 0, 0);
@@ -2227,6 +2232,111 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 	 * losing air, a torch set in it stays lit. A pane broken lets the air out at once: the torch burns out
 	 * and the player's air runs down. Closed again, it starts empty and fills again. Screenshots.
 	 */
+	/**
+	 * 6f milestone 1: what is built shows on the far model. On Cradle's west face, a big platform of red
+	 * concrete 6 blocks over the ground, and a small house well away from it. Once measured, the
+	 * platform shows on the far model (red, its ground 6 higher) and the house does not; the client
+	 * hears of it and makes Cradle's mesh again; it is all still there as saved. Screenshot from high
+	 * above it.
+	 */
+	private static void checkFarBuilds(ClientGameTestContext context, TestServerContext server, TestServerConnection connection, Universe universe) {
+		BodySpec cradle = universe.home();
+		CubeFace west = CubeFace.NEG_X;
+		FaceTransform face = cradle.faceTransform(west);
+		int r = cradle.halfWidth(), tile = dev.outercraft.lod.BodyLod.tileSize(r, dev.outercraft.lod.BodyLod.DETAILED), n = 2 * r / tile;
+		// The platform's corner and the house's, in blocks from the face's middle.
+		int wide = 64, px = 30, pz = 30, hx = -90, hz = -90;
+		int x0 = face.originX() + px, z0 = face.originZ() + pz;
+		double midX = x0 + wide / 2 + 0.5, midZ = z0 + wide / 2 + 0.5;
+		server.runCommand("gamemode creative @p");
+		server.runOnServer(OuterCraftClientGameTest::letPlayerHover);
+		teleport(server, midX, face.originY() + r + 60, midZ, 0, 90);
+		settle(context, connection);
+		int before = context.computeOnClient(mc -> dev.outercraft.client.render.DistantBodies.groundRemade);
+
+		server.runOnServer(s -> {
+			ServerLevel level = s.overworld();
+			BlockState red = Blocks.CONCRETE.red().defaultBlockState(), air = Blocks.AIR.defaultBlockState();
+
+			for (int x = x0; x < x0 + wide; x++) {
+				for (int z = z0; z < z0 + wide; z++) {
+					int ground = level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z);
+
+					for (int y = ground; y < ground + 40; y++) {
+						level.setBlock(new BlockPos(x, y, z), y < ground + 6 ? red : air, 2);
+					}
+				}
+			}
+
+			int hx0 = face.originX() + hx, hz0 = face.originZ() + hz;
+
+			for (int x = hx0; x < hx0 + 5; x++) {
+				for (int z = hz0; z < hz0 + 5; z++) {
+					int ground = level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z);
+
+					for (int y = ground; y < ground + 4; y++) {
+						boolean wall = x == hx0 || x == hx0 + 4 || z == hz0 || z == hz0 + 4 || y == ground + 3;
+						level.setBlock(new BlockPos(x, y, z), wall ? Blocks.OAK_PLANKS.defaultBlockState() : air, 2);
+					}
+				}
+			}
+
+			dev.outercraft.lod.FarGround.flush(s);
+		});
+
+		// The far model's tiles under the platform's middle and the house's.
+		int mi = (int) ((midX - face.originX() + r) / tile), mj = (int) ((midZ - face.originZ() + r) / tile);
+		int middle = (west.ordinal() * n + mi) * n + mj;
+		int hi = (hx + 2 + r) / tile, hj = (hz + 2 + r) / tile;
+		int[] shown = server.computeOnServer(s -> dev.outercraft.lod.FarGround.payload(cradle.index()).changes());
+		int[] atMiddle = null;
+		boolean houseShown = false;
+
+		for (int k = 0; k < shown.length; k += 3) {
+			int i = shown[k] % (n * n) / n, j = shown[k] % n;
+
+			if (shown[k] == middle) {
+				atMiddle = new int[] {shown[k + 1], shown[k + 2]};
+			}
+
+			houseShown |= shown[k] / (n * n) == west.ordinal() && Math.abs(i - hi) <= 2 && Math.abs(j - hj) <= 2;
+		}
+
+		int redColor = net.minecraft.world.level.material.MapColor.COLOR_RED.col;
+		OuterCraft.LOGGER.info("Far builds on {}: {} tiles shown; under the platform's middle {}; the house shown {}", cradle.name(), shown.length / 3,
+				atMiddle == null ? "nothing" : String.format("color %08x, ground moved %d", atMiddle[0], atMiddle[1]), houseShown);
+		check(atMiddle != null, "the platform's middle should show on the far model");
+		check(atMiddle[0] >>> 24 == 255 && (atMiddle[0] & 0xFFFFFF) == redColor, "the platform's middle should be all red concrete: " + Integer.toHexString(atMiddle[0]));
+		check(atMiddle[1] == 6, "the platform's ground should be 6 higher: " + atMiddle[1]);
+		check(!houseShown, "a small house should be under the far model's detail");
+
+		// The client hears of it and makes Cradle's mesh again.
+		context.waitFor(mc -> java.util.Arrays.stream(dev.outercraft.client.render.DistantBodies.groundChanges(cradle.index())).anyMatch(v -> v == middle), 200);
+		context.waitFor(mc -> dev.outercraft.client.render.DistantBodies.groundRemade > before, 200);
+
+		// As saved with the world: what is shown is worked out again from it, the same.
+		server.runOnServer(dev.outercraft.lod.FarGround::load);
+		int[] again = server.computeOnServer(s -> dev.outercraft.lod.FarGround.payload(cradle.index()).changes());
+		check(java.util.Arrays.equals(shown, again), "what changed should be worked out the same from what was saved");
+
+		// From high above, at noon there: the far model's red square.
+		server.runCommand("execute as @p at @s run oc time until noon");
+		context.waitTicks(5);
+		org.joml.Vector3d up = cradle.frame(west).plotToSpace(new org.joml.Vector3d(midX, face.originY() + r, midZ), clientTime(context), new org.joml.Vector3d()).normalize();
+		org.joml.Vector3d from = new org.joml.Vector3d(up).mul(cradle.ceilingRadius() + 250);
+		FaceTransform space = cradle.spaceTransform();
+		launch(server, space.originX() + from.x, space.originY() + from.y, space.originZ() + from.z, 0, 0, 0);
+		server.runOnServer(OuterCraftClientGameTest::letPlayerHover);
+		context.waitFor(mc -> isIn(mc.player.getX(), mc.player.getZ(), cradle.spaceFrame()), 100);
+		context.waitTicks(60);
+		context.runOnClient(mc -> {
+			aim(mc, new net.minecraft.world.phys.Vec3(-up.x, -up.y, -up.z));
+			mc.gui.hud.getChat().clearMessages(false);
+		});
+		context.waitTicks(10);
+		context.takeScreenshot("phase6f-far-builds-from-above");
+	}
+
 	private static void checkSealedRooms(ClientGameTestContext context, TestServerContext server, TestServerConnection connection, Universe universe) {
 		BodySpec pebble = universe.bodies().get(dev.outercraft.universe.SystemGenerator.HOME_MOON);
 		FaceTransform top = pebble.faceTransform(CubeFace.POS_Y);
@@ -3510,12 +3620,33 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 			TestServerConnection connection = world.getConnection();
 			OuterCraft.LOGGER.info("A 10x world, just made: {}", memory(context, server));
 			server.runOnServer(OuterCraftClientGameTest::letPlayerHover);
+			String profile = System.getProperty("outercraft.profile", "");
+
+			if (!profile.isEmpty()) {
+				diagnose("jfrStart", "name=bigworld", "settings=profile", "filename=" + profile);
+			}
 
 			// Generating this much takes a while; watch it rather than wait for it to finish.
 			for (int second = 10; second <= 90; second += 10) {
 				context.waitTicks(200);
 				OuterCraft.LOGGER.info("  {} s on Cradle: {}", second, memory(context, server));
 			}
+
+			if (!profile.isEmpty()) {
+				diagnose("jfrStop", "name=bigworld");
+				heapHistogram("after 90 s on Cradle");
+			}
+
+			// Cradle's clouds at 10x: well over its (ten times taller) hills, lower toward the cube's corners.
+			dev.outercraft.environment.CloudShell clouds = dev.outercraft.environment.CloudShell.of(server.computeOnServer(s -> dev.outercraft.universe.UniverseDimension.universe(s.overworld())).home());
+			OuterCraft.LOGGER.info("Cradle's clouds at 10x: {} blocks up over a face's middle, {} at the corners; hills up to {}", (int) clouds.height(),
+					(int) (clouds.lowest() - clouds.body().halfWidth()), clouds.body().terrainAmplitude());
+			check(clouds.height() > clouds.body().terrainAmplitude() + 40, "the clouds should be well over the hills");
+			server.runCommand("execute as @p at @s run oc time until noon");
+			server.runCommand("execute as @p at @s run tp @s ~ ~ ~ 30 -20");
+			context.waitTicks(60);
+			context.runOnClient(mc -> mc.gui.hud.getChat().clearMessages(false));
+			context.takeScreenshot("phase6f-clouds-at-10x");
 
 			server.runCommand("execute as @p run oc tp cradle east");
 
@@ -3534,6 +3665,10 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 					OuterCraft.LOGGER.info("  20 s on {}: {}", body.name(), memory(context, server));
 				}
 			}
+
+			if (!profile.isEmpty()) {
+				heapHistogram("after going round every body");
+			}
 		}
 
 		Runtime rt = Runtime.getRuntime();
@@ -3544,15 +3679,70 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 		});
 	}
 
+	/** Runs one of the JVM's diagnostic commands (as jcmd does), for profiling; returns what it says. */
+	private static String diagnose(String command, String... arguments) {
+		try {
+			Object said = java.lang.management.ManagementFactory.getPlatformMBeanServer().invoke(new javax.management.ObjectName("com.sun.management:type=DiagnosticCommand"),
+					command, new Object[] {arguments}, new String[] {String[].class.getName()});
+			return String.valueOf(said);
+		} catch (Exception e) {
+			OuterCraft.LOGGER.warn("Diagnostic command {} failed", command, e);
+			return "";
+		}
+	}
+
+	/** Logs the 40 kinds of object taking the most memory, after collecting garbage. */
+	private static void heapHistogram(String when) {
+		String[] lines = diagnose("gcClassHistogram").split("\\R");
+		OuterCraft.LOGGER.info("What fills memory {}:\n{}", when, String.join("\n", java.util.Arrays.copyOf(lines, Math.min(lines.length, 43))));
+	}
+
 	/** Chunks the server and the client hold, and the memory in use once garbage is collected. */
 	private static String memory(ClientGameTestContext context, TestServerContext server) {
 		int client = context.computeOnClient(mc -> mc.level.getChunkSource().getLoadedChunksCount());
 		return server.computeOnServer(s -> {
 			System.gc();
 			Runtime rt = Runtime.getRuntime();
+			long nanos = UniverseChunkGenerator.TERRAIN_NANOS.sum(), chunks = Math.max(1, UniverseChunkGenerator.TERRAIN_CHUNKS.sum());
 			return s.overworld().getChunkSource().getLoadedChunksCount() + " server chunks, " + client + " client chunks, "
-					+ ((rt.totalMemory() - rt.freeMemory()) >> 20) + " MB in use";
+					+ ((rt.totalMemory() - rt.freeMemory()) >> 20) + " MB in use; " + sections(s) + "; terrain " + UniverseChunkGenerator.TERRAIN_CHUNKS.sum()
+					+ " chunks at " + String.format("%.2f", nanos / 1e6 / chunks) + " ms each";
 		});
+	}
+
+	/**
+	 * The sub-chunks of the server's chunks round the player, by how they are stored: only air, one block
+	 * throughout (stored as one value), or block by block (with the megabytes their blocks take).
+	 */
+	private static String sections(MinecraftServer s) {
+		ServerPlayer player = s.getPlayerList().getPlayers().get(0);
+		int view = s.getPlayerList().getViewDistance() + 2, cx = player.chunkPosition().x(), cz = player.chunkPosition().z();
+		long air = 0, single = 0, packed = 0, bytes = 0;
+
+		for (int x = cx - view; x <= cx + view; x++) {
+			for (int z = cz - view; z <= cz + view; z++) {
+				net.minecraft.world.level.chunk.LevelChunk chunk = s.overworld().getChunkSource().getChunkNow(x, z);
+
+				if (chunk == null) {
+					continue;
+				}
+
+				for (net.minecraft.world.level.chunk.LevelChunkSection section : chunk.getSections()) {
+					int bits = section.getStates().bitsPerEntry();
+
+					if (section.hasOnlyAir()) {
+						air++;
+					} else if (bits == 0) {
+						single++;
+					} else {
+						packed++;
+						bytes += 4096L * bits / 8;
+					}
+				}
+			}
+		}
+
+		return String.format("sub-chunks: %d air, %d one block, %d block by block (%.0f MB)", air, single, packed, bytes / 1048576.0);
 	}
 
 	/**
@@ -4149,7 +4339,7 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 				for (int depth = dev.outercraft.worldgen.PlanetUnderground.PLAIN_BELOW + 60; r + ground - 1 - depth > 2 * big.coreHalfWidth() && found == null; depth++) {
 					int ly = r + ground - 1 - depth;
 
-					if (under.isCavern(lx, ly, lz, depth) && under.isCavern(lx, ly + 1, lz, depth - 1) && !under.isCavernLava(lx, ly, lz, depth, 0, -1, 0)) {
+					if (under.isCavern(lx, ly, lz, depth) && under.isCavern(lx, ly + 1, lz, depth - 1)) {
 						found = new int[] {lx, ly, lz, depth};
 					}
 				}
@@ -4179,6 +4369,7 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 		OuterCraft.LOGGER.info("Round the deep cavern cell at {} ({} below the ground): open {}, {} of {} cells round it open, {} lava", at, found[3], open[0] == 1, open[1], open[2], open[3]);
 		check(open[0] == 1, "the cavern cell should be open in the world");
 		check(open[1] > open[2] / 6, "a deep cavern should be huge: " + open[1] + " of " + open[2]);
+		check(open[3] == 0, "the deep caverns should hold no lava: " + open[3]);
 		context.runOnClient(mc -> mc.gui.hud.getChat().clearMessages(false));
 		context.waitTicks(2);
 		// Deep down the chunks round take a while to come.

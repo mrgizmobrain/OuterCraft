@@ -60,7 +60,8 @@ import dev.outercraft.worldgen.AsteroidField;
  * Draws every body of the solar system as part of the sky, at the place it really is at this moment,
  * from simplified models ({@link BodyLod}), so bodies can be seen from any distance without their
  * chunks. Each face of a body is lit by how squarely it faces the star, so day and night show from
- * afar.
+ * afar. What has changed in big ways on a body's ground, as the server says, is laid over its detailed
+ * model ({@link BodyLod#patched}), off the render thread, and its mesh made again.
  *
  * <p>Being part of the sky, bodies are drawn before, and so always behind, everything real: nearby
  * terrain made of actual chunks simply paints over them. Each body is shrunk toward the camera
@@ -138,7 +139,23 @@ public final class DistantBodies {
 	private static final Map<Long, CompletableFuture<BodyLod>> MODELS = new ConcurrentHashMap<>();
 	private static final Map<Long, Mesh> MESHES = new ConcurrentHashMap<>();
 	private static final Map<Long, CompletableFuture<AsteroidLod>> CLUSTER_MODELS = new ConcurrentHashMap<>();
+	/**
+	 * Put in place of a model once its mesh is made: the mesh is what is drawn, and the models of every
+	 * body and cluster kept as well took a couple of hundred megabytes. (A body's model is worked out
+	 * again when its changed ground is to be laid over it.)
+	 */
+	private static final CompletableFuture<BodyLod> UPLOADED = CompletableFuture.completedFuture(null);
+	private static final CompletableFuture<AsteroidLod> CLUSTER_UPLOADED = CompletableFuture.completedFuture(null);
 	private static final Map<Long, Mesh> CLUSTER_MESHES = new ConcurrentHashMap<>();
+	/** What has changed on each body's ground, by its index, as the server last said (see {@link dev.outercraft.lod.FarGround}). */
+	private static final Map<Integer, int[]> GROUND_CHANGES = new ConcurrentHashMap<>();
+	/** Bodies whose detailed model is to be patched again with what has changed on their ground, and the patches being worked out. */
+	private static final java.util.Set<Integer> REMAKE = ConcurrentHashMap.newKeySet();
+	private static final Map<Integer, CompletableFuture<BodyLod>> PATCHES = new ConcurrentHashMap<>();
+	/** Meshes made again, freed at the next frame, once nothing drawn can still be using them. */
+	private static final List<GpuBuffer> RETIRED = new ArrayList<>();
+	/** For tests: how many times a body's detailed mesh has been made again with its changed ground. */
+	public static volatile int groundRemade;
 
 	/** Clusters of the asteroid belt smaller than this on the screen (radius, in pixels) are not drawn: the belt's band of specks stands for them. */
 	private static final double SMALLEST_CLUSTER_PIXELS = 1.5;
@@ -191,8 +208,33 @@ public final class DistantBodies {
 		CLUSTER_MODELS.clear();
 		CLUSTER_MESHES.values().forEach(mesh -> mesh.vertices().close());
 		CLUSTER_MESHES.clear();
+		GROUND_CHANGES.clear();
+		REMAKE.clear();
+		PATCHES.clear();
+		freeRetired();
 		BeltBand.reset();
 		CloudShellRenderer.reset();
+	}
+
+	/** The server says what is now shown of a body's changed ground (none: nothing changed, or all undone). Render thread. */
+	public static void heardGround(int body, int[] changes) {
+		if (changes.length == 0) {
+			GROUND_CHANGES.remove(body);
+		} else {
+			GROUND_CHANGES.put(body, changes);
+		}
+
+		REMAKE.add(body);
+	}
+
+	/** For tests: what the server last said is shown of a body's changed ground. */
+	public static int[] groundChanges(int body) {
+		return GROUND_CHANGES.getOrDefault(body, new int[0]);
+	}
+
+	private static void freeRetired() {
+		RETIRED.forEach(GpuBuffer::close);
+		RETIRED.clear();
 	}
 
 	private static long key(BodySpec body, boolean coarse) {
@@ -211,6 +253,7 @@ public final class DistantBodies {
 		CloudShellRenderer.startFrame();
 		clustersDrawn = 0;
 		rocksLeftToBlocks = 0;
+		freeRetired();
 
 		if (level == null || !ready || !UniverseDimension.is(level) || target.getColorTextureView() == null || target.getDepthTexture() == null) {
 			return;
@@ -427,8 +470,15 @@ public final class DistantBodies {
 		}
 
 		AsteroidLod model = pending.join();
+
+		// Its model was let go of with a mesh since freed: worked out again.
+		if (model == null) {
+			CLUSTER_MODELS.remove(key);
+			return null;
+		}
 		mesh = new Mesh(upload(model.positions(), model.colors(), "OuterCraft cluster " + plot.name()), model.tilesPerFace(), model.boundingRadius(), model.rocks());
 		CLUSTER_MESHES.put(key, mesh);
+		CLUSTER_MODELS.put(key, CLUSTER_UPLOADED);
 		return mesh;
 	}
 
@@ -623,6 +673,15 @@ public final class DistantBodies {
 	/** The body's mesh, uploading it first if its model has just finished; null while it is still being worked out. */
 	private static @Nullable Mesh meshFor(BodySpec body, boolean coarse) {
 		long key = key(body, coarse);
+
+		if (!coarse) {
+			Mesh remade = remade(body, key);
+
+			if (remade != null) {
+				return remade;
+			}
+		}
+
 		Mesh mesh = MESHES.get(key);
 
 		if (mesh != null) {
@@ -637,8 +696,59 @@ public final class DistantBodies {
 		}
 
 		BodyLod model = pending.join();
-		mesh = new Mesh(upload(model.positions(), model.colors(), "OuterCraft body " + model.body().name()), model.tilesPerFace(), model.boundingRadius(), 1);
+
+		// Its model was let go of with a mesh since freed: worked out again.
+		if (model == null) {
+			MODELS.remove(key);
+			return null;
+		}
+
+		mesh = mesh(model);
 		MESHES.put(key, mesh);
+		MODELS.put(key, UPLOADED);
+		return mesh;
+	}
+
+	private static Mesh mesh(BodyLod model) {
+		return new Mesh(upload(model.positions(), model.colors(), "OuterCraft body " + model.body().name()), model.tilesPerFace(), model.boundingRadius(), 1);
+	}
+
+	/**
+	 * A body's detailed mesh made again, if what has changed on its ground has been heard of and its
+	 * model patched with it (off the render thread) since; otherwise null.
+	 */
+	private static @Nullable Mesh remade(BodySpec body, long key) {
+		int index = body.index();
+
+		if (REMAKE.remove(index)) {
+			request(body, false);
+			int[] changes = GROUND_CHANGES.get(index);
+			PATCHES.put(index, MODELS.get(key).thenApplyAsync(model -> {
+				BodyLod base = model != null ? model : BodyLod.build(body);
+				return changes == null ? base : base.patched(changes);
+			}));
+		}
+
+		CompletableFuture<BodyLod> patch = PATCHES.get(index);
+
+		if (patch == null || !patch.isDone()) {
+			return null;
+		}
+
+		PATCHES.remove(index, patch);
+
+		if (patch.isCompletedExceptionally()) {
+			return null;
+		}
+
+		Mesh mesh = mesh(patch.join());
+		Mesh old = MESHES.put(key, mesh);
+
+		if (old != null) {
+			RETIRED.add(old.vertices());
+		}
+
+		groundRemade++;
 		return mesh;
 	}
 

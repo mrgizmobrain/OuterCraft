@@ -112,4 +112,22 @@ class WorldScaleTest {
 		assertEquals(192, WorldScale.halfWidth(128, 1.5));
 		assertEquals(16, WorldScale.halfWidth(48, 0.25), "the smallest bodies stop at the smallest face there can be");
 	}
+
+	@Test
+	void tallWorldsKeepAShorterServerView() {
+		for (WorldScale.Band band : WorldScale.BANDS) {
+			int cap = WorldScale.viewCap(band.height());
+
+			if (band.height() <= WorldScale.TALL) {
+				assertEquals(Integer.MAX_VALUE, cap, band.id() + " should not be capped");
+			} else {
+				assertTrue(cap >= 8 && cap < 16, band.id() + ": " + cap);
+				// About as many sub-chunks as a 1024-block world at 16 chunks, or fewer.
+				assertTrue(cap <= 8 || Math.pow(2 * cap + 1, 2) * band.height() <= Math.pow(33, 2) * WorldScale.TALL, band.id() + ": " + cap);
+			}
+		}
+
+		assertEquals(8, WorldScale.viewCap(WorldScale.band(WorldScale.MAX).height()));
+		assertEquals(13, WorldScale.viewCap(WorldScale.band(4).height()));
+	}
 }

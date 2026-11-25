@@ -27,8 +27,12 @@ import dev.outercraft.universe.Spin;
 public final class CloudShell {
 	/** A cell's width and thickness, in blocks, as the game's clouds. */
 	public static final double CELL = 12, THICK = 4;
-	/** How high the layer's bottom lies above the nominal surface: this many hills' heights, but at least the second. */
-	static final double HEIGHT_IN_HILLS = 2.6, LOWEST = 40;
+	/**
+	 * How high the layer's bottom lies above the nominal surface over a face's middle: this many hills'
+	 * heights, or the tallest hills and {@link #OVER_HILLS} more if that is lower (big worlds' hills are
+	 * tall), but at least {@link #LOWEST}.
+	 */
+	static final double HEIGHT_IN_HILLS = 2.6, OVER_HILLS = 48, LOWEST = 40;
 	/**
 	 * How fast the pattern drifts over the ground, in blocks a tick: a cell a minute, a third as fast as
 	 * the game's clouds (which slide; these fade from cell to cell, which looks restless any faster).
@@ -92,10 +96,9 @@ public final class CloudShell {
 		this.type = PlanetType.of(body);
 		int r = body.halfWidth();
 		// A gas giant's drawn clouds lie just over the billows of its deck of real cloud.
+		double amplitude = body.terrainAmplitude();
 		double height = PlanetType.of(body) == PlanetType.GAS_GIANT ? dev.outercraft.worldgen.GiantClouds.DRAWN_CLOUDS
-				: Math.max(LOWEST, HEIGHT_IN_HILLS * body.terrainAmplitude());
-		// The layer's top corners stay well inside the ceiling.
-		height = Math.min(height, (body.ceilingRadius() - 8) / Math.sqrt(3) - THICK - r);
+				: Math.max(LOWEST, Math.min(HEIGHT_IN_HILLS * amplitude, amplitude + OVER_HILLS));
 		this.half = r + height;
 		this.cells = Math.max(1, (int) Math.round(2 * half / CELL));
 		this.size = 2 * half / cells;
@@ -110,10 +113,38 @@ public final class CloudShell {
 		return half;
 	}
 
-	/** How high the layer's bottom lies above the nominal surface. */
+	/** How high the layer's bottom lies above the nominal surface over a face's middle. */
 	public double height() {
 		return half - body.halfWidth();
 	}
+
+	/**
+	 * How far from the center the layer's bottom lies, measured the cube's way, toward a point (any
+	 * point in that direction, in the body's axes): {@link #bottom} over most of each face, but lower
+	 * toward the cube's corners where the ceiling (a sphere) comes nearer, so that the layer's top
+	 * stays well inside it there. (Above the ceiling only its tops would be drawn, seen from outside, so
+	 * clouds poking past it would vanish as you flew up into them.) The same for every face that shares
+	 * a point, so the faces' layers still meet at their edges.
+	 */
+	public double bottomToward(double x, double y, double z) {
+		double cube = Math.max(Math.abs(x), Math.max(Math.abs(y), Math.abs(z)));
+
+		if (cube <= 0) {
+			return half;
+		}
+
+		// How much farther than its cube's half-width a point is from the center in this direction (1 to the root of 3).
+		double stretch = Math.sqrt(x * x + y * y + z * z) / cube;
+		return Math.min(half, (body.ceilingRadius() - CEILING_GAP) / (stretch * (1 + THICK / half)));
+	}
+
+	/** The lowest the layer's bottom comes, at the cube's corners (see {@link #bottomToward}). */
+	public double lowest() {
+		return bottomToward(1, 1, 1);
+	}
+
+	/** The layer's top stays this far inside the ceiling. */
+	private static final double CEILING_GAP = 8;
 
 	/** Cells along each side of each face of the shell. */
 	public int cells() {

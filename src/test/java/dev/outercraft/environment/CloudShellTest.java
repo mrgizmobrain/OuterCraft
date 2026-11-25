@@ -31,7 +31,7 @@ class CloudShellTest {
 				assertNotNull(shell, body.name());
 				// The layer sits above the hills, and its top corners well inside the ceiling.
 				assertTrue(shell.height() >= Math.min(CloudShell.LOWEST, 2 * body.terrainAmplitude()), body.name() + " clouds at " + shell.height());
-				assertTrue(Math.sqrt(3) * (shell.bottom() + CloudShell.THICK) < body.ceilingRadius() - 4, body.name() + "'s cloud corners should stay under the ceiling");
+				assertTrue(Math.sqrt(3) * shell.lowest() * (1 + CloudShell.THICK / shell.bottom()) < body.ceilingRadius() - 4, body.name() + "'s cloud corners should stay under the ceiling");
 				assertEquals(2 * shell.bottom(), shell.cells() * shell.cellSize(), 1e-9, "whole cells fill a face");
 				assertEquals(CloudShell.CELL, shell.cellSize(), 1, "cells about the game's own size");
 			} else {
@@ -42,6 +42,32 @@ class CloudShellTest {
 		CloudShell cradle = CloudShell.of(UNIVERSE.home());
 		System.out.printf("Cradle's clouds: %.0f blocks up, %d cells along a face of the shell%n", cradle.height(), cradle.cells());
 		assertEquals(78, cradle.height(), 3, "about 80 blocks up on Cradle");
+		assertEquals(cradle.bottom(), cradle.lowest(), 1e-9, "flat all over at this size: the ceiling is far enough off");
+	}
+
+	/**
+	 * A 10x world's planets have hills ten times as tall: the clouds are well above them over each face's
+	 * middle, lower toward the cube's corners where the ceiling comes nearer, but still above the ground
+	 * there, and the same for every face at a point they share.
+	 */
+	@Test
+	void bigWorldsCloudsStandOverTheirHills() {
+		BodySpec cradle = Universe.forSeed(42, 10).home();
+		CloudShell shell = new CloudShell(cradle);
+		int hills = cradle.terrainAmplitude();
+		assertEquals(hills + CloudShell.OVER_HILLS, shell.height(), 1e-9, "over a face's middle");
+		assertTrue(shell.lowest() > cradle.halfWidth() + 60, "the corners' clouds still over the ground: " + (shell.lowest() - cradle.halfWidth()));
+		assertTrue(Math.sqrt(3) * shell.lowest() * (1 + CloudShell.THICK / shell.bottom()) < cradle.ceilingRadius() - 4, "the corners stay under the ceiling");
+
+		// Lower only toward the corners: full height over most of each face, and along the middle of each edge.
+		double r = shell.bottom();
+		assertEquals(r, shell.bottomToward(0.5 * r, r, 0.5 * r), 1e-9);
+		assertEquals(r, shell.bottomToward(r, r, 0), 1e-9);
+		assertTrue(shell.bottomToward(0.95 * r, r, 0.95 * r) < r);
+
+		// The same seen from any face (the layers meet at edges and corners).
+		assertEquals(shell.bottomToward(0.9 * r, r, 0.7 * r), shell.bottomToward(r, 0.9 * r, -0.7 * r), 1e-9);
+		assertEquals(shell.bottomToward(r, r, 0.8 * r), shell.bottomToward(-0.8 * r, -r, -r), 1e-9);
 	}
 
 	/** About half the sky is cloudy, more in rain, and the pattern drifts. */

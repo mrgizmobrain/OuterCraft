@@ -1,5 +1,10 @@
 package dev.outercraft.lod;
 
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Map;
+import java.util.Set;
+
 import dev.outercraft.math.CubeFace;
 import dev.outercraft.math.Rot90;
 import dev.outercraft.universe.BodySpec;
@@ -11,7 +16,8 @@ import dev.outercraft.worldgen.PlanetTerrain;
 /**
  * A simplified model of a whole body, worked out from its description alone (no chunks needed): each
  * face is a grid of flat-colored tiles following the height of the terrain. This is what a planet
- * looks like from far away. It knows nothing of what players have built or dug.
+ * looks like from far away. Worked out alone, it knows nothing of what players have built or dug; what
+ * has changed in big ways is laid over it ({@link #patched}, see {@link FarGround}).
  *
  * <p>Plain arrays only, so it can be built off the render thread.
  *
@@ -30,7 +36,9 @@ public record BodyLod(BodySpec body, float[] positions, int[] colors, double bou
 	private static final int STARLIGHT = 0xFFF4D6;
 
 	// Roughly what these look like from above. Land takes its biome's color.
-	private static final int SAND = 0xDBCFA3, RED_SAND = 0xBE6630, GRAVEL = 0x8A8580, ICE = 0xB8CCE6, SHALLOW_WATER = 0x4071D8, DEEP_WATER = 0x2A4BA6, CRAG = 0x85827E;
+	private static final int SAND = 0xDBCFA3, RED_SAND = 0xBE6630, GRAVEL = 0x8A8580, ICE = 0xB8CCE6, DEEP_WATER = 0x2A4BA6, CRAG = 0x85827E;
+	/** Shallow seas; new lakes are drawn in it too (see {@link FarGround}). */
+	static final int SHALLOW_WATER = 0x4071D8;
 	/** A hothouse's lava seas, and the sulfur along their shores. */
 	private static final int LAVA = 0xF57A1E, DEEP_LAVA = 0xC9481A, SULFUR = 0xD8C443;
 
@@ -51,13 +59,7 @@ public record BodyLod(BodySpec body, float[] positions, int[] colors, double bou
 		PlanetTerrain terrain = PlanetTerrain.of(body);
 		PlanetClimate climate = body.isStar() ? null : PlanetClimate.of(Universe.layout(), body);
 		int r = body.halfWidth();
-		int tile = Math.max(1, (int) Math.ceil(2.0 * r / maxTilesPerSide));
-
-		// Whole tiles only, so that faces meet exactly at the edges.
-		while ((2 * r) % tile != 0) {
-			tile++;
-		}
-
+		int tile = tileSize(r, maxTilesPerSide);
 		int n = 2 * r / tile;
 		CubeFace[] faces = CubeFace.values();
 		float[] positions = new float[faces.length * n * n * 4 * 3];
@@ -107,6 +109,97 @@ public record BodyLod(BodySpec body, float[] positions, int[] colors, double bou
 		}
 
 		return new BodyLod(body, positions, colors, Math.sqrt(farthest));
+	}
+
+	/**
+	 * How many blocks along a side a tile of a body's model is, with at most {@code maxTilesPerSide}
+	 * along a face: whole tiles only, so that faces meet exactly at the edges.
+	 */
+	public static int tileSize(int halfWidth, int maxTilesPerSide) {
+		int tile = Math.max(1, (int) Math.ceil(2.0 * halfWidth / maxTilesPerSide));
+
+		while ((2 * halfWidth) % tile != 0) {
+			tile++;
+		}
+
+		return tile;
+	}
+
+	/**
+	 * This model with what has changed on the ground laid over it (see {@link FarChanges#shown}): each
+	 * changed tile's color mixed toward what is there now, as much as the tile has changed, and the
+	 * corners round it raised or lowered as its ground has been. Corners on a face's edges stay put, so
+	 * the faces still meet. The model itself is left as it is.
+	 *
+	 * @param changes for each changed tile, its index, its color now (its alpha how much of it has changed) and how far its ground has moved, in blocks
+	 */
+	public BodyLod patched(int[] changes) {
+		int perFace = tilesPerFace(), n = (int) Math.round(Math.sqrt(perFace));
+		int[] newColors = colors.clone();
+		float[] newPositions = positions.clone();
+		// For each face with ground moved, how far each corner of its grid moves.
+		Map<Integer, float[]> lifts = new HashMap<>();
+		Set<Integer> moved = new HashSet<>();
+
+		for (int k = 0; k + 2 < changes.length; k += 3) {
+			int tile = changes[k];
+
+			if (tile < 0 || tile >= colors.length) {
+				continue;
+			}
+
+			double share = (changes[k + 1] >>> 24) / 255.0;
+			newColors[tile] = 0xFF000000 | mix(colors[tile] & 0xFFFFFF, changes[k + 1] & 0xFFFFFF, share);
+
+			if (changes[k + 2] == 0) {
+				continue;
+			}
+
+			int f = tile / perFace, i = tile % perFace / n, j = tile % n;
+			float[] corners = lifts.computeIfAbsent(f, face -> new float[(n + 1) * (n + 1)]);
+
+			// Each corner is shared by four tiles, and moves by the average of theirs.
+			for (int ci = i; ci <= i + 1; ci++) {
+				for (int cj = j; cj <= j + 1; cj++) {
+					if (ci > 0 && ci < n && cj > 0 && cj < n) {
+						corners[ci * (n + 1) + cj] += (float) (changes[k + 2] * share / 4);
+					}
+				}
+			}
+
+			for (int ti = Math.max(0, i - 1); ti <= Math.min(n - 1, i + 1); ti++) {
+				for (int tj = Math.max(0, j - 1); tj <= Math.min(n - 1, j + 1); tj++) {
+					moved.add(f * perFace + ti * n + tj);
+				}
+			}
+		}
+
+		double farthest = boundingRadius * boundingRadius;
+
+		for (int tile : moved) {
+			float[] corners = lifts.get(tile / perFace);
+			int i = tile % perFace / n, j = tile % n;
+
+			for (int corner = 0; corner < 4; corner++) {
+				int di = corner >> 1, dj = (corner == 1 || corner == 2) ? 1 : 0;
+				float lift = corners[(i + di) * (n + 1) + j + dj];
+
+				if (lift == 0) {
+					continue;
+				}
+
+				// Moved straight out from the center, as the ground is measured.
+				int at = (tile * 4 + corner) * 3;
+				double x = positions[at], y = positions[at + 1], z = positions[at + 2];
+				double k = 1 + lift / Math.max(CubeFace.height(x, y, z), 1);
+				newPositions[at] = (float) (x * k);
+				newPositions[at + 1] = (float) (y * k);
+				newPositions[at + 2] = (float) (z * k);
+				farthest = Math.max(farthest, (x * x + y * y + z * z) * k * k);
+			}
+		}
+
+		return new BodyLod(body, newPositions, newColors, Math.sqrt(farthest));
 	}
 
 	/** The color of the ground in the direction of the point (sx, sy, sz) on the cube's surface. */

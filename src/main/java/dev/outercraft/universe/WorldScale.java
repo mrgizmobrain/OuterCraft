@@ -85,6 +85,21 @@ public final class WorldScale {
 		return Math.sqrt(scale);
 	}
 
+	/** Worlds taller than this have the server's view kept short (see {@link #viewCap}). */
+	public static final int TALL = 1024;
+
+	/**
+	 * The most chunks round each player the server keeps (its view, and how far it runs the world) in a
+	 * world this tall: every chunk of a very tall world holds hundreds of sub-chunks, so the view is cut
+	 * to keep about as many sub-chunks as a 1024-block world at a view of 16 chunks, but never below 8.
+	 * Beyond it, the far-off ground is drawn from the planet's far model. No cap in worlds up to
+	 * {@link #TALL} blocks; 13 chunks at 4x, 8 at 10x.
+	 */
+	public static int viewCap(int height) {
+		// The view is 2 times the distance plus 1 chunks across, and holds as many sub-chunks as that squared times the height.
+		return height <= TALL ? Integer.MAX_VALUE : Math.max(8, (int) ((33 * Math.sqrt((double) TALL / height) - 1) / 2));
+	}
+
 	/**
 	 * Whether a band's height fits a body of this half-width: from the body's center (the lowest block of
 	 * each face map) up to its ceiling, the top of each face map.

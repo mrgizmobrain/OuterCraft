@@ -3,6 +3,7 @@ package dev.outercraft.worldgen;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
+import it.unimi.dsi.fastutil.longs.Long2DoubleOpenHashMap;
 import org.jspecify.annotations.Nullable;
 
 import dev.outercraft.math.Noise3;
@@ -89,7 +90,7 @@ public final class PlanetUnderground {
 	static final double GIANT_METALS = 2, GIANT_DIAMONDS = 3, GIANT_DEBRIS = 0.006;
 
 	private final BodySpec body;
-	private final Noise3 cheese, tunnelA, tunnelB, cavern, pillar, lake;
+	private final Noise3 cheese, tunnelA, tunnelB, cavern, pillar;
 	private final long oreSeed, patchSeed;
 	/** Each ore's chance on this body, by {@link Ore#ordinal}. */
 	private final double[] chances;
@@ -122,7 +123,6 @@ public final class PlanetUnderground {
 		this.tunnelB = new Noise3(body.seed() ^ 0x7A11_0B0BL);
 		this.cavern = new Noise3(body.seed() ^ 0xDEE9_CA7EL);
 		this.pillar = new Noise3(body.seed() ^ 0x9111_A125L);
-		this.lake = new Noise3(body.seed() ^ 0x1A7A_1A4EL);
 		this.oreSeed = body.seed() ^ 0x0BE5_0BE5L;
 		this.patchSeed = body.seed() ^ 0x9A7C_4E50L;
 	}
@@ -148,9 +148,6 @@ public final class PlanetUnderground {
 	static final int CAVERN_FADE = 24;
 	/** The pillars' noise: read by direction from the center, at this radius and scale, standing where it is above this. */
 	static final double PILLAR_RADIUS = 256, PILLAR_SCALE = 9, PILLAR_THRESHOLD = 0.55;
-	/** Lava lakes: on level cavern floors where their noise (also by direction) is above this, this deep. */
-	static final double LAKE_SCALE = 40, LAKE_THRESHOLD = 0.15;
-	public static final int LAKE_DEPTH = 1;
 
 	/**
 	 * Whether a cell this deep (blocks below the top of its column's ground) is open in a deep cavern: the
@@ -164,7 +161,7 @@ public final class PlanetUnderground {
 
 		double x = bx + 0.5, y = by + 0.5, z = bz + 0.5;
 		double fade = Math.min(1, (depth - PLAIN_BELOW) / (double) CAVERN_FADE);
-		double n = cavern.fbm(x / CAVERN_SCALE, y / CAVERN_SCALE * 1.5, z / CAVERN_SCALE, 2);
+		double n = cavernNoise(x, y, z);
 
 		if (n <= CAVERN_THRESHOLD + (1 - fade) * 0.5) {
 			return false;
@@ -175,49 +172,15 @@ public final class PlanetUnderground {
 	}
 
 	/**
-	 * Whether an open cell of a deep cavern is lava: a pool on the cavern's floor, where the lakes' noise
-	 * has one, on level ground only (rock right under it, and under each open cell beside it), so it lies
-	 * still. Down is toward the center ({@code down}, a unit step in body coordinates).
-	 */
-	public boolean isCavernLava(int bx, int by, int bz, int depth, int downX, int downY, int downZ) {
-		double x = bx + 0.5, y = by + 0.5, z = bz + 0.5, far = Math.sqrt(x * x + y * y + z * z), k = PILLAR_RADIUS / Math.max(1, far) / LAKE_SCALE;
-
-		if (lake.sample(x * k, y * k, z * k) <= LAKE_THRESHOLD) {
-			return false;
-		}
-
-		// Only on a level floor, so it lies still: rock right under it, and under each open cell beside it.
-		if (isCavern(bx + downX, by + downY, bz + downZ, depth + 1)) {
-			return false;
-		}
-
-		// The two axes square to down, each both ways.
-		int[][] across = downX != 0 ? new int[][] {{0, 1, 0}, {0, 0, 1}} : downY != 0 ? new int[][] {{1, 0, 0}, {0, 0, 1}} : new int[][] {{1, 0, 0}, {0, 1, 0}};
-
-		for (int[] axis : across) {
-			for (int sign = -1; sign <= 1; sign += 2) {
-				int nx = bx + sign * axis[0], ny = by + sign * axis[1], nz = bz + sign * axis[2];
-
-				if (isCavern(nx, ny, nz, depth) && isCavern(nx + downX, ny + downY, nz + downZ, depth + 1)) {
-					return false;
-				}
-			}
-		}
-
-		return true;
-	}
-
-	/**
-	 * Whether no deep cavern can come into a box of cells (body coordinates), going by the caverns'
-	 * noise every 4 blocks over it with a margin: so the box can be filled as plain rock in one go.
+	 * Whether no deep cavern can come into a box of cells (body coordinates), so the box can be filled as
+	 * plain rock in one go: exactly so, as the caverns' noise in the box is filled in from the points of
+	 * its lattice round it (see {@link #cavernNoise}), and so is never above the highest of them.
 	 */
 	public boolean noCavernIn(int minX, int minY, int minZ, int maxX, int maxY, int maxZ) {
-		for (int x = minX; x <= maxX + 3; x += 4) {
-			for (int y = minY; y <= maxY + 3; y += 4) {
-				for (int z = minZ; z <= maxZ + 3; z += 4) {
-					double n = cavern.fbm(Math.min(x, maxX) / CAVERN_SCALE, Math.min(y, maxY) / CAVERN_SCALE * 1.5, Math.min(z, maxZ) / CAVERN_SCALE, 2);
-
-					if (n > CAVERN_THRESHOLD - CAVERN_MARGIN) {
+		for (int i = Math.floorDiv(minX, LATTICE); i <= Math.floorDiv(maxX, LATTICE) + 1; i++) {
+			for (int j = Math.floorDiv(minY, LATTICE); j <= Math.floorDiv(maxY, LATTICE) + 1; j++) {
+				for (int k = Math.floorDiv(minZ, LATTICE); k <= Math.floorDiv(maxZ, LATTICE) + 1; k++) {
+					if (cavernAt(i, j, k) > CAVERN_THRESHOLD) {
 						return false;
 					}
 				}
@@ -227,8 +190,76 @@ public final class PlanetUnderground {
 		return true;
 	}
 
-	/** How far below the threshold the coarse look of {@link #noCavernIn} still takes for a cavern near. */
-	private static final double CAVERN_MARGIN = 0.12;
+	/**
+	 * The caverns' noise is smooth (its shapes over a hundred blocks across), so it is worked out only
+	 * every this many blocks, on a lattice, and filled in between: most of the time making a big
+	 * planet's deep chunks went into it.
+	 */
+	static final int LATTICE = 4;
+	/**
+	 * Each thread making chunks keeps the points of the lattice it worked out lately, for any body (and
+	 * forgets them when there are too many), and the eight round the last cell it filled in (the next
+	 * cell is mostly in the same one).
+	 */
+	private static final class Lattice {
+		final Long2DoubleOpenHashMap points = new Long2DoubleOpenHashMap(1 << 12);
+		final double[] corners = new double[8];
+		@Nullable PlanetUnderground body;
+		int i = Integer.MIN_VALUE, j, k;
+	}
+
+	private static final ThreadLocal<Lattice> LATTICE_POINTS = ThreadLocal.withInitial(Lattice::new);
+	private static final int MOST_POINTS = 1 << 15;
+
+	/** The caverns' noise at a point of its lattice (see {@link #LATTICE}). */
+	private double cavernAt(int i, int j, int k) {
+		return cavernAt(LATTICE_POINTS.get().points, i, j, k);
+	}
+
+	private double cavernAt(Long2DoubleOpenHashMap points, int i, int j, int k) {
+		long key = (long) (body.index() & 0x7FFF) << 48 | (long) (i & 0xFFFF) << 32 | (long) (j & 0xFFFF) << 16 | k & 0xFFFF;
+		double n = points.getOrDefault(key, Double.NaN);
+
+		if (Double.isNaN(n)) {
+			if (points.size() >= MOST_POINTS) {
+				points.clear();
+			}
+
+			n = cavern.fbm(i * LATTICE / CAVERN_SCALE, j * LATTICE / CAVERN_SCALE * 1.5, k * LATTICE / CAVERN_SCALE, 2);
+			points.put(key, n);
+		}
+
+		return n;
+	}
+
+	/** The caverns' noise at a point (body coordinates), filled in from the eight points of its lattice round it. */
+	double cavernNoise(double x, double y, double z) {
+		double fx = x / LATTICE, fy = y / LATTICE, fz = z / LATTICE;
+		int i = (int) Math.floor(fx), j = (int) Math.floor(fy), k = (int) Math.floor(fz);
+		double tx = fx - i, ty = fy - j, tz = fz - k;
+		Lattice lattice = LATTICE_POINTS.get();
+		double[] c = lattice.corners;
+
+		if (lattice.body != this || lattice.i != i || lattice.j != j || lattice.k != k) {
+			Long2DoubleOpenHashMap points = lattice.points;
+
+			for (int n = 0; n < 8; n++) {
+				c[n] = cavernAt(points, i + (n & 1), j + (n >> 1 & 1), k + (n >> 2));
+			}
+
+			lattice.body = this;
+			lattice.i = i;
+			lattice.j = j;
+			lattice.k = k;
+		}
+
+		double x00 = lerp(tx, c[0], c[1]), x10 = lerp(tx, c[2], c[3]), x01 = lerp(tx, c[4], c[5]), x11 = lerp(tx, c[6], c[7]);
+		return lerp(tz, lerp(ty, x00, x10), lerp(ty, x01, x11));
+	}
+
+	private static double lerp(double t, double a, double b) {
+		return a + t * (b - a);
+	}
 
 	/**
 	 * Share of the way from the nominal surface (0) down to the top of the core, or {@link #DEEPEST_LAYERS}

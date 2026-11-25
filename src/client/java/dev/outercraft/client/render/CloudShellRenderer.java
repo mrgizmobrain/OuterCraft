@@ -108,7 +108,7 @@ public final class CloudShellRenderer {
 	 * of each cell that tell whether it can be seen (the middle and corners of its top). From afar:
 	 * only the tops, face by face.
 	 */
-	private record Mesh(GpuBuffer boxes, int[][] cellFirst, int[][] cellCount, float[][] lookouts, int boxQuads, GpuBuffer tops, int[] topFirst, int[] topCount,
+	private record Mesh(GpuBuffer boxes, int[][] cellFirst, int[][] cellCount, int boxQuads, GpuBuffer tops, int[] topFirst, int[] topCount,
 			int topQuads) {
 		void close() {
 			boxes.close();
@@ -126,6 +126,13 @@ public final class CloudShellRenderer {
 		int[] runs = new int[0];
 		@Nullable Vector3d runsFrom;
 		@Nullable Mesh runsFor;
+		/**
+		 * The points of each cell that tell whether it can be seen (the middle and corners of its top), five
+		 * x, y, z a cell, cell after cell, face by face: the same for every mesh, so worked out once, and only
+		 * once the shell is seen from under it (a big world's were tens of megabytes, made again every
+		 * couple of seconds for every planet with clouds in sight).
+		 */
+		float @Nullable [][] lookouts;
 
 		Shell(CloudShell clouds) {
 			this.clouds = clouds;
@@ -191,7 +198,11 @@ public final class CloudShellRenderer {
 
 		// The cells that can be seen, worked out again once the camera has moved a little.
 		if (shell.runsFor != mesh || shell.runsFrom == null || shell.runsFrom.distanceSquared(eye) > 1) {
-			shell.runs = visibleRuns(mesh, eye, planet);
+			if (shell.lookouts == null) {
+				shell.lookouts = lookouts(shell.clouds);
+			}
+
+			shell.runs = visibleRuns(mesh, shell.lookouts, eye, planet);
 			shell.runsFrom = eye;
 			shell.runsFor = mesh;
 		}
@@ -237,13 +248,13 @@ public final class CloudShellRenderer {
 	 * The runs of quads (first, count, first, count, ...) of the cells that can be seen from {@code eye}
 	 * (in the body's coordinates): those with some point of their top not behind the planet's cube.
 	 */
-	private static int[] visibleRuns(Mesh mesh, Vector3d eye, double planet) {
+	private static int[] visibleRuns(Mesh mesh, float[][] allLookouts, Vector3d eye, double planet) {
 		int[] runs = new int[64];
 		int n = 0, open = -1, end = 0;
 
 		for (int f = 0; f < mesh.cellFirst.length; f++) {
 			int[] first = mesh.cellFirst[f], count = mesh.cellCount[f];
-			float[] lookouts = mesh.lookouts[f];
+			float[] lookouts = allLookouts[f];
 
 			for (int k = 0; k < first.length; k++) {
 				if (count[k] == 0) {
@@ -353,7 +364,7 @@ public final class CloudShellRenderer {
 				// A face of the shell turned away from the camera is behind the planet.
 				double facing = faces[f].normalX() * eye.x + faces[f].normalY() * eye.y + faces[f].normalZ() * eye.z;
 
-				if (mesh.topCount[f] == 0 || facing < shell.clouds.bottom()) {
+				if (mesh.topCount[f] == 0 || facing < shell.clouds.lowest()) {
 					continue;
 				}
 
@@ -465,7 +476,6 @@ public final class CloudShellRenderer {
 		// Rain darkens them.
 		float gray = 1 - 0.35f * Math.clamp(rain, 0, 1);
 		int[][] cellFirst = new int[faces.length][n * n], cellCount = new int[faces.length][n * n];
-		float[][] lookouts = new float[faces.length][n * n * 5 * 3];
 		int[] topFirst = new int[faces.length], topCount = new int[faces.length];
 		GpuBuffer boxes, tops;
 
@@ -494,40 +504,31 @@ public final class CloudShellRenderer {
 						double[] b = box(i, j, n, half, size, thick, thick), own = box(i, j, n, half, size, thick, 0);
 						double dx = own[3] - own[0], dy = thick, dz = own[5] - own[2];
 						int side = color(SIDE * gray, cover);
-						quad(builder, toBody, b[0], b[4], b[2], 0, 0, b[5] - b[2], b[3] - b[0], 0, 0, color(TOP * gray, cover));
-						quad(builder, toBody, own[0], own[1], own[2], dx, 0, 0, 0, 0, dz, color(BOTTOM * gray, cover));
+						quad(builder, clouds, toBody, b[0], b[4], b[2], 0, 0, b[5] - b[2], b[3] - b[0], 0, 0, color(TOP * gray, cover));
+						quad(builder, clouds, toBody, own[0], own[1], own[2], dx, 0, 0, 0, 0, dz, color(BOTTOM * gray, cover));
 						quads += 2;
 
 						if (i + 1 < n && face[(i + 1) * n + j] <= THINNEST) {
-							quad(builder, toBody, own[3], own[1], own[2], 0, dy, 0, 0, 0, dz, side);
+							quad(builder, clouds, toBody, own[3], own[1], own[2], 0, dy, 0, 0, 0, dz, side);
 							quads++;
 						}
 
 						if (i > 0 && face[(i - 1) * n + j] <= THINNEST) {
-							quad(builder, toBody, own[0], own[1], own[2], 0, 0, dz, 0, dy, 0, side);
+							quad(builder, clouds, toBody, own[0], own[1], own[2], 0, 0, dz, 0, dy, 0, side);
 							quads++;
 						}
 
 						if (j + 1 < n && face[i * n + j + 1] <= THINNEST) {
-							quad(builder, toBody, own[0], own[1], own[5], dx, 0, 0, 0, dy, 0, side);
+							quad(builder, clouds, toBody, own[0], own[1], own[5], dx, 0, 0, 0, dy, 0, side);
 							quads++;
 						}
 
 						if (j > 0 && face[i * n + j - 1] <= THINNEST) {
-							quad(builder, toBody, own[0], own[1], own[2], 0, dy, 0, dx, 0, 0, side);
+							quad(builder, clouds, toBody, own[0], own[1], own[2], 0, dy, 0, dx, 0, 0, side);
 							quads++;
 						}
 
 						cellCount[f][k] = quads - cellFirst[f][k];
-						// The middle and corners of its top: if any of them can be seen, so can the cell.
-						double[][] points = {{(b[0] + b[3]) / 2, b[4], (b[2] + b[5]) / 2}, {b[0], b[4], b[2]}, {b[3], b[4], b[2]}, {b[0], b[4], b[5]}, {b[3], b[4], b[5]}};
-
-						for (int p = 0; p < 5; p++) {
-							int at = (k * 5 + p) * 3;
-							lookouts[f][at] = (float) toBody.applyX(points[p][0], points[p][1], points[p][2]);
-							lookouts[f][at + 1] = (float) toBody.applyY(points[p][0], points[p][1], points[p][2]);
-							lookouts[f][at + 2] = (float) toBody.applyZ(points[p][0], points[p][1], points[p][2]);
-						}
 					}
 				}
 			}
@@ -549,7 +550,7 @@ public final class CloudShellRenderer {
 
 						if (cover > THINNEST) {
 							double[] b = box(i, j, n, half, size, thick, thick);
-							quad(builder, toBody, b[0], b[4], b[2], 0, 0, b[5] - b[2], b[3] - b[0], 0, 0, color(TOP * gray, cover));
+							quad(builder, clouds, toBody, b[0], b[4], b[2], 0, 0, b[5] - b[2], b[3] - b[0], 0, 0, color(TOP * gray, cover));
 							quads++;
 						}
 					}
@@ -561,7 +562,7 @@ public final class CloudShellRenderer {
 			tops = upload(builder, "OuterCraft far clouds");
 		}
 
-		return new Mesh(boxes, cellFirst, cellCount, lookouts, boxQuads, tops, topFirst, topCount, topQuads);
+		return new Mesh(boxes, cellFirst, cellCount, boxQuads, tops, topFirst, topCount, topQuads);
 	}
 
 	/** Uploads a built mesh (a one-vertex placeholder for a shell with no cloud at all, never drawn from). */
@@ -578,7 +579,39 @@ public final class CloudShellRenderer {
 				+ (j + 1 < n && face[i * n + j + 1] <= THINNEST ? 1 : 0) + (j > 0 && face[i * n + j - 1] <= THINNEST ? 1 : 0);
 	}
 
-	/** A cell's box in its face's own axes: x0, y0, z0, x1, y1, z1 (y out from the planet); cells on the face's edge reach past it by {@code reach}. */
+	/** Each cell's points that tell whether it can be seen: the middle and corners of its top, in the body's axes (see {@link Shell#lookouts}). */
+	private static float[][] lookouts(CloudShell clouds) {
+		int n = clouds.cells();
+		double half = clouds.bottom(), size = clouds.cellSize(), thick = CloudShell.THICK;
+		CubeFace[] faces = CubeFace.values();
+		float[][] lookouts = new float[faces.length][n * n * 5 * 3];
+
+		for (int f = 0; f < faces.length; f++) {
+			Rot90 toBody = faces[f].localToBody();
+
+			for (int k = 0; k < n * n; k++) {
+				double[] b = box(k / n, k % n, n, half, size, thick, thick);
+				double[][] points = {{(b[0] + b[3]) / 2, b[4], (b[2] + b[5]) / 2}, {b[0], b[4], b[2]}, {b[3], b[4], b[2]}, {b[0], b[4], b[5]}, {b[3], b[4], b[5]}};
+
+				for (int p = 0; p < 5; p++) {
+					int at = (k * 5 + p) * 3;
+					double x = toBody.applyX(points[p][0], points[p][1], points[p][2]), y = toBody.applyY(points[p][0], points[p][1], points[p][2]),
+							z = toBody.applyZ(points[p][0], points[p][1], points[p][2]), domed = domed(clouds, x, y, z);
+					lookouts[f][at] = (float) (x * domed);
+					lookouts[f][at + 1] = (float) (y * domed);
+					lookouts[f][at + 2] = (float) (z * domed);
+				}
+			}
+		}
+
+		return lookouts;
+	}
+
+	/**
+	 * A cell's box in its face's own axes, on the flat layer: x0, y0, z0, x1, y1, z1 (y out from the
+	 * planet); cells on the face's edge reach past it by {@code reach}. (Its corners are then moved onto
+	 * the layer as it is, see {@link #domed}.)
+	 */
 	private static double[] box(int i, int j, int n, double half, double size, double thick, double reach) {
 		double x0 = -half + i * size, x1 = x0 + size, z0 = -half + j * size, z1 = z0 + size;
 		x0 -= i == 0 ? reach : 0;
@@ -589,15 +622,26 @@ public final class CloudShellRenderer {
 	}
 
 	/** One quad from a corner along two edges, in a face's own axes turned into the body's: its front is the side u x v points to. */
-	private static void quad(BufferBuilder builder, Rot90 toBody, double ox, double oy, double oz, double ux, double uy, double uz, double vx, double vy, double vz, int color) {
-		vertex(builder, toBody, ox, oy, oz, color);
-		vertex(builder, toBody, ox + ux, oy + uy, oz + uz, color);
-		vertex(builder, toBody, ox + ux + vx, oy + uy + vy, oz + uz + vz, color);
-		vertex(builder, toBody, ox + vx, oy + vy, oz + vz, color);
+	private static void quad(BufferBuilder builder, CloudShell clouds, Rot90 toBody, double ox, double oy, double oz, double ux, double uy, double uz, double vx, double vy, double vz, int color) {
+		vertex(builder, clouds, toBody, ox, oy, oz, color);
+		vertex(builder, clouds, toBody, ox + ux, oy + uy, oz + uz, color);
+		vertex(builder, clouds, toBody, ox + ux + vx, oy + uy + vy, oz + uz + vz, color);
+		vertex(builder, clouds, toBody, ox + vx, oy + vy, oz + vz, color);
 	}
 
-	private static void vertex(BufferBuilder builder, Rot90 toBody, double x, double y, double z, int color) {
-		builder.addVertex((float) toBody.applyX(x, y, z), (float) toBody.applyY(x, y, z), (float) toBody.applyZ(x, y, z)).setColor(color);
+	private static void vertex(BufferBuilder builder, CloudShell clouds, Rot90 toBody, double x, double y, double z, int color) {
+		double bx = toBody.applyX(x, y, z), by = toBody.applyY(x, y, z), bz = toBody.applyZ(x, y, z), k = domed(clouds, bx, by, bz);
+		builder.addVertex((float) (bx * k), (float) (by * k), (float) (bz * k)).setColor(color);
+	}
+
+	/**
+	 * How much a point of the flat layer (a cube, in the body's axes) is moved out from (or in toward) the
+	 * center, to lie on the layer as it really is, lower toward the cube's corners (see
+	 * {@link CloudShell#bottomToward}). It depends only on the direction, so every face moves a point
+	 * they share alike, and the faces still meet.
+	 */
+	private static double domed(CloudShell clouds, double x, double y, double z) {
+		return clouds.bottomToward(x, y, z) / clouds.bottom();
 	}
 
 	/** A shade of white, as see-through as the cell is thin. */

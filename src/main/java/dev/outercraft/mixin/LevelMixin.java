@@ -37,7 +37,8 @@ import dev.outercraft.universe.UniverseDimension;
  *   <li>keeps rain and snow to the faces of planets, and off desert worlds, whose storms are dust (see
  *       {@link LocalWeather#precipitates}), and lets it rain on terraformed worlds whatever their
  *       ground's climate ({@link LocalWeather#rainsAnyway});</li>
- *   <li>keeps what a flame lights unlit in a vacuum ({@link Flames}).</li>
+ *   <li>keeps what a flame lights unlit in a vacuum ({@link Flames});</li>
+ *   <li>notes changes to the ground for planets' far models ({@link dev.outercraft.lod.FarGround}).</li>
  * </ul>
  */
 @Mixin(Level.class)
@@ -58,6 +59,12 @@ abstract class LevelMixin implements SkyContext {
 		if (!state.isAir() && UniverseDimension.is((Level) (Object) this) && !Seams.holdsCell(pos.getX(), pos.getY(), pos.getZ())) {
 			cir.setReturnValue(false);
 		}
+	}
+
+	/** Before a block near the top of a column is set, its chunk's ground is kept as it was, for the far model (see {@link dev.outercraft.lod.FarGround}). */
+	@Inject(method = "setBlock(Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/block/state/BlockState;II)Z", at = @At("HEAD"))
+	private void outercraft$farGround(BlockPos pos, BlockState state, int flags, int limit, CallbackInfoReturnable<Boolean> cir) {
+		dev.outercraft.lod.FarGround.changing((Level) (Object) this, pos);
 	}
 
 	/** The world-wide figure, kept for code that asks without a place: measured where the camera is, or on the home planet. */

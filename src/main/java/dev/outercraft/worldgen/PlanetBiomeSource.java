@@ -85,8 +85,30 @@ public final class PlanetBiomeSource extends BiomeSource {
 	@Override
 	public BiomeResolver createResolver(Climate.Sampler sampler) {
 		return (quartX, quartY, quartZ) -> {
-			PlanetBiome biome = planetBiomeAt(QuartPos.toBlock(quartX) + 2, QuartPos.toBlock(quartY) + 2, QuartPos.toBlock(quartZ) + 2);
+			int x = QuartPos.toBlock(quartX) + 2, y = QuartPos.toBlock(quartY) + 2, z = QuartPos.toBlock(quartZ) + 2;
+			// High in the sky, the whole sub-chunk takes the biome at its middle (so it is kept as one value).
+			int midX = (x & ~15) + 8, midY = (y & ~15) + 8, midZ = (z & ~15) + 8;
+			PlanetBiome biome = highInTheSky(midX, midY, midZ) ? planetBiomeAt(midX, midY, midZ) : planetBiomeAt(x, y, z);
 			return biome == null ? empty : holders.get(biome);
 		};
+	}
+
+	/** Over a planet's ground, by more than this many blocks over its highest peaks, the sky's biomes are kept a sub-chunk at a time. */
+	static final int SKY_MARGIN = 48;
+
+	/**
+	 * Whether a point is high in the sky over a planet's face: there a sub-chunk need not follow its
+	 * biomes block by block (they follow the ground under it, turning with the way down), and keeping
+	 * one for all of it saves memory in tall worlds, most of whose sub-chunks are sky.
+	 */
+	boolean highInTheSky(double x, double y, double z) {
+		Frame frame = universe().frameAt(x, z);
+
+		if (frame == null || !frame.isFace() || !frame.body().hasSurface()) {
+			return false;
+		}
+
+		Vector3d b = frame.transform().plotToBody(new Vector3d(x, y, z), new Vector3d());
+		return dev.outercraft.math.CubeFace.height(b.x, b.y, b.z) > frame.body().halfWidth() + PlanetTerrain.of(frame.body()).maxRise() + SKY_MARGIN;
 	}
 }

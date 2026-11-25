@@ -118,6 +118,11 @@ public final class OuterCraft implements ModInitializer {
 		ServerTickEvents.END_SERVER_TICK.register(dev.outercraft.environment.SealedRooms::tick);
 		// Cells on a boundary between faces, kept in both faces' maps: put in step as their chunks load.
 		net.fabricmc.fabric.api.event.lifecycle.v1.ServerChunkEvents.CHUNK_LOAD.register((level, chunk, generated) -> dev.outercraft.universe.SharedCells.loaded(level, chunk));
+		// What has changed on planets' ground, for their far models: kept with chunks, measured every few seconds, told to clients.
+		dev.outercraft.lod.FarGround.init();
+		PayloadTypeRegistry.clientboundPlay().register(dev.outercraft.lod.FarGroundPayload.TYPE, dev.outercraft.lod.FarGroundPayload.CODEC);
+		ServerTickEvents.END_SERVER_TICK.register(dev.outercraft.lod.FarGround::tick);
+		net.fabricmc.fabric.api.event.lifecycle.v1.ServerChunkEvents.CHUNK_UNLOAD.register(dev.outercraft.lod.FarGround::unloaded);
 		ServerTickEvents.END_SERVER_TICK.register(dev.outercraft.universe.SharedCells::tick);
 		ServerTickEvents.END_LEVEL_TICK.register(dev.outercraft.environment.Herds::tick);
 
@@ -130,6 +135,7 @@ public final class OuterCraft implements ModInitializer {
 				sender.sendPacket(new UniversePayload(UniverseDimension.universe(server.overworld())));
 				sender.sendPacket(new UniverseClockPayload(UniverseClock.skipped()));
 				sender.sendPacket(dev.outercraft.environment.Terraforming.everything());
+				dev.outercraft.lod.FarGround.everything().forEach(sender::sendPacket);
 			}
 		});
 		ServerLevelEvents.LOAD.register((server, level) -> {
@@ -139,12 +145,14 @@ public final class OuterCraft implements ModInitializer {
 		});
 		ServerLifecycleEvents.SERVER_STARTED.register(UniverseClock::load);
 		ServerLifecycleEvents.SERVER_STARTED.register(dev.outercraft.environment.Terraforming::load);
+		ServerLifecycleEvents.SERVER_STARTED.register(dev.outercraft.lod.FarGround::load);
 		ServerLifecycleEvents.SERVER_STOPPED.register(server -> {
 			UniverseClock.setSkipped(0);
 			dev.outercraft.environment.Terraforming.forget();
 			EclipseWatchers.clear();
 			dev.outercraft.environment.SealedRooms.forget();
 			dev.outercraft.universe.SharedCells.forget();
+			dev.outercraft.lod.FarGround.forget();
 			dev.outercraft.environment.Impacts.clear();
 		});
 

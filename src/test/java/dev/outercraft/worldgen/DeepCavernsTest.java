@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
 
+import dev.outercraft.math.Noise3;
 import dev.outercraft.universe.BodySpec;
 
 class DeepCavernsTest {
@@ -42,32 +43,6 @@ class DeepCavernsTest {
 	}
 
 	@Test
-	void lavaLiesOnFloors() {
-		int lava = 0;
-
-		for (int x = -200; x < 200; x += 2) {
-			for (int z = -200; z < 200; z += 2) {
-				for (int depth = 260; depth < 420; depth++) {
-					int y = R - 1 - depth;
-
-					if (UNDER.isCavern(x, y, z, depth) && UNDER.isCavernLava(x, y, z, depth, 0, -1, 0)) {
-						lava++;
-						boolean floor = false;
-
-						for (int step = 1; step <= PlanetUnderground.LAKE_DEPTH; step++) {
-							floor |= !UNDER.isCavern(x, y - step, z, depth + step);
-						}
-
-						assertTrue(floor, "lava with no floor under it at " + x + " " + y + " " + z);
-					}
-				}
-			}
-		}
-
-		assertTrue(lava > 0, "no lava lakes");
-	}
-
-	@Test
 	void aSubChunkTakenForPlainHasNoCavern() {
 		int plain = 0;
 
@@ -92,5 +67,23 @@ class DeepCavernsTest {
 		}
 
 		assertTrue(plain > 100, "too few sub-chunks plain: " + plain);
+	}
+
+	/** The caverns' noise filled in from its lattice is close to the noise itself (it is smooth over 4 blocks). */
+	@Test
+	void theLatticeFollowsTheNoise() {
+		Noise3 cavern = new Noise3(BIG.seed() ^ 0xDEE9_CA7EL);
+		double worst = 0;
+
+		for (int x = -300; x < 300; x += 7) {
+			for (int y = 0; y < 400; y += 11) {
+				for (int z = -300; z < 300; z += 13) {
+					double exact = cavern.fbm((x + 0.5) / PlanetUnderground.CAVERN_SCALE, (y + 0.5) / PlanetUnderground.CAVERN_SCALE * 1.5, (z + 0.5) / PlanetUnderground.CAVERN_SCALE, 2);
+					worst = Math.max(worst, Math.abs(exact - UNDER.cavernNoise(x + 0.5, y + 0.5, z + 0.5)));
+				}
+			}
+		}
+
+		assertTrue(worst < 0.02, "filled in from the lattice, the noise is off by up to " + worst);
 	}
 }
