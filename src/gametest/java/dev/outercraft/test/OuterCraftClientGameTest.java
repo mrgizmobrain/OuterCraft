@@ -52,7 +52,7 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 	 * {@code gradlew runClientGameTest -Ptests=survival,fixes}. With no {@code -Ptests}, all of them.
 	 * Starting the game and making the world (about a minute) happens either way.
 	 */
-	private static final String[] SECTIONS = {"faces", "edges", "climb", "terrain", "space", "speed", "system", "belt", "pack", "day", "eclipses", "fixes", "survival", "planets", "performance", "moon", "impacts", "clouds", "types", "frozen", "giants", "moons", "terraform", "structures", "rooms", "aliens", "core", "far", "caverns", "hot", "oceans", "sizes", "memory", "bigworld"};
+	private static final String[] SECTIONS = {"faces", "edges", "climb", "terrain", "space", "speed", "system", "belt", "pack", "day", "eclipses", "fixes", "survival", "planets", "performance", "moon", "impacts", "clouds", "types", "frozen", "giants", "moons", "terraform", "structures", "rooms", "aliens", "core", "far", "server", "caverns", "hot", "oceans", "sizes", "memory", "bigworld"};
 
 	/** Sections too slow for every run: only when asked for by name. */
 	private static final java.util.Set<String> ONLY_WHEN_ASKED = java.util.Set.of("bigworld");
@@ -255,6 +255,10 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 
 		if (wanted("bigworld")) {
 			checkBiggestWorld(context);
+		}
+
+		if (wanted("server")) {
+			checkOnDedicatedServer(context);
 		}
 	}
 
@@ -2335,6 +2339,237 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 		});
 		context.waitTicks(10);
 		context.takeScreenshot("phase6f-far-builds-from-above");
+	}
+
+	/**
+	 * 6f milestone 3: playing on a dedicated server. The test starts one (in this process, so it shares
+	 * the game's code with the client, unlike {@code gradlew runServerCheck}'s) and the client joins it
+	 * over a real connection, so everything the client knows comes from the server's packets. It is told
+	 * the universe; stands on Cradle; walks over an edge of Pebble; goes to space and back; and the
+	 * far-builds and sealed-rooms checks run as on singleplayer (what they check on the client, it only
+	 * knows from the server's packets).
+	 */
+	private static void checkOnDedicatedServer(ClientGameTestContext context) {
+		java.util.Properties properties = new java.util.Properties();
+		properties.setProperty("view-distance", "10");
+		properties.setProperty("spawn-protection", "0");
+
+		try (net.fabricmc.fabric.api.client.gametest.v1.context.TestDedicatedServerContext server = context.worldBuilder()
+				.adjustSettings(OuterCraftClientGameTest::useUniverseWorldType).createServer(properties)) {
+			server.runCommand("gamerule advance_time false");
+			server.runOnServer(s -> dev.outercraft.environment.Impacts.rateForTests = 0);
+			Universe universe = server.computeOnServer(s -> dev.outercraft.universe.UniverseDimension.universe(s.overworld()));
+
+			try (net.fabricmc.fabric.api.client.gametest.v1.context.TestDedicatedServerConnection connection = server.connect()) {
+				connection.waitForChunksRender();
+				boolean dedicated = server.computeOnServer(MinecraftServer::isDedicatedServer);
+				boolean told = context.computeOnClient(mc -> dev.outercraft.client.render.DistantBodies.knowsUniverse());
+				String home = context.computeOnClient(mc -> Universe.layout().home().name());
+				OuterCraft.LOGGER.info("On a dedicated server ({}): the client was told the universe {}, home {}", dedicated, told, home);
+				check(dedicated, "the server should be a dedicated one");
+				check(told && home.equals(universe.home().name()), "the client should be told the server's universe");
+				server.runOnServer(OuterCraftClientGameTest::letPlayerHover);
+
+				// On Cradle's top face, on the ground.
+				server.runCommand("gamemode creative @p");
+				server.runCommand("execute as @p run oc tp cradle top");
+				server.runCommand("execute as @p at @s run oc time until noon");
+				settle(context, connection);
+				Frame top = universe.home().frame(CubeFace.POS_Y);
+				check(context.computeOnClient(mc -> isIn(mc.player.getX(), mc.player.getZ(), top)), "the client should be on Cradle's top face");
+				server.runCommand("execute as @p at @s run tp @s ~ ~30 ~ 30 25");
+				settle(context, connection);
+				context.runOnClient(mc -> mc.gui.hud.getChat().clearMessages(false));
+				context.takeScreenshot("phase6f-dedicated-server-cradle");
+
+				// Over an edge of Pebble on foot: handed from one face's map to the next.
+				BodySpec pebble = universe.body(1);
+				FaceTransform pebbleTop = pebble.faceTransform(CubeFace.POS_Y);
+				flattenEdge(server, pebble, CubeFace.POS_Y, CubeFace.POS_X, -4, 4);
+				server.runOnServer(s -> {
+					ServerPlayer player = s.getPlayerList().getPlayers().get(0);
+					player.getAbilities().flying = false;
+					player.onUpdateAbilities();
+				});
+				teleport(server, pebbleTop.originX() + pebble.halfWidth() - 3.5, PlotLayout.SURFACE_Y, pebbleTop.originZ() + 0.5, -90, 0);
+				context.waitTicks(60);
+				context.getInput().holdKey(options -> options.keyUp);
+				context.waitFor(mc -> PlotLayout.faceAt(mc.player.getBlockX()) == CubeFace.POS_X, 200);
+				context.waitTicks(20);
+				context.getInput().releaseKey(options -> options.keyUp);
+				CubeFace serverFace = server.computeOnServer(s -> PlotLayout.faceAt(s.getPlayerList().getPlayers().get(0).getBlockX()));
+				OuterCraft.LOGGER.info("On a dedicated server: walked over Pebble's edge onto its {} face (the server says {})", CubeFace.POS_X.friendlyName(), serverFace);
+				check(serverFace == CubeFace.POS_X, "the server should have the player on Pebble's east face too");
+
+				// To space and back.
+				server.runOnServer(OuterCraftClientGameTest::letPlayerHover);
+				server.runCommand("execute as @p run oc tp cradle space");
+				context.waitFor(mc -> isIn(mc.player.getX(), mc.player.getZ(), universe.home().spaceFrame()), 200);
+				context.waitTicks(40);
+				FaceTransform cradleSpace = universe.home().spaceTransform();
+				context.runOnClient(mc -> {
+					aim(mc, new net.minecraft.world.phys.Vec3(cradleSpace.originX() - mc.player.getX(), cradleSpace.originY() - mc.player.getY(), cradleSpace.originZ() - mc.player.getZ()));
+					mc.gui.hud.getChat().clearMessages(false);
+				});
+				context.waitTicks(10);
+				context.takeScreenshot("phase6f-dedicated-server-space");
+				server.runCommand("execute as @p run oc tp cradle top");
+				context.waitFor(mc -> isIn(mc.player.getX(), mc.player.getZ(), top), 200);
+				settle(context, connection);
+
+				// (Terraforming is not checked here: in this process the client shares the server's record of it.)
+				checkFarBuilds(context, server, connection, universe);
+				checkSealedRooms(context, server, connection, universe);
+				checkPlayersApart(context, server, connection, universe);
+			}
+		}
+	}
+
+	/**
+	 * 6f milestone 3: players apart, each seen rightly by the others. The test can drive only one client,
+	 * so the others are stand-ins: players the server holds (with no client of their own), told to this
+	 * client as any other player is. One stands on Cradle's east face just past the edge; one floats in
+	 * the space above Cradle, turned on its side (its tilt told as a client tells its own); one stands on
+	 * Cradle's top face. From the top face the client draws the first, across the edge, and the one in
+	 * space overhead; from space, the one on the ground below; and it is told the floating one's tilt.
+	 * Screenshot of the floating one, turned, from close by in space.
+	 */
+	private static void checkPlayersApart(ClientGameTestContext context, TestServerContext server, TestServerConnection connection, Universe universe) {
+		BodySpec cradle = universe.home();
+		int r = cradle.halfWidth();
+		FaceTransform top = cradle.faceTransform(CubeFace.POS_Y), east = cradle.faceTransform(CubeFace.POS_X);
+		server.runOnServer(OuterCraftClientGameTest::letPlayerHover);
+		server.runCommand("execute as @p run oc tp cradle top");
+		server.runCommand("execute as @p at @s run oc time until noon");
+		settle(context, connection);
+		// The client hovering over the top face, a little in from its east edge.
+		double hereX = top.originX() + r - 20.5, hereZ = top.originZ() + 0.5;
+		int ground = server.computeOnServer(s -> groundAt(s, (int) Math.floor(hereX), (int) Math.floor(hereZ)));
+		teleport(server, hereX, ground + 6, hereZ, -90, 0);
+		settle(context, connection);
+
+		// On the east face, just past the edge (in its own map: 8 blocks down from the edge, on its ground).
+		Vector3i onEast = east.bodyCellToPlot(r + 4, r - 8, 0, new Vector3i());
+		int eastGround = server.computeOnServer(s -> groundAt(s, onEast.x, onEast.z));
+		int edgeWalker = server.computeOnServer(s -> standIn(s, "EdgeWalker", onEast.x + 0.5, eastGround, onEast.z + 0.5).getId());
+		// In the space above Cradle, over the client, 60 blocks past the ceiling.
+		org.joml.Vector3d up = cradle.frame(CubeFace.POS_Y).plotToSpace(new org.joml.Vector3d(hereX, top.originY() + r, hereZ), clientTime(context), new org.joml.Vector3d()).normalize();
+		org.joml.Vector3d aloft = new org.joml.Vector3d(up).mul(cradle.ceilingRadius() + 60);
+		FaceTransform space = cradle.spaceTransform();
+		int floater = server.computeOnServer(s -> {
+			ServerPlayer player = standIn(s, "Floater", space.originX() + aloft.x, space.originY() + aloft.y, space.originZ() + aloft.z);
+			// On its side: a quarter turn about its frame's x axis.
+			dev.outercraft.players.Tilts.set(player, (float) Math.sin(Math.PI / 4), 0, 0, (float) Math.cos(Math.PI / 4));
+			return player.getId();
+		});
+		context.waitTicks(60);
+		String tracking = server.computeOnServer(s -> {
+			ServerPlayer viewer = s.getPlayerList().getPlayers().get(0);
+			net.minecraft.world.entity.Entity f = s.overworld().getEntity(floater);
+			return f == null ? "the floater is not in the world" : "the floater at " + f.blockPosition() + " in " + Universe.layout().frameAt(f.getX(), f.getZ()) + ", tracked by "
+					+ net.fabricmc.fabric.api.networking.v1.PlayerLookup.tracking(f).size() + " (the viewer " + net.fabricmc.fabric.api.networking.v1.PlayerLookup.tracking(f).contains(viewer)
+					+ "), mapped distance " + (int) dev.outercraft.universe.Seams.mapInto(s.overworld(), viewer.position(), f.getX(), f.getZ()).distanceTo(f.position());
+		});
+		OuterCraft.LOGGER.info("Players apart: {}", tracking);
+		int[] seen = context.computeOnClient(mc -> new int[] {mc.level.getEntity(edgeWalker) != null ? 1 : 0, mc.level.getEntity(floater) != null ? 1 : 0,
+				dev.outercraft.client.render.ForeignFaceRenderer.foreignPlayersDrawn});
+		org.joml.Quaternionf tilt = context.computeOnClient(mc -> dev.outercraft.client.view.PlayerTilts.other(floater));
+		OuterCraft.LOGGER.info("Players apart, from Cradle's top face: the one on the east face sent {}, the one in space sent {}; {} drawn from other frames; the floater's tilt {}",
+				seen[0] == 1, seen[1] == 1, seen[2], tilt);
+		check(seen[0] == 1, "a player just over the edge should be sent to the client");
+		check(seen[1] == 1, "a player in space overhead should be sent to the client");
+		check(seen[2] >= 2, "both should be drawn, from their own frames: " + seen[2]);
+		check(tilt != null && Math.abs(tilt.x - Math.sin(Math.PI / 4)) < 1e-4, "the client should be told the floater's tilt: " + tilt);
+		context.runOnClient(mc -> mc.player.setXRot(10));
+		context.waitTicks(5);
+		context.takeScreenshot("phase6f-player-over-the-edge");
+
+		// One on the top face below; the client goes up beside the floater in space.
+		int lander = server.computeOnServer(s -> standIn(s, "Lander", hereX + 4, ground, hereZ).getId());
+		org.joml.Vector3d beside = new org.joml.Vector3d(up).mul(cradle.ceilingRadius() + 60).add(4, 0, 0);
+		launch(server, space.originX() + beside.x, space.originY() + beside.y, space.originZ() + beside.z, 0, 0, 0);
+		server.runOnServer(OuterCraftClientGameTest::letPlayerHover);
+		context.waitFor(mc -> isIn(mc.player.getX(), mc.player.getZ(), cradle.spaceFrame()), 100);
+		context.waitTicks(60);
+		int[] fromSpace = context.computeOnClient(mc -> new int[] {mc.level.getEntity(lander) != null ? 1 : 0, dev.outercraft.client.render.ForeignFaceRenderer.foreignPlayersDrawn});
+		OuterCraft.LOGGER.info("Players apart, from the space above Cradle: the one on the ground below sent {}; {} drawn from other frames", fromSpace[0] == 1, fromSpace[1]);
+		check(fromSpace[0] == 1, "a player on the ground below should be sent to a client in space");
+		check(fromSpace[1] >= 1, "the one on the ground should be drawn, from its face's map: " + fromSpace[1]);
+		context.runOnClient(mc -> {
+			org.joml.Vector3d to = new org.joml.Vector3d(-4, 0, 0);
+			aim(mc, new net.minecraft.world.phys.Vec3(to.x, to.y, to.z));
+			mc.gui.hud.getChat().clearMessages(false);
+		});
+		context.waitTicks(10);
+		context.takeScreenshot("phase6f-player-floating-on-its-side");
+
+		// Sleeping with others about: the client goes to bed in the dark on Cradle's bottom face while the
+		// stand-in on its top face is in daylight (and the one in space can sleep nowhere); they do not
+		// count as awake, so the night is skipped all the same. (The one on the east face goes first: it may
+		// be in the dark there, and someone in the dark awake rightly keeps the night from being skipped.)
+		server.runOnServer(s -> removeStandIn(s, "EdgeWalker"));
+		server.runCommand("difficulty peaceful");
+		server.runCommand("execute as @p run oc tp cradle bottom");
+		settle(context, connection);
+		server.runOnServer(s -> {
+			ServerPlayer player = s.getPlayerList().getPlayers().get(0);
+			player.getAbilities().flying = false;
+			player.onUpdateAbilities();
+		});
+		context.waitTicks(20);
+		BlockPos bed = placeBed(server);
+		long skippedBefore = server.computeOnServer(s -> dev.outercraft.universe.UniverseClock.skipped());
+		server.runCommand("gamerule advance_time true");
+		String slept = trySleeping(server, bed);
+		check(slept.equals("asleep"), "the client should be able to sleep in the dark on Cradle's bottom face: " + slept);
+		context.waitFor(mc -> mc.player.isSleeping(), 40);
+		OuterCraft.LOGGER.info("Players apart: in bed; who could sleep: {}", (Object) server.computeOnServer(s -> s.overworld().players().stream()
+				.map(p -> p.getName().getString() + (p.isSleeping() ? " asleep" : dev.outercraft.environment.NightSkip.couldSleep(s.overworld(), p) ? " awake in the dark" : " not counted"))
+				.toList().toString()));
+		context.waitFor(mc -> !mc.player.isSleeping(), 400);
+		server.runCommand("gamerule advance_time false");
+		long skipped = server.computeOnServer(s -> dev.outercraft.universe.UniverseClock.skipped()) - skippedBefore;
+		OuterCraft.LOGGER.info("Players apart: slept on Cradle's bottom face with a player in daylight on its top and one in space; the system moved {} ticks forward", skipped);
+		check(skipped > 0, "the night should be skipped though others are in daylight or in space");
+		server.runOnServer(OuterCraftClientGameTest::letPlayerHover);
+
+		server.runOnServer(s -> {
+			for (String name : new String[] {"Floater", "Lander"}) {
+				removeStandIn(s, name);
+			}
+		});
+		server.runCommand("execute as @p run oc tp cradle top");
+		settle(context, connection);
+	}
+
+	/** The first free cell over the ground of a column, its chunk made if need be (the level's own answer is the bottom of the world for a chunk not loaded). */
+	private static int groundAt(MinecraftServer s, int x, int z) {
+		return s.overworld().getChunkAt(new BlockPos(x, 0, z)).getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING, x, z) + 1;
+	}
+
+	/** A player held by the server with no client of its own, told to every client as any player is, at a place. */
+	private static ServerPlayer standIn(MinecraftServer s, String name, double x, double y, double z) {
+		ServerLevel level = s.overworld();
+		com.mojang.authlib.GameProfile profile = new com.mojang.authlib.GameProfile(java.util.UUID.nameUUIDFromBytes(("outercraft-stand-in-" + name).getBytes()), name);
+		net.fabricmc.fabric.api.entity.FakePlayer player = net.fabricmc.fabric.api.entity.FakePlayer.get(level, profile);
+		player.setPos(x, y, z);
+		// Its chunk loaded, as a real player's is round them (the game only sends things in loaded chunks).
+		level.setChunkForced(net.minecraft.core.SectionPos.blockToSectionCoord(x), net.minecraft.core.SectionPos.blockToSectionCoord(z), true);
+		s.getPlayerList().broadcastAll(net.minecraft.network.protocol.game.ClientboundPlayerInfoUpdatePacket.createPlayerInitializing(java.util.List.of(player)));
+		level.addNewPlayer(player);
+		return player;
+	}
+
+	private static void removeStandIn(MinecraftServer s, String name) {
+		ServerLevel level = s.overworld();
+		java.util.UUID id = java.util.UUID.nameUUIDFromBytes(("outercraft-stand-in-" + name).getBytes());
+
+		if (level.getPlayerByUUID(id) instanceof ServerPlayer player) {
+			level.removePlayerImmediately(player, net.minecraft.world.entity.Entity.RemovalReason.DISCARDED);
+			level.setChunkForced(player.chunkPosition().x(), player.chunkPosition().z(), false);
+		}
+
+		s.getPlayerList().broadcastAll(new net.minecraft.network.protocol.game.ClientboundPlayerInfoRemovePacket(java.util.List.of(id)));
 	}
 
 	private static void checkSealedRooms(ClientGameTestContext context, TestServerContext server, TestServerConnection connection, Universe universe) {

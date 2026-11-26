@@ -39,6 +39,7 @@ public final class OuterCraftClient implements ClientModInitializer {
 		ClientTickEvents.END_CLIENT_TICK.register(dev.outercraft.client.pack.ReentryGlow::tick);
 		RocketPackControl.init();
 		ClientTickEvents.END_CLIENT_TICK.register(PlayerOrientation::tick);
+		ClientTickEvents.END_CLIENT_TICK.register(dev.outercraft.client.view.PlayerTilts::tick);
 		ClientTickEvents.END_CLIENT_TICK.register(dev.outercraft.client.render.ShootingStars::tick);
 		ClientTickEvents.END_CLIENT_TICK.register(dev.outercraft.client.render.WindStorm::tick);
 		ClientTickEvents.END_CLIENT_TICK.register(dev.outercraft.client.render.Plumes::tick);
@@ -58,10 +59,13 @@ public final class OuterCraftClient implements ClientModInitializer {
 				(payload, context) -> context.client().execute(() -> dev.outercraft.environment.SealedRooms.heard(payload.air())));
 		ClientPlayNetworking.registerGlobalReceiver(dev.outercraft.environment.TerraformingPayload.TYPE,
 				(payload, context) -> context.client().execute(() -> dev.outercraft.environment.Terraforming.heard(payload.grown())));
+		ClientPlayNetworking.registerGlobalReceiver(dev.outercraft.players.TiltPayload.TYPE,
+				(payload, context) -> context.client().execute(() -> dev.outercraft.client.view.PlayerTilts.heard(payload)));
 		ClientPlayNetworking.registerGlobalReceiver(dev.outercraft.lod.FarGroundPayload.TYPE,
 				(payload, context) -> context.client().execute(() -> DistantBodies.heardGround(payload.body(), payload.changes())));
 		ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> client.execute(() -> {
 			DistantBodies.reset();
+			dev.outercraft.client.view.PlayerTilts.reset();
 			UniverseClock.setSkipped(0);
 			dev.outercraft.environment.SealedRooms.clientAir = null;
 

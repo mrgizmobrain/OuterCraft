@@ -85,6 +85,9 @@ public final class WorldScale {
 		return Math.sqrt(scale);
 	}
 
+	/** A dedicated server's setting for the size of the new world it makes (see {@code DedicatedServerPropertiesMixin}). */
+	public static final String SERVER_PROPERTY = "outercraft-world-size";
+
 	/** Worlds taller than this have the server's view kept short (see {@link #viewCap}). */
 	public static final int TALL = 1024;
 

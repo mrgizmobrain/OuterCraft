@@ -1,0 +1,61 @@
+package dev.outercraft.mixin;
+
+import java.util.Properties;
+
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
+
+import net.minecraft.core.HolderLookup;
+import net.minecraft.server.dedicated.DedicatedServerProperties;
+import net.minecraft.server.dedicated.Settings;
+import net.minecraft.world.level.dimension.LevelStem;
+import net.minecraft.world.level.levelgen.WorldDimensions;
+
+import dev.outercraft.OuterCraft;
+import dev.outercraft.universe.UniverseDimension;
+import dev.outercraft.universe.WorldScale;
+import dev.outercraft.worldgen.UniverseChunkGenerator;
+
+/**
+ * A dedicated server's world size: {@code outercraft-world-size} in {@code server.properties} (with
+ * {@code level-type=outercraft:universe}) makes a new world that size, as the world-size slider does on
+ * the world-creation screen, which a server has not got. Any size from {@link WorldScale#MIN} to
+ * {@link WorldScale#MAX}; {@link WorldScale#DEFAULT} if left out. Only a new world takes it: a world
+ * keeps the size it was made with.
+ */
+@Mixin(DedicatedServerProperties.class)
+abstract class DedicatedServerPropertiesMixin extends Settings<DedicatedServerProperties> {
+	private DedicatedServerPropertiesMixin(Properties properties) {
+		super(properties);
+	}
+
+	@Inject(method = "createDimensions", at = @At("RETURN"), cancellable = true)
+	private void outercraft$worldSize(HolderLookup.Provider registries, CallbackInfoReturnable<WorldDimensions> cir) {
+		WorldDimensions dimensions = cir.getReturnValue();
+		LevelStem overworld = dimensions.dimensions().get(LevelStem.OVERWORLD);
+
+		if (overworld == null || !(overworld.generator() instanceof UniverseChunkGenerator)) {
+			return;
+		}
+
+		String setting = properties.getProperty(WorldScale.SERVER_PROPERTY, Double.toString(WorldScale.DEFAULT)).trim();
+		double scale;
+
+		try {
+			scale = Double.parseDouble(setting);
+		} catch (NumberFormatException e) {
+			scale = Double.NaN;
+		}
+
+		if (!(scale >= WorldScale.MIN && scale <= WorldScale.MAX)) {
+			OuterCraft.LOGGER.warn("{} in server.properties is {}: it must be a size from {} to {}; making a {}x world", WorldScale.SERVER_PROPERTY, setting,
+					WorldScale.MIN, WorldScale.MAX, WorldScale.DEFAULT);
+			scale = WorldScale.DEFAULT;
+		}
+
+		OuterCraft.LOGGER.info("Making a new {}x universe ({} in server.properties)", scale, WorldScale.SERVER_PROPERTY);
+		cir.setReturnValue(UniverseDimension.sized(registries, dimensions, scale));
+	}
+}

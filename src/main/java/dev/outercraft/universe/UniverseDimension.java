@@ -3,11 +3,14 @@ package dev.outercraft.universe;
 import java.util.Set;
 import java.util.stream.Collectors;
 
+import net.minecraft.core.Holder;
+import net.minecraft.core.HolderLookup;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.dimension.DimensionType;
+import net.minecraft.world.level.levelgen.WorldDimensions;
 
 import dev.outercraft.OuterCraft;
 import dev.outercraft.worldgen.UniverseChunkGenerator;
@@ -30,6 +33,18 @@ public final class UniverseDimension {
 
 	public static boolean is(Level level) {
 		return level.dimensionTypeRegistration().unwrapKey().map(TYPES::contains).orElse(false);
+	}
+
+	/**
+	 * A new world's dimensions with its universe made this size (see {@link WorldScale}): a generator of
+	 * that size, in a dimension type tall enough for it. As the world-size slider does on the
+	 * world-creation screen, and a dedicated server with {@code outercraft-world-size} in its
+	 * {@code server.properties}.
+	 */
+	public static WorldDimensions sized(HolderLookup.Provider registries, WorldDimensions dimensions, double scale) {
+		Holder<DimensionType> type = registries.lookupOrThrow(Registries.DIMENSION_TYPE).getOrThrow(type(WorldScale.band(scale)));
+		UniverseChunkGenerator generator = new UniverseChunkGenerator(registries.lookupOrThrow(Registries.BIOME), scale);
+		return new WorldDimensions(WorldDimensions.withOverworld(dimensions.dimensions(), type, generator));
 	}
 
 	/** The universe a server's world is made of: the one its generator builds (seed and size). */

@@ -4,10 +4,12 @@
 	"compatibilityLevel": "JAVA_25",
 	"client": [
 		"AtmosphericFogEnvironmentMixin",
+		"AvatarRendererMixin",
 		"DebugEntryPositionMixin",
 		"CameraMixin",
 		"ChannelAccessor",
 		"ClientChunkCacheMixin",
+		"ClientLevelEntitiesMixin",
 		"ClientLevelMixin",
 		"ClientChunkStorageMixin",
 		"EntityViewMixin",

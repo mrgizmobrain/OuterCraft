@@ -14,13 +14,10 @@ import net.minecraft.client.gui.screens.worldselection.CreateWorldScreen;
 import net.minecraft.client.gui.screens.worldselection.PresetEditor;
 import net.minecraft.client.gui.screens.worldselection.WorldCreationContext;
 import net.minecraft.client.gui.screens.worldselection.WorldCreationUiState;
-import net.minecraft.core.Holder;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.CommonComponents;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceKey;
-import net.minecraft.world.level.dimension.DimensionType;
-import net.minecraft.world.level.levelgen.WorldDimensions;
 import net.minecraft.world.level.levelgen.presets.WorldPreset;
 
 import dev.outercraft.OuterCraft;
@@ -102,11 +99,7 @@ public final class WorldSizeScreen extends Screen {
 
 	/** Makes the world being created this size: a generator of that size, in a dimension type tall enough for it. */
 	public static void useSize(WorldCreationUiState state, double scale) {
-		state.updateDimensions((registries, dimensions) -> {
-			Holder<DimensionType> type = registries.lookupOrThrow(Registries.DIMENSION_TYPE).getOrThrow(UniverseDimension.type(WorldScale.band(scale)));
-			UniverseChunkGenerator generator = new UniverseChunkGenerator(registries.lookupOrThrow(Registries.BIOME), scale);
-			return new WorldDimensions(WorldDimensions.withOverworld(dimensions.dimensions(), type, generator));
-		});
+		state.updateDimensions((registries, dimensions) -> UniverseDimension.sized(registries, dimensions, scale));
 	}
 
 	/** Steps through {@link WorldScale#STEPS}. */

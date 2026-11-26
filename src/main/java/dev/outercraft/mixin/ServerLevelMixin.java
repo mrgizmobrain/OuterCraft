@@ -37,11 +37,23 @@ import dev.outercraft.universe.UniverseDimension;
  */
 @Mixin(ServerLevel.class)
 abstract class ServerLevelMixin {
+	/** Only players who could be asleep (in the dark on a planet's face) count toward enough asleep to skip the night (see {@link NightSkip#couldSleep}). */
+	@WrapOperation(method = "updateSleepingPlayerList", at = @At(value = "INVOKE", target = "Lnet/minecraft/server/players/SleepStatus;update(Ljava/util/List;)Z"))
+	private boolean outercraft$onlyThoseInTheDark(net.minecraft.server.players.SleepStatus status, java.util.List<ServerPlayer> players, Operation<Boolean> original) {
+		ServerLevel self = (ServerLevel) (Object) this;
+
+		if (!UniverseDimension.is(self)) {
+			return original.call(status, players);
+		}
+
+		return original.call(status, players.stream().filter(player -> NightSkip.couldSleep(self, player)).toList());
+	}
+
 	@ModifyExpressionValue(
 			method = "sendParticles(Lnet/minecraft/server/level/ServerPlayer;ZDDDLnet/minecraft/network/protocol/Packet;)Z",
 			at = @At(value = "INVOKE", target = "Lnet/minecraft/server/level/ServerPlayer;blockPosition()Lnet/minecraft/core/BlockPos;"))
 	private BlockPos outercraft$particlesAcrossFaces(BlockPos playerPos, ServerPlayer player, boolean overrideLimiter, double x, double y, double z, Packet<?> packet) {
-		return UniverseDimension.is((ServerLevel) (Object) this) ? BlockPos.containing(Seams.mapInto(player.position(), x, z)) : playerPos;
+		return UniverseDimension.is((ServerLevel) (Object) this) ? BlockPos.containing(Seams.mapInto((ServerLevel) (Object) this, player.position(), x, z)) : playerPos;
 	}
 
 	@Inject(method = "tickNonPassenger", at = @At("HEAD"))

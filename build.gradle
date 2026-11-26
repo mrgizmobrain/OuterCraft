@@ -35,6 +35,26 @@ loom {
 	}
 }
 
+// A fresh world each time, made from these settings (the EULA as the project owner accepted it).
+def serverCheckDir = file("build/run/serverCheck")
+def serverCheckSize = project.findProperty("size") ?: "4"
+tasks.matching { it.name == "runServerCheck" }.configureEach {
+	doFirst {
+		def dir = serverCheckDir
+		new File(dir, "world").deleteDir()
+		dir.mkdirs()
+		new File(dir, "eula.txt").text = "eula=true\n"
+		new File(dir, "server.properties").text = [
+			"level-type=outercraft\\:universe",
+			"outercraft-world-size=${serverCheckSize}",
+			"online-mode=false",
+			"server-port=25599",
+			"view-distance=8",
+			"spawn-protection=0",
+		].join("\n") + "\n"
+	}
+}
+
 fabricApi {
 	// In-game tests live in src/gametest and load as a separate helper mod.
 	//   gradlew runClientGameTest  -> launches a real client, runs the tests, saves screenshots
@@ -43,9 +63,27 @@ fabricApi {
 		createSourceSet = true
 		modId = "outercraft-test"
 		enableClientGameTests = true
-		// Headless server tests (gradlew runGameTest) need the Minecraft server EULA accepted via
-		// "eula = true" here. Left off until the project owner opts in.
+		// The project owner accepted the Minecraft server EULA (2026-11-25), so the in-game tests may
+		// start dedicated servers (6f milestone 3, multiplayer).
+		eula = true
 		enableGameTests = false
+	}
+}
+
+loom {
+	// gradlew runServerCheck: a real dedicated server, a process of its own with no client code, makes a
+	// new world of the size in -Psize (default 4) from server.properties, checks it and stops (see
+	// ServerCheck in src/gametest). Kept apart from the play-testing run folder.
+	runs {
+		serverCheck {
+			server()
+			name = "Server check"
+			runDir = "build/run/serverCheck"
+			source sourceSets.gametest
+			programArg "nogui"
+			vmArg "-Xmx4G"
+			vmArg "-Doutercraft.serverCheck=${project.findProperty('size') ?: '4'}"
+		}
 	}
 }
 

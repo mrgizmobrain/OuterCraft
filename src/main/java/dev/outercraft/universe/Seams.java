@@ -200,7 +200,33 @@ public final class Seams {
 		return between((int) Math.floor(from.x), (int) Math.floor(from.z), (int) Math.floor(to.x), (int) Math.floor(to.z));
 	}
 
-	/** {@code position} as seen from the map that holds {@code target}; unchanged if they share a map. */
+	/**
+	 * {@code position} as seen from the frame that holds {@code target}, at the level's time: between
+	 * two faces of a body, turned from one map to the other; between a face (which turns with its body)
+	 * and the space above it (which does not), or an orbiting plot (which moves), through space at that
+	 * time. Unchanged if they share a frame, or are of different bodies.
+	 */
+	public static Vec3 mapInto(net.minecraft.world.level.Level level, Vec3 position, double targetX, double targetZ) {
+		Frame from = Universe.layout().frameAt(position.x, position.z), to = Universe.layout().frameAt(targetX, targetZ);
+
+		if (from == null || to == null || to.body() != from.body() || to.id() == from.id()) {
+			return position;
+		}
+
+		if (from.isFace() && to.isFace()) {
+			Vector3d v = from.transform().plotToPlot(to.transform(), new Vector3d(position.x, position.y, position.z), new Vector3d());
+			return new Vec3(v.x, v.y, v.z);
+		}
+
+		double t = UniverseClock.time(level);
+		Vector3d v = to.spaceToPlot(from.plotToSpace(new Vector3d(position.x, position.y, position.z), t, new Vector3d()), t, new Vector3d());
+		return new Vec3(v.x, v.y, v.z);
+	}
+
+	/**
+	 * {@code position} as seen from the map that holds {@code target}, by the maps' layout alone (right
+	 * between faces; between a face and space only as if the body had not turned: see the other).
+	 */
 	public static Vec3 mapInto(Vec3 position, double targetX, double targetZ) {
 		Pair pair = between((int) Math.floor(position.x), (int) Math.floor(position.z), (int) Math.floor(targetX), (int) Math.floor(targetZ));
 		return pair == null ? position : pair.map(position);

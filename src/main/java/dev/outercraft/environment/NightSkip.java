@@ -51,6 +51,24 @@ public final class NightSkip {
 		return wait > 0 ? (long) Math.ceil(wait) + 1 : 0;
 	}
 
+	/**
+	 * Whether a player could be asleep now: on a planet's face (or a moon's) where it is dark. Only
+	 * these count toward enough players asleep to skip the night: each face has its own time of day, so
+	 * in a world with several players someone is often in daylight, or in space, where nobody can sleep,
+	 * and counted as awake they would keep the night from ever being skipped for the others.
+	 */
+	public static boolean couldSleep(ServerLevel level, ServerPlayer player) {
+		if (player.isSleeping()) {
+			return true;
+		}
+
+		Frame frame = Universe.layout().frameAt(player.getX(), player.getZ());
+		return frame != null && frame.isFace() && frame.body().hasSurface() && LocalSky.darkenAt(level, player.position()) >= DARK;
+	}
+
+	/** How dark the sky must be to sleep, as the game has it: not bright outside. */
+	private static final int DARK = 4;
+
 	/** Called instead of the game's own jump to morning, when enough players are asleep. */
 	public static void run(ServerLevel level) {
 		UniverseClock.skip(level.getServer(), ticksToMorning(level));

@@ -5,6 +5,7 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 import net.minecraft.core.BlockPos;
@@ -30,6 +31,22 @@ abstract class ServerPlayerMixin {
 	/** Anything faster than this, in blocks a tick, is a jump between maps (thousands of blocks apart), not flight. */
 	@Unique
 	private static final double FASTEST_FLIGHT = 1000;
+
+	/**
+	 * While a player is run, "is it bright outside?" (which wakes a sleeper) is asked of their own sky:
+	 * players are run apart from other entities (whose sky is set in {@code ServerLevelMixin}), and
+	 * otherwise were asked of Cradle's top face, waking anyone asleep on another face while it was day.
+	 */
+	@Inject(method = "doTick", at = @At("HEAD"))
+	private void outercraft$ownSky(CallbackInfo ci) {
+		ServerPlayer self = (ServerPlayer) (Object) this;
+		SkyContext.set(self.level(), self.position());
+	}
+
+	@Inject(method = "doTick", at = @At("RETURN"))
+	private void outercraft$ownSkyDone(CallbackInfo ci) {
+		SkyContext.set(((ServerPlayer) (Object) this).level(), null);
+	}
 
 	@Inject(method = "startSleepInBed", at = @At("HEAD"))
 	private void outercraft$nightAtTheBed(AbstractBedBlock bed, BlockState state, BedRule rule, BlockPos pos,

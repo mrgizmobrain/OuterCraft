@@ -1,11 +1,14 @@
 package dev.outercraft.mixin;
 
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
 
+import net.minecraft.server.level.ChunkMap;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.phys.Vec3;
@@ -15,9 +18,12 @@ import dev.outercraft.universe.UniverseDimension;
 
 /**
  * The server only sends an entity to players within a certain distance of it. An entity in another
- * frame of the same body (a neighboring planet face, or the space above) can be physically close
- * but thousands of blocks away in world coordinates, so this measures the distance from where the
- * player <em>would be</em> in the entity's own plot.
+ * frame of the same body (a neighboring planet face, the space above, or an orbiting plot) can be
+ * physically close but thousands of blocks away in world coordinates, so this measures the distance
+ * from where the player <em>would be</em> in the entity's own frame, at this moment. And the game only
+ * sends an entity in a chunk the player is sent: the space above a face is never sent to someone on
+ * it, nor the face to someone in space, so an entity in another frame of the player's body is sent
+ * however that is.
  */
 @Mixin(targets = "net.minecraft.server.level.ChunkMap$TrackedEntity")
 abstract class TrackedEntityMixin {
@@ -29,6 +35,36 @@ abstract class TrackedEntityMixin {
 			method = "updatePlayer",
 			at = @At(value = "INVOKE", target = "Lnet/minecraft/server/level/ServerPlayer;position()Lnet/minecraft/world/phys/Vec3;"))
 	private Vec3 outercraft$measureAcrossFrames(Vec3 playerPosition, ServerPlayer player) {
-		return UniverseDimension.is(entity.level()) ? Seams.mapInto(playerPosition, entity.getX(), entity.getZ()) : playerPosition;
+		if (!UniverseDimension.is(entity.level())) {
+			return playerPosition;
+		}
+
+		Vec3 mapped = Seams.mapInto(entity.level(), playerPosition, entity.getX(), entity.getZ());
+
+		if (mapped == playerPosition) {
+			return playerPosition;
+		}
+
+		// The game measures only across (x and z), as up is y in its worlds; in another frame up may be
+		// any way (overhead in the space above a face is sideways there), so the whole distance is put
+		// across.
+		return entity.position().add(mapped.distanceTo(entity.position()), 0, 0);
+	}
+
+	/**
+	 * How far the entity is sent: as far as the game sends its kind (players 512 blocks), not cut to the
+	 * player's view of chunks, when it is in another frame of the player's body: someone in orbit over a
+	 * planet is farther overhead than the chunks round you reach, and is still to be seen.
+	 */
+	@WrapOperation(method = "updatePlayer", at = @At(value = "INVOKE", target = "Ljava/lang/Math;min(II)I"))
+	private int outercraft$fartherAcrossFrames(int entityRange, int viewRange, Operation<Integer> original, ServerPlayer player) {
+		int range = original.call(entityRange, viewRange);
+		return UniverseDimension.is(entity.level()) && Seams.between(player.getBlockX(), player.getBlockZ(), entity.getBlockX(), entity.getBlockZ()) != null ? entityRange : range;
+	}
+
+	@WrapOperation(method = "updatePlayer", at = @At(value = "INVOKE", target = "Lnet/minecraft/server/level/ChunkMap;isChunkTracked(Lnet/minecraft/server/level/ServerPlayer;II)Z"))
+	private boolean outercraft$seenFromOtherFrames(ChunkMap map, ServerPlayer player, int chunkX, int chunkZ, Operation<Boolean> original) {
+		return original.call(map, player, chunkX, chunkZ)
+				|| UniverseDimension.is(entity.level()) && Seams.between(player.getBlockX(), player.getBlockZ(), entity.getBlockX(), entity.getBlockZ()) != null;
 	}
 }
