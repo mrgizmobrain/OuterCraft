@@ -27,4 +27,13 @@ class HollowCoreTest {
 		assertEquals(0, BodyGravity.coreFade(body, 0));
 		assertTrue(BodyGravity.coreFade(body, core + 1) > 0);
 	}
+
+	/** Weightless out to where a quarter of the pull is back, so no one hangs just outside the core with almost nothing pulling. */
+	@Test
+	void weightlessALittleRoundTheCore() {
+		BodySpec body = new BodySpec(0, "Big", 192, 1L, 0);
+		double top = BodyGravity.weightlessTop(body);
+		assertEquals(30, top, 1e-9);
+		assertEquals(BodyGravity.WEIGHTLESS_FADE, BodyGravity.coreFade(body, top), 1e-9);
+	}
 }

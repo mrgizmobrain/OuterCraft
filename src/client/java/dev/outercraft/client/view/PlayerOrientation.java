@@ -203,6 +203,11 @@ public final class PlayerOrientation {
 		return eyes.add(up.x * (eye - half), half - eye + up.y * (eye - half), up.z * (eye - half));
 	}
 
+	/** The free view (see {@link #free}): the camera's rotation, from its own axes (-x left, +y up, -z forward) to the map's. Meaningful only while free. */
+	public static Quaternionf freeView(Quaternionf out) {
+		return out.set(freeView);
+	}
+
 	/** True when the player is simply upright in their map (the usual case). */
 	public static boolean isUpright() {
 		return tilt.x == 0 && tilt.y == 0 && tilt.z == 0 && previousTilt.x == 0 && previousTilt.y == 0 && previousTilt.z == 0;

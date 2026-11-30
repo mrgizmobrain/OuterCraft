@@ -60,7 +60,12 @@ public final class ClientHandoff {
 		ClientLevel level = minecraft.level;
 
 		// Not before the server has said which universe this is: the last world's, of another size, may still be current.
-		if (player == null || level == null || !UniverseDimension.is(level) || player.isPassenger() || !dev.outercraft.client.render.DistantBodies.knowsUniverse()) {
+		if (player == null || level == null || !UniverseDimension.is(level) || !dev.outercraft.client.render.DistantBodies.knowsUniverse()) {
+			return;
+		}
+
+		if (player.isPassenger()) {
+			vehicleTick(player, level);
 			return;
 		}
 
@@ -151,6 +156,78 @@ public final class ClientHandoff {
 					: Component.translatable("outercraft.plot.leave", from.plot().name());
 			announce(player, notice);
 		}
+	}
+
+	/**
+	 * Riding something the player steers (a boat), it is the vehicle that crosses, with everyone on it:
+	 * moved here at once, the player's view turned with the quarter turn as on foot, then the server
+	 * told. Riding something steered by someone else (or no one), their client or the server moves it.
+	 */
+	private static void vehicleTick(LocalPlayer player, ClientLevel level) {
+		net.minecraft.world.entity.Entity vehicle = player.getRootVehicle();
+
+		if (vehicle == player || vehicle.getControllingPassenger() != player) {
+			return;
+		}
+
+		Universe universe = Universe.layout();
+		Frame from = universe.frameAt(vehicle.getBlockX(), vehicle.getBlockZ());
+
+		if (from == null) {
+			return;
+		}
+
+		double t = UniverseClock.time(level);
+		Vec3 v = vehicle.getDeltaMovement();
+		Handoff.Arrival arrival = Handoff.arrive(universe, from, vehicle.xo, vehicle.yo, vehicle.zo, vehicle.getX(), vehicle.getY(), vehicle.getZ(), v.length(), t);
+		Frame to = arrival.to();
+
+		if (to.id() == from.id() && to.body() == from.body()) {
+			return;
+		}
+
+		// Over a cube edge the vehicle stays upright on the ground, so its heading and speed are folded
+		// over the edge, not turned with the quarter turn (which would point going across it straight
+		// down, leaving only the way along it); an upright rider's view is folded with it.
+		boolean overAnEdge = from.isFace() && to.isFace() && from.body() == to.body();
+		Handoff.Result r = overAnEdge ? Handoff.computeUpright(from, to, arrival.x(), arrival.y(), arrival.z(), v.x, v.y, v.z, vehicle.getYRot(), vehicle.getXRot())
+				: Handoff.compute(universe, from, to, arrival.x(), arrival.y(), arrival.z(), v.x, v.y, v.z, vehicle.getYRot(), vehicle.getXRot(), t);
+		float oldYaw = player.getYRot(), oldPitch = player.getXRot();
+		Handoff.Result look = overAnEdge ? Handoff.computeUpright(from, to, player.getX(), player.getY(), player.getZ(), 0, 0, 0, oldYaw, oldPitch)
+				: Handoff.compute(universe, from, to, player.getX(), player.getY(), player.getZ(), 0, 0, 0, oldYaw, oldPitch, t);
+		Quaternionf turn = new Quaternionf().setFromNormalized(dev.outercraft.client.render.ClientSky.toFloat(Handoff.turn(from, to, t, new org.joml.Matrix3d())));
+		boolean upright = PlayerOrientation.isUpright();
+
+		vehicle.snapTo(r.x(), r.y(), r.z(), r.yaw(), vehicle.getXRot());
+		vehicle.setDeltaMovement(r.vx(), r.vy(), r.vz());
+		float yaw = upright ? look.yaw() : oldYaw, pitch = upright ? look.pitch() : oldPitch;
+
+		for (net.minecraft.world.entity.Entity rider : vehicle.getIndirectPassengers()) {
+			rider.getVehicle().positionRider(rider);
+			rider.xo = rider.xOld = rider.getX();
+			rider.yo = rider.yOld = rider.getY();
+			rider.zo = rider.zOld = rider.getZ();
+		}
+
+		player.setYRot(yaw);
+		player.yRotO = yaw;
+		player.setXRot(pitch);
+		player.xRotO = pitch;
+
+		if (upright) {
+			player.setYHeadRot(yaw);
+			player.setYBodyRot(yaw);
+			player.yBob = player.yBobO = yaw;
+			player.xBob = player.xBobO = pitch;
+			CameraRoll.start(turn.mul(cameraOrientation(oldYaw, oldPitch), new Quaternionf()).mul(cameraOrientation(yaw, pitch).invert()), turn.transform(new Vector3f(0, 1, 0)));
+		} else {
+			PlayerOrientation.changeFrame(turn);
+		}
+
+		lastCrossingMillis = System.currentTimeMillis();
+		level.getChunkSource().updateViewCenter(player.chunkPosition().x(), player.chunkPosition().z());
+		dev.outercraft.client.render.seam.SeamMeshing.onCrossing();
+		ClientPlayNetworking.send(new HandoffPayload(to.body().index(), to.id(), vehicle.getX(), vehicle.getY(), vehicle.getZ(), r.vx(), r.vy(), r.vz(), yaw, pitch, true, r.yaw()));
 	}
 
 	/** For tests: the last gravity notice shown (whose gravity, or entering or leaving a weightless cluster), as text. */

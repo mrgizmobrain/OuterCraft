@@ -45,14 +45,15 @@ public final class Tilts {
 		}
 	}
 
-	/** {@code viewer} has just come to see {@code entity}: if it is a tilted player, they are told how. */
+	/**
+	 * {@code viewer} has just come to see {@code entity}: if it is a player, they are told its tilt, upright
+	 * too, as they may still have one from when they last saw it (it may have come back upright out of
+	 * their sight, where they were not told).
+	 */
 	public static void startedTracking(Entity entity, ServerPlayer viewer) {
-		if (entity instanceof ServerPlayer player && player != viewer) {
+		if (entity instanceof ServerPlayer player && player != viewer && ServerPlayNetworking.canSend(viewer, TiltPayload.TYPE)) {
 			TiltPayload tilt = TILTS.get(player.getUUID());
-
-			if (tilt != null) {
-				ServerPlayNetworking.send(viewer, new TiltPayload(player.getId(), tilt.x(), tilt.y(), tilt.z(), tilt.w()));
-			}
+			ServerPlayNetworking.send(viewer, tilt == null ? new TiltPayload(player.getId(), 0, 0, 0, 1) : new TiltPayload(player.getId(), tilt.x(), tilt.y(), tilt.z(), tilt.w()));
 		}
 	}
 

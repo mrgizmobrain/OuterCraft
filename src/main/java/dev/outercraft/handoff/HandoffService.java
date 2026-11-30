@@ -42,6 +42,11 @@ public final class HandoffService {
 			return;
 		}
 
+		if (payload.vehicle()) {
+			onVehicleHandoff(player, payload);
+			return;
+		}
+
 		Universe universe = UniverseDimension.universe(level);
 		Frame from = universe.frameAt(player.getBlockX(), player.getBlockZ());
 		BodySpec toBody = universe.body(payload.toBody());
@@ -70,6 +75,60 @@ public final class HandoffService {
 
 		OuterCraft.LOGGER.warn("Rejected frame handoff from {}: claimed {} {} {}", player.getPlainTextName(), payload.x(), payload.y(), payload.z());
 		player.connection.teleport(player.getX(), player.getY(), player.getZ(), player.getYRot(), player.getXRot());
+	}
+
+	/**
+	 * A player's client says the vehicle they steer has changed frame (a boat over a cube edge): moved,
+	 * with everyone on it, if plausible, as a player on their own is; otherwise put back.
+	 */
+	private static void onVehicleHandoff(ServerPlayer player, HandoffPayload payload) {
+		ServerLevel level = player.level();
+		Entity vehicle = player.getRootVehicle();
+
+		if (vehicle == player || vehicle.getControllingPassenger() != player) {
+			return;
+		}
+
+		Universe universe = UniverseDimension.universe(level);
+		Frame from = universe.frameAt(vehicle.getBlockX(), vehicle.getBlockZ());
+		BodySpec toBody = universe.body(payload.toBody());
+		Frame to = from == null || toBody == null ? null : Frame.byId(universe, toBody, payload.toFrame());
+
+		if (to != null && Handoff.plausible(universe, from, to)) {
+			Handoff.Result expected = Handoff.compute(universe, from, to, vehicle.getX(), vehicle.getY(), vehicle.getZ(), 0, 0, 0, 0, 0, UniverseClock.time(level));
+			double dx = expected.x() - payload.x(), dy = expected.y() - payload.y(), dz = expected.z() - payload.z();
+			double speed = Math.max(new Vec3(payload.vx(), payload.vy(), payload.vz()).length(), vehicle.getDeltaMovement().length());
+			double tolerance = (from.isSpace() || to.isSpace() ? SPACE_TOLERANCE : PLAYER_TOLERANCE) + LAG_TICKS * speed;
+
+			if (dx * dx + dy * dy + dz * dz <= tolerance * tolerance) {
+				vehicle.absSnapTo(payload.x(), payload.y(), payload.z(), payload.vehicleYaw(), vehicle.getXRot());
+				vehicle.setDeltaMovement(payload.vx(), payload.vy(), payload.vz());
+				vehicle.resetFallDistance();
+
+				for (Entity rider : vehicle.getIndirectPassengers()) {
+					rider.getVehicle().positionRider(rider);
+					rider.resetFallDistance();
+				}
+
+				player.setYRot(payload.yaw());
+				player.setXRot(payload.pitch());
+				player.setYHeadRot(payload.yaw());
+				level.getChunkSource().move(player);
+				// The client's moves of the vehicle are checked against where it last was; start again from here.
+				var check = (dev.outercraft.mixin.ServerGamePacketListenerAccessor) player.connection;
+				check.outercraft$setVehicleFirstGoodX(vehicle.getX());
+				check.outercraft$setVehicleFirstGoodY(vehicle.getY());
+				check.outercraft$setVehicleFirstGoodZ(vehicle.getZ());
+				check.outercraft$setVehicleLastGoodX(vehicle.getX());
+				check.outercraft$setVehicleLastGoodY(vehicle.getY());
+				check.outercraft$setVehicleLastGoodZ(vehicle.getZ());
+				player.connection.resetPosition();
+				return;
+			}
+		}
+
+		OuterCraft.LOGGER.warn("Rejected vehicle handoff from {}: claimed {} {} {}", player.getPlainTextName(), payload.x(), payload.y(), payload.z());
+		player.connection.send(net.minecraft.network.protocol.game.ClientboundMoveVehiclePacket.fromEntity(vehicle));
 	}
 
 	/**

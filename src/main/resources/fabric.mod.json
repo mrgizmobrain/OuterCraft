@@ -21,6 +21,10 @@
 		{
 			"config": "outercraft.client.mixins.json",
 			"environment": "client"
+		},
+		{
+			"config": "outercraft.sodium.mixins.json",
+			"environment": "client"
 		}
 	],
 	"depends": {

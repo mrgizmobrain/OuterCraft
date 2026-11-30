@@ -4,6 +4,7 @@
 #include <minecraft:dynamictransforms.glsl>
 
 layout(location = 0) in vec4 vertexColor;
+layout(location = 1) in vec3 viewPosition;
 
 layout(location = 0) out vec4 fragColor;
 
@@ -12,7 +13,13 @@ layout(location = 0) out vec4 fragColor;
 // scatters, the same light that makes the sky blue. ModelOffset, unused for anything else here, carries
 // that haze color: black at night and in space, so bodies look as they are; in daylight a dark side
 // becomes sky-colored and a lit side pale.
+// TextureMat[0][0], also unused for anything else, is how near the eye nothing of it is drawn: for the
+// ground underfoot, the loaded chunks round the camera, which are the real ground there.
 void main() {
+    if (length(viewPosition) < TextureMat[0][0]) {
+        discard;
+    }
+
     // ColorModulator can exceed 1 when a moon is brightened against a night sky.
     vec3 body = min(vertexColor.rgb * ColorModulator.rgb, vec3(1.0));
     vec3 haze = clamp(ModelOffset, 0.0, 1.0);

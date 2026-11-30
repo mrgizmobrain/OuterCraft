@@ -1,0 +1,18 @@
+{
+	"required": true,
+	"package": "dev.outercraft.client.mixin.sodium",
+	"plugin": "dev.outercraft.client.compat.sodium.SodiumMixinPlugin",
+	"compatibilityLevel": "JAVA_25",
+	"client": [
+		"ArrayLightDataCacheMixin",
+		"ChunkBuilderMeshingTaskMixin",
+		"ChunkRenderContextMixin",
+		"DefaultFluidRendererMixin",
+		"LevelSliceMixin",
+		"RenderSectionManagerMixin",
+		"SodiumWorldRendererMixin"
+	],
+	"injectors": {
+		"defaultRequire": 1
+	}
+}

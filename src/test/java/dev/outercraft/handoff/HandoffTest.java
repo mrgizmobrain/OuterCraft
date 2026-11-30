@@ -61,6 +61,42 @@ class HandoffTest {
 		assertEquals(-90, r.pitch(), 1e-4, "now looking straight up");
 	}
 
+	/**
+	 * A boat crossing the top face's east edge at an angle keeps its heading: level stays level, going
+	 * east toward the edge becomes going on away from it (the east face's +x), and its speed is kept.
+	 */
+	@Test
+	void anUprightVehicleKeepsItsHeadingOverAnEdge() {
+		double x = TOP.originX() + R + 0.4, z = TOP.originZ() + 3;
+		Frame top = BODY.frame(CubeFace.POS_Y), east = BODY.frame(CubeFace.POS_X);
+
+		for (float yaw : new float[] {-90, -45, -135, -60}) {
+			Vector3d heading = Handoff.lookVector(yaw, 0).mul(0.4);
+			Handoff.Result r = Handoff.computeUpright(top, east, x, GROUND, z, heading.x, -0.05, heading.z, yaw, 0);
+			assertEquals(yaw, r.yaw(), 1e-3, "heading");
+			assertEquals(0, r.pitch(), 1e-3);
+			assertEquals(heading.x, r.vx(), 1e-9);
+			assertEquals(-0.05, r.vy(), 1e-9);
+			assertEquals(heading.z, r.vz(), 1e-9);
+			// Where it is is the same as for anything else crossing.
+			assertEquals(EAST.originX() - R, r.x(), 1e-9);
+			assertEquals(GROUND + 0.4, r.y(), 1e-9);
+		}
+
+		// And back the other way, west from the east face's edge onto the top face: still level, on west.
+		Handoff.Result back = Handoff.computeUpright(east, top, EAST.originX() - R - 0.4, GROUND, EAST.originZ() + 3, -0.3, 0, 0.1, 70, 0);
+		assertEquals(-0.3, back.vx(), 1e-9);
+		assertEquals(0, back.vy(), 1e-9);
+		assertEquals(0.1, back.vz(), 1e-9);
+		assertEquals(70, back.yaw(), 1e-3);
+
+		// The same edge seen from the north: going south onto the top face from the north face's map.
+		Frame north = BODY.frame(CubeFace.NEG_Z);
+		Vector3d folded = Handoff.fold(top, north, new Vector3d(0.2, 0, -0.3), new Vector3d());
+		assertEquals(0, folded.y, 1e-9, "level stays level");
+		assertEquals(Math.hypot(0.2, 0.3), folded.length(), 1e-9);
+	}
+
 	@Test
 	void lookDirectionSurvivesTheRoundTripThroughYawAndPitch() {
 		for (float yaw = -170; yaw <= 180; yaw += 35) {

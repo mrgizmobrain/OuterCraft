@@ -4,10 +4,11 @@
   "ingredients": [
     "minecraft:sulfur",
     "minecraft:charcoal",
+    "minecraft:bone_meal",
     "minecraft:bone_meal"
   ],
   "result": {
     "id": "minecraft:gunpowder",
-    "count": 4
+    "count": 3
   }
 }

@@ -1,5 +1,9 @@
 package dev.outercraft.worldgen;
 
+import java.util.Map;
+import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
+
 import org.joml.Vector3d;
 import org.jspecify.annotations.Nullable;
 
@@ -12,6 +16,7 @@ import dev.outercraft.math.CubeFace;
 import dev.outercraft.universe.BodySpec;
 import dev.outercraft.universe.Frame;
 import dev.outercraft.universe.PlanetType;
+import dev.outercraft.universe.PlotLayout;
 import dev.outercraft.universe.Universe;
 
 /**
@@ -22,6 +27,10 @@ import dev.outercraft.universe.Universe;
  * only its height is the buried sea's: the game builds a monument's base at a fixed height (39) with
  * its water up to the world's sea level (63, here the planets' surface), so a mixin takes the base from
  * {@link #BASE} while one is made here (or reloaded), and others keep its water to the buried sea's line.
+ *
+ * <p>Ocean worlds have them in their open seas the same way ({@link #oceanSite}, in smaller cells), at
+ * the game's own height, where the sea floor under the whole footprint is deep: the game's own placement, spread over
+ * the world and wanting deep ocean all round, almost never finds one fitting a face.
  */
 public final class BuriedMonuments {
 	/** Each face is looked over in cells this many blocks across, for at most one monument each. */
@@ -45,6 +54,28 @@ public final class BuriedMonuments {
 	/** How many points across the footprint are checked for depth, each way. */
 	private static final int SAMPLES = 5;
 
+	/** The game's height for a monument's base, and on an ocean world the chance a cell has one where there is room. */
+	public static final int GAME_BASE = 39;
+	static final double OCEAN_CHANCE = 0.6;
+	/**
+	 * An ocean world's faces are looked over in cells this many blocks across, edge to edge from the
+	 * face's middle (so four meet there): a monument must lie within the face's wedge at its depth, on a
+	 * small ocean world less than 90 blocks from the middle, where cells as big as {@link #CELL} would
+	 * leave room for only one, in the middle cell.
+	 */
+	static final int OCEAN_CELL = 96;
+	/**
+	 * On an ocean world (whose land is in archipelagos, so that few places so big have none) the footprint
+	 * must be under water at least {@link #OCEAN_SHALLOWEST} deep everywhere, and the floor no higher than
+	 * the monument's base at {@link #OCEAN_DEEP_SHARE} of the points checked, nor more than
+	 * {@link #OCEAN_FLOOR_OVER_BASE} over it under its middle.
+	 */
+	static final int OCEAN_FLOOR_OVER_BASE = 6, OCEAN_SHALLOWEST = 3;
+	static final double OCEAN_DEEP_SHARE = 0.6;
+
+	/** Ocean worlds' sites, by body, face and cell, once worked out (the sea floor is costly to sample). */
+	private static final Map<String, Optional<Site>> OCEAN_SITES = new ConcurrentHashMap<>();
+
 	/** While a monument is made here or reloaded: the height its base goes at, in place of the game's 39. */
 	public static final ThreadLocal<Integer> BASE = new ThreadLocal<>();
 
@@ -53,6 +84,11 @@ public final class BuriedMonuments {
 
 	/** A monument's place on a face: its middle (face-local x and z) and its base (height above the center). */
 	public record Site(int x, int z, int baseCell) {
+	}
+
+	/** The cell of an ocean world's face holding a face-local position, along one axis (see {@link #OCEAN_CELL}): cells 0 and -1 meet at the face's middle. */
+	public static int oceanCellOf(int local) {
+		return Math.floorDiv(local, OCEAN_CELL);
 	}
 
 	/** The cell of a face holding a face-local position, along one axis: cell 0 is round the face's middle. */
@@ -96,6 +132,68 @@ public final class BuriedMonuments {
 		}
 
 		return null;
+	}
+
+	/**
+	 * The monument in a cell of a face of an ocean world, or null where there is none: its base at the
+	 * game's height (so its water reaches the sea's top), its middle as far out from the face's middle as
+	 * the face's wedge holds it down to its foundations, over deep sea floor.
+	 */
+	public static @Nullable Site oceanSite(BodySpec body, CubeFace face, int cellX, int cellZ) {
+		String key = body.seed() + "/" + body.halfWidth() + "/" + face.ordinal() + "/" + cellX + "/" + cellZ;
+		return OCEAN_SITES.computeIfAbsent(key, k -> Optional.ofNullable(findOceanSite(body, face, cellX, cellZ))).orElse(null);
+	}
+
+	private static @Nullable Site findOceanSite(BodySpec body, CubeFace face, int cellX, int cellZ) {
+		long h = PlanetUnderground.hash(body.seed() ^ 0x0CEA_5012L, cellX, face.ordinal(), cellZ);
+
+		if (PlanetUnderground.unit(h) >= OCEAN_CHANCE) {
+			return null;
+		}
+
+		int r = body.halfWidth();
+		// Height above the center: the plot's ground (SURFACE_Y) is r above it.
+		int base = r - (PlotLayout.SURFACE_Y - GAME_BASE);
+		int limit = base - FOUNDATION - HALF - 1;
+		int free = OCEAN_CELL / 2 - HALF - MARGIN;
+
+		if (limit < 0) {
+			return null;
+		}
+
+		PlanetTerrain terrain = PlanetTerrain.of(body);
+
+		for (int t = 0; t <= TRIES; t++) {
+			// First the cell's middle, then places round it, its footprint kept in the cell.
+			int x = cellX * OCEAN_CELL + OCEAN_CELL / 2 + (t == 0 ? 0 : (int) Math.round((2 * PlanetUnderground.unit(h * 3 + 1 + 17L * t) - 1) * free));
+			int z = cellZ * OCEAN_CELL + OCEAN_CELL / 2 + (t == 0 ? 0 : (int) Math.round((2 * PlanetUnderground.unit(h * 5 + 2 + 31L * t) - 1) * free));
+
+			if (Math.max(Math.abs(x), Math.abs(z)) <= limit && deepFloorUnder(terrain, face, x, z, base - r)) {
+				return new Site(x, z, base);
+			}
+		}
+
+		return null;
+	}
+
+	/** Whether the sea over a monument's footprint round a face-local middle is deep enough, and its floor deep under its base enough (relative to the nominal surface). */
+	private static boolean deepFloorUnder(PlanetTerrain terrain, CubeFace face, int x, int z, int baseOffset) {
+		int reach = HALF + MARGIN, deep = 0;
+
+		for (int i = 0; i < SAMPLES; i++) {
+			for (int j = 0; j < SAMPLES; j++) {
+				int lx = (int) Math.round(x - reach + 2.0 * reach * i / (SAMPLES - 1)), lz = (int) Math.round(z - reach + 2.0 * reach * j / (SAMPLES - 1));
+				int ground = terrain.groundOffset(face, lx, lz);
+
+				if (ground == PlanetTerrain.NO_GROUND || ground > PlanetTerrain.SEA_LEVEL_OFFSET - OCEAN_SHALLOWEST) {
+					return false;
+				}
+
+				deep += ground <= baseOffset ? 1 : 0;
+			}
+		}
+
+		return deep >= OCEAN_DEEP_SHARE * SAMPLES * SAMPLES && terrain.groundOffset(face, x, z) <= baseOffset + OCEAN_FLOOR_OVER_BASE;
 	}
 
 	/** Whether the buried sea under a monument's footprint round a face-local middle is sea everywhere and deep nearly everywhere. */

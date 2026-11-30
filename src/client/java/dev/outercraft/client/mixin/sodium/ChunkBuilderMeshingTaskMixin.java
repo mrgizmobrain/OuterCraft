@@ -1,0 +1,105 @@
+package dev.outercraft.client.mixin.sodium;
+
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+import com.llamalad7.mixinextras.sugar.Local;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Unique;
+import org.spongepowered.asm.mixin.injection.At;
+
+import net.caffeinemc.mods.sodium.client.render.chunk.compile.ChunkBuildBuffers;
+import net.caffeinemc.mods.sodium.client.render.chunk.compile.pipeline.BlockRenderCache;
+import net.caffeinemc.mods.sodium.client.render.chunk.compile.pipeline.BlockRenderer;
+import net.caffeinemc.mods.sodium.client.render.chunk.compile.tasks.ChunkBuilderMeshingTask;
+import net.caffeinemc.mods.sodium.client.render.chunk.occlusion.DirectionalVisGraph;
+import net.caffeinemc.mods.sodium.client.render.chunk.translucent_sorting.TranslucentGeometryCollector;
+import net.caffeinemc.mods.sodium.client.world.LevelSlice;
+import net.minecraft.client.renderer.block.dispatch.BlockStateModel;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.RenderShape;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.material.FluidState;
+
+import dev.outercraft.client.compat.sodium.FluidTurn;
+import dev.outercraft.client.compat.sodium.SeamContext;
+import dev.outercraft.client.render.seam.SeamCells;
+import dev.outercraft.client.render.seam.SeamMeshing;
+import dev.outercraft.client.render.seam.SeamView;
+import dev.outercraft.math.Rot90;
+
+/**
+ * Sodium's section builder (as the game's own, see {@code SectionCompilerMixin}). For a section near
+ * a cube edge, every cell that belongs to a neighboring face is built here from that face's block,
+ * its model turned into place, and Sodium is told the cell is empty so it does not also build it;
+ * blocks lying exactly on the edge are built with their edge sides drawn as tops.
+ */
+@Mixin(ChunkBuilderMeshingTask.class)
+abstract class ChunkBuilderMeshingTaskMixin {
+	@Unique
+	private static final BlockState AIR = Blocks.AIR.defaultBlockState();
+
+	@WrapOperation(method = "execute", at = @At(value = "INVOKE",
+			target = "Lnet/caffeinemc/mods/sodium/client/world/LevelSlice;getBlockState(III)Lnet/minecraft/world/level/block/state/BlockState;"))
+	private BlockState outercraft$buildNeighboringFaces(LevelSlice slice, int x, int y, int z, Operation<BlockState> original, @Local BlockRenderCache cache,
+			@Local BlockRenderer blockRenderer, @Local DirectionalVisGraph occluder, @Local TranslucentGeometryCollector collector, @Local ChunkBuildBuffers buffers) {
+		SeamView view = ((SeamContext) (Object) slice).outercraft$view();
+
+		if (view == null) {
+			return original.call(slice, x, y, z);
+		}
+
+		SeamMeshing.useModels(cache.getBlockModels());
+
+		if (SeamCells.foreign(view, x, y, z)) {
+			BlockState state = SeamCells.foreignState(view);
+
+			if (state.isAir()) {
+				return AIR;
+			}
+
+			// Read before building, which looks up the neighbors and so moves the view on.
+			BlockPos source = SeamCells.ownerPos(view).immutable();
+			Rot90 turn = SeamCells.foreignTurn(view);
+
+			BlockPos pos = new BlockPos(x, y, z), offset = new BlockPos(x & 15, y & 15, z & 15);
+
+			if (state.getRenderShape() == RenderShape.MODEL) {
+				BlockStateModel model = SeamCells.foreignModel(view, state, cache.getBlockModels().get(state));
+				blockRenderer.renderModel(model, state, pos, offset);
+			}
+
+			FluidState fluid = state.getFluidState();
+
+			if (!fluid.isEmpty()) {
+				// Built where its own face stores it, so it flows and levels as it does there, then turned into place.
+				int fx = source.getX() & 15, fy = source.getY() & 15, fz = source.getZ() & 15;
+				FluidTurn.begin(turn, fx, fy, fz, x & 15, y & 15, z & 15);
+
+				try {
+					cache.getFluidRenderer().render(slice, state, fluid, source, new BlockPos(fx, fy, fz), collector, buffers);
+				} finally {
+					FluidTurn.end();
+				}
+			}
+
+			if (state.isSolidRender()) {
+				occluder.setOpaque(x & 15, y & 15, z & 15);
+			}
+
+			return AIR;
+		}
+
+		BlockState own = original.call(slice, x, y, z);
+		BlockPos pos = new BlockPos(x, y, z);
+		BlockStateModel edge = own.isAir() ? null : SeamCells.edgeModel(pos, own, cache.getBlockModels().get(own));
+
+		if (edge == null) {
+			return own;
+		}
+
+		blockRenderer.renderModel(edge, own, pos, new BlockPos(x & 15, y & 15, z & 15));
+		occluder.setOpaque(x & 15, y & 15, z & 15);
+		return AIR;
+	}
+}

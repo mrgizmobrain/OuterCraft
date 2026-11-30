@@ -292,7 +292,7 @@ public final class GiantClouds {
 	/** In the blue ice, the chance a clump is lapis or diamond ore (a giant's carbon squeezed hard). */
 	static final double ICE_LAPIS = 0.012, ICE_DIAMOND = 0.008;
 	/** In the deep islands, the chance a clump is gilded blackstone, and a single block ancient debris. */
-	static final double DEEP_GILDED = 0.03, DEEP_DEBRIS = 0.0008;
+	static final double DEEP_GILDED = 0.03, DEEP_DEBRIS = 0.002;
 
 	/**
 	 * The ore in an island's cell (body coordinates) of a band, or null for the band's own stuff: none in

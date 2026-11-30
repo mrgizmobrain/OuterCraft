@@ -87,7 +87,7 @@ public final class PlanetUnderground {
 	/** On a desert world gold is this many times as common, and iron the second. */
 	static final double DESERT_GOLD = 2, DESERT_IRON = 1.5;
 	/** In a gas giant's rocky core iron and gold are this many times as common, diamonds the second; and this is its chance of ancient debris. */
-	static final double GIANT_METALS = 2, GIANT_DIAMONDS = 3, GIANT_DEBRIS = 0.006;
+	static final double GIANT_METALS = 2, GIANT_DIAMONDS = 3, GIANT_DEBRIS = 0.03;
 
 	private final BodySpec body;
 	private final Noise3 cheese, tunnelA, tunnelB, cavern, pillar;

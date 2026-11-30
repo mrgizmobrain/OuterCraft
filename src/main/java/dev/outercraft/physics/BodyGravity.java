@@ -67,14 +67,27 @@ public final class BodyGravity {
 		return frame != null && frame.isFace() && frame.body().hasSurface() ? factor * coreFade(frame.body(), y - frame.transform().originY()) : factor;
 	}
 
-	/** Whether a place is inside a body's hollow core, where nothing pulls at all. */
+	/**
+	 * Round the hollow core, out to where this share of the pull is back ({@link #coreFade}), there is
+	 * too little to stand or fall by: things there are weightless, and get about as in the core (see
+	 * {@link Weightless}), so that no one hangs just outside it with almost nothing pulling and nothing
+	 * to push on.
+	 */
+	public static final double WEIGHTLESS_FADE = 0.25;
+
+	/** How far from a body's center (along a face's axis) it is weightless: its hollow core and a little round it ({@link #WEIGHTLESS_FADE}). */
+	public static double weightlessTop(BodySpec body) {
+		return body.coreHalfWidth() * (1 + WEIGHTLESS_FADE);
+	}
+
+	/** Whether a place is in or just round a body's hollow core, where too little pulls to count ({@link #weightlessTop}). */
 	public static boolean inCore(Level level, double x, double y, double z) {
 		if (!UniverseDimension.is(level)) {
 			return false;
 		}
 
 		Frame frame = Universe.layout().frameAt(x, z);
-		return frame != null && frame.isFace() && frame.body().hasSurface() && y - frame.transform().originY() < frame.body().coreHalfWidth();
+		return frame != null && frame.isFace() && frame.body().hasSurface() && y - frame.transform().originY() < weightlessTop(frame.body());
 	}
 
 	/** The multiple at a place: that of the body whose face map it is in, none at all in weightless places (an asteroid cluster), 1 anywhere else. */

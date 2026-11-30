@@ -94,7 +94,8 @@ public final class Plumes {
 
 			for (VolcanoField.Volcano v : terrain.volcanoes().volcanoes()) {
 				double progress = v.eruption(time);
-				Vent vent = progress < 0 ? null : vent(frame, v.face(), v.lx(), r + Eruptions.summit(terrain, v), v.lz(), camera);
+				double[] mouth = progress < 0 ? null : Eruptions.mouth(terrain, v);
+				Vent vent = mouth == null ? null : vent(frame, v.face(), mouth[0], r + mouth[1], mouth[2], camera);
 
 				if (vent != null) {
 					plume(minecraft, level, v, vent, progress, amount, air, Math.floorMod(time + v.phase(), v.period()) == 0);

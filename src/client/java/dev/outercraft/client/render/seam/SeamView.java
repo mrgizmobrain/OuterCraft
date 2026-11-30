@@ -3,10 +3,8 @@ package dev.outercraft.client.render.seam;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import org.joml.Vector3i;
 
-import net.minecraft.client.renderer.chunk.SectionCopy;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
-import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 
 import dev.outercraft.math.CubeFace;
@@ -24,14 +22,23 @@ import dev.outercraft.universe.PlotLayout;
  * fields need no locking.
  */
 public final class SeamView {
-	private static final BlockState AIR = Blocks.AIR.defaultBlockState();
+	private static final BlockState AIR = net.minecraft.world.level.block.Blocks.AIR.defaultBlockState();
 
 	final BodySpec body;
 	final CubeFace viewer;
 	private final FaceTransform[] maps = new FaceTransform[6];
 	private final int minX, minY, minZ, maxX, maxY, maxZ;
 	/** Copies of other faces' sections, keyed by section position in the owning face's own map. */
-	private final Long2ObjectOpenHashMap<SectionCopy> foreign = new Long2ObjectOpenHashMap<>();
+	private final Long2ObjectOpenHashMap<Blocks> foreign = new Long2ObjectOpenHashMap<>();
+
+	/**
+	 * A copy of one section's blocks, as the section builder in use makes them (the game's own
+	 * {@code SectionCopy}, or Sodium's cloned sections).
+	 */
+	@FunctionalInterface
+	public interface Blocks {
+		BlockState getBlockState(BlockPos pos);
+	}
 
 	private final Vector3i cell = new Vector3i();
 
@@ -60,7 +67,7 @@ public final class SeamView {
 		return maps[face.ordinal()];
 	}
 
-	void addForeign(long sectionNode, SectionCopy copy) {
+	void addForeign(long sectionNode, Blocks copy) {
 		foreign.put(sectionNode, copy);
 	}
 
@@ -103,7 +110,12 @@ public final class SeamView {
 
 	/** The block another face stores at a position in its own map; air if that part was not copied. */
 	BlockState foreignState(BlockPos pos) {
-		SectionCopy copy = foreign.get(SectionPos.asLong(pos.getX() >> 4, pos.getY() >> 4, pos.getZ() >> 4));
+		Blocks copy = foreignAt(pos);
 		return copy == null ? AIR : copy.getBlockState(pos);
+	}
+
+	/** The copy of another face's section holding a position in that face's own map, if it was copied. */
+	Blocks foreignAt(BlockPos pos) {
+		return foreign.get(SectionPos.asLong(pos.getX() >> 4, pos.getY() >> 4, pos.getZ() >> 4));
 	}
 }

@@ -74,9 +74,8 @@ public final class Eruptions {
 				}
 
 				FaceTransform t = frame.body().faceTransform(v.face());
-				double x = t.originX() + v.lx(), z = t.originZ() + v.lz();
-
-				BlockPos vent = BlockPos.containing(x, t.originY() + frame.body().halfWidth() + summit(terrain, v), z);
+				double[] mouth = mouth(terrain, v);
+				BlockPos vent = BlockPos.containing(t.originX() + mouth[0], t.originY() + frame.body().halfWidth() + mouth[1], t.originZ() + mouth[2]);
 
 				if (level.isLoaded(vent)) {
 					erupt(level, v, vent, Math.floorMod(time + v.phase(), v.period()), BodyGravity.factor(frame.body()));
@@ -85,10 +84,39 @@ public final class Eruptions {
 		}
 	}
 
-	/** The top of what fills a volcano's crater at its middle (its lava, or its floor), as {@link PlanetTerrain#groundOffset} measures it. */
-	public static int summit(PlanetTerrain terrain, VolcanoField.Volcano v) {
-		int ground = terrain.groundOffset(v.face(), (int) Math.floor(v.lx()), (int) Math.floor(v.lz()));
-		int lava = terrain.lavaTop(v.face(), (int) Math.floor(v.lx()), (int) Math.floor(v.lz()), ground);
+	/**
+	 * A volcano's mouth: the middle of the column (face-local x and z) at its crater's middle, and the top
+	 * of what fills it there (its lava, or its floor), as {@link PlanetTerrain#groundOffset} measures it.
+	 * The volcano's middle is a direction from the body's center; a column's cells lean outward from
+	 * that the higher they are (a column is not a ray from the center), so up at the crater the middle
+	 * is in a column farther out from the face's middle than the one at the cone's foot, by as much as
+	 * the crater is high.
+	 */
+	public static double[] mouth(PlanetTerrain terrain, VolcanoField.Volcano v) {
+		int r = terrain.body().halfWidth();
+		double lx = v.lx(), lz = v.lz();
+		int top = 0;
+
+		for (int i = 0; i < 3; i++) {
+			top = topAt(terrain, v.face(), (int) Math.floor(lx), (int) Math.floor(lz));
+
+			if (top == PlanetTerrain.NO_GROUND) {
+				break;
+			}
+
+			// The direction of the crater's top cell, (lx, r + top - 0.5, lz), is the volcano's middle's.
+			double k = (r + top - 0.5) / r;
+			lx = Math.floor(v.lx() * k) + 0.5;
+			lz = Math.floor(v.lz() * k) + 0.5;
+		}
+
+		return new double[] {lx, topAt(terrain, v.face(), (int) Math.floor(lx), (int) Math.floor(lz)), lz};
+	}
+
+	/** The top of a column's ground or lava. */
+	private static int topAt(PlanetTerrain terrain, dev.outercraft.math.CubeFace face, int lx, int lz) {
+		int ground = terrain.groundOffset(face, lx, lz);
+		int lava = terrain.lavaTop(face, lx, lz, ground);
 		return lava == PlanetTerrain.NO_GROUND ? ground : Math.max(ground, lava);
 	}
 

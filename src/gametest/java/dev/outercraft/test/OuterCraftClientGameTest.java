@@ -108,6 +108,7 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 				checkBuildingAcrossAnEdge(context, server, connection, universe.home());
 				server.runCommand("execute as @p run oc tp cradle top");
 				checkWalkingOverAnEdge(context, server, connection, universe.home());
+				checkBoatingOverAnEdge(context, server, connection, universe.home());
 				checkDiggingDownIntoAnEdge(context, server, connection, universe.home());
 			}
 
@@ -159,6 +160,7 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 
 			if (wanted("survival")) {
 				checkSurvivingSpace(context, server, connection);
+				checkRecipeBookPicksTheLevel(server);
 			}
 
 			if (wanted("planets")) {
@@ -1201,15 +1203,15 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 
 			checkSulfurCave(context, server, connection, body, top);
 
-			// Sulfur, charcoal and bone meal (for saltpeter) make gunpowder.
-			net.minecraft.world.item.ItemStack gunpowder = server.computeOnServer(s -> craft(s, s.overworld(), "SCB      ",
+			// Sulfur, charcoal and two bone meal (for saltpeter) make gunpowder.
+			net.minecraft.world.item.ItemStack gunpowder = server.computeOnServer(s -> craft(s, s.overworld(), "SCBB     ",
 					java.util.Map.of('S', new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.SULFUR), 'C',
 							new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.CHARCOAL), 'B', new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.BONE_MEAL))));
-			net.minecraft.world.item.ItemStack withCoal = server.computeOnServer(s -> craft(s, s.overworld(), "SCB      ",
+			net.minecraft.world.item.ItemStack withCoal = server.computeOnServer(s -> craft(s, s.overworld(), "SCBB     ",
 					java.util.Map.of('S', new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.SULFUR), 'C',
 							new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.COAL), 'B', new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.BONE_MEAL))));
-			OuterCraft.LOGGER.info("Sulfur, charcoal and bone meal make {}; with coal instead, {}", gunpowder, withCoal);
-			check(gunpowder.is(net.minecraft.world.item.Items.GUNPOWDER) && gunpowder.getCount() == 4, "sulfur, charcoal and bone meal should make 4 gunpowder: " + gunpowder);
+			OuterCraft.LOGGER.info("Sulfur, charcoal and two bone meal make {}; with coal instead, {}", gunpowder, withCoal);
+			check(gunpowder.is(net.minecraft.world.item.Items.GUNPOWDER) && gunpowder.getCount() == 3, "sulfur, charcoal and two bone meal should make 3 gunpowder: " + gunpowder);
 			check(withCoal.isEmpty(), "gunpowder takes charcoal, not coal: " + withCoal);
 		}
 	}
@@ -2037,6 +2039,8 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 
 					return new int[] {found, wrong};
 				});
+				OuterCraft.LOGGER.info("Ocean monuments on {}: {}", body.name(), monuments[0]);
+				check(monuments[0] > 0, body.name() + ", an ocean world, should have ocean monuments");
 				check(monuments[1] == 0, monuments[1] + " of " + monuments[0] + " ocean monuments on " + body.name() + " are buried or stand out of the sea");
 			}
 		}
@@ -2783,6 +2787,7 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 		check(misfits == 0, misfits + " structures were started that do not fit their face");
 		check(all.keySet().stream().anyMatch(k -> k.startsWith("village")), home.name() + " should have a village: " + all);
 		check(all.containsKey("mineshaft"), home.name() + " should have mineshafts: " + all);
+		check(all.containsKey("pillager_outpost"), home.name() + " should have a pillager outpost: " + all);
 		check(!all.containsKey("stronghold"), "no strongholds on planets: " + all);
 
 		// The nearest village to the middle of each face, as the game's own locating finds it.
@@ -3543,8 +3548,25 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 		dev.outercraft.worldgen.PlanetTerrain terrain = dev.outercraft.worldgen.PlanetTerrain.of(body);
 		dev.outercraft.worldgen.VolcanoField.Volcano v = terrain.volcanoes().volcanoes().get(0);
 		FaceTransform face = body.faceTransform(v.face());
-		int r = body.halfWidth(), cx = face.originX() + (int) Math.floor(v.lx()), cz = face.originZ() + (int) Math.floor(v.lz());
-		int summit = face.originY() + r + dev.outercraft.environment.Eruptions.summit(terrain, v), reach = (int) Math.ceil(v.radius());
+		// The crater's middle: up there a column leans out from the cone's foot (see Eruptions#mouth).
+		double[] mouth = dev.outercraft.environment.Eruptions.mouth(terrain, v);
+		int r = body.halfWidth(), cx = face.originX() + (int) Math.floor(mouth[0]), cz = face.originZ() + (int) Math.floor(mouth[2]);
+		int summit = face.originY() + r + (int) mouth[1], reach = (int) Math.ceil(v.radius());
+		// Every column round the mouth, out to most of the crater, is no lower than it: the mouth is at the bottom of the crater, not on its side.
+		int craterReach = Math.max(1, (int) (0.6 * v.crater()));
+		int lowestRound = Integer.MAX_VALUE;
+
+		for (int dx = -craterReach; dx <= craterReach; dx += Math.max(1, craterReach / 3)) {
+			for (int dz = -craterReach; dz <= craterReach; dz += Math.max(1, craterReach / 3)) {
+				int g = terrain.groundOffset(v.face(), (int) Math.floor(mouth[0]) + dx, (int) Math.floor(mouth[2]) + dz);
+				int lava = terrain.lavaTop(v.face(), (int) Math.floor(mouth[0]) + dx, (int) Math.floor(mouth[2]) + dz, g);
+				lowestRound = Math.min(lowestRound, lava == dev.outercraft.worldgen.PlanetTerrain.NO_GROUND ? g : Math.max(g, lava));
+			}
+		}
+
+		OuterCraft.LOGGER.info("{}'s biggest volcano: its foot's middle column {} {}, its mouth's {} {} at {} (lowest round it {})", body.name(), v.lx(), v.lz(), mouth[0], mouth[2],
+				mouth[1], lowestRound);
+		check(mouth[1] <= lowestRound + 1, body.name() + "'s volcano's mouth should be at the bottom of its crater: " + mouth[1] + " against " + lowestRound);
 		double[] chamber = v.chamberCenter(r);
 		org.joml.Vector3d chamberAt = face.bodyToPlot(new org.joml.Vector3d(chamber[0], chamber[1], chamber[2]), new org.joml.Vector3d());
 
@@ -4292,6 +4314,138 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 		});
 		OuterCraft.LOGGER.info("Pig after being dropped past the edge: {}", pig);
 		check(pig.startsWith("east"), "pig should be standing on the east face: " + pig);
+	}
+
+	/**
+	 * Clicking a recipe in the recipe book that takes a thruster of one level, with thrusters of two
+	 * levels to hand: the grid is filled with the one of the level it takes (the game picks by kind of
+	 * item alone, and took the first it found), so it makes the next level up. And gunpowder from
+	 * sulfur is 1 sulfur, 1 charcoal and 2 bone meal for 3.
+	 */
+	private static void checkRecipeBookPicksTheLevel(TestServerContext server) {
+		int[] seen = server.computeOnServer(s -> {
+			ServerLevel level = s.overworld();
+			ServerPlayer player = s.getPlayerList().getPlayers().get(0);
+			net.minecraft.world.entity.player.Inventory inventory = player.getInventory();
+			java.util.List<net.minecraft.world.item.ItemStack> kept = new java.util.ArrayList<>();
+
+			for (int i = 0; i < inventory.getContainerSize(); i++) {
+				kept.add(inventory.getItem(i).copy());
+			}
+
+			try {
+				inventory.clearContent();
+				java.util.function.IntFunction<net.minecraft.world.item.ItemStack> thruster = tier -> {
+					net.minecraft.world.item.ItemStack stack = new net.minecraft.world.item.ItemStack(dev.outercraft.item.OuterCraftItems.THRUSTER);
+					stack.set(dev.outercraft.item.OuterCraftItems.THRUST, tier);
+					stack.set(dev.outercraft.item.OuterCraftItems.FUEL, dev.outercraft.item.ThrusterItem.capacity(tier));
+					return stack;
+				};
+				// The level 1 first, where the game would have looked first.
+				inventory.setItem(0, thruster.apply(1));
+				inventory.setItem(1, thruster.apply(2));
+				inventory.setItem(2, new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.IRON_BLOCK, 6));
+				inventory.setItem(3, new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.BLAZE_ROD, 2));
+				net.minecraft.world.inventory.CraftingMenu menu = new net.minecraft.world.inventory.CraftingMenu(999, inventory);
+				var recipe = s.getRecipeManager().byKey(ResourceKey.create(Registries.RECIPE, OuterCraft.id("thruster_tier_3"))).orElseThrow();
+				menu.handlePlacement(false, false, recipe, level, inventory);
+				// "ITI" on top: the thruster goes in the top row's middle.
+				net.minecraft.world.item.ItemStack inGrid = menu.getInputGridSlots().get(1).getItem();
+				int tierInGrid = inGrid.is(dev.outercraft.item.OuterCraftItems.THRUSTER) ? dev.outercraft.item.ThrusterItem.tier(inGrid) : -1;
+				java.util.List<net.minecraft.world.item.ItemStack> grid = new java.util.ArrayList<>();
+
+				for (net.minecraft.world.inventory.Slot slot : menu.getInputGridSlots()) {
+					grid.add(slot.getItem());
+				}
+
+				var input = net.minecraft.world.item.crafting.CraftingInput.of(3, 3, grid);
+				net.minecraft.world.item.ItemStack made = s.getRecipeManager().getRecipeFor(net.minecraft.world.item.crafting.RecipeType.CRAFTING, input, level)
+						.map(r -> r.value().assemble(input)).orElse(net.minecraft.world.item.ItemStack.EMPTY);
+				int madeTier = made.is(dev.outercraft.item.OuterCraftItems.THRUSTER) ? dev.outercraft.item.ThrusterItem.tier(made) : -1;
+
+				var gunpowderInput = net.minecraft.world.item.crafting.CraftingInput.of(2, 2, java.util.List.of(new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.SULFUR),
+						new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.CHARCOAL), new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.BONE_MEAL),
+						new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.BONE_MEAL)));
+				net.minecraft.world.item.ItemStack gunpowder = s.getRecipeManager().getRecipeFor(net.minecraft.world.item.crafting.RecipeType.CRAFTING, gunpowderInput, level)
+						.map(r -> r.value().assemble(gunpowderInput)).orElse(net.minecraft.world.item.ItemStack.EMPTY);
+				return new int[] {tierInGrid, madeTier, gunpowder.is(net.minecraft.world.item.Items.GUNPOWDER) ? gunpowder.getCount() : 0};
+			} finally {
+				inventory.clearContent();
+
+				for (int i = 0; i < kept.size(); i++) {
+					inventory.setItem(i, kept.get(i));
+				}
+			}
+		});
+		OuterCraft.LOGGER.info("The recipe book filled the level 3 thruster's grid with a level {} thruster, making a level {}; gunpowder from sulfur: {}", seen[0], seen[1], seen[2]);
+		check(seen[0] == 2, "the recipe book should fill the grid with the level 2 thruster the recipe takes, not " + seen[0]);
+		check(seen[1] == 3, "what the recipe book filled in should make a level 3 thruster, not " + seen[1]);
+		check(seen[2] == 3, "1 sulfur, 1 charcoal and 2 bone meal should make 3 gunpowder, not " + seen[2]);
+	}
+
+	/**
+	 * A boat steered over the top face's east edge, on a strip of blue ice that runs on over it and down
+	 * the east face: the boat crosses with its rider, onto the east face's ground, on the client and the
+	 * server alike, rather than running on into the empty space past the edge in the top face's map.
+	 */
+	private static void checkBoatingOverAnEdge(ClientGameTestContext context, TestServerContext server, TestServerConnection connection, BodySpec home) {
+		int r = home.halfWidth();
+		FaceTransform top = home.faceTransform(CubeFace.POS_Y);
+
+		server.runOnServer(s -> {
+			Vector3i plot = new Vector3i();
+
+			for (int bz = -2; bz <= 2; bz++) {
+				// Along the top face to its edge, and on down the east face's ground from it: ice, with clear air over it.
+				for (int i = 0; i < 12; i++) {
+					int[] ice = i < 6 ? new int[] {r - 6 + i, r - 1, bz} : new int[] {r - 1, r - 1 - (i - 6), bz};
+					home.faceTransform(CubeFace.ownerOfCell(ice[0], ice[1], ice[2])).bodyCellToPlot(ice[0], ice[1], ice[2], plot);
+					s.overworld().setBlock(new BlockPos(plot.x, plot.y, plot.z), Blocks.BLUE_ICE.defaultBlockState(), 2);
+
+					for (int up = 1; up <= 4; up++) {
+						int[] air = i < 6 ? new int[] {ice[0], ice[1] + up, bz} : new int[] {ice[0] + up, ice[1], bz};
+						home.faceTransform(CubeFace.ownerOfCell(air[0], air[1], air[2])).bodyCellToPlot(air[0], air[1], air[2], plot);
+						s.overworld().setBlock(new BlockPos(plot.x, plot.y, plot.z), Blocks.AIR.defaultBlockState(), 2);
+					}
+				}
+			}
+		});
+		teleport(server, top.originX() + r - 6.5, PlotLayout.SURFACE_Y, top.originZ() + 0.5, -90, 0);
+		settle(context, connection);
+		server.runCommand("summon minecraft:oak_boat " + (top.originX() + r - 5.5) + " " + PlotLayout.SURFACE_Y + " " + (top.originZ() + 0.5) + " {Rotation:[-90f,0f]}");
+		context.waitTicks(10);
+		server.runCommand("ride @p mount @e[type=minecraft:oak_boat,limit=1,sort=nearest]");
+		context.waitFor(mc -> mc.player.getVehicle() != null, 60);
+		context.waitTicks(20);
+
+		context.getInput().holdKey(options -> options.keyUp);
+		boolean crossed = true;
+
+		try {
+			context.waitFor(mc -> mc.player.getVehicle() != null && PlotLayout.faceAt(mc.player.getVehicle().getBlockX()) == CubeFace.POS_X, 200);
+		} catch (Throwable e) {
+			crossed = false;
+		}
+
+		context.getInput().releaseKey(options -> options.keyUp);
+		context.waitTicks(40);
+		context.takeScreenshot("phase2-boat-over-the-edge");
+
+		String client = context.computeOnClient(mc -> mc.player.getVehicle() == null ? "on foot " + describe(mc.player.getX(), mc.player.getY(), mc.player.getZ(), mc.player.onGround())
+				: describe(mc.player.getVehicle().getX(), mc.player.getVehicle().getY(), mc.player.getVehicle().getZ(), mc.player.getVehicle().onGround()));
+		String onServer = server.computeOnServer(s -> {
+			ServerPlayer p = s.getPlayerList().getPlayers().get(0);
+			net.minecraft.world.entity.Entity boat = p.getVehicle();
+			return boat == null ? "on foot " + describe(p.getX(), p.getY(), p.getZ(), p.onGround()) : describe(boat.getX(), boat.getY(), boat.getZ(), boat.onGround());
+		});
+		double boatY = context.computeOnClient(mc -> mc.player.getVehicle() == null ? Double.NaN : mc.player.getVehicle().getY());
+		OuterCraft.LOGGER.info("After boating over the edge: client {} | server {}", client, onServer);
+		server.runCommand("ride @p dismount");
+		server.runCommand("kill @e[type=minecraft:oak_boat]");
+		check(crossed, "the boat should have crossed onto the east face: " + client);
+		check(client.startsWith("east"), "client boat after the edge: " + client);
+		check(onServer.startsWith("east"), "server boat after the edge: " + onServer);
+		check(Math.abs(boatY - PlotLayout.SURFACE_Y) < 1.5, "the boat should be on the east face's ground, y=" + boatY);
 	}
 
 	/**

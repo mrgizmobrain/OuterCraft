@@ -16,6 +16,10 @@ import net.minecraft.world.phys.Vec3;
  * beside a planet the player's own up points somewhere else entirely, so the keys seemed to go the
  * wrong way. Here the same rules are applied in the player's own axes instead: forward is where the
  * view faces, jump is toward the player's own up.
+ *
+ * <p>Where the view is free (weightless, among the asteroids: see {@link PlayerOrientation#isFree}) there
+ * is no level plane at all: forward is straight where the view looks, up or down too, sideways is the
+ * view's own, and jump and sneak go toward the view's own up and down.
  */
 public final class TiltedFlight {
 	private TiltedFlight() {
@@ -26,8 +30,13 @@ public final class TiltedFlight {
 	 * to the player's own up instead while tilted.
 	 */
 	public static Vec3 verticalPush(LocalPlayer player, double x, double y, double z) {
-		if (!player.getAbilities().flying || !PlayerOrientation.isTilted()) {
+		if (!player.getAbilities().flying || !PlayerOrientation.isTilted() && !PlayerOrientation.isFree()) {
 			return new Vec3(x, y, z);
+		}
+
+		if (PlayerOrientation.isFree()) {
+			Vector3f push = PlayerOrientation.freeView(new Quaternionf()).transform(new Vector3f((float) x, (float) y, (float) z));
+			return new Vec3(push.x, push.y, push.z);
 		}
 
 		Vector3f push = PlayerOrientation.tilt(new Quaternionf()).transform(new Vector3f((float) x, (float) y, (float) z));
@@ -41,8 +50,13 @@ public final class TiltedFlight {
 	 */
 	public static boolean travel(Player player, Vec3 input) {
 		if (!(player instanceof LocalPlayer) || !player.getAbilities().flying || player.isPassenger() || player.isInWater() || player.isInLava()
-				|| !PlayerOrientation.isTilted()) {
+				|| !PlayerOrientation.isTilted() && !PlayerOrientation.isFree()) {
 			return false;
+		}
+
+		if (PlayerOrientation.isFree()) {
+			freeTravel(player, input);
+			return true;
 		}
 
 		Quaternionf tilt = PlayerOrientation.tilt(new Quaternionf());
@@ -71,6 +85,31 @@ public final class TiltedFlight {
 		tilt.transform(after);
 		player.setDeltaMovement(after.x, after.y, after.z);
 		return true;
+	}
+
+	/** One tick of flight with the view free: as {@link #travel}, in the view's own axes, forward where it looks. */
+	private static void freeTravel(Player player, Vec3 input) {
+		Quaternionf view = PlayerOrientation.freeView(new Quaternionf());
+		Quaternionf back = new Quaternionf(view).conjugate();
+		Vector3f v = back.transform(toVector(player.getDeltaMovement()));
+		float up = v.y;
+		double lengthSqr = input.lengthSqr();
+
+		if (lengthSqr >= 1.0E-7) {
+			float speed = player.getAbilities().getFlyingSpeed() * (player.isSprinting() ? 2 : 1);
+			Vec3 keys = (lengthSqr > 1 ? input.normalize() : input).scale(speed);
+			// The keys' left and forward are the view's own -x and -z.
+			v.add((float) -keys.x, (float) keys.y, (float) -keys.z);
+		}
+
+		Vector3f move = view.transform(new Vector3f(v));
+		player.setDeltaMovement(move.x, move.y, move.z);
+		player.move(MoverType.SELF, player.getDeltaMovement());
+
+		Vector3f after = back.transform(toVector(player.getDeltaMovement()));
+		after.set(after.x * 0.91f, up * 0.6f, after.z * 0.91f);
+		view.transform(after);
+		player.setDeltaMovement(after.x, after.y, after.z);
 	}
 
 	private static Vector3f toVector(Vec3 v) {

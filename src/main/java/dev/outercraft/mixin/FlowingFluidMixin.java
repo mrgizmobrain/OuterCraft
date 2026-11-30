@@ -16,6 +16,7 @@ import net.minecraft.world.level.material.FlowingFluid;
 import net.minecraft.world.level.material.FluidState;
 
 import dev.outercraft.environment.OpenSkyFreeze;
+import dev.outercraft.physics.Weightless;
 import dev.outercraft.universe.Seams;
 import dev.outercraft.universe.UniverseDimension;
 
@@ -23,7 +24,9 @@ import dev.outercraft.universe.UniverseDimension;
  * Water and lava treat the edge of a face's map as a wall. They could not be placed past it anyway
  * ({@link LevelMixin}), but without this they would keep leaning toward the drop they think is there.
  * And on frozen worlds they freeze under the open sky ({@link OpenSkyFreeze}): a placed or flowing
- * fluid ticks as soon as it is set down, so that is where it freezes.
+ * fluid ticks as soon as it is set down, so that is where it freezes. Where nothing pulls (an asteroid
+ * cluster, a body's hollow core) nothing makes a fluid run anywhere, so it stays where it is put (water
+ * boils away there anyway, see {@link dev.outercraft.environment.DayLayers}).
  */
 @Mixin(FlowingFluid.class)
 abstract class FlowingFluidMixin {
@@ -40,6 +43,8 @@ abstract class FlowingFluidMixin {
 
 		if (frozen != null) {
 			level.setBlockAndUpdate(pos, frozen);
+			ci.cancel();
+		} else if (Weightless.at(level, pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5)) {
 			ci.cancel();
 		}
 	}

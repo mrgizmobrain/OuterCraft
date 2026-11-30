@@ -30,7 +30,7 @@ import dev.outercraft.universe.Universe;
 /**
  * The game's own structures on planets' faces. The game places them by its structure sets, spread
  * over the world's chunks; here every face is a small square plot, so the sets are handed over with
- * their spacing scaled down ({@link #SPACING}, villages more), and a structure is only kept where the whole of it lies
+ * their spacing scaled down ({@link #SPACING}, villages and pillager outposts more), and a structure is only kept where the whole of it lies
  * inside one face's own wedge of its body ({@link #fits}): nothing is built across a cube's edge, or in
  * space. Strongholds are left out (their rings of placement are not random spreads): the way to the End
  * is elsewhere. Which worlds allow which structures beyond their biomes' say is {@link #allows}.
@@ -44,6 +44,12 @@ public final class FacedStructures {
 	 * leave one too near an edge, and a planet should have a few.
 	 */
 	public static final double VILLAGE_SPACING = 0.45;
+	/**
+	 * Pillager outposts as close as villages, tried at least this often where one may go (the game's
+	 * 0.2), and kept only this much as far (times the game's 10 chunks) from places villages may go:
+	 * on small faces villages leave too little room otherwise, and there would be none.
+	 */
+	public static final double OUTPOST_FREQUENCY = 0.6, OUTPOST_CLEARANCE = 0.3;
 	/**
 	 * Structures the game sets at a fixed depth (trial chambers, ancient cities) go down as deep under the
 	 * ground only in bodies of this half-width and bigger; in smaller ones as much less deep as the body
@@ -115,23 +121,27 @@ public final class FacedStructures {
 		RandomSpreadStructurePlacement placement = (RandomSpreadStructurePlacement) set.placement();
 		SpreadingPlacementAccessor access = (SpreadingPlacementAccessor) placement;
 		boolean villages = set.structures().stream().anyMatch(entry -> entry.structure().is(StructureTags.VILLAGE));
-		int[] spacing = scaled(placement.spacing(), placement.separation(), villages ? VILLAGE_SPACING : SPACING);
+		boolean outposts = set.structures().stream().anyMatch(entry -> name(entry.structure()).equals("pillager_outpost"));
+		int[] spacing = scaled(placement.spacing(), placement.separation(), villages || outposts ? VILLAGE_SPACING : SPACING);
+		double clearance = outposts ? OUTPOST_CLEARANCE : SPACING;
 		Optional<AbstractSpreadingStructurePlacement.ExclusionZone> zone = access.outercraft$exclusionZone().map(old -> {
 			Holder<StructureSet> other = scaledSets.get(old.otherSet().value());
-			return other == null ? old : new AbstractSpreadingStructurePlacement.ExclusionZone(other, Math.max(1, (int) Math.round(old.chunkCount() * SPACING)));
+			return other == null ? old : new AbstractSpreadingStructurePlacement.ExclusionZone(other, Math.max(1, (int) Math.round(old.chunkCount() * clearance)));
 		});
+		float frequency = outposts ? Math.max(access.outercraft$frequency(), (float) OUTPOST_FREQUENCY) : access.outercraft$frequency();
 		return new StructureSet(set.structures(), new RandomSpreadStructurePlacement(placement.locateOffset(), access.outercraft$frequencyReductionMethod(),
-				access.outercraft$frequency(), access.outercraft$salt(), zone, spacing[0], spacing[1], placement.spreadType()));
+				frequency, access.outercraft$salt(), zone, spacing[0], spacing[1], placement.spreadType()));
 	}
 
 	/**
 	 * Whether a world allows a structure at all (its biomes then have their say): gas giants none of the
-	 * game's; trial chambers only in worlds up to {@link #TRIAL_CHAMBERS_UP_TO}.
+	 * game's; trial chambers only in worlds up to {@link #TRIAL_CHAMBERS_UP_TO}; ocean worlds none of the
+	 * game's ocean monuments, as they have their own (see {@link BuriedMonuments#oceanSite}).
 	 *
 	 * @param name the structure's name, as {@code trial_chambers}
 	 */
 	public static boolean allows(String name, @Nullable PlanetType type, double scale) {
-		if (type == PlanetType.GAS_GIANT) {
+		if (type == PlanetType.GAS_GIANT || type == PlanetType.OCEAN && name.equals("monument")) {
 			return false;
 		}
 

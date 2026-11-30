@@ -1,5 +1,6 @@
 package dev.outercraft.worldgen;
 
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.List;
@@ -886,7 +887,7 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 		long start = System.nanoTime();
 
 		try {
-			return buildTerrain(chunk, randomState);
+			return buildTerrain(chunk, randomState, structureManager);
 		} finally {
 			TERRAIN_NANOS.add(System.nanoTime() - start);
 			TERRAIN_CHUNKS.increment();
@@ -896,7 +897,7 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 	/** For measuring: time spent laying out chunks' blocks (see {@link #buildTerrain}), and how many chunks. */
 	public static final java.util.concurrent.atomic.LongAdder TERRAIN_NANOS = new java.util.concurrent.atomic.LongAdder(), TERRAIN_CHUNKS = new java.util.concurrent.atomic.LongAdder();
 
-	private CompletableFuture<ChunkAccess> buildTerrain(ChunkAccess chunk, RandomState randomState) {
+	private CompletableFuture<ChunkAccess> buildTerrain(ChunkAccess chunk, RandomState randomState, StructureManager structureManager) {
 		ChunkPos chunkPos = chunk.getPos();
 		int x0 = chunkPos.getMinBlockX(), z0 = chunkPos.getMinBlockZ();
 		// A plot is a whole number of chunks, so one lookup covers the entire chunk.
@@ -930,6 +931,8 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 			}
 		}
 
+		settleUnderStructures(structureManager, chunkPos, column, x0, z0, grounds);
+
 		boolean[] plain = fillPlainSections(chunk, column, x0, z0, grounds);
 		// Written straight into the sub-chunks, each locked once (as the game's own terrain is made), with
 		// the heightmaps worked out once at the end rather than block by block.
@@ -954,6 +957,74 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 		}
 
 		return CompletableFuture.completedFuture(chunk);
+	}
+
+	/** How far round a settled structure's piece the ground eases back to its own height, and the most it is raised or lowered. */
+	static final int SETTLE_REACH = 6, SETTLE_MOST = 16;
+
+	/**
+	 * The ground under the game's structures that sit on it (villages, pillager outposts), brought to
+	 * each of their rigid pieces' floors, as the game's own generator does: so a house on a hillside
+	 * neither stands out over the slope nor has the hill inside it. Round a piece the ground eases back
+	 * to its own height over {@link #SETTLE_REACH} blocks; where several pieces are near a column, the
+	 * nearest has its way. Only columns of the face's own square are moved, and none more than
+	 * {@link #SETTLE_MOST} blocks.
+	 */
+	private static void settleUnderStructures(StructureManager structureManager, ChunkPos chunkPos, Column column, int x0, int z0, int[] grounds) {
+		List<net.minecraft.world.level.levelgen.structure.StructureStart> starts = structureManager.startsForStructure(chunkPos.x(), chunkPos.z(),
+				s -> s.terrainAdaptation() == net.minecraft.world.level.levelgen.structure.TerrainAdjustment.BEARD_THIN);
+
+		if (starts.isEmpty()) {
+			return;
+		}
+
+		List<int[]> floors = new ArrayList<>();
+
+		for (var start : starts) {
+			for (var piece : start.getPieces()) {
+				if (piece instanceof net.minecraft.world.level.levelgen.structure.PoolElementStructurePiece pool && piece.isCloseToChunk(chunkPos, SETTLE_REACH + 1)
+						&& pool.getElement().getProjection() == net.minecraft.world.level.levelgen.structure.pools.StructureTemplatePool.Projection.RIGID) {
+					var box = piece.getBoundingBox();
+					floors.add(new int[] {box.minX(), box.minZ(), box.maxX(), box.maxZ(), box.minY() + pool.getGroundLevelDelta() - PlotLayout.SURFACE_Y});
+				}
+			}
+		}
+
+		if (floors.isEmpty()) {
+			return;
+		}
+
+		int r = column.body.halfWidth();
+
+		for (int i = 0; i < RING; i++) {
+			for (int j = 0; j < RING; j++) {
+				int x = x0 + i - 1, z = z0 + j - 1, ground = grounds[i * RING + j];
+				int lx = column.localX(x), lz = column.localZ(z);
+
+				if (ground == PlanetTerrain.NO_GROUND || Math.abs(lx + 0.5) >= r || Math.abs(lz + 0.5) >= r) {
+					continue;
+				}
+
+				int nearest = Integer.MAX_VALUE, floor = ground;
+
+				for (int[] f : floors) {
+					int d = Math.max(Math.max(f[0] - x, x - f[2]), Math.max(f[1] - z, z - f[3]));
+
+					if (Math.max(d, 0) < nearest) {
+						nearest = Math.max(d, 0);
+						floor = f[4];
+					}
+				}
+
+				if (nearest > SETTLE_REACH || Math.abs(floor - ground) > SETTLE_MOST) {
+					continue;
+				}
+
+				double t = 1 - nearest / (double) (SETTLE_REACH + 1);
+				t = t * t * (3 - 2 * t);
+				grounds[i * RING + j] = (int) Math.round(ground + (floor - ground) * t);
+			}
+		}
 	}
 
 	/** Every column of a chunk on a face, from the lowest cell it holds to the top of its ground (or sea), but for its plain sub-chunks. */
@@ -1392,8 +1463,8 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 	}
 
 	/**
-	 * The game's structures (none yet), then the ocean monuments sunk in frozen worlds' buried seas
-	 * (see {@link BuriedMonuments}): a monument's start goes in the chunk holding its middle, made as
+	 * The game's structures, then the ocean monuments sunk in frozen worlds' buried seas and those in
+	 * ocean worlds' open seas (see {@link BuriedMonuments}): a monument's start goes in the chunk holding its middle, made as
 	 * the game makes one there, so it is made the same again if reloaded before it is finished.
 	 */
 	@Override
@@ -1404,12 +1475,13 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 		ChunkPos chunkPos = chunk.getPos();
 		Column column = Column.at(universe(), chunkPos.getMinBlockX() + 8, chunkPos.getMinBlockZ() + 8);
 
-		if (column == null || column.caverns == null) {
+		if (column == null || column.caverns == null && column.type() != PlanetType.OCEAN) {
 			return;
 		}
 
 		int lx = column.localX(chunkPos.getMinBlockX() + 8), lz = column.localZ(chunkPos.getMinBlockZ() + 8);
-		BuriedMonuments.Site site = BuriedMonuments.site(column.body, column.face, BuriedMonuments.cellOf(lx), BuriedMonuments.cellOf(lz));
+		BuriedMonuments.Site site = column.caverns != null ? BuriedMonuments.site(column.body, column.face, BuriedMonuments.cellOf(lx), BuriedMonuments.cellOf(lz))
+				: BuriedMonuments.oceanSite(column.body, column.face, BuriedMonuments.oceanCellOf(lx), BuriedMonuments.oceanCellOf(lz));
 
 		if (site == null) {
 			return;

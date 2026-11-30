@@ -5,6 +5,11 @@ plugins {
 repositories {
 	// Loom already adds the repositories needed for Minecraft, Fabric Loader and Fabric API.
 	// Only add entries here when depending on other mods.
+	exclusiveContent {
+		// Sodium, built against so edges draw with it too (see client/compat/sodium).
+		forRepository { maven { url = "https://api.modrinth.com/maven" } }
+		filter { includeGroup "maven.modrinth" }
+	}
 }
 
 loom {
@@ -92,6 +97,13 @@ dependencies {
 	minecraft "com.mojang:minecraft:${project.minecraft_version}"
 	implementation "net.fabricmc:fabric-loader:${project.loader_version}"
 	implementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
+
+	// Sodium replaces the game's chunk section builder, so edges need hooks into its own. Built
+	// against always; in the game only with -Psodium (gradlew runClient -Psodium, or the in-game tests).
+	clientCompileOnly "maven.modrinth:sodium:${project.sodium_version}"
+	if (project.hasProperty("sodium")) {
+		clientRuntimeOnly "maven.modrinth:sodium:${project.sodium_version}"
+	}
 
 	// Unit tests (src/test). The Fabric JUnit runner lets tests touch game classes when needed.
 	testImplementation "net.fabricmc:fabric-loader-junit:${project.loader_version}"

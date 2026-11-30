@@ -30,7 +30,7 @@ abstract class RenderRegionCacheMixin {
 	@Inject(method = "createRegion", at = @At("RETURN"))
 	private void outercraft$addNeighboringFaces(ClientLevel level, long sectionNode, CallbackInfoReturnable<RenderSectionRegion> cir) {
 		long start = System.nanoTime();
-		SeamView view = SeamMeshing.viewFor(level, sectionNode, (x, y, z) -> getSectionDataCopy(level, x, y, z));
+		SeamView view = SeamMeshing.viewFor(level, sectionNode, (x, y, z) -> getSectionDataCopy(level, x, y, z)::getBlockState);
 		SeamMeshing.viewNanos.addAndGet(System.nanoTime() - start);
 
 		if (view != null) {

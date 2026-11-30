@@ -359,8 +359,12 @@ public final class DistantBodies {
 			double inFront = star == null || body.isStar() || ground ? 0 : Eclipses.hiddenBy(star.center(), Eclipses.radius(star.body()), draw.center(), Eclipses.radius(body));
 			// The far-off ground, beyond the loaded chunks, is hidden by a hothouse's haze as much as their edge is.
 			float hazed = ground ? Haze.over(level, minecraft.gameRenderer.mainCamera(), minecraft.options.getEffectiveRenderDistance() * 16.0) : 0;
+			// Standing on it, the loaded chunks round the camera are the ground there; its model is left out
+			// of them, where its coarse tiles (a hilltop sampled every so many blocks) could stand above the
+			// real ground behind a crest and show over it.
+			float realGround = ground ? Math.max(0, minecraft.options.getEffectiveRenderDistance() - 2) * 16f : 0;
 			drawBody(target, mesh, draw.center(), bodyToMap, lightInBody, sunlight(shadow), (float) (NIGHT_SIDE * (1 - 0.9 * inFront)),
-					ground ? new Vector3f(HORIZON).mul(hazed) : haze(draw), ground ? 1 - hazed : body.isStar() ? 1 : exposure, null);
+					ground ? new Vector3f(HORIZON).mul(hazed) : haze(draw), ground ? 1 - hazed : body.isStar() ? 1 : exposure, null, realGround);
 
 			// Its clouds over it, lit as it is; standing on it, they are drawn overhead at their true size instead.
 			if (!ground && !body.isStar()) {
@@ -416,7 +420,7 @@ public final class DistantBodies {
 		sun.negate().normalize();
 		boolean[] left = inside ? rocksInLoadedChunks(level, plot) : null;
 		boolean ground = frame.isFace();
-		drawBody(target, mesh, draw.center(), spaceToMap, sun, new Vector3f(1), NIGHT_SIDE, haze(draw), ground ? exposure : 1, left);
+		drawBody(target, mesh, draw.center(), spaceToMap, sun, new Vector3f(1), NIGHT_SIDE, haze(draw), ground ? exposure : 1, left, 0);
 		return true;
 	}
 
@@ -619,9 +623,10 @@ public final class DistantBodies {
 	 * @param sunlight the color of the starlight reaching it (white, less any eclipse)
 	 * @param nightSide how bright its faces turned away from the star look (usually {@link #NIGHT_SIDE})
 	 * @param leftOut which of the mesh's parts not to draw, or null to draw it all
+	 * @param leftOutWithin none of it is drawn closer to the camera than this, in blocks (0: all of it)
 	 */
 	private static void drawBody(RenderTarget target, Mesh mesh, Vector3d center, Matrix3d bodyToMap, @Nullable Vector3d sun, Vector3f sunlight, float nightSide,
-			Vector3f haze, float exposure, boolean @Nullable [] leftOut) {
+			Vector3f haze, float exposure, boolean @Nullable [] leftOut, float leftOutWithin) {
 		float shrink = (float) Math.min(1, DRAW_DISTANCE / (center.length() + mesh.boundingRadius()));
 		Matrix4f modelView = RenderSystem.getModelViewMatrixCopy()
 				.translate((float) center.x * shrink, (float) center.y * shrink, (float) center.z * shrink)
@@ -648,7 +653,7 @@ public final class DistantBodies {
 					light.set(sunlight).mul((float) ((1 - NIGHT_SIDE) * Math.max(0, facing))).add(nightSide, nightSide, nightSide).mul(exposure);
 				}
 
-				GpuBufferSlice transform = RenderSystem.getDynamicUniforms().writeTransform(modelView, new Vector4f(light, 1), haze, new Matrix4f());
+				GpuBufferSlice transform = RenderSystem.getDynamicUniforms().writeTransform(modelView, new Vector4f(light, 1), haze, new Matrix4f().m00(leftOutWithin * shrink));
 				pass.setUniform("DynamicTransforms", transform);
 
 				if (leftOut == null) {

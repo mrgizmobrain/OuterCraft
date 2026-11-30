@@ -25,7 +25,10 @@ import dev.outercraft.worldgen.PlanetTerrain;
  * chunks of those plots that are physically close to the player, so the server can send them too.
  */
 public final class ForeignViews {
-	/** Largest radius, in chunks, of another face's terrain sent as real chunks. */
+	/**
+	 * Largest radius, in chunks, of an orbiting plot sent to a player coming up to it from space. (The
+	 * other faces of the body a player is on are sent as far as they can see, the same as their own.)
+	 */
 	public static final int MAX_RADIUS_CHUNKS = 8;
 
 	/** How far past where a face's ground can reach over its edge, in blocks, chunks are still sent (room for things built overhanging it). */
@@ -94,8 +97,7 @@ public final class ForeignViews {
 			return result;
 		}
 
-		int radius = Math.min(radiusChunks, MAX_RADIUS_CHUNKS);
-		int reach = radius * 16;
+		int reach = radiusChunks * 16;
 		int r = body.halfWidth(), overhang = overhang(body);
 		CubeFace here = PlotLayout.faceAt(blockX);
 		FaceTransform from = body.faceTransform(here);

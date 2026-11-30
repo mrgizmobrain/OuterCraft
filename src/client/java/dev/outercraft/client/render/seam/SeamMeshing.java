@@ -16,7 +16,6 @@ import net.minecraft.client.renderer.block.BlockStateModelSet;
 import net.minecraft.client.renderer.block.FluidRenderer;
 import net.minecraft.client.renderer.block.ModelBlockRenderer;
 import net.minecraft.client.renderer.chunk.RenderSectionRegion;
-import net.minecraft.client.renderer.chunk.SectionCopy;
 import net.minecraft.client.renderer.chunk.VisGraph;
 import net.minecraft.client.resources.model.geometry.BakedQuad;
 import net.minecraft.core.BlockPos;
@@ -76,6 +75,11 @@ public final class SeamMeshing {
 	private SeamMeshing() {
 	}
 
+	/** The quarter-turn from one face's map to another's. */
+	static Rot90 turn(CubeFace from, CubeFace to) {
+		return TURNS[from.ordinal()][to.ordinal()];
+	}
+
 	/** The player has just changed face. */
 	public static void onCrossing() {
 		lastCrossingNanos = System.nanoTime();
@@ -85,10 +89,10 @@ public final class SeamMeshing {
 		return System.nanoTime() - lastCrossingNanos < BUILD_AT_ONCE_NANOS;
 	}
 
-	/** Copies one section of the level for a section build; the game's own (cached) copier. */
+	/** Copies one section of the level for a section build, with the section builder's own (cached) copier. */
 	@FunctionalInterface
 	public interface SectionCopier {
-		SectionCopy copy(int sectionX, int sectionY, int sectionZ);
+		SeamView.Blocks copy(int sectionX, int sectionY, int sectionZ);
 	}
 
 	/**
@@ -312,7 +316,7 @@ public final class SeamMeshing {
 	}
 
 	/** Whether a cell of a face's map lies exactly on an edge with a neighboring face. */
-	private static boolean isOnEdge(BlockPos pos) {
+	static boolean isOnEdge(BlockPos pos) {
 		int x = pos.getX(), z = pos.getZ();
 		int index = PlotLayout.bodyIndexAt(x, z);
 		BodySpec body = index < 0 ? null : Universe.layout().body(index);
@@ -448,13 +452,14 @@ public final class SeamMeshing {
 		}
 	}
 
-	private static final Map<QuadKey, BakedQuad> TURNED = new ConcurrentHashMap<>();
+	private static final Map<QuadKey, BakedQuad> TURNED = new ConcurrentHashMap<>(), TURNED_KEEPING_SHADE = new ConcurrentHashMap<>();
 	private static volatile @Nullable Object modelsInUse;
 
 	/** Forgets turned copies of quads from models that are no longer in use (after a resource reload). */
 	public static void useModels(Object models) {
 		if (models != modelsInUse) {
 			TURNED.clear();
+			TURNED_KEEPING_SHADE.clear();
 			modelsInUse = models;
 		}
 	}
@@ -477,6 +482,22 @@ public final class SeamMeshing {
 			}
 
 			return new BakedQuad(corners[0], corners[1], corners[2], corners[3], quad.packedUV0(), quad.packedUV1(), quad.packedUV2(), quad.packedUV3(), facing, info);
+		});
+	}
+
+	/**
+	 * A turned copy of a quad still shaded as the side it was before turning (for builders that shade
+	 * quads after they are turned: a neighboring face's ground is shaded as ground, not as a cliff).
+	 */
+	static BakedQuad turnedKeepingShade(BakedQuad quad, Rot90 turn) {
+		return TURNED_KEEPING_SHADE.computeIfAbsent(new QuadKey(quad, turn, false), key -> {
+			BakedQuad turned = turned(quad, turn, false);
+			BakedQuad.MaterialInfo info = turned.materialInfo();
+			Direction shade = info.shadeDirectionOverride() != null ? info.shadeDirectionOverride() : quad.direction();
+			BakedQuad.MaterialInfo kept = new BakedQuad.MaterialInfo(info.sprite(), info.layer(), info.itemRenderType(), info.itemGlintRenderType(),
+					info.itemGlintSpecialRenderType(), info.tintIndex(), shade, info.lightEmission());
+			return new BakedQuad(turned.position(0), turned.position(1), turned.position(2), turned.position(3), turned.packedUV0(), turned.packedUV1(),
+					turned.packedUV2(), turned.packedUV3(), turned.direction(), kept);
 		});
 	}
 
