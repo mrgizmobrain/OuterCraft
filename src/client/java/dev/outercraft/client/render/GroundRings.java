@@ -1,0 +1,382 @@
+package dev.outercraft.client.render;
+
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Iterator;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+import com.mojang.renderpearl.api.buffers.GpuBuffer;
+import org.joml.Vector3d;
+import org.jspecify.annotations.Nullable;
+
+import dev.outercraft.OuterCraft;
+import dev.outercraft.lod.GroundPatch;
+import dev.outercraft.math.CubeFace;
+import dev.outercraft.universe.BodySpec;
+import dev.outercraft.universe.Universe;
+import dev.outercraft.worldgen.PlanetClimate;
+import dev.outercraft.worldgen.PlanetTerrain;
+
+/**
+ * The ground of the body the camera is on, past the loaded chunks, drawn in more detail the nearer it
+ * is, as Distant Horizons and Voxy draw theirs: each face is split into square {@link GroundPatch
+ * patches}, a patch into four finer ones while the camera is near it, so that just past the loaded
+ * chunks the columns are single blocks and each step farther out they are twice as wide. Patches are
+ * worked out from the body's description on worker threads; what is drawn changes only once every
+ * patch now wanted is ready, so there are never holes or overlaps while they are being made. Until
+ * the first set is ready the body's whole model stands in.
+ *
+ * <p>Render thread only, but for the workers.
+ */
+final class GroundRings {
+	/** A patch is split into four finer ones while the camera is nearer to it than this many times its size. */
+	private static final double SPLIT = 3;
+
+	/** Which patches are wanted is worked out again once the camera has moved this far, in blocks. */
+	private static final double MOVE = 4;
+
+	/** At most this many finished patches are put into graphics memory in one frame. */
+	private static final int UPLOADS_PER_FRAME = 48;
+
+	/** One patch ready to draw: its ground, and its water's surfaces (each null when there are none). */
+	record Piece(CubeFace face, @Nullable GpuBuffer vertices, int quads, @Nullable GpuBuffer water, int waterQuads) {
+	}
+
+	private static final ExecutorService WORKERS = Executors.newFixedThreadPool(Math.max(1, Runtime.getRuntime().availableProcessors() / 2), task -> {
+		Thread thread = new Thread(task, "OuterCraft far ground");
+		thread.setDaemon(true);
+		thread.setPriority(Thread.MIN_PRIORITY);
+		return thread;
+	});
+
+	private static final Map<Long, CompletableFuture<@Nullable GroundPatch>> BUILDING = new HashMap<>();
+	private static final Map<Long, Piece> PIECES = new HashMap<>();
+
+	/** The patches now wanted; read by the workers, which skip a patch no longer wanted by the time they come to it. */
+	private static volatile Set<Long> wanted = Set.of();
+	private static Set<Long> drawn = Set.of();
+	private static int body = -1;
+	/** Bumped whenever what has changed on the ground is heard of, so that every patch is made again. */
+	private static int generation;
+	private static int @Nullable [] changesHeard;
+	private static GroundPatch.@Nullable Edits edits;
+	private static @Nullable Vector3d chosenAt;
+	private static float chosenCut;
+	private static boolean failed;
+	/** What blocks look like, for the patches' colors; made afresh for each body (and so after a change of resources once the body is left). */
+	private static @Nullable BlockTones tones;
+	/** What the patches are worked out from, as last chosen. */
+	private static @Nullable PlanetTerrain terrain;
+	private static @Nullable PlanetClimate climate;
+	/** Chunks the server has said what they look like since patches were last made again for them. */
+	private static final List<Long> HEARD = new ArrayList<>();
+	/** Patches are made again for what has been heard at most this often, in frames. */
+	private static final int REMAKE_EVERY = 20;
+	private static int frames;
+
+	/** For tests: how many patches the last frame drew, and of which levels at the finest. */
+	static volatile int piecesDrawn, finestLevel;
+
+	private GroundRings() {
+	}
+
+	/**
+	 * The patches to draw this frame, or null while none are ready yet.
+	 *
+	 * @param eye the camera, in the body's own coordinates
+	 * @param leftOutWithin the loaded chunks reach this far from the camera: patches wholly within it are not wanted
+	 * @param changes what has changed on the body's ground, as the server last said (null: nothing)
+	 */
+	static @Nullable List<Piece> pieces(BodySpec spec, Vector3d eye, float leftOutWithin, int @Nullable [] changes) {
+		if (spec.index() != body) {
+			reset();
+			body = spec.index();
+		}
+
+		if (changes != changesHeard) {
+			changesHeard = changes;
+			edits = GroundPatch.Edits.of(spec, changes);
+			generation++;
+			chosenAt = null;
+		}
+
+		if (chosenAt == null || chosenAt.distance(eye) > MOVE || leftOutWithin != chosenCut) {
+			choose(spec, eye, leftOutWithin);
+		}
+
+		if (++frames % REMAKE_EVERY == 0 && !HEARD.isEmpty()) {
+			remake(spec);
+		}
+
+		upload();
+		Set<Long> now = wanted;
+
+		if (!now.isEmpty() && PIECES.keySet().containsAll(now) && !drawn.equals(now)) {
+			drawn = now;
+			Iterator<Map.Entry<Long, Piece>> pieces = PIECES.entrySet().iterator();
+
+			while (pieces.hasNext()) {
+				Map.Entry<Long, Piece> entry = pieces.next();
+
+				if (!now.contains(entry.getKey())) {
+					retire(entry.getValue());
+					pieces.remove();
+				}
+			}
+		}
+
+		if (drawn.isEmpty()) {
+			piecesDrawn = 0;
+			return null;
+		}
+
+		List<Piece> result = new ArrayList<>(drawn.size());
+		int finest = Integer.MAX_VALUE;
+
+		for (long key : drawn) {
+			Piece piece = PIECES.get(key);
+
+			if (piece != null) {
+				result.add(piece);
+				finest = Math.min(finest, level(key));
+			}
+		}
+
+		piecesDrawn = result.size();
+		finestLevel = finest;
+		return result;
+	}
+
+	/** Lets go of every patch (left the body, or the world). */
+	static void reset() {
+		PIECES.values().forEach(GroundRings::retire);
+		PIECES.clear();
+		BUILDING.clear();
+		wanted = Set.of();
+		drawn = Set.of();
+		body = -1;
+		changesHeard = null;
+		edits = null;
+		chosenAt = null;
+		tones = null;
+		terrain = null;
+		climate = null;
+		HEARD.clear();
+		piecesDrawn = 0;
+	}
+
+	/** The server has said what some chunks look like (by {@link net.minecraft.world.level.ChunkPos#pack}): the patches over them are made again. */
+	static void heardReal(long[] chunks) {
+		for (long chunk : chunks) {
+			HEARD.add(chunk);
+		}
+	}
+
+	/** Makes again the patches (made or being made) over the chunks heard of; the old ones are drawn until the new are ready. */
+	private static void remake(BodySpec spec) {
+		Universe universe = Universe.layout();
+		// Each chunk heard of on this body, as the face it is on and where on that face's map.
+		List<int[]> areas = new ArrayList<>();
+
+		for (long chunk : HEARD) {
+			int x = net.minecraft.world.level.ChunkPos.getX(chunk) * 16, z = net.minecraft.world.level.ChunkPos.getZ(chunk) * 16;
+			dev.outercraft.universe.Frame frame = universe.frameAt(x + 8, z + 8);
+
+			if (frame != null && frame.isFace() && frame.body().index() == spec.index()) {
+				areas.add(new int[] {frame.face().ordinal(), x - frame.transform().originX(), z - frame.transform().originZ()});
+			}
+		}
+
+		HEARD.clear();
+
+		if (areas.isEmpty() || terrain == null) {
+			return;
+		}
+
+		int e = GroundPatch.extent(terrain);
+		Set<Long> keys = new HashSet<>(PIECES.keySet());
+		keys.addAll(BUILDING.keySet());
+
+		for (long key : keys) {
+			int size = GroundPatch.size(level(key)), x0 = -e + i(key) * size, z0 = -e + j(key) * size;
+
+			for (int[] area : areas) {
+				if (area[0] == face(key) && area[1] < x0 + size && area[1] + 16 > x0 && area[2] < z0 + size && area[2] + 16 > z0) {
+					submit(key);
+					break;
+				}
+			}
+		}
+	}
+
+	/** Starts working out a patch (again). */
+	private static void submit(long key) {
+		PlanetTerrain terrainNow = terrain;
+		PlanetClimate climateNow = climate;
+		GroundPatch.Edits editsNow = edits;
+		BlockTones palette = tones;
+		Universe universe = Universe.layout();
+		CubeFace face = CubeFace.values()[face(key)];
+		int level = level(key), i = i(key), j = j(key);
+		BUILDING.put(key, CompletableFuture.supplyAsync(() -> wanted.contains(key)
+				? GroundPatch.build(universe, terrainNow, climateNow, palette, KnownGround.INSTANCE, face, level, i, j, editsNow) : null, WORKERS));
+	}
+
+	private static void retire(Piece piece) {
+		if (piece.vertices() != null) {
+			DistantBodies.retire(piece.vertices());
+		}
+
+		if (piece.water() != null) {
+			DistantBodies.retire(piece.water());
+		}
+	}
+
+	/** Works out which patches are wanted with the camera where it is, and starts making those not made yet, nearest first. */
+	private static void choose(BodySpec spec, Vector3d eye, float leftOutWithin) {
+		chosenAt = new Vector3d(eye);
+		chosenCut = leftOutWithin;
+		PlanetTerrain chosen = PlanetTerrain.of(spec);
+		terrain = chosen;
+		int top = GroundPatch.topLevel(chosen);
+		List<long[]> found = new ArrayList<>();
+
+		// Only the camera's own face's patches are left out round it: near an edge the neighboring faces' far
+		// ground can show where the real one is not (their sea's floor, deep below the camera).
+		CubeFace own = CubeFace.owner(eye.x, eye.y, eye.z);
+
+		for (CubeFace face : CubeFace.values()) {
+			Vector3d local = face.bodyToLocal().apply(eye, new Vector3d());
+			visit(chosen, face, top, 0, 0, local, face == own ? leftOutWithin : 0, found);
+		}
+
+		Set<Long> now = new HashSet<>();
+		found.forEach(entry -> now.add(entry[0]));
+		wanted = now;
+		BUILDING.keySet().removeIf(key -> !now.contains(key));
+		found.sort(Comparator.comparingLong(entry -> entry[1]));
+		climate = spec.isStar() ? null : PlanetClimate.of(Universe.layout(), spec);
+		net.minecraft.client.Minecraft minecraft = net.minecraft.client.Minecraft.getInstance();
+
+		if (tones == null && minecraft.level != null) {
+			tones = new BlockTones(minecraft, minecraft.level);
+		}
+
+		for (long[] entry : found) {
+			long key = entry[0];
+
+			if (!PIECES.containsKey(key) && !BUILDING.containsKey(key)) {
+				submit(key);
+			}
+		}
+	}
+
+	/**
+	 * Adds the patches of one patch's area that are wanted: itself, or its four finer ones while the
+	 * camera is near it; nothing if it lies wholly within the loaded chunks.
+	 *
+	 * @param found each wanted patch's key, and how near the camera it is (for working them out nearest first)
+	 */
+	private static void visit(PlanetTerrain terrain, CubeFace face, int level, int i, int j, Vector3d eye, float leftOutWithin, List<long[]> found) {
+		int e = GroundPatch.extent(terrain), size = GroundPatch.size(level);
+		double x0 = -e + (double) i * size, z0 = -e + (double) j * size;
+
+		if (x0 >= e || z0 >= e) {
+			return;
+		}
+
+		double x1 = Math.min(x0 + size, e), z1 = Math.min(z0 + size, e);
+		int r = terrain.body().halfWidth();
+		double y0 = r - terrain.maxDepth(), y1 = r + terrain.maxRise();
+		double nearX = Math.max(0, Math.max(x0 - eye.x, eye.x - x1)), nearY = Math.max(0, Math.max(y0 - eye.y, eye.y - y1)), nearZ = Math.max(0, Math.max(z0 - eye.z, eye.z - z1));
+		double farX = Math.max(Math.abs(eye.x - x0), Math.abs(eye.x - x1)), farY = Math.max(Math.abs(eye.y - y0), Math.abs(eye.y - y1)), farZ = Math.max(Math.abs(eye.z - z0), Math.abs(eye.z - z1));
+		double near = Math.sqrt(nearX * nearX + nearY * nearY + nearZ * nearZ);
+
+		if (Math.sqrt(farX * farX + farY * farY + farZ * farZ) < leftOutWithin) {
+			return;
+		}
+
+		if (level > 0 && near < SPLIT * size) {
+			for (int k = 0; k < 4; k++) {
+				visit(terrain, face, level - 1, 2 * i + (k >> 1), 2 * j + (k & 1), eye, leftOutWithin, found);
+			}
+
+			return;
+		}
+
+		found.add(new long[] {key(face, level, i, j), (long) near});
+	}
+
+	/** Puts finished patches into graphics memory. */
+	private static void upload() {
+		int uploads = 0;
+		Iterator<Map.Entry<Long, CompletableFuture<@Nullable GroundPatch>>> building = BUILDING.entrySet().iterator();
+
+		while (building.hasNext() && uploads < UPLOADS_PER_FRAME) {
+			Map.Entry<Long, CompletableFuture<@Nullable GroundPatch>> entry = building.next();
+			CompletableFuture<@Nullable GroundPatch> future = entry.getValue();
+
+			if (!future.isDone()) {
+				continue;
+			}
+
+			building.remove();
+			GroundPatch patch;
+
+			try {
+				patch = future.join();
+			} catch (RuntimeException e) {
+				if (!failed) {
+					failed = true;
+					OuterCraft.LOGGER.error("Could not work out a patch of far ground", e);
+				}
+
+				continue;
+			}
+
+			if (patch == null || !wanted.contains(entry.getKey())) {
+				continue;
+			}
+
+			GpuBuffer vertices = patch.quadCount() == 0 ? null
+					: DistantBodies.uploadCorners(patch.positions(), patch.colors(), patch.light(), "OuterCraft far ground " + patch.face() + " " + patch.level());
+			GpuBuffer water = patch.waterQuadCount() == 0 ? null
+					: DistantBodies.uploadCorners(patch.waterPositions(), patch.waterColors(), patch.waterLight(), "OuterCraft far water " + patch.face() + " " + patch.level());
+			Piece old = PIECES.put(entry.getKey(), new Piece(patch.face(), vertices, patch.quadCount(), water, patch.waterQuadCount()));
+
+			// Made again with what the server has said: the old one goes.
+			if (old != null) {
+				retire(old);
+			}
+
+			uploads++;
+		}
+	}
+
+	private static long key(CubeFace face, int level, int i, int j) {
+		return (long) generation << 40 | (long) face.ordinal() << 36 | (long) level << 30 | (long) i << 15 | j;
+	}
+
+	private static int face(long key) {
+		return (int) (key >>> 36 & 0xF);
+	}
+
+	private static int level(long key) {
+		return (int) (key >>> 30 & 0x3F);
+	}
+
+	private static int i(long key) {
+		return (int) (key >>> 15 & 0x7FFF);
+	}
+
+	private static int j(long key) {
+		return (int) (key & 0x7FFF);
+	}
+}

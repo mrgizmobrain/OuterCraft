@@ -14,6 +14,7 @@
 		"ClientChunkStorageMixin",
 		"EntityViewMixin",
 		"FogRendererMixin",
+		"GameRendererFadeMixin",
 		"LevelExtractorMixin",
 		"LevelRendererMixin",
 		"LocalPlayerMixin",
@@ -27,6 +28,7 @@
 		"SectionCompilerMixin",
 		"SkyRendererMixin",
 		"SoundEngineMixin",
+		"SpriteContentsAccessor",
 		"WorldCreationUiStateMixin"
 	],
 	"injectors": {

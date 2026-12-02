@@ -11,6 +11,7 @@ import dev.outercraft.math.CubeFace;
 import dev.outercraft.math.FaceTransform;
 import dev.outercraft.universe.BodySpec;
 import dev.outercraft.universe.PlotLayout;
+import dev.outercraft.worldgen.PlanetTerrain;
 
 /**
  * What a section near a cube edge needs, besides its own blocks, to be built as one piece of a whole
@@ -108,10 +109,44 @@ public final class SeamView {
 		return true;
 	}
 
-	/** The block another face stores at a position in its own map; air if that part was not copied. */
+	/**
+	 * Stands for a section of another face whose chunk the client has not been sent (it is sent only so
+	 * far round the player, which at a short render distance is less than the sections built near an
+	 * edge reach): see {@link #guess}.
+	 */
+	static final Blocks UNSENT = pos -> AIR;
+
+	/**
+	 * The block another face stores at a position in its own map; air if that part was not copied, and
+	 * if its chunk has not been sent, a {@link #guess}.
+	 */
 	BlockState foreignState(BlockPos pos) {
 		Blocks copy = foreignAt(pos);
-		return copy == null ? AIR : copy.getBlockState(pos);
+		return copy == null ? AIR : copy == UNSENT ? guess(pos) : copy.getBlockState(pos);
+	}
+
+	/** Whether the block another face stores at a position in its own map is really known (its chunk has been sent), so it may be built. */
+	boolean known(BlockPos pos) {
+		return foreignAt(pos) != UNSENT;
+	}
+
+	private static final BlockState WATER = net.minecraft.world.level.block.Blocks.WATER.defaultBlockState(),
+			LAVA = net.minecraft.world.level.block.Blocks.LAVA.defaultBlockState();
+
+	/**
+	 * What a cell whose chunk has not been sent is taken to be by the cells round it: below its face's sea
+	 * level, the sea's water (or lava), so the water next to it, where the two faces' seas meet, has no
+	 * surface there (it would stand through the sea as a sheet of water); otherwise air. It is never built
+	 * itself.
+	 */
+	private BlockState guess(BlockPos pos) {
+		PlanetTerrain terrain = PlanetTerrain.of(body);
+
+		if (!terrain.hasSeas() || pos.getY() - maps[PlotLayout.faceAt(pos.getX()).ordinal()].originY() >= body.halfWidth() + PlanetTerrain.SEA_LEVEL_OFFSET) {
+			return AIR;
+		}
+
+		return terrain.seasAreLava() ? LAVA : WATER;
 	}
 
 	/** The copy of another face's section holding a position in that face's own map, if it was copied. */

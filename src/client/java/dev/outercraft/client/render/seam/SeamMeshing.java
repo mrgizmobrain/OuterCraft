@@ -13,12 +13,14 @@ import org.jspecify.annotations.Nullable;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.block.BlockQuadOutput;
 import net.minecraft.client.renderer.block.BlockStateModelSet;
+import net.minecraft.client.renderer.block.dispatch.BlockStateModel;
 import net.minecraft.client.renderer.block.FluidRenderer;
 import net.minecraft.client.renderer.block.ModelBlockRenderer;
 import net.minecraft.client.renderer.chunk.RenderSectionRegion;
 import net.minecraft.client.renderer.chunk.VisGraph;
 import net.minecraft.client.resources.model.geometry.BakedQuad;
 import net.minecraft.core.BlockPos;
+import net.minecraft.util.ARGB;
 import net.minecraft.core.Direction;
 import net.minecraft.core.SectionPos;
 import net.minecraft.world.level.block.RenderShape;
@@ -60,6 +62,8 @@ public final class SeamMeshing {
 	public static final java.util.concurrent.atomic.AtomicLong viewNanos = new java.util.concurrent.atomic.AtomicLong();
 	public static final java.util.concurrent.atomic.AtomicLong buildAtOnceNanos = new java.util.concurrent.atomic.AtomicLong(), builtAtOnce = new java.util.concurrent.atomic.AtomicLong();
 	public static final java.util.concurrent.atomic.LongAdder foreignBlocksBuilt = new java.util.concurrent.atomic.LongAdder(), foreignQuadsBuilt = new java.util.concurrent.atomic.LongAdder();
+	/** For tests: water cells on an edge folded over it (see WaterFold). */
+	public static final java.util.concurrent.atomic.LongAdder watersFolded = new java.util.concurrent.atomic.LongAdder();
 
 	/** Quarter-turns from one face's map to another's, by face ordinals: [from][to]. */
 	private static final Rot90[][] TURNS = new Rot90[6][6];
@@ -148,7 +152,7 @@ public final class SeamMeshing {
 							continue;
 						}
 
-						view.addForeign(SectionPos.asLong(fx, fy, fz), copier.copy(fx, fy, fz));
+						view.addForeign(SectionPos.asLong(fx, fy, fz), level.getChunkSource().getChunk(fx, fz, false) == null ? SeamView.UNSENT : copier.copy(fx, fy, fz));
 
 						if (dx == 0 && dy == 0 && dz == 0 && !isEmpty(level, fx, fy, fz)) {
 							content = true;
@@ -271,7 +275,7 @@ public final class SeamMeshing {
 		BlockPos source = view.ownerPos.immutable();
 		BlockState state = region.getBlockState(source);
 
-		if (state.isAir()) {
+		if (state.isAir() || !view.known(source)) {
 			return true;
 		}
 
@@ -286,12 +290,30 @@ public final class SeamMeshing {
 
 		if (!fluid.isEmpty()) {
 			int sx = source.getX() & 15, sy = source.getY() & 15, sz = source.getZ() & 15;
-			fluidRenderer.tesselate(region, source, layer -> new TurnedVertices(fluidOutput.getBuilder(layer), turn, sx, sy, sz, cx, cy, cz), state, fluid);
+			// On the edge, folded over it where its own face stores it, then turned into place.
+			WaterFold fold = waterFold(source, region, state, fluid);
+			fluidRenderer.tesselate(region, source,
+					layer -> FoldedVertices.of(new TurnedVertices(fluidOutput.getBuilder(layer), fluidOutput.getBuilder(net.minecraft.client.renderer.chunk.ChunkSectionLayer.SOLID),
+							turn, sx, sy, sz, cx, cy, cz), fold, sx, sy, sz),
+					state, fluid);
 		}
 
 		if (state.getRenderShape() == RenderShape.MODEL) {
 			BlockQuadOutput target = ModelBlockRenderer.forceOpaque(cutoutLeaves, state) ? opaqueQuadOutput : quadOutput;
-			blockRenderer.tesselateBlock(new TurnedQuads(target, turn, cx, cy, cz), 0, 0, 0, region, source, state, models.get(state), state.getSeed(source));
+
+			if (state.hasOffsetFunction()) {
+				// Plants and the like, nudged a little at random: built where their own face stores them, so the
+				// nudge is along that face's ground, then turned into place.
+				blockRenderer.tesselateBlock(new TurnedQuads(target, turn, cx, cy, cz), 0, 0, 0, region, source, state, models.get(state), state.getSeed(source));
+			} else {
+				// Built where it is seen, turned, as with Sodium (see SeamCells#foreignModel): which of its sides
+				// are hidden, and its shadows and light, are looked up round it here. (Looked up round where
+				// its own face stores it, a step past that face's map runs into another part of the world.)
+				// (Looking things up moves the view on; it is brought back to this cell first.)
+				view.resolve(pos.getX(), pos.getY(), pos.getZ());
+				BlockStateModel model = SeamCells.foreignModel(view, state, models.get(state), region, pos);
+				blockRenderer.tesselateBlock(target, cx, cy, cz, region, pos, state, model, state.getSeed(source));
+			}
 		}
 
 		return true;
@@ -302,9 +324,19 @@ public final class SeamMeshing {
 	 * (with the game's own block renderer, which shows their edge side as a top, see
 	 * {@link #edgeTopTurn}) and true is returned; the caller must then treat the cell as empty. This is
 	 * needed because Fabric's renderer, which builds ordinary terrain, does not go through that code.
+	 * Likewise water there, folded over the edge (see {@link WaterFold}).
 	 */
 	public static boolean buildEdgeCell(BlockPos pos, BlockState state, RenderSectionRegion region, VisGraph visGraph, ModelBlockRenderer blockRenderer,
-			BlockQuadOutput quadOutput, BlockQuadOutput opaqueQuadOutput, boolean cutoutLeaves, BlockStateModelSet models) {
+			FluidRenderer fluidRenderer, BlockQuadOutput quadOutput, BlockQuadOutput opaqueQuadOutput, FluidRenderer.Output fluidOutput, boolean cutoutLeaves,
+			BlockStateModelSet models) {
+		WaterFold fold = waterFold(pos, region, state, state.getFluidState());
+
+		if (fold != null) {
+			int cx = pos.getX() & 15, cy = pos.getY() & 15, cz = pos.getZ() & 15;
+			fluidRenderer.tesselate(region, pos, layer -> FoldedVertices.of(fluidOutput.getBuilder(layer), fold, cx, cy, cz), state, state.getFluidState());
+			return true;
+		}
+
 		if (!state.isSolidRender() || state.hasBlockEntity() || state.getRenderShape() != RenderShape.MODEL || !isOnEdge(pos)) {
 			return false;
 		}
@@ -370,16 +402,60 @@ public final class SeamMeshing {
 
 	private static final ThreadLocal<Vector3i> SCRATCH = ThreadLocal.withInitial(Vector3i::new);
 
+	/** What is next to a block, for {@link #edgeTopTurn}: whether the block one step from it {@code toward} (in its own map's directions) is solid. */
+	@FunctionalInterface
+	public interface Beside {
+		boolean solid(Direction toward);
+	}
+
 	/**
-	 * If the block at {@code pos} lies exactly on a cube edge and {@code direction} points into the
-	 * neighboring face's sky, the turn that brings that face's "up" onto {@code direction}: the side
-	 * should then be drawn as the block's top, turned that way. Null otherwise.
+	 * If the block at {@code pos} lies exactly on a cube edge, {@code direction} points into the
+	 * neighboring face's sky, and the ground goes on level from it on both faces (solid beside it away
+	 * from the edge, and under it, which is the neighboring face's ground), the turn that brings that
+	 * face's "up" onto {@code direction}: the side should then be drawn as the block's top, turned that
+	 * way, so the ground reads as one over the edge. A block standing up out of either face's ground
+	 * (a step, a wall) keeps its own side there. Null otherwise.
 	 */
-	public static @Nullable Rot90 edgeTopTurn(BlockPos pos, Direction direction, BlockState state) {
+	public static @Nullable Rot90 edgeTopTurn(BlockPos pos, Direction direction, BlockState state, Beside beside) {
+		Rot90 turn = edgeTopTurn(pos, direction, state);
+		return turn != null && beside.solid(direction.getOpposite()) && beside.solid(Direction.DOWN) ? turn : null;
+	}
+
+	private static @Nullable Rot90 edgeTopTurn(BlockPos pos, Direction direction, BlockState state) {
+		return state.isSolidRender() ? edgeSkyTurn(pos, direction) : null;
+	}
+
+	/**
+	 * For water at {@code pos} lying exactly on an edge, its top drawn (no water over it), with the
+	 * neighboring face's sky on one side: how to fold it over the edge (see {@link WaterFold}).
+	 * Null otherwise; and for a block holding water (a plant, a slab), whose own shape is drawn as it is.
+	 *
+	 * @param level answers for the cells round it, in its own face's map
+	 */
+	public static @Nullable WaterFold waterFold(BlockPos pos, net.minecraft.world.level.BlockGetter level, BlockState state, FluidState fluid) {
+		if (fluid.isEmpty() || !(state.getBlock() instanceof net.minecraft.world.level.block.LiquidBlock) || !isOnEdge(pos)
+				|| level.getBlockState(pos.above()).getFluidState().getType().isSame(fluid.getType())) {
+			return null;
+		}
+
+		for (Direction side : Direction.Plane.HORIZONTAL) {
+			BlockState beside = level.getBlockState(pos.relative(side));
+
+			if (edgeSkyTurn(pos, side) != null && !beside.isSolidRender() && !beside.getFluidState().getType().isSame(fluid.getType())) {
+				watersFolded.increment();
+				return new WaterFold(side, fluid.getOwnHeight() - 0.001f);
+			}
+		}
+
+		return null;
+	}
+
+	/** If the cell at {@code pos} lies exactly on a cube edge and {@code direction} points into the neighboring face's sky, the turn that brings that face's "up" onto it. */
+	private static @Nullable Rot90 edgeSkyTurn(BlockPos pos, Direction direction) {
 		int x = pos.getX(), z = pos.getZ();
 		int index = PlotLayout.bodyIndexAt(x, z);
 
-		if (index < 0 || !state.isSolidRender()) {
+		if (index < 0) {
 			return null;
 		}
 
@@ -493,12 +569,26 @@ public final class SeamMeshing {
 		return TURNED_KEEPING_SHADE.computeIfAbsent(new QuadKey(quad, turn, false), key -> {
 			BakedQuad turned = turned(quad, turn, false);
 			BakedQuad.MaterialInfo info = turned.materialInfo();
-			Direction shade = info.shadeDirectionOverride() != null ? info.shadeDirectionOverride() : quad.direction();
+			// Shaded as the brighter of the two ways it can be seen: as its own face has it (another face's
+			// ground seen as a cliff is not darkened like a wall), or as it faces here (another face's side
+			// lying level with this face's ground is not darkened like a side).
+			Direction own = info.shadeDirectionOverride() != null ? info.shadeDirectionOverride() : quad.direction();
+			Direction shade = brightness(turned.direction()) > brightness(own) ? turned.direction() : own;
 			BakedQuad.MaterialInfo kept = new BakedQuad.MaterialInfo(info.sprite(), info.layer(), info.itemRenderType(), info.itemGlintRenderType(),
 					info.itemGlintSpecialRenderType(), info.tintIndex(), shade, info.lightEmission());
 			return new BakedQuad(turned.position(0), turned.position(1), turned.position(2), turned.position(3), turned.packedUV0(), turned.packedUV1(),
 					turned.packedUV2(), turned.packedUV3(), turned.direction(), kept);
 		});
+	}
+
+	/** How brightly the game shades a side facing each way, in order (tops brightest, then north and south, east and west, bottoms). */
+	private static int brightness(Direction direction) {
+		return switch (direction) {
+			case UP -> 3;
+			case NORTH, SOUTH -> 2;
+			case EAST, WEST -> 1;
+			case DOWN -> 0;
+		};
 	}
 
 	static Vector3f turnPoint(Rot90 turn, float x, float y, float z) {
@@ -522,17 +612,137 @@ public final class SeamMeshing {
 	}
 
 	/**
+	 * Vertices of water on an edge written by the game's fluid renderer (relative to the corner of the
+	 * section it thinks it is building, the cell's own corner at {@code cx, cy, cz}), folded over the edge
+	 * (see {@link WaterFold}) a quad at a time.
+	 */
+	private static final class FoldedVertices implements VertexConsumer {
+		private final VertexConsumer target;
+		private final WaterFold fold;
+		private final float cx, cy, cz;
+		private final float[] corners = new float[12], uv = new float[8], normals = new float[12];
+		private final int[] ints = new int[12];
+		private int count;
+
+		private FoldedVertices(VertexConsumer target, WaterFold fold, int cx, int cy, int cz) {
+			this.target = target;
+			this.fold = fold;
+			this.cx = cx;
+			this.cy = cy;
+			this.cz = cz;
+		}
+
+		/** {@code target}, folding what goes into it if there is a fold. */
+		static VertexConsumer of(VertexConsumer target, @Nullable WaterFold fold, int cx, int cy, int cz) {
+			return fold == null ? target : new FoldedVertices(target, fold, cx, cy, cz);
+		}
+
+		@Override
+		public void addVertex(float x, float y, float z, int color, float u, float v, int overlayCoords, int lightCoords, float nx, float ny, float nz) {
+			int k = count++;
+			corners[k * 3] = x - cx;
+			corners[k * 3 + 1] = y - cy;
+			corners[k * 3 + 2] = z - cz;
+			uv[k * 2] = u;
+			uv[k * 2 + 1] = v;
+			normals[k * 3] = nx;
+			normals[k * 3 + 1] = ny;
+			normals[k * 3 + 2] = nz;
+			ints[k * 3] = color;
+			ints[k * 3 + 1] = overlayCoords;
+			ints[k * 3 + 2] = lightCoords;
+
+			if (count < 4) {
+				return;
+			}
+
+			count = 0;
+			WaterFold.Part part = fold.classify(corners);
+
+			if (part == WaterFold.Part.FOLDED_SIDE) {
+				return;
+			}
+
+			fold.fold(corners);
+			write(0, 1, 2, 3);
+
+			if (part == WaterFold.Part.TOP) {
+				fold.mirror(corners);
+				write(0, 3, 2, 1);
+			}
+		}
+
+		private void write(int... order) {
+			for (int k : order) {
+				target.addVertex(corners[k * 3] + cx, corners[k * 3 + 1] + cy, corners[k * 3 + 2] + cz, ints[k * 3], uv[k * 2], uv[k * 2 + 1], ints[k * 3 + 1], ints[k * 3 + 2],
+						normals[k * 3], normals[k * 3 + 1], normals[k * 3 + 2]);
+			}
+		}
+
+		@Override
+		public VertexConsumer addVertex(float x, float y, float z) {
+			throw new UnsupportedOperationException("water is written a whole vertex at a time");
+		}
+
+		@Override
+		public VertexConsumer setColor(int r, int g, int b, int a) {
+			throw new UnsupportedOperationException("water is written a whole vertex at a time");
+		}
+
+		@Override
+		public VertexConsumer setColor(int color) {
+			throw new UnsupportedOperationException("water is written a whole vertex at a time");
+		}
+
+		@Override
+		public VertexConsumer setUv(float u, float v) {
+			throw new UnsupportedOperationException("water is written a whole vertex at a time");
+		}
+
+		@Override
+		public VertexConsumer setUv1(int u, int v) {
+			throw new UnsupportedOperationException("water is written a whole vertex at a time");
+		}
+
+		@Override
+		public VertexConsumer setUv2(int u, int v) {
+			throw new UnsupportedOperationException("water is written a whole vertex at a time");
+		}
+
+		@Override
+		public VertexConsumer setUv3(float u, float v) {
+			throw new UnsupportedOperationException("water is written a whole vertex at a time");
+		}
+
+		@Override
+		public VertexConsumer setNormal(float x, float y, float z) {
+			throw new UnsupportedOperationException("water is written a whole vertex at a time");
+		}
+
+		@Override
+		public VertexConsumer setLineWidth(float width) {
+			throw new UnsupportedOperationException("water is written a whole vertex at a time");
+		}
+	}
+
+	/**
 	 * Vertices written by the fluid renderer, which places them relative to the corner of the
 	 * section it thinks it is building: turned about the source cell's center and moved to the cell
 	 * they really occupy in this section.
 	 */
+	/** How a neighboring face's water surface looks from under it, from this face's sea: the deep's dark blue. */
+	public static final int DEEP = 0xFF4A6496;
+	/** For tests: how many such undersides have been built. */
+	public static final java.util.concurrent.atomic.LongAdder undersidesDarkened = new java.util.concurrent.atomic.LongAdder();
+
 	private static final class TurnedVertices implements VertexConsumer {
-		private final VertexConsumer target;
+		private final VertexConsumer target, solid;
 		private final Rot90 turn;
 		private final float fromX, fromY, fromZ, toX, toY, toZ;
 
-		TurnedVertices(VertexConsumer target, Rot90 turn, int sx, int sy, int sz, int cx, int cy, int cz) {
+		TurnedVertices(VertexConsumer target, VertexConsumer solid, Rot90 turn, int sx, int sy, int sz, int cx, int cy, int cz) {
 			this.target = target;
+			this.solid = solid;
 			this.turn = turn;
 			this.fromX = sx + 0.5f;
 			this.fromY = sy + 0.5f;
@@ -553,11 +763,47 @@ public final class SeamMeshing {
 			return this;
 		}
 
+		/** The quad being written, held until its four corners are known (see {@link #DEEP}). */
+		private final float[] held = new float[4 * 8];
+		private final int[] heldInts = new int[4 * 3];
+		private int count;
+
 		@Override
 		public void addVertex(float x, float y, float z, int color, float u, float v, int overlayCoords, int lightCoords, float nx, float ny, float nz) {
-			Vector3f p = place(x, y, z);
-			Vector3f n = turnPoint(turn, nx, ny, nz);
-			target.addVertex(p.x, p.y, p.z, color, u, v, overlayCoords, lightCoords, n.x, n.y, n.z);
+			int k = count++;
+			held[k * 8] = x;
+			held[k * 8 + 1] = y;
+			held[k * 8 + 2] = z;
+			held[k * 8 + 3] = u;
+			held[k * 8 + 4] = v;
+			held[k * 8 + 5] = nx;
+			held[k * 8 + 6] = ny;
+			held[k * 8 + 7] = nz;
+			heldInts[k * 3] = color;
+			heldInts[k * 3 + 1] = overlayCoords;
+			heldInts[k * 3 + 2] = lightCoords;
+
+			if (count < 4) {
+				return;
+			}
+
+			count = 0;
+			// The underside of its surface (the top face written again, facing down): seen from this face's sea, at
+			// the edge, where real water would reflect the dark deep rather than let the sky through it. Drawn
+			// opaque (with the solid blocks), or the sky shows through it all the same.
+			float ax = held[8] - held[0], ay = held[9] - held[1], az = held[10] - held[2], bx = held[16] - held[0], by = held[17] - held[1], bz = held[18] - held[2];
+			boolean underside = az * bx - ax * bz < 0 && held[1] - (fromY - 0.5f) > 0.5f;
+
+			if (underside) {
+				undersidesDarkened.increment();
+			}
+
+			for (int c = 0; c < 4; c++) {
+				Vector3f p = place(held[c * 8], held[c * 8 + 1], held[c * 8 + 2]);
+				Vector3f n = turnPoint(turn, held[c * 8 + 5], held[c * 8 + 6], held[c * 8 + 7]);
+				int tone = underside ? ARGB.multiply(heldInts[c * 3], DEEP) : heldInts[c * 3];
+				(underside ? solid : target).addVertex(p.x, p.y, p.z, tone, held[c * 8 + 3], held[c * 8 + 4], heldInts[c * 3 + 1], heldInts[c * 3 + 2], n.x, n.y, n.z);
+			}
 		}
 
 		@Override

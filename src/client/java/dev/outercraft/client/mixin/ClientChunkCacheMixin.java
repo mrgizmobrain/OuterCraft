@@ -95,6 +95,29 @@ abstract class ClientChunkCacheMixin implements dev.outercraft.client.render.Far
 		}
 	}
 
+	/**
+	 * A section has just had its first block put in (or its last taken out). Sections of other faces'
+	 * maps that it is built into, noted as empty while it was, are not any more: otherwise the
+	 * renderer would go on skipping them, and a block put just past an edge would not be seen from
+	 * the other face. (Emptied again, they are left to be noted afresh when next refreshed.)
+	 */
+	@Inject(method = "onSectionEmptinessChanged", at = @At("HEAD"))
+	private void outercraft$revealWhereSeen(int sectionX, int sectionY, int sectionZ, boolean empty, CallbackInfo ci) {
+		if (empty || !UniverseDimension.is(level)) {
+			return;
+		}
+
+		ClientChunkCache.Storage s = storage;
+
+		for (long node : SeamMeshing.viewsOf(sectionX, sectionY, sectionZ)) {
+			int x = SectionPos.x(node), z = SectionPos.z(node);
+
+			if (s.inRange(x, z) && s.getChunk(s.getIndex(x, z)) != null) {
+				s.markSectionNotEmpty(node);
+			}
+		}
+	}
+
 	/** A chunk that vanilla has now stored normally no longer needs its side-map copy. */
 	@Inject(method = "replaceWithPacketData", at = @At("RETURN"))
 	private void outercraft$forgetSuperseded(int chunkX, int chunkZ, ClientboundLevelChunkPacketData chunkData, CallbackInfoReturnable<LevelChunk> cir) {

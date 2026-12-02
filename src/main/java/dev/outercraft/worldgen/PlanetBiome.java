@@ -92,6 +92,19 @@ public enum PlanetBiome {
 		this.color = color;
 	}
 
+	private static final java.util.Map<String, PlanetBiome> BY_KEY = new java.util.HashMap<>();
+
+	static {
+		for (PlanetBiome biome : values()) {
+			BY_KEY.put(biome.key, biome);
+		}
+	}
+
+	/** The biome with this registry name, or null for one not of planets. */
+	public static @org.jspecify.annotations.Nullable PlanetBiome byKey(String key) {
+		return BY_KEY.get(key);
+	}
+
 	/** The biome's registry name. */
 	public String key() {
 		return key;

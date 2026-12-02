@@ -204,8 +204,16 @@ public record BodyLod(BodySpec body, float[] positions, int[] colors, double bou
 
 	/** The color of the ground in the direction of the point (sx, sy, sz) on the cube's surface. */
 	private static int colorOf(BodySpec body, PlanetTerrain terrain, PlanetClimate climate, double sx, double sy, double sz) {
+		return groundColor(body, terrain, climate, sx, sy, sz, terrain.heightAt(sx, sy, sz));
+	}
+
+	/**
+	 * The color of the ground seen from above, with its height already known: the top of a column whose
+	 * ground is {@code groundOffset} above the nominal surface, (sx, sy, sz) being the point on the cube's
+	 * surface in its direction. Opaque ARGB.
+	 */
+	public static int groundColor(BodySpec body, PlanetTerrain terrain, PlanetClimate climate, double sx, double sy, double sz, int groundOffset) {
 		double amplitude = Math.max(1, body.terrainAmplitude());
-		int groundOffset = terrain.heightAt(sx, sy, sz);
 
 		// Moons: highlands, dark seas and craters (dark floors, bright ejecta), higher ground a little lighter.
 		if (terrain.craters() != null) {
@@ -256,7 +264,7 @@ public record BodyLod(BodySpec body, float[] positions, int[] colors, double bou
 	/** Mountainsides at least this steep are drawn as {@link #CRAG}. */
 	private static final double CRAG_STEEPNESS = 1.5;
 
-	private static int mix(int a, int b, double t) {
+	static int mix(int a, int b, double t) {
 		int red = (int) Math.round(((a >> 16) & 0xFF) * (1 - t) + ((b >> 16) & 0xFF) * t);
 		int green = (int) Math.round(((a >> 8) & 0xFF) * (1 - t) + ((b >> 8) & 0xFF) * t);
 		int blue = (int) Math.round((a & 0xFF) * (1 - t) + (b & 0xFF) * t);

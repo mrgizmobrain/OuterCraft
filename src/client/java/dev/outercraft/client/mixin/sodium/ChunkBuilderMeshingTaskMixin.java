@@ -21,6 +21,7 @@ import net.minecraft.world.level.block.RenderShape;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.material.FluidState;
 
+import dev.outercraft.client.compat.sodium.FluidFold;
 import dev.outercraft.client.compat.sodium.FluidTurn;
 import dev.outercraft.client.compat.sodium.SeamContext;
 import dev.outercraft.client.render.seam.SeamCells;
@@ -54,7 +55,7 @@ abstract class ChunkBuilderMeshingTaskMixin {
 		if (SeamCells.foreign(view, x, y, z)) {
 			BlockState state = SeamCells.foreignState(view);
 
-			if (state.isAir()) {
+			if (state.isAir() || !SeamCells.known(view)) {
 				return AIR;
 			}
 
@@ -65,21 +66,24 @@ abstract class ChunkBuilderMeshingTaskMixin {
 			BlockPos pos = new BlockPos(x, y, z), offset = new BlockPos(x & 15, y & 15, z & 15);
 
 			if (state.getRenderShape() == RenderShape.MODEL) {
-				BlockStateModel model = SeamCells.foreignModel(view, state, cache.getBlockModels().get(state));
+				BlockStateModel model = SeamCells.foreignModel(view, state, cache.getBlockModels().get(state), slice, pos);
 				blockRenderer.renderModel(model, state, pos, offset);
 			}
 
 			FluidState fluid = state.getFluidState();
 
 			if (!fluid.isEmpty()) {
-				// Built where its own face stores it, so it flows and levels as it does there, then turned into place.
+				// Built where its own face stores it, so it flows and levels as it does there (and on the edge, is
+				// folded over it), then turned into place.
 				int fx = source.getX() & 15, fy = source.getY() & 15, fz = source.getZ() & 15;
-				FluidTurn.begin(turn, fx, fy, fz, x & 15, y & 15, z & 15);
+				FluidFold.begin(SeamMeshing.waterFold(source, slice, state, fluid));
+				FluidTurn.begin(turn, fx, fy, fz, x & 15, y & 15, z & 15, buffers.get(net.caffeinemc.mods.sodium.client.render.chunk.terrain.material.DefaultMaterials.SOLID));
 
 				try {
 					cache.getFluidRenderer().render(slice, state, fluid, source, new BlockPos(fx, fy, fz), collector, buffers);
 				} finally {
 					FluidTurn.end();
+					FluidFold.end();
 				}
 			}
 
@@ -92,7 +96,22 @@ abstract class ChunkBuilderMeshingTaskMixin {
 
 		BlockState own = original.call(slice, x, y, z);
 		BlockPos pos = new BlockPos(x, y, z);
-		BlockStateModel edge = own.isAir() ? null : SeamCells.edgeModel(pos, own, cache.getBlockModels().get(own));
+		// Water lying on the edge, folded over it.
+		dev.outercraft.client.render.seam.WaterFold fold = SeamMeshing.waterFold(pos, slice, own, own.getFluidState());
+
+		if (fold != null) {
+			FluidFold.begin(fold);
+
+			try {
+				cache.getFluidRenderer().render(slice, own, own.getFluidState(), pos, new BlockPos(x & 15, y & 15, z & 15), collector, buffers);
+			} finally {
+				FluidFold.end();
+			}
+
+			return AIR;
+		}
+
+		BlockStateModel edge = own.isAir() ? null : SeamCells.edgeModel(pos, own, cache.getBlockModels().get(own), slice);
 
 		if (edge == null) {
 			return own;

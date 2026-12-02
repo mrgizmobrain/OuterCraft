@@ -52,6 +52,20 @@ abstract class CameraMixin {
 	@Shadow
 	private float eyeHeightOld;
 
+	@Shadow
+	private float depthFar;
+
+	/**
+	 * Standing on a planet, the ground past the loaded chunks is drawn at its true distances, with
+	 * their depths, so that clouds and everything else are hidden behind it where they should be: the
+	 * far plane is moved out to take it in (the depth buffer is a float one, and runs backwards, so this
+	 * costs nothing in how finely near things' depths are told apart).
+	 */
+	@Inject(method = "update", at = @At(value = "FIELD", target = "Lnet/minecraft/client/Camera;depthFar:F", opcode = org.objectweb.asm.Opcodes.PUTFIELD, shift = At.Shift.AFTER))
+	private void outercraft$takeInTheFarGround(CallbackInfo ci) {
+		depthFar = Math.max(depthFar, dev.outercraft.client.render.DistantBodies.groundFar());
+	}
+
 	@Unique
 	private final Quaternionf outercraft$extra = new Quaternionf();
 

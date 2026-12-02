@@ -69,7 +69,7 @@ abstract class SectionCompilerMixin {
 
 		BlockState own = original.call(region, pos);
 
-		if (SeamMeshing.buildEdgeCell(pos, own, region, visGraph, blockRenderer, quadOutput, opaqueQuadOutput, cutoutLeaves, blockModelSet)) {
+		if (SeamMeshing.buildEdgeCell(pos, own, region, visGraph, blockRenderer, fluidRenderer, quadOutput, opaqueQuadOutput, fluidOutput, cutoutLeaves, blockModelSet)) {
 			return Blocks.AIR.defaultBlockState();
 		}
 

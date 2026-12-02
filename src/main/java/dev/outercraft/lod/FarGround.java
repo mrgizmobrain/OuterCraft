@@ -187,6 +187,7 @@ public final class FarGround {
 
 			if (loaded != null) {
 				measure(level, loaded);
+				RealGround.changed(level, loaded);
 			}
 		}
 

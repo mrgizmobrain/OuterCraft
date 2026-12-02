@@ -63,8 +63,12 @@ public final class OuterCraftClient implements ClientModInitializer {
 				(payload, context) -> context.client().execute(() -> dev.outercraft.client.view.PlayerTilts.heard(payload)));
 		ClientPlayNetworking.registerGlobalReceiver(dev.outercraft.lod.FarGroundPayload.TYPE,
 				(payload, context) -> context.client().execute(() -> DistantBodies.heardGround(payload.body(), payload.changes())));
+		ClientPlayConnectionEvents.JOIN.register((handler, sender, client) -> client.execute(() -> dev.outercraft.client.render.KnownGround.joined(client)));
+		ClientPlayNetworking.registerGlobalReceiver(dev.outercraft.lod.RealGroundPayload.TYPE,
+				(payload, context) -> context.client().execute(() -> dev.outercraft.client.render.KnownGround.heard(payload)));
 		ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> client.execute(() -> {
 			DistantBodies.reset();
+			dev.outercraft.client.render.KnownGround.forget();
 			dev.outercraft.client.view.PlayerTilts.reset();
 			UniverseClock.setSkipped(0);
 			dev.outercraft.environment.SealedRooms.clientAir = null;

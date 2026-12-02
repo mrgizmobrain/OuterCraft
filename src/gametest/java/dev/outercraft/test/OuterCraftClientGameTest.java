@@ -52,7 +52,7 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 	 * {@code gradlew runClientGameTest -Ptests=survival,fixes}. With no {@code -Ptests}, all of them.
 	 * Starting the game and making the world (about a minute) happens either way.
 	 */
-	private static final String[] SECTIONS = {"faces", "edges", "climb", "terrain", "space", "speed", "system", "belt", "pack", "day", "eclipses", "fixes", "survival", "planets", "performance", "moon", "impacts", "clouds", "types", "frozen", "giants", "moons", "terraform", "structures", "rooms", "aliens", "core", "far", "server", "caverns", "hot", "oceans", "sizes", "memory", "bigworld"};
+	private static final String[] SECTIONS = {"faces", "edges", "climb", "terrain", "space", "speed", "system", "belt", "pack", "day", "eclipses", "fixes", "survival", "planets", "performance", "moon", "impacts", "clouds", "types", "frozen", "giants", "moons", "terraform", "structures", "rooms", "aliens", "core", "far", "seaedges", "server", "caverns", "hot", "oceans", "sizes", "memory", "bigworld"};
 
 	/** Sections too slow for every run: only when asked for by name. */
 	private static final java.util.Set<String> ONLY_WHEN_ASKED = java.util.Set.of("bigworld");
@@ -60,8 +60,17 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 	private static final java.util.Set<String> CHOSEN = java.util.Arrays.stream(System.getProperty("outercraft.tests", "").split(","))
 			.map(String::trim).filter(s -> !s.isEmpty()).collect(java.util.stream.Collectors.toSet());
 
+	/** Sections started so far, so how long each takes can be told from the log. */
+	private static final java.util.Set<String> STARTED = new java.util.HashSet<>();
+
 	private static boolean wanted(String section) {
-		return CHOSEN.isEmpty() ? !ONLY_WHEN_ASKED.contains(section) : CHOSEN.contains(section);
+		boolean wanted = CHOSEN.isEmpty() ? !ONLY_WHEN_ASKED.contains(section) : CHOSEN.contains(section);
+
+		if (wanted && STARTED.add(section)) {
+			OuterCraft.LOGGER.info("Test section {} starting", section);
+		}
+
+		return wanted;
 	}
 
 	@Override
@@ -106,6 +115,7 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 				checkSharedCells(context, server, universe.home());
 				checkNeighboringFaceChunksArrive(context, server, connection, universe.home());
 				checkBuildingAcrossAnEdge(context, server, connection, universe.home());
+				checkStepsOnAnEdge(context, server, connection, universe.home());
 				server.runCommand("execute as @p run oc tp cradle top");
 				checkWalkingOverAnEdge(context, server, connection, universe.home());
 				checkBoatingOverAnEdge(context, server, connection, universe.home());
@@ -242,7 +252,12 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 			}
 
 			if (wanted("far")) {
+				checkFarGroundDetail(context, server, connection);
 				checkFarBuilds(context, server, connection, universe);
+			}
+
+			if (wanted("seaedges")) {
+				checkSeaAtEdges(context, server, connection);
 			}
 		}
 
@@ -2241,6 +2256,350 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 	 * and the player's air runs down. Closed again, it starts empty and fills again. Screenshots.
 	 */
 	/**
+	 * 6g: past the loaded chunks, the ground is drawn in patches finer the nearer they are, as Distant
+	 * Horizons and Voxy draw theirs: single blocks just past the loaded chunks. Standing over Cradle's
+	 * top face at noon, looking out over it, then from high over it. Screenshots.
+	 */
+	private static void checkFarGroundDetail(ClientGameTestContext context, TestServerContext server, TestServerConnection connection) {
+		server.runCommand("gamemode creative @p");
+		server.runOnServer(OuterCraftClientGameTest::letPlayerHover);
+		server.runCommand("execute as @p run oc tp cradle top");
+		settle(context, connection);
+		server.runCommand("execute as @p at @s run oc time until noon");
+		server.runCommand("execute as @p at @s run tp @s ~ ~20 ~ 45 15");
+		context.waitFor(mc -> dev.outercraft.client.render.DistantBodies.groundPiecesDrawn() > 0, 600);
+		context.waitTicks(60);
+		int pieces = context.computeOnClient(mc -> dev.outercraft.client.render.DistantBodies.groundPiecesDrawn());
+		int finest = context.computeOnClient(mc -> dev.outercraft.client.render.DistantBodies.finestGroundLevel());
+		OuterCraft.LOGGER.info("Far ground over Cradle's top face: {} patches drawn, the finest of {}-block columns", pieces, 1 << finest);
+		check(finest == 0, "the far ground just past the loaded chunks should be single blocks");
+
+		// The server sums up the chunks it has (each column's ground as the world's own heightmap has it,
+		// leaves and plants aside), makes more round the player in the background, and sends them.
+		int[] matching = server.computeOnServer(s -> {
+			ServerLevel level = s.overworld();
+			net.minecraft.server.level.ServerPlayer player = s.getPlayerList().getPlayers().getFirst();
+			net.minecraft.world.level.chunk.LevelChunk chunk = level.getChunkAt(player.blockPosition());
+			int[] summary = dev.outercraft.lod.RealGround.summary(chunk.getPos().pack());
+			dev.outercraft.universe.Frame frame = dev.outercraft.universe.UniverseDimension.universe(level).frameAt(player.getX(), player.getZ());
+			int surface = frame.transform().originY() + frame.body().halfWidth(), same = 0, tinted = 0;
+
+			for (int column = 0; summary != null && column < 256; column++) {
+				int height = chunk.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, column & 15, column >> 4);
+				same += summary[column * dev.outercraft.lod.RealGround.PER_COLUMN] + surface == height + 1 ? 1 : 0;
+				int at = column * dev.outercraft.lod.RealGround.PER_COLUMN, top = summary[at] + surface - 1;
+				String biome = level.getBiome(new BlockPos(chunk.getPos().getMinBlockX() + (column & 15), top, chunk.getPos().getMinBlockZ() + (column >> 4))).getRegisteredName();
+				tinted += summary[at + 7] > 0 && dev.outercraft.worldgen.PlanetBiome.values()[summary[at + 7] - 1].key().equals(biome) ? 1 : 0;
+			}
+
+			return new int[] {summary == null ? 0 : 1, same, tinted};
+		});
+		check(matching[0] == 1, "the chunk the player is in should be summed up");
+		OuterCraft.LOGGER.info("Real far ground: the biome at the top of {} of 256 columns of the player's chunk as the world has it", matching[2]);
+		check(matching[2] >= 200, "the summary's biomes should be the world's own: " + matching[2]);
+		check(matching[1] >= 200, "the summary's ground should be the world's own in most columns: " + matching[1]);
+		context.waitFor(mc -> dev.outercraft.client.render.KnownGround.heard() >= 200, 1200);
+		context.waitTicks(600);
+		int[] counts = server.computeOnServer(s -> new int[] {dev.outercraft.lod.RealGround.summed, dev.outercraft.lod.RealGround.made});
+		int heard = context.computeOnClient(mc -> dev.outercraft.client.render.KnownGround.heard());
+		OuterCraft.LOGGER.info("Real far ground: {} of 256 columns of the player's chunk as the heightmap has them; {} chunks summed up, {} made for it, {} heard of by the client",
+				matching[1], counts[0], counts[1], heard);
+		String odd = server.computeOnServer(s -> {
+			ServerLevel level = s.overworld();
+			net.minecraft.server.level.ServerPlayer player = s.getPlayerList().getPlayers().getFirst();
+			dev.outercraft.universe.Frame frame = dev.outercraft.universe.UniverseDimension.universe(level).frameAt(player.getX(), player.getZ());
+			PlanetTerrain terrain = PlanetTerrain.of(frame.body());
+			StringBuilder out = new StringBuilder();
+			int count = 0, total = 0, empty = 0;
+			java.util.Map<String, Integer> seaTops = new java.util.TreeMap<>();
+
+			for (int dx = -32; dx <= 32; dx++) {
+				for (int dz = -32; dz <= 32; dz++) {
+					int cx = player.chunkPosition().x() + dx, cz = player.chunkPosition().z() + dz;
+					int[] summary = dev.outercraft.lod.RealGround.summary(net.minecraft.world.level.ChunkPos.pack(cx, cz));
+
+					for (int column = 0; summary != null && column < 256; column++) {
+						int lx = cx * 16 + (column & 15) - frame.transform().originX(), lz = cz * 16 + (column >> 4) - frame.transform().originZ();
+						int seed = terrain.groundOffset(frame.face(), lx, lz);
+						int real = summary[column * dev.outercraft.lod.RealGround.PER_COLUMN];
+						total++;
+
+						if (seed != PlanetTerrain.NO_GROUND && seed < PlanetTerrain.SEA_LEVEL_OFFSET && Math.abs(lx) < frame.body().halfWidth() && Math.abs(lz) < frame.body().halfWidth()) {
+							seaTops.merge(summary[column * dev.outercraft.lod.RealGround.PER_COLUMN + 1] == 0 ? "nothing" : net.minecraft.world.level.block.Block.stateById(summary[column * dev.outercraft.lod.RealGround.PER_COLUMN + 1]).getBlock().toString() + " at " + summary[column * dev.outercraft.lod.RealGround.PER_COLUMN], 1, Integer::sum);
+						}
+
+						if (summary[column * dev.outercraft.lod.RealGround.PER_COLUMN + 1] == 0 && Math.abs(lx) < frame.body().halfWidth() && Math.abs(lz) < frame.body().halfWidth() && empty++ < 6) {
+							out.append(String.format("%n  nothing found at %d, %d (seed %d); top block at %d", lx, lz, seed, level.getChunk(cx, cz).getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.WORLD_SURFACE, column & 15, column >> 4) - frame.transform().originY() - frame.body().halfWidth()));
+						}
+
+						if (seed != PlanetTerrain.NO_GROUND && Math.abs(Math.max(seed, PlanetTerrain.SEA_LEVEL_OFFSET) - real) > 6 && summary[column * dev.outercraft.lod.RealGround.PER_COLUMN + 1] != 0) {
+							if (count++ < 12) {
+								out.append(String.format("%n  %d, %d: seed %d, real %d, %s", lx, lz, seed, real, net.minecraft.world.level.block.Block.stateById(summary[column * dev.outercraft.lod.RealGround.PER_COLUMN + 1])));
+							}
+						}
+					}
+				}
+			}
+
+			return count + " of " + total + " columns far from the seed's ground, " + empty + " with nothing found; over the sea: " + seaTops + out;
+		});
+		OuterCraft.LOGGER.info("Real far ground: {}", odd);
+		String[] tally = odd.split(" ");
+		// Trees' trunks and caves open at the top are all that should differ.
+		check(Integer.parseInt(tally[0]) * 100 < Integer.parseInt(tally[2]), "the summaries' ground should be the seed's nearly everywhere: " + odd);
+		check(counts[1] > 0, "chunks never made round the player should be made for the far ground");
+		check(heard >= 200, "the client should hear what the chunks round it look like");
+		// Over the face's edges too, and kept on disk.
+		long otherFaces = context.computeOnClient(mc -> dev.outercraft.client.render.KnownGround.heardChunks().stream().filter(chunk -> {
+			dev.outercraft.universe.Frame at = Universe.layout().frameAt(net.minecraft.world.level.ChunkPos.getX(chunk) * 16 + 8, net.minecraft.world.level.ChunkPos.getZ(chunk) * 16 + 8);
+			return at != null && at.isFace() && at.face() != CubeFace.POS_Y;
+		}).count());
+		java.nio.file.Path kept = context.computeOnClient(mc -> dev.outercraft.client.render.KnownGround.saveNow());
+		long files = 0;
+
+		try (var listing = java.nio.file.Files.list(kept)) {
+			files = listing.filter(file -> file.toString().endsWith(".bin")).count();
+		} catch (java.io.IOException e) {
+			throw new AssertionError("the far ground should be kept on disk in " + kept, e);
+		}
+
+		OuterCraft.LOGGER.info("Real far ground: {} chunks heard of on the neighboring faces; {} files kept in {}", otherFaces, files, kept);
+		check(otherFaces > 0, "the client should hear what the neighboring faces' chunks look like");
+		check(files > 0, "what the client heard should be kept on disk");
+
+		context.runOnClient(mc -> mc.gui.hud.getChat().clearMessages(false));
+		context.takeScreenshot("phase6g-far-ground-detail");
+
+		server.runCommand("execute as @p at @s run tp @s ~ ~150 ~ 45 35");
+		context.waitTicks(100);
+		context.waitFor(mc -> dev.outercraft.client.render.DistantBodies.groundPiecesDrawn() > 0, 600);
+		context.waitTicks(40);
+		context.takeScreenshot("phase6g-far-ground-from-high");
+
+		// At the lowest render distance, from just over the ground and from high up: the far ground and the
+		// loaded chunks meet with nothing to see through between them.
+		int distance = context.computeOnClient(mc -> mc.options.renderDistance().get());
+		context.runOnClient(mc -> mc.options.renderDistance().set(2));
+
+		for (int up : new int[] {2, 40}) {
+			server.runCommand("execute as @p run oc tp cradle top");
+			settle(context, connection);
+			server.runCommand("execute as @p at @s run tp @s ~ ~" + up + " ~ 45 " + (up < 10 ? 10 : 35));
+			context.waitTicks(100);
+			context.runOnClient(mc -> mc.gui.hud.getChat().clearMessages(false));
+			context.takeScreenshot("phase6g-far-ground-short-view-" + up + "-up");
+		}
+
+		// Over the deepest sea near by, looking down, at the usual render distance and the lowest: the sea's
+		// floor is seen through its water, the real one or the far ground's; then across it toward the edge.
+		int[] deepest = server.computeOnServer(s -> {
+			PlanetTerrain terrain = PlanetTerrain.of(Universe.layout().home());
+			int[] best = {0, 0, Integer.MAX_VALUE};
+
+			for (int x = -150; x <= 150; x += 3) {
+				for (int z = -150; z <= 150; z += 3) {
+					int ground = terrain.groundOffset(CubeFace.POS_Y, x, z);
+
+					if (ground != PlanetTerrain.NO_GROUND && ground < best[2]) {
+						best = new int[] {x, z, ground};
+					}
+				}
+			}
+
+			return best;
+		});
+		OuterCraft.LOGGER.info("The deepest sea near the top face's middle: {} deep at {}, {}", -deepest[2], deepest[0], deepest[1]);
+
+		for (int view : new int[] {12, 2}) {
+			context.runOnClient(mc -> mc.options.renderDistance().set(view));
+			server.runCommand("execute as @p run oc tp cradle top " + deepest[0] + " " + deepest[1]);
+			context.waitTicks(100);
+			server.runCommand("execute as @p at @s run tp @s ~ ~25 ~ 0 70");
+			context.waitTicks(250);
+			context.runOnClient(mc -> mc.gui.hud.getChat().clearMessages(false));
+			context.takeScreenshot("phase6g-far-ground-over-the-sea-view-" + view);
+			// (The edge is the way the sea deepens, east.)
+			server.runCommand("execute as @p at @s run tp @s ~ ~ ~ -90 25");
+			context.waitTicks(20);
+			context.takeScreenshot("phase6g-far-ground-over-the-sea-toward-the-edge-view-" + view);
+		}
+
+		// Just over the sea next to the edge, looking steeply down into it; then high over the sea well short of
+		// the edge, looking across it to the edge.
+		context.runOnClient(mc -> mc.options.renderDistance().set(12));
+		FaceTransform topMap = Universe.layout().home().faceTransform(CubeFace.POS_Y);
+		int half = Universe.layout().home().halfWidth();
+		int edgeZ = seaAlongTheEdge(server, half, deepest[1]);
+		String[] views = {"into-the-sea-at-the-edge", "across-the-sea-to-the-edge"};
+		double[][] spots = {{half - 8, half + PlanetTerrain.SEA_LEVEL_OFFSET + 6, 65}, {half - 70, half + 40, 30}};
+
+		for (int k = 0; k < spots.length; k++) {
+			float pitch = (float) spots[k][2];
+			teleport(server, topMap.originX() + spots[k][0] + 0.5, topMap.originY() + spots[k][1], topMap.originZ() + edgeZ + 0.5, -90, pitch);
+			context.waitTicks(200);
+			context.runOnClient(mc -> {
+				mc.player.setYRot(-90);
+				mc.player.setXRot(pitch);
+				mc.gui.hud.getChat().clearMessages(false);
+			});
+			context.waitTicks(10);
+			context.takeScreenshot("phase6g-far-ground-" + views[k]);
+		}
+
+		// Under the sea short of the edge at render distance 2, looking toward it and away from it (where past the
+		// loaded chunks there is only the far ground): the water's fog covers the far ground as it does the loaded chunks.
+		context.runOnClient(mc -> mc.options.renderDistance().set(2));
+		teleport(server, topMap.originX() + half - 30 + 0.5, topMap.originY() + half + PlanetTerrain.SEA_LEVEL_OFFSET - 8, topMap.originZ() + edgeZ + 0.5, -90, 20);
+		context.waitTicks(200);
+
+		for (float yaw : new float[] {-90, 90}) {
+			context.runOnClient(mc -> {
+				mc.player.setYRot(yaw);
+				mc.player.setXRot(yaw < 0 ? 20 : 10);
+				mc.gui.hud.getChat().clearMessages(false);
+			});
+			context.waitTicks(10);
+			context.takeScreenshot("phase6g-far-ground-under-the-sea-" + (yaw < 0 ? "toward" : "away-from") + "-the-edge");
+		}
+
+		String under = context.computeOnClient(mc -> String.format("%.1f %.1f %.1f, fluid in camera %s, %d far ground pieces drawn",
+				mc.player.getX(), mc.player.getY(), mc.player.getZ(), mc.gameRenderer.mainCamera().getFluidInCamera(), dev.outercraft.client.render.DistantBodies.groundPiecesDrawn()));
+		OuterCraft.LOGGER.info("Under the sea toward the edge: {}", under);
+		check(context.computeOnClient(mc -> mc.gameRenderer.mainCamera().getFluidInCamera() == net.minecraft.world.level.material.FogType.WATER),
+				"the camera should be under the sea: " + under);
+
+		// Under the sea well short of a corner of the top face, looking at it: past the loaded chunks there the far
+		// ground has only water (its floor is the neighboring faces'), hidden by the water's fog as the rest is.
+		int[] off = server.computeOnServer(s -> {
+			PlanetTerrain terrain = PlanetTerrain.of(Universe.layout().home());
+			int[] best = {0, 0, Integer.MAX_VALUE};
+
+			for (int x = -half + 40; x <= half - 40; x += 2) {
+				for (int z = -half + 40; z <= half - 40; z += 2) {
+					int ground = half - Math.abs(x) > 110 || half - Math.abs(z) > 110 || inFlattenedStretch(z) && x > 0 ? PlanetTerrain.NO_GROUND
+							: terrain.groundOffset(CubeFace.POS_Y, x, z);
+
+					if (ground != PlanetTerrain.NO_GROUND && ground < best[2]) {
+						best = new int[] {x, z, ground};
+					}
+				}
+			}
+
+			return best;
+		});
+		OuterCraft.LOGGER.info("The deepest sea off a corner of the top face: {} deep at {}, {}", -off[2], off[0], off[1]);
+		float offYaw = (float) Math.toDegrees(Math.atan2(-(Integer.signum(off[0]) * half - off[0]), Integer.signum(off[1]) * half - off[1]));
+		teleport(server, topMap.originX() + off[0] + 0.5, topMap.originY() + half + PlanetTerrain.SEA_LEVEL_OFFSET - 6, topMap.originZ() + off[1] + 0.5, offYaw, 10);
+		context.waitTicks(200);
+		context.runOnClient(mc -> {
+			mc.player.setYRot(offYaw);
+			mc.player.setXRot(10);
+			mc.gui.hud.getChat().clearMessages(false);
+		});
+		context.waitTicks(10);
+		context.takeScreenshot("phase6g-far-ground-under-the-sea-off-a-corner");
+		context.runOnClient(mc -> mc.options.renderDistance().set(distance));
+	}
+
+	/**
+	 * Whether a place along the home planet's top face's +x edge (by its z) is in the stretch the edges section
+	 * flattens into a plain (see {@link #flattenHomeEdge}), with a margin, if it has.
+	 */
+	private static boolean inFlattenedStretch(int z) {
+		return homeEdgeFlattened && z >= -8 - 16 && z <= 70 + 16;
+	}
+
+	/**
+	 * Where along the top face's +x edge (by z) to look at its sea: {@code wanted}, unless the edges section has
+	 * flattened it; then the deepest sea 30 short of the edge outside that stretch.
+	 */
+	private static int seaAlongTheEdge(TestServerContext server, int half, int wanted) {
+		return inFlattenedStretch(wanted) ? deepestSeaAlongTheEdge(server, half) : wanted;
+	}
+
+	/** The deepest sea 30 short of the top face's +x edge, by its z (outside the stretch the edges section flattens, if it has). */
+	private static int deepestSeaAlongTheEdge(TestServerContext server, int half) {
+		return server.computeOnServer(s -> {
+			PlanetTerrain terrain = PlanetTerrain.of(Universe.layout().home());
+			int best = 0, lowest = Integer.MAX_VALUE;
+
+			for (int z = -half + 48; z <= half - 48; z++) {
+				int ground = inFlattenedStretch(z) ? PlanetTerrain.NO_GROUND : terrain.groundOffset(CubeFace.POS_Y, half - 30, z);
+
+				if (ground != PlanetTerrain.NO_GROUND && ground < lowest) {
+					lowest = ground;
+					best = z;
+				}
+			}
+
+			return best;
+		});
+	}
+
+	/**
+	 * The seas where the top face meets its +x neighbor, over the deepest of them along the edge. From over the
+	 * water 40 blocks short of the edge, looking across it to the edge, at the usual render distance and the
+	 * lowest: at the lowest, the sections the game draws near the edge hold the neighbor's cells farther away
+	 * than the sphere of its chunks once sent, which showed as strips one saw out of the world through (the
+	 * server now sends what is in those sections and can be seen). Then the water's surface right at the edge,
+	 * close up from either face: folded over the edge (see WaterFold), where the edge's own water once stood up
+	 * from the other face's sea along it, a strip flowing sideways.
+	 */
+	private static void checkSeaAtEdges(ClientGameTestContext context, TestServerContext server, TestServerConnection connection) {
+		server.runCommand("gamemode creative @p");
+		server.runOnServer(OuterCraftClientGameTest::letPlayerHover);
+		server.runCommand("execute as @p run oc tp cradle top");
+		settle(context, connection);
+		server.runCommand("execute as @p at @s run oc time until noon");
+		BodySpec home = Universe.layout().home();
+		int half = home.halfWidth(), z = deepestSeaAlongTheEdge(server, half);
+		FaceTransform top = home.faceTransform(CubeFace.POS_Y), east = home.faceTransform(CubeFace.POS_X);
+		int distance = context.computeOnClient(mc -> mc.options.renderDistance().get());
+		org.joml.Vector3d toEdge = top.directionToPlot(new org.joml.Vector3d(1, 0, 0), new org.joml.Vector3d());
+		float edgeYaw = (float) Math.toDegrees(Math.atan2(-toEdge.x, toEdge.z));
+
+		for (int view : new int[] {12, 2}) {
+			context.runOnClient(mc -> mc.options.renderDistance().set(view));
+			org.joml.Vector3d at = top.bodyToPlot(new org.joml.Vector3d(half - 40 + 0.5, half + 3, z + 0.5), new org.joml.Vector3d());
+			teleport(server, at.x, at.y, at.z, edgeYaw, 30);
+			context.waitTicks(200);
+			context.runOnClient(mc -> {
+				mc.player.setYRot(edgeYaw);
+				mc.player.setXRot(30);
+				mc.gui.hud.getChat().clearMessages(false);
+			});
+			context.waitTicks(10);
+			context.takeScreenshot("seaedges-across-the-sea-to-the-edge-view-" + view);
+		}
+
+		context.runOnClient(mc -> mc.options.renderDistance().set(12));
+		String[] sides = {"top-face", "neighbor"};
+
+		for (int k = 0; k < 2; k++) {
+			FaceTransform map = k == 0 ? top : east;
+			// Two and a half blocks short of the edge, the eye two over the water; facing the edge, 25 degrees along it.
+			org.joml.Vector3d at = map.bodyToPlot(k == 0 ? new org.joml.Vector3d(half - 2.5, half + 0.4, z + 0.5) : new org.joml.Vector3d(half + 0.4, half - 2.5, z + 0.5),
+					new org.joml.Vector3d());
+			org.joml.Vector3d toward = map.directionToPlot(k == 0 ? new org.joml.Vector3d(1, 0, 0) : new org.joml.Vector3d(0, 1, 0), new org.joml.Vector3d());
+			float yaw = (float) Math.toDegrees(Math.atan2(-toward.x, toward.z)) + 25;
+			teleport(server, at.x, at.y, at.z, yaw, 55);
+			context.waitTicks(150);
+			context.runOnClient(mc -> {
+				mc.player.setYRot(yaw);
+				mc.player.setXRot(55);
+				mc.gui.hud.getChat().clearMessages(false);
+			});
+			context.waitTicks(10);
+			context.takeScreenshot("seaedges-surface-at-the-edge-from-the-" + sides[k]);
+		}
+
+		long folded = context.computeOnClient(mc -> dev.outercraft.client.render.seam.SeamMeshing.watersFolded.sum());
+		OuterCraft.LOGGER.info("Sea at the edges: at z {}; {} water cells on the edge folded over it", z, folded);
+		check(folded > 0, "the sea's water on the edge should be folded over it");
+		context.runOnClient(mc -> mc.options.renderDistance().set(distance));
+	}
+
+	/**
 	 * 6f milestone 1: what is built shows on the far model. On Cradle's west face, a big platform of red
 	 * concrete 6 blocks over the ground, and a small house well away from it. Once measured, the
 	 * platform shows on the far model (red, its ground 6 higher) and the house does not; the client
@@ -4014,17 +4373,16 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 		int before = server.computeOnServer(s -> s.overworld().getChunkSource().getLoadedChunksCount());
 		OuterCraft.LOGGER.info("Before travelling: {}", memory(context, server));
 
-		for (int round = 0; round < 2; round++) {
-			for (BodySpec body : universe.bodies()) {
-				String where = body.hasSurface() ? body.name().toLowerCase(java.util.Locale.ROOT) + (round == 0 ? " top" : " east") : body.name().toLowerCase(java.util.Locale.ROOT) + " space";
-				server.runCommand("execute as @p run oc tp " + where);
-				if (body.hasSurface()) {
-					settle(context, connection);
-				}
+		for (BodySpec body : universe.bodies()) {
+			String where = body.name().toLowerCase(java.util.Locale.ROOT) + (body.hasSurface() ? " east" : " space");
+			server.runCommand("execute as @p run oc tp " + where);
 
-				context.waitTicks(40);
-				OuterCraft.LOGGER.info("  at {}: {}", where, memory(context, server));
+			if (body.hasSurface()) {
+				settle(context, connection);
 			}
+
+			context.waitTicks(40);
+			OuterCraft.LOGGER.info("  at {}: {}", where, memory(context, server));
 		}
 
 		server.runCommand("execute as @p run oc tp cradle top");
@@ -4153,6 +4511,63 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 
 		server.runCommand("execute as @p run oc tp cradle top");
 		context.waitFor(mc -> mc.level.getChunkSource().getChunk(chunkX, chunkZ, false) == null, 400);
+	}
+
+	/**
+	 * A row of grass standing on the top face's east edge, one block up from the ground: the edge row
+	 * of the ground under it shows its top over the edge (the ground goes on level there on both faces),
+	 * but the steps stand up out of the ground, so they keep their own sides, grass edged, from both
+	 * faces. Seen from each face, for comparing with Sodium and without it.
+	 */
+	private static void checkStepsOnAnEdge(ClientGameTestContext context, TestServerContext server, TestServerConnection connection, BodySpec home) {
+		int r = home.halfWidth();
+		FaceTransform top = home.faceTransform(CubeFace.POS_Y);
+		FaceTransform east = home.faceTransform(CubeFace.POS_X);
+		java.util.List<BlockPos> steps = new java.util.ArrayList<>();
+
+		for (int z = 30; z < 34; z++) {
+			Vector3i cell = top.bodyCellToPlot(r, r, z, new Vector3i());
+			steps.add(new BlockPos(cell.x, cell.y, cell.z));
+		}
+
+		// And a row standing on the east face's ground right by the edge, which from the top face
+		// sticks out level with its ground past the edge.
+		for (int z = 35; z < 39; z++) {
+			Vector3i cell = east.bodyCellToPlot(r, r - 1, z, new Vector3i());
+			steps.add(new BlockPos(cell.x, cell.y, cell.z));
+		}
+
+		for (BlockPos step : steps) {
+			check(server.computeOnServer(s -> s.overworld().setBlockAndUpdate(step, Blocks.GRASS_BLOCK.defaultBlockState())), "the step was not placed at " + step);
+		}
+
+		long before = context.computeOnClient(mc -> dev.outercraft.client.render.seam.SeamMeshing.edgeSidesReplaced.sum());
+		teleport(server, top.originX() + r - 4.5, PlotLayout.SURFACE_Y, top.originZ() + 31.5, -90, 25);
+		settle(context, connection);
+		context.waitFor(mc -> steps.stream().allMatch(p -> mc.level.getBlockState(p).is(Blocks.GRASS_BLOCK)), 200);
+		context.waitTicks(40);
+		context.takeScreenshot("phase3-steps-on-the-edge-from-the-top");
+		teleport(server, top.originX() + r - 2.5, PlotLayout.SURFACE_Y, top.originZ() + 34.5, -90, 45);
+		settle(context, connection);
+		context.runOnClient(mc -> {
+			mc.player.setYRot(-60);
+			mc.player.setXRot(50);
+		});
+		context.waitTicks(40);
+		context.takeScreenshot("phase3-steps-on-the-east-face-from-the-top");
+
+		teleport(server, east.originX() - r + 4.5, PlotLayout.SURFACE_Y, east.originZ() + 31.5, 90, 25);
+		settle(context, connection);
+		context.waitTicks(40);
+		context.takeScreenshot("phase3-steps-on-the-edge-from-the-east");
+		long after = context.computeOnClient(mc -> dev.outercraft.client.render.seam.SeamMeshing.edgeSidesReplaced.sum());
+		OuterCraft.LOGGER.info("Steps on the edge: edge sides drawn as tops while looking, {}", after - before);
+
+		for (BlockPos step : steps) {
+			server.runOnServer(s -> s.overworld().removeBlock(step, false));
+		}
+
+		context.waitTicks(10);
 	}
 
 	/**

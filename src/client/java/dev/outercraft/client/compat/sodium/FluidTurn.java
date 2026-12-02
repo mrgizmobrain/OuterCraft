@@ -18,10 +18,15 @@ public final class FluidTurn {
 	private static final ThreadLocal<@Nullable FluidTurn> CURRENT = new ThreadLocal<>();
 
 	private final Rot90 turn;
+	/** Where the underside of the fluid's surface goes: with the solid blocks (see SeamMeshing.DEEP). */
+	public final net.caffeinemc.mods.sodium.client.render.chunk.compile.buffers.ChunkModelBuilder solid;
+	/** Set while an underside is being written again into {@link #solid}. */
+	public boolean redirecting;
 	private final float fromX, fromY, fromZ, toX, toY, toZ;
 
-	private FluidTurn(Rot90 turn, int fromX, int fromY, int fromZ, int toX, int toY, int toZ) {
+	private FluidTurn(Rot90 turn, int fromX, int fromY, int fromZ, int toX, int toY, int toZ, net.caffeinemc.mods.sodium.client.render.chunk.compile.buffers.ChunkModelBuilder solid) {
 		this.turn = turn;
+		this.solid = solid;
 		this.fromX = fromX + 0.5f;
 		this.fromY = fromY + 0.5f;
 		this.fromZ = fromZ + 0.5f;
@@ -31,8 +36,8 @@ public final class FluidTurn {
 	}
 
 	/** Quads written until {@link #end} are turned from the cell at {@code from} (section-local) to the one at {@code to}. */
-	public static void begin(Rot90 turn, int fromX, int fromY, int fromZ, int toX, int toY, int toZ) {
-		CURRENT.set(new FluidTurn(turn, fromX, fromY, fromZ, toX, toY, toZ));
+	public static void begin(Rot90 turn, int fromX, int fromY, int fromZ, int toX, int toY, int toZ, net.caffeinemc.mods.sodium.client.render.chunk.compile.buffers.ChunkModelBuilder solid) {
+		CURRENT.set(new FluidTurn(turn, fromX, fromY, fromZ, toX, toY, toZ, solid));
 	}
 
 	public static void end() {
@@ -43,8 +48,13 @@ public final class FluidTurn {
 		return CURRENT.get();
 	}
 
-	public void apply(ChunkVertexEncoder.Vertex[] vertices) {
+	public void apply(ChunkVertexEncoder.Vertex[] vertices, boolean underside) {
 		for (ChunkVertexEncoder.Vertex v : vertices) {
+			// The underside of its surface, seen from this face's sea at the edge: the deep's dark blue (see SeamMeshing.DEEP).
+			if (underside) {
+				v.color = net.minecraft.util.ARGB.multiply(v.color, dev.outercraft.client.render.seam.SeamMeshing.DEEP);
+			}
+
 			double x = v.x - fromX, y = v.y - fromY, z = v.z - fromZ;
 			v.x = (float) turn.applyX(x, y, z) + toX;
 			v.y = (float) turn.applyY(x, y, z) + toY;

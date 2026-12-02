@@ -147,6 +147,9 @@ public final class CloudShellRenderer {
 	/** For tests: how many cloud quads were drawn overhead in the last frame, and how many shells over far-off planets. */
 	public static volatile int nearQuadsDrawn, farShellsDrawn;
 
+	/** For tests: leaves the clouds overhead out. */
+	public static volatile boolean hideNear;
+
 	private CloudShellRenderer() {
 	}
 
@@ -170,6 +173,10 @@ public final class CloudShellRenderer {
 	 */
 	public static void renderNear(LevelRenderContext context) {
 		nearQuadsDrawn = 0;
+
+		if (hideNear) {
+			return;
+		}
 		Minecraft minecraft = Minecraft.getInstance();
 		ClientLevel level = minecraft.level;
 

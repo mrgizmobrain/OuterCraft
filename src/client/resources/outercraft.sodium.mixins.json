@@ -10,7 +10,8 @@
 		"DefaultFluidRendererMixin",
 		"LevelSliceMixin",
 		"RenderSectionManagerMixin",
-		"SodiumWorldRendererMixin"
+		"SodiumWorldRendererMixin",
+		"UniformBufferManagerMixin"
 	],
 	"injectors": {
 		"defaultRequire": 1

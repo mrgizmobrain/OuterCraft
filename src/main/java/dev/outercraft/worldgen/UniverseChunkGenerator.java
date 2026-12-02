@@ -1128,7 +1128,42 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 	/** A chunk's columns and the ring round them, along each side. */
 	private static final int RING = 18;
 	/** Dry ground rising or falling at least this much across the two columns either side is a crag: bare rock. */
-	private static final int STEEP_RISE = 3;
+	public static final int STEEP_RISE = 3;
+
+	/**
+	 * What tops a column of a body's face, as this generator makes it (before the game's decoration adds
+	 * plants, trees and snow): for drawing the ground far off. A sea's top is its water (or ice, or lava);
+	 * where a cave opens at the top, what is below it. Null where the column holds nothing.
+	 *
+	 * @param groundOffset the column's {@link PlanetTerrain#groundOffset}
+	 * @param steep whether the column is a crag (see {@link #STEEP_RISE})
+	 * @param floor under a sea, its floor rather than its water
+	 */
+	public static @Nullable BlockState topState(Universe universe, BodySpec body, CubeFace face, int lx, int lz, int groundOffset, boolean steep, boolean floor) {
+		FaceTransform transform = body.faceTransform(face);
+		int x = transform.originX() + lx, z = transform.originZ() + lz;
+		Column column = Column.at(universe, x, z);
+
+		if (column == null || column.body().index() != body.index() || column.face() != face || groundOffset == PlanetTerrain.NO_GROUND) {
+			return null;
+		}
+
+		PlanetBiome biome = column.surfaceBiome(x, z, groundOffset);
+		Surface surface = column.surfaceOf(x, z, groundOffset, new org.joml.Vector3d());
+		int top = column.terrain().hasSeas() && !floor ? Math.max(groundOffset, PlanetTerrain.SEA_LEVEL_OFFSET) : groundOffset;
+		int y = transform.originY() + body.halfWidth() + top - 1;
+		Vector3i scratch = new Vector3i();
+
+		for (int down = 0; down < 8; down++) {
+			BlockState state = column.stateAt(x, y - down, z, groundOffset, biome, steep, surface, scratch);
+
+			if (!state.isAir()) {
+				return state;
+			}
+		}
+
+		return null;
+	}
 
 	/** Whether column (i, j) of a chunk's ring of ground heights is a crag (see {@link #STEEP_RISE}). */
 	private static boolean steep(int[] grounds, int i, int j) {

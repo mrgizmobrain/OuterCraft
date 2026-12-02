@@ -12,6 +12,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 import net.minecraft.client.renderer.chunk.RenderSectionRegion;
 import net.minecraft.client.renderer.chunk.SectionCopy;
 import net.minecraft.core.BlockPos;
+import net.minecraft.world.level.ColorResolver;
 import net.minecraft.world.level.LightLayer;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
@@ -32,6 +33,10 @@ abstract class RenderSectionRegionMixin implements SeamRegion {
 	@Shadow
 	@Final
 	private LevelLightEngine lightEngine;
+
+	@Shadow
+	@Final
+	private net.minecraft.client.multiplayer.ClientLevel level;
 
 	@Unique
 	private @Nullable SeamView outercraft$view;
@@ -80,6 +85,20 @@ abstract class RenderSectionRegionMixin implements SeamRegion {
 
 		if (view != null && !dev.outercraft.client.render.seam.SeamLookup.isOwnCell(view, pos)) {
 			cir.setReturnValue(null);
+		}
+	}
+
+	/** Grass, leaves and water are tinted by the biome where the cell's own face stores it. */
+	@Inject(method = "getBlockTint", at = @At("HEAD"), cancellable = true)
+	private void outercraft$tintFromOwningFace(BlockPos pos, ColorResolver resolver, CallbackInfoReturnable<Integer> cir) {
+		SeamView view = outercraft$view;
+
+		if (view != null) {
+			BlockPos at = dev.outercraft.client.render.seam.SeamLookup.storedAt(view, pos);
+
+			if (!at.equals(pos)) {
+				cir.setReturnValue(level.getBlockTint(at.immutable(), resolver));
+			}
 		}
 	}
 

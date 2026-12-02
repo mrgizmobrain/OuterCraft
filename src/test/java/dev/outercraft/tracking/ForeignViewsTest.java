@@ -26,8 +26,9 @@ class ForeignViewsTest {
 	void middleOfAFaceSeesNoOtherFaces() {
 		FaceTransform top = HOME.faceTransform(CubeFace.POS_Y);
 		// Cradle is small enough at this size that, from the middle of a face, the other faces' ground
-		// is about 94 blocks away, deep under the edges; a view of five chunks does not reach it.
-		assertTrue(ForeignViews.compute(UNIVERSE, top.originX() + 0.5, 70, top.originZ() + 0.5, 5).isEmpty());
+		// is about 94 blocks away, deep under the edges; a view of three chunks (the sections drawn reach 64
+		// blocks every way) does not reach it.
+		assertTrue(ForeignViews.compute(UNIVERSE, top.originX() + 0.5, 70, top.originZ() + 0.5, 3).isEmpty());
 	}
 
 	@Test
@@ -68,7 +69,9 @@ class ForeignViewsTest {
 		FaceTransform top = HOME.faceTransform(CubeFace.POS_Y);
 		FaceTransform east = HOME.faceTransform(CubeFace.POS_X);
 		// Ten blocks from the top face's +X edge.
-		LongSet chunks = ForeignViews.compute(UNIVERSE, top.originX() + R - 10, PlotLayout.SURFACE_Y + 2, top.originZ() + 0.5, 6);
+		// (A view of three chunks: at more, the sections drawn reach the far end of the edge, and under seas
+		// deep there, the faces either side.)
+		LongSet chunks = ForeignViews.compute(UNIVERSE, top.originX() + R - 10, PlotLayout.SURFACE_Y + 2, top.originZ() + 0.5, 3);
 		assertFalse(chunks.isEmpty());
 
 		// The east face's strip along the edge it shares with the top face (its local x = -R side).
@@ -80,6 +83,27 @@ class ForeignViewsTest {
 			assertEquals(CubeFace.POS_X, PlotLayout.faceAt(blockX), "only the east face is near");
 			assertEquals(HOME.index(), PlotLayout.bodyIndexAt(blockX, (int) (packed >> 32) * 16));
 		}
+	}
+
+	@Test
+	void nearAnEdgeAtAShortViewEverySectionDrawnHasItsNeighborsCells() {
+		FaceTransform top = HOME.faceTransform(CubeFace.POS_Y);
+		FaceTransform east = HOME.faceTransform(CubeFace.POS_X);
+		// Thirty blocks short of the edge, just over the ground, at the shortest view: the game draws the
+		// sections three below the player's, holding the east face's cells down to 45 under the edge.
+		LongSet chunks = ForeignViews.compute(UNIVERSE, top.originX() + R - 30 + 0.5, top.originY() + R + 3, top.originZ() + 0.5, 2);
+		assertTrue(chunks.contains(chunkOf(east, -R + 45, 0)), "the east face 45 under the edge, in a section the game draws");
+		assertFalse(chunks.contains(chunkOf(east, -R + 80, 0)), "the east face 80 under the edge is in none it draws");
+	}
+
+	@Test
+	void howFarUnderAnEdgeCanBeSeen() {
+		// Within the ground's depth of the edge, a sight line can go straight down past it: no end.
+		assertEquals(Double.MAX_VALUE, ForeignViews.deepestSeen(30, 3, 40, 16));
+		// Farther off, less deep the farther, and over ground at the edge's level, hardly any way under it.
+		double near = ForeignViews.deepestSeen(60, 3, 40, 16), far = ForeignViews.deepestSeen(150, 3, 40, 16);
+		assertTrue(near > far && far > 0, near + " then " + far);
+		assertTrue(ForeignViews.deepestSeen(150, 3, 2, 16) < 12);
 	}
 
 	@Test

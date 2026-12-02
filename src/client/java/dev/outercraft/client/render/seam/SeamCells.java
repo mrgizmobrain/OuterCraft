@@ -12,6 +12,7 @@ import net.minecraft.client.resources.model.sprite.Material;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.util.RandomSource;
+import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.block.RenderShape;
 import net.minecraft.world.level.block.state.BlockState;
 
@@ -48,6 +49,11 @@ public final class SeamCells {
 		return view.foreignState(view.ownerPos);
 	}
 
+	/** After {@link #resolve}, for a cell another face owns: whether its block is really known (its chunk has been sent), so it may be built. */
+	public static boolean known(SeamView view) {
+		return view.known(view.ownerPos);
+	}
+
 	/** Whether the cell at a position of the viewer's map belongs to another face (after which see {@link #foreignState}). */
 	public static boolean foreign(SeamView view, int x, int y, int z) {
 		return view.resolve(x, y, z) && view.owner != view.viewer;
@@ -67,24 +73,28 @@ public final class SeamCells {
 	 * After {@link #foreign}: the owning face's model of its block, turned from that face's map into the
 	 * viewer's; if the block lies exactly on the edge, its side facing the viewer's sky is drawn as its top.
 	 */
-	public static BlockStateModel foreignModel(SeamView view, BlockState state, BlockStateModel model) {
+	public static BlockStateModel foreignModel(SeamView view, BlockState state, BlockStateModel model, BlockGetter slice, BlockPos at) {
 		SeamMeshing.foreignBlocksBuilt.increment();
-		Turning turning = new Turning(foreignTurn(view));
-		BlockPos source = view.ownerPos.immutable();
-		return new PartsModel(model, part -> turning.apply(new EdgePart(part, source, state)));
+		Rot90 turn = foreignTurn(view);
+		Turning turning = new Turning(turn);
+		BlockPos source = view.ownerPos.immutable(), here = at.immutable();
+		// What is beside it, in its own face's directions, looked up where it is drawn.
+		SeamMeshing.Beside beside = toward -> slice.getBlockState(here.relative(turn(turn, toward))).isSolidRender();
+		return new PartsModel(model, part -> turning.apply(new EdgePart(part, source, state, beside)));
 	}
 
 	/**
 	 * For a block of the viewer's own lying exactly on an edge, its model with the sides that face the
 	 * neighboring face's sky drawn as its top (see {@link SeamMeshing#edgeTopTurn}); null for any other block.
 	 */
-	public static @Nullable BlockStateModel edgeModel(BlockPos pos, BlockState state, BlockStateModel model) {
+	public static @Nullable BlockStateModel edgeModel(BlockPos pos, BlockState state, BlockStateModel model, BlockGetter slice) {
 		if (!state.isSolidRender() || state.hasBlockEntity() || state.getRenderShape() != RenderShape.MODEL || !SeamMeshing.isOnEdge(pos)) {
 			return null;
 		}
 
 		BlockPos at = pos.immutable();
-		return new PartsModel(model, part -> new EdgePart(part, at, state));
+		SeamMeshing.Beside beside = toward -> slice.getBlockState(at.relative(toward)).isSolidRender();
+		return new PartsModel(model, part -> new EdgePart(part, at, state, beside));
 	}
 
 	/** A model whose parts are each wrapped. */
@@ -126,7 +136,11 @@ public final class SeamCells {
 		}
 	}
 
-	private record TurnedPart(BlockStateModelPart part, Turning turning) implements BlockStateModelPart {
+	/** A part of another face's block, already turned into place, with its edge sides already seen to in its own face's terms. */
+	public interface Turned {
+	}
+
+	private record TurnedPart(BlockStateModelPart part, Turning turning) implements BlockStateModelPart, Turned {
 		@Override
 		public List<BakedQuad> getQuads(@Nullable Direction direction) {
 			List<BakedQuad> quads = part.getQuads(direction == null ? null : turning.from[direction.ordinal()]);
@@ -161,10 +175,10 @@ public final class SeamCells {
 		}
 	}
 
-	private record EdgePart(BlockStateModelPart part, BlockPos pos, BlockState state) implements BlockStateModelPart {
+	private record EdgePart(BlockStateModelPart part, BlockPos pos, BlockState state, SeamMeshing.Beside beside) implements BlockStateModelPart {
 		@Override
 		public List<BakedQuad> getQuads(@Nullable Direction direction) {
-			Rot90 turn = direction == null ? null : SeamMeshing.edgeTopTurn(pos, direction, state);
+			Rot90 turn = direction == null ? null : SeamMeshing.edgeTopTurn(pos, direction, state, beside);
 			return turn == null ? part.getQuads(direction) : SeamMeshing.edgeTops(part.getQuads(Direction.UP), turn);
 		}
 

@@ -130,6 +130,12 @@ public final class OuterCraft implements ModInitializer {
 		PayloadTypeRegistry.clientboundPlay().register(dev.outercraft.lod.FarGroundPayload.TYPE, dev.outercraft.lod.FarGroundPayload.CODEC);
 		ServerTickEvents.END_SERVER_TICK.register(dev.outercraft.lod.FarGround::tick);
 		net.fabricmc.fabric.api.event.lifecycle.v1.ServerChunkEvents.CHUNK_UNLOAD.register(dev.outercraft.lod.FarGround::unloaded);
+		// What planets' chunks really look like from afar, trees and builds and all: summed up, kept on disk, made in the background round players, sent to them.
+		PayloadTypeRegistry.clientboundPlay().register(dev.outercraft.lod.RealGroundPayload.TYPE, dev.outercraft.lod.RealGroundPayload.CODEC);
+		net.fabricmc.fabric.api.event.lifecycle.v1.ServerChunkEvents.CHUNK_LOAD.register(dev.outercraft.lod.RealGround::loaded);
+		net.fabricmc.fabric.api.event.lifecycle.v1.ServerChunkEvents.CHUNK_UNLOAD.register(dev.outercraft.lod.RealGround::changed);
+		ServerTickEvents.END_SERVER_TICK.register(dev.outercraft.lod.RealGround::tick);
+		ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> dev.outercraft.lod.RealGround.left(handler.player));
 		ServerTickEvents.END_SERVER_TICK.register(dev.outercraft.universe.SharedCells::tick);
 		ServerTickEvents.END_LEVEL_TICK.register(dev.outercraft.environment.Herds::tick);
 
@@ -153,6 +159,7 @@ public final class OuterCraft implements ModInitializer {
 		ServerLifecycleEvents.SERVER_STARTED.register(UniverseClock::load);
 		ServerLifecycleEvents.SERVER_STARTED.register(dev.outercraft.environment.Terraforming::load);
 		ServerLifecycleEvents.SERVER_STARTED.register(dev.outercraft.lod.FarGround::load);
+		ServerLifecycleEvents.SERVER_STARTED.register(dev.outercraft.lod.RealGround::load);
 		ServerLifecycleEvents.SERVER_STOPPED.register(server -> {
 			UniverseClock.setSkipped(0);
 			dev.outercraft.environment.Terraforming.forget();
@@ -160,6 +167,9 @@ public final class OuterCraft implements ModInitializer {
 			dev.outercraft.environment.SealedRooms.forget();
 			dev.outercraft.universe.SharedCells.forget();
 			dev.outercraft.lod.FarGround.forget();
+			// Written out once the chunks have all been unloaded (and summed up) as the server stopped.
+			dev.outercraft.lod.RealGround.save();
+			dev.outercraft.lod.RealGround.forget();
 			dev.outercraft.players.Tilts.forget();
 			dev.outercraft.environment.Impacts.clear();
 		});
