@@ -4,6 +4,7 @@ import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.ModifyVariable;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
@@ -12,10 +13,12 @@ import net.minecraft.sounds.SoundEvent;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Pose;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
 import dev.outercraft.OuterCraftSounds;
 import dev.outercraft.environment.LocalAir;
+import dev.outercraft.environment.RoomPull;
 import dev.outercraft.environment.ThinAir;
 import dev.outercraft.physics.Weightless;
 import dev.outercraft.universe.Seams;
@@ -25,7 +28,7 @@ import dev.outercraft.universe.UniverseDimension;
  * <ul>
  *   <li>"Is this block within reach?" for a block on a neighboring planet face: measured from where
  *       the player's eyes would be in that face's map, not across the thousands of blocks between the
- *       maps. Covers breaking, placing, picking and keeping a chest open.</li>
+ *       maps. Covers breaking, placing, picking and keeping a chest open. Entities likewise: hitting and using them.</li>
  *   <li>A turtle shell keeps topping up Water Breathing while your head is out of water. Where there
  *       is no air to breathe your head counts as under, so it gives its usual few seconds and no more; and out of
  *       air there, what you hear is your suit leaking ({@link OuterCraftSounds#SUIT_LEAK}).</li>
@@ -39,6 +42,18 @@ abstract class PlayerMixin {
 			at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/player/Player;getEyePosition()Lnet/minecraft/world/phys/Vec3;"))
 	private Vec3 outercraft$reachAcrossFaces(Vec3 eye, BlockPos pos, double buffer) {
 		return UniverseDimension.is(((Player) (Object) this).level()) ? Seams.mapInto(eye, pos.getX(), pos.getZ()) : eye;
+	}
+
+	/** "Is this entity within reach?" for one on a neighboring planet face: its box as seen from the player's face. Covers hitting and using it. */
+	@ModifyVariable(method = "isWithinEntityInteractionRange(Lnet/minecraft/world/phys/AABB;D)Z", at = @At("HEAD"), argsOnly = true)
+	private AABB outercraft$reachEntitiesAcrossFaces(AABB box) {
+		Player self = (Player) (Object) this;
+		return UniverseDimension.is(self.level()) ? Seams.mapBoxInto(box, self.getEyePosition()) : box;
+	}
+
+	@ModifyVariable(method = "isWithinAttackRange", at = @At("HEAD"), argsOnly = true)
+	private AABB outercraft$attackAcrossFaces(AABB box) {
+		return outercraft$reachEntitiesAcrossFaces(box);
 	}
 
 	@ModifyExpressionValue(method = "tick", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/player/Player;isEyeInFluid(Lnet/minecraft/tags/TagKey;)Z"))
@@ -68,13 +83,14 @@ abstract class PlayerMixin {
 
 	/**
 	 * Weightless, a player floats curled up small: the game's crawling body, a cube 0.6 blocks across,
-	 * which fits however they are turned.
+	 * which fits however they are turned. So does one being pulled out of a room through a hole a block
+	 * across ({@link RoomPull}).
 	 */
 	@Inject(method = "getDesiredPose", at = @At("HEAD"), cancellable = true)
 	private void outercraft$floatWhereWeightless(CallbackInfoReturnable<Pose> cir) {
 		Player self = (Player) (Object) this;
 
-		if (!self.isSleeping() && !self.isFallFlying() && !self.getAbilities().flying && !self.isSpectator() && Weightless.of(self)) {
+		if (!self.isSleeping() && !self.isFallFlying() && !self.getAbilities().flying && !self.isSpectator() && (Weightless.of(self) || RoomPull.squeezed(self))) {
 			cir.setReturnValue(Pose.SWIMMING);
 		}
 	}

@@ -82,11 +82,13 @@ import dev.outercraft.worldgen.PlanetTerrain.Material;
 public final class UniverseChunkGenerator extends ChunkGenerator {
 	/**
 	 * Saved with the world: its size ({@link WorldScale}), which worlds made before sizes could be
-	 * chosen do not have and read as 1. Worlds made before biomes also saved a "biome" field; it is ignored.
+	 * chosen do not have and read as 1, and its orbit size ({@link WorldScale#ORBITS_DEFAULT}), 1 for worlds made
+	 * before it could be chosen. Worlds made before biomes also saved a "biome" field; it is ignored.
 	 */
 	public static final MapCodec<UniverseChunkGenerator> CODEC = RecordCodecBuilder.mapCodec(
 			i -> i.group(RegistryOps.retrieveGetter(Registries.BIOME),
-					Codec.doubleRange(WorldScale.MIN, WorldScale.MAX).optionalFieldOf("scale", 1.0).forGetter(UniverseChunkGenerator::scale))
+					Codec.doubleRange(WorldScale.MIN, WorldScale.MAX).optionalFieldOf("scale", 1.0).forGetter(UniverseChunkGenerator::scale),
+					Codec.doubleRange(WorldScale.ORBITS_MIN, WorldScale.ORBITS_MAX).optionalFieldOf("orbits", WorldScale.ORBITS_DEFAULT).forGetter(UniverseChunkGenerator::orbits))
 					.apply(i, i.stable(UniverseChunkGenerator::new)));
 
 	private static final BlockState AIR = Blocks.AIR.defaultBlockState();
@@ -126,9 +128,21 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 	/** The world's size: every size and distance in its solar system is this many times the original. */
 	private final double scale;
 
+	/** How far apart its bodies are, as a share of the usual ({@link WorldScale#ORBITS_DEFAULT}). */
+	private final double orbits;
+
 	public UniverseChunkGenerator(HolderGetter<Biome> biomes, double scale) {
+		this(biomes, scale, WorldScale.ORBITS_DEFAULT);
+	}
+
+	public UniverseChunkGenerator(HolderGetter<Biome> biomes, double scale, double orbits) {
 		super(new PlanetBiomeSource(biomes));
 		this.scale = scale;
+		this.orbits = orbits;
+	}
+
+	public double orbits() {
+		return orbits;
 	}
 
 	public double scale() {
@@ -146,7 +160,7 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 		Universe u = universe;
 		// createState always runs first in a real level. The deprecated seed lookup is only a safety
 		// net for callers that use the generator without one (tools, tests).
-		return u != null ? u : Universe.forSeed(randomState.seed(), scale);
+		return u != null ? u : Universe.forSeed(randomState.seed(), scale, orbits);
 	}
 
 	@Override
@@ -428,7 +442,7 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 			if (column != null && column.meteorite() != null) {
 				CraterField.Crater crater = column.meteorite();
 				Meteorite.Material found = Meteorite.at(b.x + 0.5 - column.mx(), b.y + 0.5 - column.my(), b.z + 0.5 - column.mz(), crater.meteorite(), moon.meteoriteSeed(crater),
-						b.x, b.y, b.z);
+						b.x, b.y, b.z, true);
 
 				if (found != null) {
 					return meteorite(found);
@@ -779,6 +793,7 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 			case REDSTONE_ORE -> Blocks.REDSTONE_ORE.defaultBlockState();
 			case LAPIS_ORE -> Blocks.LAPIS_ORE.defaultBlockState();
 			case DIAMOND_ORE -> Blocks.DIAMOND_ORE.defaultBlockState();
+			case EMERALD_ORE -> Blocks.EMERALD_ORE.defaultBlockState();
 			case AIR -> AIR;
 			case SNOW -> Blocks.SNOW_BLOCK.defaultBlockState();
 			case BLUE_ICE -> Blocks.BLUE_ICE.defaultBlockState();
@@ -855,6 +870,10 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 			case IRON_BLOCK -> Blocks.IRON_BLOCK.defaultBlockState();
 			case COPPER_BLOCK -> Blocks.COPPER_BLOCK.weathering().unaffected().defaultBlockState();
 			case GOLD_BLOCK -> Blocks.GOLD_BLOCK.defaultBlockState();
+			case IRON_ORE -> Blocks.IRON_ORE.defaultBlockState();
+			case COPPER_ORE -> Blocks.COPPER_ORE.defaultBlockState();
+			case GOLD_ORE -> Blocks.GOLD_ORE.defaultBlockState();
+			case COAL_BLOCK -> Blocks.COAL_BLOCK.defaultBlockState();
 			case MAGMA -> Blocks.MAGMA_BLOCK.defaultBlockState();
 			case OBSIDIAN -> Blocks.OBSIDIAN.defaultBlockState();
 			case BLACKSTONE -> Blocks.BLACKSTONE.defaultBlockState();
@@ -1377,7 +1396,7 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 	 */
 	@Override
 	public ChunkGeneratorStructureState createState(HolderLookup<StructureSet> structureSets, RandomState randomState, long levelSeed) {
-		this.universe = Universe.forSeed(levelSeed, scale);
+		this.universe = Universe.forSeed(levelSeed, scale, orbits);
 		Universe.setCurrent(this.universe);
 		((PlanetBiomeSource) biomeSource).setUniverse(this.universe);
 		return ChunkGeneratorStructureState.createForFlat(randomState, levelSeed, getOrigin(randomState), biomeSource, FacedStructures.sets(structureSets));
@@ -1491,7 +1510,19 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 		ChunkPos chunkPos = chunk.getPos();
 		Column column = Column.at(universe(), chunkPos.getMinBlockX(), chunkPos.getMinBlockZ());
 
-		if (column != null && column.caverns != null) {
+		// Satellites and space stations, block by block where they reach into this chunk, with their chests' loot.
+		if (column == null) {
+			OrbitingPlot plot = universe().plotAt(chunkPos.getMinBlockX(), chunkPos.getMinBlockZ());
+
+			if (plot != null && plot.built()) {
+				Stations.place(level, plot, chunkPos.getMinBlockX(), chunkPos.getMinBlockZ(),
+						net.minecraft.util.RandomSource.create(plot.seed() ^ chunkPos.pack()));
+			}
+
+			return;
+		}
+
+		if (column.caverns != null) {
 			growCavernTrees(level, chunkPos, column, column.caverns);
 			decorateBuriedSea(level, chunkPos, column, column.caverns);
 		}

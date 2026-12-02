@@ -219,9 +219,13 @@ public enum PlanetType {
 		return big ? GAS_GIANT : FROZEN;
 	}
 
-	/** How warm a planet is, relative to Cradle: starlight falls off with the square of distance, warmth roughly as its square root. */
+	/**
+	 * How warm a planet is, relative to Cradle: starlight falls off with the square of distance, warmth roughly
+	 * as its square root. Distances are measured against Cradle's, so a world with smaller or bigger orbits
+	 * ({@link WorldScale#ORBITS_DEFAULT}) has the same kinds of planets.
+	 */
 	public static double warmth(BodySpec planet) {
-		return Math.sqrt(GravityField.HOME_ORBIT_RADIUS * planet.scale() / planet.orbit().semiMajorAxis());
+		return Math.sqrt(GravityField.HOME_ORBIT_RADIUS * planet.scale() * planet.orbits() / planet.orbit().semiMajorAxis());
 	}
 
 	/** A body's half-width at 1x. */

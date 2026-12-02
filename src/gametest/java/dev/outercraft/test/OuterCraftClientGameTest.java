@@ -52,7 +52,7 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 	 * {@code gradlew runClientGameTest -Ptests=survival,fixes}. With no {@code -Ptests}, all of them.
 	 * Starting the game and making the world (about a minute) happens either way.
 	 */
-	private static final String[] SECTIONS = {"faces", "edges", "climb", "terrain", "space", "speed", "system", "belt", "pack", "day", "eclipses", "fixes", "survival", "planets", "performance", "moon", "impacts", "clouds", "types", "frozen", "giants", "moons", "terraform", "structures", "rooms", "aliens", "core", "far", "seaedges", "server", "caverns", "hot", "oceans", "sizes", "memory", "bigworld"};
+	private static final String[] SECTIONS = {"faces", "edges", "climb", "terrain", "space", "speed", "system", "belt", "pack", "day", "eclipses", "fixes", "survival", "planets", "performance", "moon", "impacts", "clouds", "types", "frozen", "giants", "moons", "terraform", "structures", "rooms", "aliens", "core", "far", "seaedges", "stations", "reach", "server", "caverns", "hot", "oceans", "sizes", "memory", "bigworld"};
 
 	/** Sections too slow for every run: only when asked for by name. */
 	private static final java.util.Set<String> ONLY_WHEN_ASKED = java.util.Set.of("bigworld");
@@ -258,6 +258,14 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 
 			if (wanted("seaedges")) {
 				checkSeaAtEdges(context, server, connection);
+			}
+
+			if (wanted("stations")) {
+				checkStations(context, server, connection, universe);
+			}
+
+			if (wanted("reach")) {
+				checkReachAcrossEdge(context, server, connection, universe);
 			}
 		}
 
@@ -2144,12 +2152,14 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 					}
 				}
 
-				int endCity = 0, supplies = 0;
+				int endCity = 0, supplies = 0, stronghold = 0;
 
 				for (BlockPos pos : BlockPos.betweenClosed(box.minX(), box.minY(), box.minZ(), box.maxX(), box.maxY(), box.maxZ())) {
 					if (level.getBlockEntity(pos) instanceof net.minecraft.world.level.block.entity.ChestBlockEntity chest && chest.getLootTable() != null) {
 						if (chest.getLootTable().equals(net.minecraft.world.level.storage.loot.BuiltInLootTables.END_CITY_TREASURE)) {
 							endCity++;
+						} else if (chest.getLootTable().identifier().getPath().startsWith("chests/stronghold")) {
+							stronghold++;
 						} else if (chest.getLootTable().equals(dev.outercraft.worldgen.alien.AlienBlueprints.OUTPOST_SUPPLIES)) {
 							supplies++;
 						}
@@ -2158,12 +2168,18 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 
 				var piece = (dev.outercraft.worldgen.alien.AlienPiece) startHere.getPieces().getFirst();
 				BlockPos origin = piece.origin();
-				return new Object[] {box, origin, endCity, supplies, dev.outercraft.worldgen.FacedStructures.fits(universe, box)};
+				boolean hidden = level.getBlockEntity(piece.place(new BlockPos(0, 19, 0))) instanceof net.minecraft.world.level.block.entity.ChestBlockEntity;
+				return new Object[] {box, origin, endCity, supplies, dev.outercraft.worldgen.FacedStructures.fits(universe, box), stronghold, hidden};
 			});
 			OuterCraft.LOGGER.info("A {} on {} ({}): box {}, origin {}, {} chests of the end city's loot, {} of supplies, fits its face {}", kind, body.name(), universe.type(body), seen[0],
 					seen[1], seen[2], seen[3], seen[4]);
 			check((boolean) seen[4], "the " + kind + " should fit its face");
 			check(kind.equals("alien_outpost") ? (int) seen[3] >= 1 : (int) seen[2] >= 1, "the " + kind + " should hold its loot: " + java.util.Arrays.toString(seen));
+
+			if (kind.equals("monolith")) {
+				check((int) seen[5] == 2, "the monolith's chamber should hold a stronghold's loot: " + java.util.Arrays.toString(seen));
+				check((boolean) seen[6] && (int) seen[2] == 1, "the monolith's pillar should have the end city's loot sealed in it: " + java.util.Arrays.toString(seen));
+			}
 			BlockPos origin = (BlockPos) seen[1];
 
 			if (!kind.equals("alien_outpost")) {
@@ -2366,6 +2382,8 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 		OuterCraft.LOGGER.info("Real far ground: {} chunks heard of on the neighboring faces; {} files kept in {}", otherFaces, files, kept);
 		check(otherFaces > 0, "the client should hear what the neighboring faces' chunks look like");
 		check(files > 0, "what the client heard should be kept on disk");
+		// Kept by the universe the world was made with too, so a new world in an old one's folder starts without its ground.
+		check(kept.getFileName().toString().matches(".+-[0-9a-f]+"), "the far ground should be kept by world and universe: " + kept);
 
 		context.runOnClient(mc -> mc.gui.hud.getChat().clearMessages(false));
 		context.takeScreenshot("phase6g-far-ground-detail");
@@ -2375,6 +2393,55 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 		context.waitFor(mc -> dev.outercraft.client.render.DistantBodies.groundPiecesDrawn() > 0, 600);
 		context.waitTicks(40);
 		context.takeScreenshot("phase6g-far-ground-from-high");
+
+		// Off to ground not loaded yet: the far ground is drawn round the camera until the chunks there are, not left out as if they were.
+		int fullyDrawn = context.computeOnClient(mc -> dev.outercraft.client.render.DistantBodies.chunksDrawnAround());
+		// Across the same face (faces lie side by side along x), as far as it goes: z mirrored about its middle.
+		double[] jump = server.computeOnServer(s -> {
+			ServerPlayer player = s.getPlayerList().getPlayers().get(0);
+			dev.outercraft.universe.Frame frame = dev.outercraft.universe.UniverseDimension.universe(s.overworld()).frameAt(player.getX(), player.getZ());
+			int r = frame.body().halfWidth(), oz = frame.transform().originZ();
+			double local = player.getZ() - oz, to = Math.abs(local) > 100 ? -local : local >= 0 ? -(r - 48) : r - 48;
+			return new double[] {player.getZ(), oz + Math.clamp(to, -(r - 48), r - 48)};
+		});
+		double jumpBy = jump[1] - jump[0];
+		server.runCommand("execute as @p at @s run tp @s ~ ~ ~" + jumpBy);
+		check(Math.abs(jumpBy) > 100,"the jump across the face should be a long one: " + jumpBy);
+		// Each tick until they are all there: whenever some chunk within the render distance is still missing, the far ground knows.
+		int missingTicks = 0, knownTicks = 0;
+
+		for (int tick = 0; tick < 40; tick++) {
+			context.waitTicks(1);
+			int[] now = context.computeOnClient(mc -> {
+				int distance = mc.options.getEffectiveRenderDistance(), cx = mc.player.chunkPosition().x(), cz = mc.player.chunkPosition().z();
+				boolean missing = false;
+
+				for (int dx = -distance; dx <= distance && !missing; dx++) {
+					for (int dz = -distance; dz <= distance && !missing; dz++) {
+						missing = dx * dx + dz * dz < (distance - 1) * (distance - 1)
+								&& mc.level.getChunkSource().getChunk(cx + dx, cz + dz, net.minecraft.world.level.chunk.status.ChunkStatus.FULL, false) == null;
+					}
+				}
+
+				return new int[] {missing ? 1 : 0, dev.outercraft.client.render.DistantBodies.chunksDrawnAround()};
+			});
+
+			if (now[0] == 1) {
+				missingTicks++;
+				knownTicks += now[1] < fullyDrawn ? 1 : 0;
+			}
+
+			if (tick == 2) {
+				context.takeScreenshot("phase6h-far-ground-while-chunks-arrive");
+			}
+		}
+
+		context.waitFor(mc -> dev.outercraft.client.render.DistantBodies.chunksDrawnAround() >= fullyDrawn, 1200);
+		OuterCraft.LOGGER.info("Far ground: {} chunks all drawn round the camera before a jump; after it, chunks missing for {} ticks, known to be in {} of them", fullyDrawn,
+				missingTicks, knownTicks);
+		check(missingTicks == 0 || knownTicks >= missingTicks - 1, "while chunks are missing after a jump the far ground should know: " + knownTicks + " of " + missingTicks + " ticks");
+		server.runCommand("execute as @p at @s run tp @s ~ ~ ~" + (-jumpBy));
+		context.waitTicks(40);
 
 		// At the lowest render distance, from just over the ground and from high up: the far ground and the
 		// loaded chunks meet with nothing to see through between them.
@@ -3023,6 +3090,10 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 		context.runOnClient(mc -> mc.gui.hud.getChat().clearMessages(false));
 		context.takeScreenshot("phase6e-sealed-room-leaking");
 		context.waitTicks(80);
+		// The player, standing off the line of the hole a block across at head height, thrown out through it, not caught on its side.
+		double[] blown = context.computeOnClient(mc -> new double[] {mc.player.getX(), mc.player.getY(), mc.player.getZ()});
+		OuterCraft.LOGGER.info("The rush of air out of the room: the player from {}, {}, {} to {}, {}, {}, the hole at {}", x0 + 2.5, floor + 1, z0 + 2.5, blown[0], blown[1], blown[2], pane);
+		check(blown[0] > pane.getX() + 1, "the rush of air should throw the player out through the hole, not catch them on its side: " + java.util.Arrays.toString(blown));
 		Object[] broken = roomAroundPlayer(server);
 		boolean torchOut = server.computeOnServer(s -> dev.outercraft.block.BurntOut.lit(s.overworld().getBlockState(torch)) != null);
 		int choking = airUsed(context, server, 40);
@@ -3042,7 +3113,18 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 		context.waitTicks(2);
 		context.takeScreenshot("phase6e-sealed-room-broken");
 
-		// Closed again: empty at first, then filling.
+		// Closed again: empty at first, then filling. (The rush of air out may have thrown the player out through the
+		// break, and hurt them landing: back in, whole, in creative so the vacuum does not finish them while it fills.)
+		server.runCommand("gamemode creative @p");
+		teleport(server, x0 + 2.5, floor + 1, z0 + 2.5, 0, 10);
+		server.runOnServer(s -> {
+			ServerPlayer player = s.getPlayerList().getPlayers().get(0);
+			player.setDeltaMovement(net.minecraft.world.phys.Vec3.ZERO);
+			player.setHealth(player.getMaxHealth());
+			player.setAirSupply(player.getMaxAirSupply());
+			player.connection.send(new net.minecraft.network.protocol.game.ClientboundSetEntityMotionPacket(player));
+		});
+		context.waitTicks(5);
 		server.runOnServer(s -> s.overworld().setBlock(pane, net.minecraft.world.level.block.Blocks.GLASS.defaultBlockState(), 3));
 		context.waitTicks(15);
 		Object[] closed = roomAroundPlayer(server);
@@ -3872,13 +3954,21 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 		context.waitTicks(300);
 		int glow = server.computeOnServer(s -> s.overworld().getEntitiesOfClass(net.minecraft.world.entity.animal.squid.GlowSquid.class,
 				s.getPlayerList().getPlayers().get(0).getBoundingBox().inflate(48)).size());
+
+		// Mobs come at random: given longer when few have yet.
+		for (int wait = 0; wait < 6 && glow < 2; wait++) {
+			context.waitTicks(50);
+			glow = server.computeOnServer(s -> s.overworld().getEntitiesOfClass(net.minecraft.world.entity.animal.squid.GlowSquid.class,
+					s.getPlayerList().getPlayers().get(0).getBoundingBox().inflate(48)).size());
+		}
+
 		context.runOnClient(mc -> mc.gui.hud.getChat().clearMessages(false));
 		context.waitTicks(5);
 		context.takeScreenshot("phase6c4m6-icy-ocean-vent-" + name);
 		server.runCommand("gamerule spawn_mobs false");
 		server.runCommand("kill @e[type=minecraft:glow_squid]");
 		server.runCommand("effect clear @p");
-		OuterCraft.LOGGER.info("Swimming in {}'s ocean for 15 seconds: {} glow squid came", body.name(), glow);
+		OuterCraft.LOGGER.info("Swimming in {}'s ocean for 15 seconds or more: {} glow squid came", body.name(), glow);
 		check(glow >= 2, "glow squid should swim in " + body.name() + "'s ocean: " + glow);
 	}
 
@@ -5482,6 +5572,203 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 		check(torch.is(Blocks.TORCH), "a torch set from the east face on the ground at the edge should stand: " + torch);
 	}
 
+	/**
+	 * Reaching across a cube edge (asked for on 2026-12-01): from the top face, at the edge, looking down over it,
+	 * a cow standing on the east face just under it is drawn, picked by the crosshair, and hurt by a hit;
+	 * a chest there is drawn and opens, and stays open.
+	 */
+	private static void checkReachAcrossEdge(ClientGameTestContext context, TestServerContext server, TestServerConnection connection, Universe universe) {
+		BodySpec home = universe.home();
+		flattenHomeEdge(server, home);
+		int r = home.halfWidth();
+		FaceTransform top = home.faceTransform(CubeFace.POS_Y), east = home.faceTransform(CubeFace.POS_X);
+		// The east face's ground is at body x = r; a step over the edge is body y = r - 1.5 there.
+		org.joml.Vector3d cowFeet = east.bodyToPlot(new org.joml.Vector3d(r, r - 1.5, 30.5), new org.joml.Vector3d());
+		Vector3i chest = east.bodyCellToPlot(r, r - 1, 33, new Vector3i());
+		server.runCommand("gamemode creative @p");
+		server.runOnServer(s -> {
+			ServerLevel level = s.overworld();
+			level.setBlock(new BlockPos(chest.x, chest.y, chest.z), Blocks.CHEST.defaultBlockState(), Block.UPDATE_ALL);
+		});
+		server.runCommand("kill @e[type=minecraft:cow]");
+		server.runCommand(String.format(java.util.Locale.ROOT, "summon minecraft:cow %.2f %.2f %.2f {NoAI:1b,Tags:[\"across\"]}", cowFeet.x, cowFeet.y, cowFeet.z));
+		org.joml.Vector3d stand = top.bodyToPlot(new org.joml.Vector3d(r - 0.6, r, 30.5), new org.joml.Vector3d());
+		// The cow's middle and the chest's, as seen from the top face: down the side, past the edge.
+		org.joml.Vector3d cowSeen = top.bodyToPlot(new org.joml.Vector3d(r + 0.7, r - 1.5, 30.5), new org.joml.Vector3d());
+		org.joml.Vector3d chestSeen = top.bodyToPlot(new org.joml.Vector3d(r + 0.5, r - 0.5, 33.5), new org.joml.Vector3d());
+		org.joml.Vector3d eye = new org.joml.Vector3d(stand.x, stand.y + 1.62, stand.z);
+		org.joml.Vector3d toCow = cowSeen.sub(eye, new org.joml.Vector3d()), toChest = chestSeen.sub(eye, new org.joml.Vector3d());
+		teleport(server, stand.x, stand.y, stand.z, lookYaw(toCow), lookPitch(toCow));
+		server.runOnServer(OuterCraftClientGameTest::stopFlying);
+		settle(context, connection);
+		// A tilt left from flying in space eases back upright first; then the look is set again.
+		context.waitFor(mc -> dev.outercraft.client.view.PlayerOrientation.isUpright(), 200);
+		teleport(server, stand.x, stand.y, stand.z, lookYaw(toCow), lookPitch(toCow));
+		context.waitTicks(10);
+		context.runOnClient(mc -> mc.gui.hud.getChat().clearMessages(false));
+		context.takeScreenshot("phase6h-reach-across-edge");
+		String where = context.computeOnClient(mc -> String.format(java.util.Locale.ROOT, "%s at %.2f %.2f %.2f looking %.1f %.1f", Universe.layout().frameAt(mc.player.getX(), mc.player.getZ()),
+				mc.player.getX(), mc.player.getY(), mc.player.getZ(), mc.player.getYRot(), mc.player.getXRot()) + " camera forward " + mc.gameRenderer.mainCamera().forwardVector()
+				+ " camera " + mc.gameRenderer.mainCamera().position() + " upright " + dev.outercraft.client.view.PlayerOrientation.isUpright() + " pose " + mc.player.getPose());
+		OuterCraft.LOGGER.info("Reaching over the edge from {}", where);
+
+		String picked = context.computeOnClient(mc -> mc.hitResult instanceof net.minecraft.world.phys.EntityHitResult hit ? hit.getEntity().getType().toShortString() : String.valueOf(mc.hitResult == null ? null : mc.hitResult.getType()));
+		int[] drawn = context.computeOnClient(mc -> new int[] {dev.outercraft.client.render.ForeignFaceRenderer.foreignEntitiesDrawn, dev.outercraft.client.render.ForeignFaceRenderer.foreignBlockEntitiesDrawn});
+		OuterCraft.LOGGER.info("Looking over the edge at a cow on the east face: picked {}; drawn from other faces {} entities, {} block entities", picked, drawn[0], drawn[1]);
+		check(picked.equals("cow"), "the crosshair should land on the cow over the edge: " + picked);
+		check(drawn[0] > 0 && drawn[1] > 0, "the cow and the chest over the edge should be drawn: " + java.util.Arrays.toString(drawn));
+
+		context.runOnClient(mc -> {
+			if (mc.hitResult instanceof net.minecraft.world.phys.EntityHitResult hit) {
+				mc.gameMode.attack(mc.player, hit.getEntity());
+			}
+		});
+		context.waitTicks(5);
+		float health = server.computeOnServer(s -> s.overworld().getEntitiesOfClass(net.minecraft.world.entity.animal.cow.Cow.class, new net.minecraft.world.phys.AABB(cowFeet.x - 3, cowFeet.y - 3,
+				cowFeet.z - 3, cowFeet.x + 3, cowFeet.y + 3, cowFeet.z + 3)).stream().map(c -> c.getHealth()).findFirst().orElse(-1f));
+		OuterCraft.LOGGER.info("The cow over the edge after a hit: health {}", health);
+		check(health >= 0 && health < 10, "a hit across the edge should hurt the cow: health " + health);
+
+		// The chest: picked, opened, and still open a second later.
+		teleport(server, stand.x, stand.y, stand.z, lookYaw(toChest), lookPitch(toChest));
+		context.waitTicks(10);
+		String chestPicked = context.computeOnClient(mc -> mc.hitResult instanceof BlockHitResult hit && hit.getType() == HitResult.Type.BLOCK
+				? mc.level.getBlockState(hit.getBlockPos()).getBlock().getName().getString() : String.valueOf(mc.hitResult == null ? null : mc.hitResult.getType()));
+		check(chestPicked.equals("Chest"), "the crosshair should land on the chest over the edge: " + chestPicked);
+		context.runOnClient(mc -> mc.gameMode.useItemOn(mc.player, InteractionHand.MAIN_HAND, (BlockHitResult) mc.hitResult));
+		context.waitTicks(30);
+		String screen = context.computeOnClient(mc -> mc.gui.screen() == null ? "none" : mc.gui.screen().getClass().getSimpleName());
+		context.takeScreenshot("phase6h-chest-across-edge");
+		OuterCraft.LOGGER.info("Opening the chest over the edge: screen {}", screen);
+		check(screen.contains("Container") || screen.contains("Chest"), "the chest over the edge should open and stay open: " + screen);
+		context.runOnClient(mc -> mc.player.closeContainer());
+		server.runCommand("kill @e[type=minecraft:cow,tag=across]");
+		server.runOnServer(s -> s.overworld().setBlock(new BlockPos(chest.x, chest.y, chest.z), Blocks.AIR.defaultBlockState(), Block.UPDATE_ALL));
+		server.runOnServer(OuterCraftClientGameTest::letPlayerHover);
+	}
+
+	/**
+	 * Satellites and space stations round the planets, and space far from any body (asked for on
+	 * 2026-12-01): Cradle's station is built, with its supplies; inside it the air is breathable and the
+	 * player floats; a window broken pulls them toward it; a satellite has its parts sealed in; and out
+	 * between the planets the star pulls but gives no up.
+	 */
+	private static void checkStations(ClientGameTestContext context, TestServerContext server, TestServerConnection connection, Universe universe) {
+		dev.outercraft.universe.OrbitingPlot station = universe.plotsAround(universe.home()).stream()
+				.filter(p -> p.kind() == dev.outercraft.universe.OrbitingPlot.Kind.STATION).findFirst().orElse(null);
+		dev.outercraft.universe.OrbitingPlot satellite = universe.plotsAround(universe.home()).stream()
+				.filter(p -> p.kind() == dev.outercraft.universe.OrbitingPlot.Kind.SATELLITE).findFirst().orElse(null);
+		check(station != null && satellite != null, "Cradle should have a station and satellites: " + universe.plotsAround(universe.home()));
+		FaceTransform middle = station.transform();
+		OuterCraft.LOGGER.info("{}: {} blocks out from {}, {} satellites", station.name(), Math.round(station.orbit().semiMajorAxis()), universe.home().name(),
+				universe.plotsAround(universe.home()).size() - 1);
+
+		server.runCommand("gamemode survival @p");
+		server.runCommand("execute as @p run oc tp " + station.name());
+		settle(context, connection);
+		context.waitTicks(20);
+		context.runOnClient(mc -> mc.gui.hud.getChat().clearMessages(false));
+		context.takeScreenshot("phase6h-station-from-its-edge");
+
+		// Inside the hub, by the supplies.
+		teleport(server, middle.originX() + 2.5, middle.originY() - 0.5, middle.originZ() + 0.5, 90, 10);
+		settle(context, connection);
+		context.waitTicks(40);
+		context.runOnClient(mc -> mc.gui.hud.getChat().clearMessages(false));
+		context.takeScreenshot("phase6h-station-inside");
+		Object[] inside = server.computeOnServer(s -> {
+			ServerLevel level = s.overworld();
+			ServerPlayer player = s.getPlayerList().getPlayers().get(0);
+			int supplies = 0;
+
+			for (BlockPos pos : BlockPos.betweenClosed(middle.originX() - 7, middle.originY() - 4, middle.originZ() - 7, middle.originX() + 7, middle.originY() + 4, middle.originZ() + 7)) {
+				if (level.getBlockEntity(pos) instanceof net.minecraft.world.level.block.entity.ChestBlockEntity chest
+						&& dev.outercraft.worldgen.Stations.STATION_SUPPLIES.equals(chest.getLootTable())) {
+					supplies++;
+				}
+			}
+
+			return new Object[] {supplies, dev.outercraft.environment.SealedRooms.airAt(level, BlockPos.containing(player.getEyePosition())),
+					dev.outercraft.physics.Weightless.of(player), player.getAirSupply()};
+		});
+		OuterCraft.LOGGER.info("Inside {}: {} chests of supplies, air {}, weightless {}, air supply {}", station.name(), inside[0], inside[1], inside[2], inside[3]);
+		check((int) inside[0] == 2, "the station should have its two chests of supplies: " + inside[0]);
+		check(inside[1] == dev.outercraft.universe.PlanetType.Air.BREATHABLE, "the station's hub should have breathable air: " + inside[1]);
+		check((boolean) inside[2], "the station should be weightless");
+		context.waitTicks(40);
+		int airAfter = server.computeOnServer(s -> s.getPlayerList().getPlayers().get(0).getAirSupply());
+		check(airAfter >= (int) inside[3], "the player should lose no air in the station: " + inside[3] + " then " + airAfter);
+
+		// A window broken: the air rushes out through it, pulling the player along.
+		BlockPos window = new BlockPos(middle.originX() - 6, middle.originY(), middle.originZ() + 2);
+		double[] before = context.computeOnClient(mc -> new double[] {mc.player.getX(), mc.player.getY(), mc.player.getZ()});
+		server.runOnServer(s -> s.overworld().setBlock(window, Blocks.AIR.defaultBlockState(), Block.UPDATE_ALL));
+		context.waitTicks(20);
+		double[] after = context.computeOnClient(mc -> new double[] {mc.player.getX(), mc.player.getY(), mc.player.getZ()});
+		double from = Math.sqrt(Math.pow(before[0] - window.getX() - 0.5, 2) + Math.pow(before[1] - window.getY() - 0.5, 2) + Math.pow(before[2] - window.getZ() - 0.5, 2));
+		double to = Math.sqrt(Math.pow(after[0] - window.getX() - 0.5, 2) + Math.pow(after[1] - window.getY() - 0.5, 2) + Math.pow(after[2] - window.getZ() - 0.5, 2));
+		context.takeScreenshot("phase6h-station-window-broken");
+		OuterCraft.LOGGER.info("A window of the station broken: the player went from {} to {} blocks from it in a second", from, to);
+		check(to < from - 0.5, "the rushing air should pull the player toward the broken window: " + from + " then " + to);
+		// And on through it, thrown out hard.
+		context.waitTicks(20);
+		double[] thrown = context.computeOnClient(mc -> new double[] {mc.player.getX(), mc.player.getDeltaMovement().length()});
+		boolean outside = thrown[0] < window.getX();
+		OuterCraft.LOGGER.info("A second later: thrown out through the window {}, moving {} blocks a tick", outside, thrown[1]);
+		check(outside, "the rushing air should throw the player out through the broken window: " + java.util.Arrays.toString(thrown));
+
+		// A satellite's parts, sealed in its middle.
+		FaceTransform sat = satellite.transform();
+		String parts = server.computeOnServer(s -> {
+			ServerLevel level = s.overworld();
+			level.getChunk(sat.originX() >> 4, sat.originZ() >> 4);
+			return level.getBlockEntity(new BlockPos(sat.originX(), sat.originY(), sat.originZ())) instanceof net.minecraft.world.level.block.entity.ChestBlockEntity chest
+					? String.valueOf(chest.getLootTable()) : String.valueOf(level.getBlockState(new BlockPos(sat.originX(), sat.originY(), sat.originZ())));
+		});
+		check(parts.contains("satellite"), "a satellite should have its parts sealed in its middle: " + parts);
+		server.runCommand("execute as @p run oc tp " + satellite.name());
+		settle(context, connection);
+		context.waitTicks(20);
+		context.runOnClient(mc -> mc.gui.hud.getChat().clearMessages(false));
+		context.takeScreenshot("phase6h-satellite");
+
+		// Between the planets: Lantern still pulls (too gently to see in two seconds), but gives no up.
+		double t = server.computeOnServer(s -> dev.outercraft.universe.UniverseClock.time(s.overworld()));
+		org.joml.Vector3d between = null;
+
+		for (double share : new double[] {0.7, 0.6, 0.8, 0.5, 0.9}) {
+			org.joml.Vector3d at = new org.joml.Vector3d();
+			universe.home().orbit().stateAt(GravityField.mu(universe.star()), t, at, null);
+			at.mul(share);
+			universe.star().spaceTransform().bodyToPlot(at, at);
+			Frame there = universe.frameAt(at.x, at.z);
+
+			if (there != null && there.body().isStar() && there.isSpace()) {
+				between = at;
+				break;
+			}
+		}
+
+		check(between != null, "there should be open space between Lantern and Cradle");
+		// Creative (no running out of air out there), but not flying, so nothing holds the player up.
+		server.runCommand("gamemode creative @p");
+		server.runOnServer(OuterCraftClientGameTest::stopFlying);
+		teleport(server, between.x, between.y, between.z, 0, 0);
+		// Nothing to draw out there: only waits for the teleport to land.
+		context.waitTicks(20);
+		context.waitTicks(20);
+		double[] start = context.computeOnClient(mc -> new double[] {mc.player.getX(), mc.player.getY(), mc.player.getZ()});
+		context.waitTicks(40);
+		double[] end = context.computeOnClient(mc -> new double[] {mc.player.getX(), mc.player.getY(), mc.player.getZ()});
+		double drift = Math.sqrt(Math.pow(end[0] - start[0], 2) + Math.pow(end[1] - start[1], 2) + Math.pow(end[2] - start[2], 2));
+		boolean weightless = server.computeOnServer(s -> dev.outercraft.physics.Weightless.of(s.getPlayerList().getPlayers().get(0)));
+		boolean viewFree = context.computeOnClient(mc -> dev.outercraft.client.view.PlayerOrientation.isFree());
+		OuterCraft.LOGGER.info("Between Lantern and Cradle: weightless {}, view free {}, drifted {} blocks in two seconds from rest", weightless, viewFree, drift);
+		check(!weightless && viewFree && drift < 0.05, "between the planets Lantern should pull, gently, and give no up: weightless " + weightless + ", view free " + viewFree + ", drifted " + drift);
+		server.runCommand("gamemode creative @p");
+		server.runOnServer(OuterCraftClientGameTest::letPlayerHover);
+	}
+
 	private static void flattenHomeEdge(TestServerContext server, BodySpec home) {
 		if (!homeEdgeFlattened) {
 			flattenEdge(server, home, CubeFace.POS_Y, CubeFace.POS_X, -8, 70);
@@ -6820,7 +7107,7 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 	 * Out in the star's space beside a cluster, moving with it: its near side has been sent ahead. Drift
 	 * in, and it takes over (weightless, at rest relative to it but for the push in, the server agreeing,
 	 * drawn against black space). Then out again past its reach, back into the star's space at the
-	 * cluster's speed plus the push out, where "up" turns to point away from the star.
+	 * cluster's speed plus the push out, where nothing turns "up" (no up between the planets).
 	 */
 	private static void checkFlyingToAndFromACluster(ClientGameTestContext context, TestServerContext server, TestServerConnection connection, Universe universe,
 			dev.outercraft.universe.OrbitingPlot plot) {
@@ -6903,21 +7190,12 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 		context.waitTicks(10);
 		checkServerAgrees(context, server, space, 24);
 
-		// The player's "up" (not the camera's, which also leans with the pitch) turns to point away from the star again.
-		double away = 0;
-		FaceTransform starSpace = star.spaceTransform();
-
-		for (int tick = 0; tick < 40 && away < 0.99; tick++) {
-			context.waitTick();
-			away = context.computeOnClient(mc -> {
-				org.joml.Vector3f up = dev.outercraft.client.view.PlayerOrientation.up(new org.joml.Vector3f());
-				org.joml.Vector3d out = new org.joml.Vector3d(mc.player.getX() - starSpace.originX(), mc.player.getY() - starSpace.originY(), mc.player.getZ() - starSpace.originZ())
-						.normalize();
-				return up.x * out.x + up.y * out.y + up.z * out.z;
-			});
-		}
-
-		check(away > 0.99, "out in the star's space, up should turn to point away from it: " + away);
+		// Out in the star's space nothing gives an up either (asked for on 2026-12-01): the player's "up" (not
+		// the camera's, which also leans with the pitch) stays as it was.
+		org.joml.Vector3f upBefore = context.computeOnClient(mc -> dev.outercraft.client.view.PlayerOrientation.up(new org.joml.Vector3f()));
+		context.waitTicks(40);
+		org.joml.Vector3f upAfter = context.computeOnClient(mc -> dev.outercraft.client.view.PlayerOrientation.up(new org.joml.Vector3f()));
+		check(upBefore.dot(upAfter) > 0.999, "out in the star's space, nothing should turn the player's up: " + upBefore + " then " + upAfter);
 
 		// From out here, the cluster.
 		context.runOnClient(mc -> {
@@ -6957,7 +7235,7 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 	 * The rocket pack, weightless in a cluster: a second of forward thrust gives the speed it should and
 	 * the server burns that much fuel; the brake stops it; the mouse turns the view on over the top, and
 	 * the server sees the same look; the roll key rolls it; upside down the crosshair still finds the
-	 * rock in front, and breaking it works; drifting out, the view levels with no jump.
+	 * rock in front, and breaking it works; drifting out, the view stays free with no jump.
 	 */
 	private static void checkRocketPack(ClientGameTestContext context, TestServerContext server, TestServerConnection connection, Universe universe) {
 		// Crafting: two tier III thrusters, four flight-3 rockets, two levers and a leather chestplate make a full pack (tier II thrusters
@@ -7145,7 +7423,11 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 			float[][] now = context.computeOnClient(OuterCraftClientGameTest::clientView);
 			biggestStep = Math.max(biggestStep, Math.toDegrees(Math.max(Math.acos(Math.clamp(dot(last[0], now[0]), -1, 1)), Math.acos(Math.clamp(dot(last[1], now[1]), -1, 1)))));
 			last = now;
-			outFor += context.computeOnClient(mc -> dev.outercraft.client.view.PlayerOrientation.isFree()) ? 0 : 1;
+			// Out in the star's space, still free: nothing there gives an up (asked for on 2026-12-01).
+			outFor += context.computeOnClient(mc -> {
+				Frame here = Universe.layout().frameAt(mc.player.getX(), mc.player.getZ());
+				return here != null && here.body().isStar() && here.isSpace();
+			}) ? 1 : 0;
 		}
 
 		double level = context.computeOnClient(mc -> {
@@ -7154,10 +7436,11 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 			org.joml.Vector3d out = new org.joml.Vector3d(mc.player.getX() - starSpace.originX(), mc.player.getY() - starSpace.originY(), mc.player.getZ() - starSpace.originZ()).normalize();
 			return up.x * out.x + up.y * out.y + up.z * out.z;
 		});
-		OuterCraft.LOGGER.info("Drifted out of {} rolled 30 degrees: the view turned at most {} degrees in a tick, and is now level by {}", plot.name(), biggestStep, level);
+		boolean stillFree = context.computeOnClient(mc -> dev.outercraft.client.view.PlayerOrientation.isFree());
+		OuterCraft.LOGGER.info("Drifted out of {} rolled 30 degrees: the view turned at most {} degrees in a tick, up away from the star by {}, free {}", plot.name(), biggestStep, level, stillFree);
 		check(outFor >= 40, "the player should have drifted out of the cluster");
-		check(biggestStep < 10, "the view should level without jumping: " + biggestStep + " degrees in one tick");
-		check(level > 0.99, "out in the star's space the view should level, up away from the star: " + level);
+		check(biggestStep < 10, "the view should not jump: " + biggestStep + " degrees in one tick");
+		check(stillFree, "out in the star's space the view should stay free, with no up");
 
 		server.runCommand("item replace entity @p armor.chest with air");
 		server.runCommand("effect clear @p");
@@ -8534,6 +8817,22 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 		context.waitTicks(10);
 		connection.waitForChunksRender();
 		context.waitTicks(10);
+	}
+
+	/** The game's yaw for looking along a direction. */
+	private static float lookYaw(org.joml.Vector3d way) {
+		return (float) Math.toDegrees(Math.atan2(-way.x, way.z));
+	}
+
+	/** The game's pitch for looking along a direction (down is positive). */
+	private static float lookPitch(org.joml.Vector3d way) {
+		return (float) -Math.toDegrees(Math.atan2(way.y, Math.sqrt(way.x * way.x + way.z * way.z)));
+	}
+
+	private static void stopFlying(MinecraftServer server) {
+		ServerPlayer player = server.getPlayerList().getPlayers().get(0);
+		player.getAbilities().flying = false;
+		player.onUpdateAbilities();
 	}
 
 	private static void letPlayerHover(MinecraftServer server) {

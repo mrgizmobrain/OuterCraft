@@ -54,7 +54,6 @@ import dev.outercraft.universe.OrbitingPlot;
 import dev.outercraft.universe.Universe;
 import dev.outercraft.universe.UniverseClock;
 import dev.outercraft.universe.UniverseDimension;
-import dev.outercraft.worldgen.AsteroidField;
 
 /**
  * Draws every body of the solar system as part of the sky, at the place it really is at this moment,
@@ -187,6 +186,7 @@ public final class DistantBodies {
 	public static void onUniverse(dev.outercraft.universe.UniversePayload payload) {
 		reset();
 		Universe.setCurrent(Universe.of(payload.bodies(), payload.belts(), payload.plots()));
+		KnownGround.universe(net.minecraft.client.Minecraft.getInstance(), Universe.layout());
 		ready = true;
 
 		for (BodySpec body : payload.bodies()) {
@@ -218,6 +218,8 @@ public final class DistantBodies {
 			chunkMap = null;
 		}
 
+		drawnAround = 0;
+		mappedAt = Long.MIN_VALUE;
 		freeRetired();
 		BeltBand.reset();
 		CloudShellRenderer.reset();
@@ -370,7 +372,12 @@ public final class DistantBodies {
 			// Standing on it, the loaded chunks round the camera are the ground there; its model is left out
 			// of them, where its coarse tiles (a hilltop sampled every so many blocks) could stand above the
 			// real ground behind a crest and show over it.
-			float realGround = ground ? Math.max(0, loadedChunks(minecraft, level) - 2) * 16f : 0;
+			// Only as far as they are all drawn yet, though: while they arrive, the far ground stands in for them.
+			if (ground) {
+				drawnChunks(level, camera, minecraft.options.getEffectiveRenderDistance());
+			}
+
+			float realGround = ground ? Math.max(0, Math.min(loadedChunks(minecraft, level), drawnAround) - 2) * 16f : 0;
 			// Standing on it, its ground is drawn in patches finer the nearer they are, once they are ready:
 			// last of all, at their true distances (see drawRings).
 			List<GroundRings.Piece> rings = null;
@@ -385,7 +392,6 @@ public final class DistantBodies {
 				// Where in its section the camera is, in its face's map: the game draws the loaded chunks' sections by how far they are from the camera's.
 				Vector3f inSection = new Vector3f((float) (camera.x - Math.floor(camera.x / 16) * 16), (float) (camera.y - Math.floor(camera.y / 16) * 16),
 						(float) (camera.z - Math.floor(camera.z / 16) * 16));
-				drawnChunks(level, camera, minecraft.options.getEffectiveRenderDistance());
 				ringsToDraw = new GroundDraw(rings, draw.center(), mesh.boundingRadius(), bodyToMap, lightInBody, new Vector3f(HORIZON).mul(hazed), 1 - hazed, frame.face(),
 						minecraft.options.getEffectiveRenderDistance(), inSection);
 			} else {
@@ -452,13 +458,17 @@ public final class DistantBodies {
 	 * too. Every few frames, as chunks arrive.
 	 */
 	private static void drawnChunks(ClientLevel level, Vec3 camera, int distance) {
+		int cx = (int) Math.floor(camera.x / 16), cz = (int) Math.floor(camera.z / 16), half = CHUNK_MAP / 2, w = CHUNK_MAP + 2;
+		long here = net.minecraft.world.level.ChunkPos.pack(cx, cz);
+
 		if (chunkMap == null) {
 			chunkMap = new net.minecraft.client.renderer.texture.DynamicTexture(() -> "OuterCraft drawn chunks", CHUNK_MAP, CHUNK_MAP, true);
-		} else if (++chunkMapAge % 4 != 0) {
+		} else if (++chunkMapAge % 4 != 0 && here == mappedAt) {
+			// (Measured again at once in a new chunk: after a teleport, what was drawn round the old one says nothing.)
 			return;
 		}
 
-		int cx = (int) Math.floor(camera.x / 16), cz = (int) Math.floor(camera.z / 16), half = CHUNK_MAP / 2, w = CHUNK_MAP + 2;
+		mappedAt = here;
 		boolean[] loaded = new boolean[w * w];
 
 		for (int dx = -half - 1; dx <= half; dx++) {
@@ -468,11 +478,12 @@ public final class DistantBodies {
 		}
 
 		com.mojang.blaze3d.platform.NativeImage pixels = chunkMap.getPixels();
+		double reach = Math.min(distance, half);
 
 		for (int dx = -half; dx < half; dx++) {
 			for (int dz = -half; dz < half; dz++) {
 				long offX = Math.max(0, Math.abs(dx) - 1), offZ = Math.max(0, Math.abs(dz) - 1);
-				boolean drawn = offX * offX + offZ * offZ < (long) distance * distance;
+				boolean within = offX * offX + offZ * offZ < (long) distance * distance, drawn = within;
 
 				for (int nx = -1; nx <= 1 && drawn; nx++) {
 					for (int nz = -1; nz <= 1 && drawn; nz++) {
@@ -480,12 +491,27 @@ public final class DistantBodies {
 					}
 				}
 
+				if (within && !drawn) {
+					// Its nearest point can be this many chunks from the camera, wherever in its chunk the camera is.
+					reach = Math.min(reach, Math.max(0, Math.sqrt((double) dx * dx + (double) dz * dz) - 1));
+				}
+
 				pixels.setPixel(dx + half, dz + half, drawn ? -1 : 0);
 			}
 		}
 
 		chunkMap.upload();
+		drawnAround = (int) reach;
 	}
+
+	/**
+	 * How many chunks round the camera's are all drawn, as last measured ({@link #drawnChunks}): the far
+	 * ground's patches are left out only within them, so that while chunks are still arriving (just after
+	 * joining, say) it is drawn where they are not yet, rather than nothing (found on 2026-12-02).
+	 */
+	private static int drawnAround;
+	/** The camera's chunk when they were measured. */
+	private static long mappedAt = Long.MIN_VALUE;
 
 	private static @Nullable GroundDraw ringsToDraw;
 
@@ -535,6 +561,11 @@ public final class DistantBodies {
 	/** For tests: how many patches of far ground the last frame drew (0 while the whole model stands in for them), and the finest level among them. */
 	public static int groundPiecesDrawn() {
 		return GroundRings.piecesDrawn;
+	}
+
+	/** For tests: how many chunks round the camera's are all drawn, as far as the far ground knows. */
+	public static int chunksDrawnAround() {
+		return drawnAround;
 	}
 
 	public static int finestGroundLevel() {
@@ -716,15 +747,15 @@ public final class DistantBodies {
 		return true;
 	}
 
-	/** Which of a cluster's rocks lie wholly within chunks the client has (and so are drawn as real blocks). */
+	/** Which of a cluster's rocks (or a whole station or satellite) lie wholly within chunks the client has (and so are drawn as real blocks). */
 	private static boolean[] rocksInLoadedChunks(ClientLevel level, OrbitingPlot plot) {
-		List<AsteroidField.Rock> rocks = AsteroidField.of(plot).rocks();
+		List<AsteroidLod.Part> rocks = AsteroidLod.parts(plot);
 		FaceTransform middle = plot.transform();
 		boolean[] loaded = new boolean[rocks.size()];
 		int count = 0;
 
 		for (int k = 0; k < rocks.size(); k++) {
-			AsteroidField.Rock rock = rocks.get(k);
+			AsteroidLod.Part rock = rocks.get(k);
 			double bound = rock.bound();
 			int minCx = Math.floorDiv((int) Math.floor(middle.originX() + rock.x() - bound), 16), maxCx = Math.floorDiv((int) Math.floor(middle.originX() + rock.x() + bound), 16);
 			int minCz = Math.floorDiv((int) Math.floor(middle.originZ() + rock.z() - bound), 16), maxCz = Math.floorDiv((int) Math.floor(middle.originZ() + rock.z() + bound), 16);

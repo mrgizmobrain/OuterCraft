@@ -66,6 +66,8 @@ public record GroundPatch(CubeFace face, int level, int i, int j, float[] positi
 
 	/** Snow on a crown's top. */
 	private static final int SNOW = 0xFFF4F8FB;
+	/** How much a snowy crown's top is snow from afar: speckled, as the real ones, mostly green. */
+	private static final double SNOWY_LEAVES = 0.35;
 
 	/** What to draw where no palette is given (tests): leaves and logs. */
 	private static final int PLAIN_LEAVES = 0xFF3C6E2C, PLAIN_LOG = 0xFF6B5236;
@@ -411,7 +413,7 @@ public record GroundPatch(CubeFace face, int level, int i, int j, float[] positi
 				if (crown) {
 					leaves = crownState[at] != null && palette != null && tint != null ? palette.top(crownState[at], tint) : PLAIN_LEAVES;
 					leaves = 0xFF000000 | BodyLod.mix(0, leaves & 0xFFFFFF, LEAF_SHADE);
-					int leavesTop = snowy[at] ? 0xFF000000 | BodyLod.mix(leaves & 0xFFFFFF, SNOW & 0xFFFFFF, 0.7) : leaves;
+					int leavesTop = snowy[at] ? 0xFF000000 | BodyLod.mix(leaves & 0xFFFFFF, SNOW & 0xFFFFFF, SNOWY_LEAVES) : leaves;
 					quads.add(x, crownTop[at], z, 0, 0, c, c, 0, 0, leavesTop, 1);
 
 					if (crownLow[at] > y) {

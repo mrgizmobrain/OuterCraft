@@ -59,8 +59,8 @@ public final class PlayerOrientation {
 
 		Frame frame = Universe.layout().frameAt(player.getBlockX(), player.getBlockZ());
 
-		// Weightless, the view is free and stays turned however it is.
-		if (frame != null && !Orientation.steers(frame)) {
+		// Weightless, or far out from any body, the view is free and stays turned however it is.
+		if (frame != null && !Orientation.steers(frame, player.getX(), player.getY(), player.getZ())) {
 			if (!free) {
 				startFree(player);
 			} else {

@@ -16,7 +16,7 @@ import dev.outercraft.universe.PlanetType;
 public enum AlienKind implements StringRepresentable {
 	/** A crashed ship: a long hull half buried at the end of the trench it gouged, torn open, its vault holding the end city's loot. */
 	CRASHED_SHIP("crashed_ship"),
-	/** A tall dark pillar standing alone, with a sealed chamber under it holding the end city's loot, reached by a stair. */
+	/** A tall dark pillar standing alone, with a sealed chamber under it holding a stronghold's loot, reached by a hidden ladder, and the end city's loot sealed in the pillar's top band. */
 	MONOLITH("monolith"),
 	/** An abandoned station on an airless world: a glass dome, sealed, with a greenhouse that keeps its air, an airlock, broken machines and supplies. */
 	OUTPOST("alien_outpost");
@@ -45,7 +45,7 @@ public enum AlienKind implements StringRepresentable {
 		}
 
 		return switch (type) {
-			case TEMPERATE, OCEAN -> 0.15;
+			case TEMPERATE, OCEAN -> 0.1;
 			case DESERT, FROZEN -> 0.4;
 			default -> 0.6;
 		};

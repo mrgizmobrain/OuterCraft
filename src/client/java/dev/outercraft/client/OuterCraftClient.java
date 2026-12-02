@@ -57,6 +57,18 @@ public final class OuterCraftClient implements ClientModInitializer {
 		ClientPlayNetworking.registerGlobalReceiver(UniverseClockPayload.TYPE, (payload, context) -> context.client().execute(() -> UniverseClock.setSkipped(payload.skipped())));
 		ClientPlayNetworking.registerGlobalReceiver(dev.outercraft.environment.RoomAirPayload.TYPE,
 				(payload, context) -> context.client().execute(() -> dev.outercraft.environment.SealedRooms.heard(payload.air())));
+		ClientPlayNetworking.registerGlobalReceiver(dev.outercraft.environment.RoomPull.Payload.TYPE, (payload, context) -> context.client().execute(() -> {
+			var player = context.client().player;
+
+			if (player != null) {
+				player.setDeltaMovement(payload.set() ? new net.minecraft.world.phys.Vec3(payload.x(), payload.y(), payload.z())
+						: player.getDeltaMovement().add(payload.x(), payload.y(), payload.z()));
+
+				if (payload.squeeze()) {
+					dev.outercraft.environment.RoomPull.squeeze(player, player.level().getGameTime());
+				}
+			}
+		}));
 		ClientPlayNetworking.registerGlobalReceiver(dev.outercraft.environment.TerraformingPayload.TYPE,
 				(payload, context) -> context.client().execute(() -> dev.outercraft.environment.Terraforming.heard(payload.grown())));
 		ClientPlayNetworking.registerGlobalReceiver(dev.outercraft.players.TiltPayload.TYPE,

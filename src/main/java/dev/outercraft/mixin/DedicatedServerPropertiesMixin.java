@@ -22,8 +22,9 @@ import dev.outercraft.worldgen.UniverseChunkGenerator;
  * A dedicated server's world size: {@code outercraft-world-size} in {@code server.properties} (with
  * {@code level-type=outercraft:universe}) makes a new world that size, as the world-size slider does on
  * the world-creation screen, which a server has not got. Any size from {@link WorldScale#MIN} to
- * {@link WorldScale#MAX}; {@link WorldScale#DEFAULT} if left out. Only a new world takes it: a world
- * keeps the size it was made with.
+ * {@link WorldScale#MAX}; {@link WorldScale#DEFAULT} if left out. Likewise {@code outercraft-orbit-size}, how
+ * far apart its bodies are as a share of the usual ({@link WorldScale#ORBITS_MIN} to {@link WorldScale#ORBITS_MAX},
+ * 1 if left out). Only a new world takes them: a world keeps the sizes it was made with.
  */
 @Mixin(DedicatedServerProperties.class)
 abstract class DedicatedServerPropertiesMixin extends Settings<DedicatedServerProperties> {
@@ -55,7 +56,23 @@ abstract class DedicatedServerPropertiesMixin extends Settings<DedicatedServerPr
 			scale = WorldScale.DEFAULT;
 		}
 
-		OuterCraft.LOGGER.info("Making a new {}x universe ({} in server.properties)", scale, WorldScale.SERVER_PROPERTY);
-		cir.setReturnValue(UniverseDimension.sized(registries, dimensions, scale));
+		String orbitSetting = properties.getProperty(WorldScale.SERVER_ORBITS_PROPERTY, Double.toString(WorldScale.ORBITS_DEFAULT)).trim();
+		double orbits;
+
+		try {
+			orbits = Double.parseDouble(orbitSetting);
+		} catch (NumberFormatException e) {
+			orbits = Double.NaN;
+		}
+
+		if (!(orbits >= WorldScale.ORBITS_MIN && orbits <= WorldScale.ORBITS_MAX)) {
+			OuterCraft.LOGGER.warn("{} in server.properties is {}: it must be from {} to {}; making orbits of the usual size", WorldScale.SERVER_ORBITS_PROPERTY,
+					orbitSetting, WorldScale.ORBITS_MIN, WorldScale.ORBITS_MAX);
+			orbits = WorldScale.ORBITS_DEFAULT;
+		}
+
+		OuterCraft.LOGGER.info("Making a new {}x universe with orbits {}x the usual size ({} and {} in server.properties)", scale, orbits, WorldScale.SERVER_PROPERTY,
+				WorldScale.SERVER_ORBITS_PROPERTY);
+		cir.setReturnValue(UniverseDimension.sized(registries, dimensions, scale, orbits));
 	}
 }

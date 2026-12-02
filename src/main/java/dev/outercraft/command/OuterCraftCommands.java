@@ -57,7 +57,7 @@ import dev.outercraft.worldgen.UniverseChunkGenerator;
  *   <li>{@code /oc where} — which body and frame you are in, your position relative to the body, and how orbital the physics is there</li>
  *   <li>{@code /oc system} — every body: what it circles, how far out, how long a lap takes, how far it is from you</li>
  *   <li>{@code /oc tp <body> [face [x z]|space]} — teleport to a face (its middle, or face coordinates as F3 shows them), or to just above the ceiling (operators only)</li>
- *   <li>{@code /oc tp <cluster> [space]} — teleport into a cluster of the asteroid belt, near its edge, or to space just outside it, moving with it (operators only)</li>
+ *   <li>{@code /oc tp <cluster|station|satellite> [space]} — teleport into a cluster of the asteroid belt, a space station or a satellite, near its edge, or to space just outside it, moving with it (operators only)</li>
  *   <li>{@code /oc orbit <body> [height]} — put yourself in a circular orbit that many blocks above the ceiling (operators only)</li>
  *   <li>{@code /oc time} — the time of day where you are; {@code /oc time skip <ticks>} and {@code /oc time until <sunrise|noon|sunset|midnight>} move the whole solar system forward (operators only)</li>
  *   <li>{@code /oc eclipse} — the next eclipse seen from where you are; {@code /oc eclipse until <start|peak>} moves the solar system forward to it (operators only)</li>
@@ -438,7 +438,7 @@ public final class OuterCraftCommands {
 			player.teleportTo(level, middle.originX() - out + 0.5, middle.originY() + 0.5, middle.originZ() + 0.5, Set.of(), -90, 0, true);
 			player.setDeltaMovement(Vec3.ZERO);
 			player.connection.send(new ClientboundSetEntityMotionPacket(player));
-			source.sendSuccess(() -> Component.literal("Teleported to " + cluster.name() + ", a cluster of the asteroid belt (weightless)."), true);
+			source.sendSuccess(() -> Component.literal("Teleported to " + cluster.name() + (cluster.built() ? " (weightless)." : ", a cluster of the asteroid belt (weightless).")), true);
 			return 1;
 		}
 

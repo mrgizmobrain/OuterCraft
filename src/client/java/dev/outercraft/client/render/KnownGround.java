@@ -31,6 +31,8 @@ import dev.outercraft.OuterCraft;
 import dev.outercraft.lod.GroundPatch;
 import dev.outercraft.lod.RealGround;
 import dev.outercraft.lod.RealGroundPayload;
+import dev.outercraft.universe.BodySpec;
+import dev.outercraft.universe.Universe;
 
 /**
  * What the server has said planets' chunks really look like from afar (see {@link RealGround}), for
@@ -88,11 +90,54 @@ public final class KnownGround implements GroundPatch.Known {
 		return chunks.get(pos);
 	}
 
-	/** Joined a world: what was kept of it on disk is read as it is wanted. Render thread. */
+	/** Joined a world: what was kept of it on disk is read once the server has said which universe it is ({@link #universe}). Render thread. */
 	public static void joined(Minecraft minecraft) {
 		forget();
-		INSTANCE.folder = minecraft.gameDirectory.toPath().resolve("outercraft").resolve("far_ground").resolve(worldName(minecraft));
 		INSTANCE.savedAt = System.currentTimeMillis();
+	}
+
+	/**
+	 * The server has said what its universe is: from now on what was kept on disk of it is read as it is
+	 * wanted. Kept apart for each world and the universe it was made with (its seed, size and orbits), so
+	 * that a new world in a save folder (or at a server's address) that an old one had does not start
+	 * out showing the old one's ground (found on 2026-12-02); what was kept of the old one is dropped.
+	 * Render thread.
+	 */
+	public static void universe(Minecraft minecraft, Universe universe) {
+		String world = worldName(minecraft);
+		BodySpec home = universe.home();
+		long made = home.seed() * 0x9E37_79B9_7F4A_7C15L + Double.doubleToLongBits(home.scale()) * 31 + Double.doubleToLongBits(universe.orbits());
+		Path all = minecraft.gameDirectory.toPath().resolve("outercraft").resolve("far_ground"), folder = all.resolve(world + "-" + Long.toHexString(made));
+
+		if (folder.equals(INSTANCE.folder)) {
+			return;
+		}
+
+		INSTANCE.regionsRead.clear();
+		INSTANCE.folder = folder;
+		WRITER.submit(() -> dropOthers(all, world, folder));
+	}
+
+	/** Deletes what was kept of other universes once played under this world's name (and from before they were told apart). */
+	private static void dropOthers(Path all, String world, Path keep) {
+		if (!Files.isDirectory(all)) {
+			return;
+		}
+
+		try (var folders = Files.list(all)) {
+			for (Path other : folders.filter(path -> !path.equals(keep) && Files.isDirectory(path)
+					&& (path.getFileName().toString().equals(world) || path.getFileName().toString().matches(java.util.regex.Pattern.quote(world) + "-[0-9a-f]+"))).toList()) {
+				try (var files = Files.list(other)) {
+					for (Path file : files.toList()) {
+						Files.deleteIfExists(file);
+					}
+				}
+
+				Files.deleteIfExists(other);
+			}
+		} catch (IOException e) {
+			OuterCraft.LOGGER.warn("Could not drop the far ground kept of an old world in {}", all, e);
+		}
 	}
 
 	/** A name for the world being played, for its folder: the save's folder for one played here, else the server's address. */

@@ -38,12 +38,17 @@ public final class UniverseDimension {
 	/**
 	 * A new world's dimensions with its universe made this size (see {@link WorldScale}): a generator of
 	 * that size, in a dimension type tall enough for it. As the world-size slider does on the
-	 * world-creation screen, and a dedicated server with {@code outercraft-world-size} in its
+	 * world-creation screen, and a dedicated server with {@code outercraft-world-size} (and {@code outercraft-orbit-size}) in its
 	 * {@code server.properties}.
 	 */
 	public static WorldDimensions sized(HolderLookup.Provider registries, WorldDimensions dimensions, double scale) {
+		return sized(registries, dimensions, scale, WorldScale.ORBITS_DEFAULT);
+	}
+
+	/** {@link #sized(HolderLookup.Provider, WorldDimensions, double)} with an orbit size too ({@link WorldScale#ORBITS_DEFAULT}). */
+	public static WorldDimensions sized(HolderLookup.Provider registries, WorldDimensions dimensions, double scale, double orbits) {
 		Holder<DimensionType> type = registries.lookupOrThrow(Registries.DIMENSION_TYPE).getOrThrow(type(WorldScale.band(scale)));
-		UniverseChunkGenerator generator = new UniverseChunkGenerator(registries.lookupOrThrow(Registries.BIOME), scale);
+		UniverseChunkGenerator generator = new UniverseChunkGenerator(registries.lookupOrThrow(Registries.BIOME), scale, orbits);
 		return new WorldDimensions(WorldDimensions.withOverworld(dimensions.dimensions(), type, generator));
 	}
 

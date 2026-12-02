@@ -5,9 +5,13 @@ import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.llamalad7.mixinextras.sugar.Local;
 import com.mojang.blaze3d.vertex.PoseStack;
 import org.joml.Matrix4f;
+import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.client.renderer.chunk.RenderSectionRegion;
@@ -20,7 +24,7 @@ import dev.outercraft.client.ClientSeams;
 import dev.outercraft.client.render.seam.SeamMeshing;
 import dev.outercraft.universe.Seams;
 
-/** Seam fixes in the game's world renderer. */
+/** Seam fixes in the game's world renderer, and where planets' clouds go in. */
 @Mixin(LevelRenderer.class)
 abstract class LevelRendererMixin {
 	/**
@@ -65,6 +69,16 @@ abstract class LevelRendererMixin {
 		} else {
 			original.call(section, region);
 		}
+	}
+
+	@Shadow
+	@Final
+	private LevelRenderState levelRenderState;
+
+	/** Planets' clouds go in before what is drawn on top of everything, which clears the depth (see {@link dev.outercraft.client.render.CloudShellRenderer#renderNearBeforeOnTop}). */
+	@Inject(method = "executeAlwaysOnTop", at = @At("HEAD"))
+	private void outercraft$cloudsBeforeOnTop(CallbackInfo ci) {
+		dev.outercraft.client.render.CloudShellRenderer.renderNearBeforeOnTop(levelRenderState.cameraRenderState.pos);
 	}
 
 	/** How close (in blocks, from a section's center) "right around the player" is. */

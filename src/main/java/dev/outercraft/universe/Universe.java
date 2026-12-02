@@ -24,7 +24,7 @@ import dev.outercraft.physics.GravityField;
  * velocity. Only going down to a body's ground, which turns with it, needs its turn as well.
  */
 public final class Universe {
-	private record Key(long seed, double scale) {
+	private record Key(long seed, double scale, double orbits) {
 	}
 
 	private static final Map<Key, Universe> CACHE = new ConcurrentHashMap<>();
@@ -129,8 +129,13 @@ public final class Universe {
 
 	/** The universe for a world seed and world size (see {@link WorldScale}). Cached like {@link #forSeed(long)}. */
 	public static Universe forSeed(long seed, double scale) {
-		return CACHE.computeIfAbsent(new Key(seed, scale), k -> {
-			SystemGenerator.Generated system = SystemGenerator.system(k.seed(), k.scale());
+		return forSeed(seed, scale, WorldScale.ORBITS_DEFAULT);
+	}
+
+	/** The universe for a world seed, world size and orbit size (see {@link WorldScale#ORBITS_DEFAULT}). Cached like {@link #forSeed(long)}. */
+	public static Universe forSeed(long seed, double scale, double orbits) {
+		return CACHE.computeIfAbsent(new Key(seed, scale, orbits), k -> {
+			SystemGenerator.Generated system = SystemGenerator.system(k.seed(), k.scale(), k.orbits());
 			return new Universe(k.seed(), system.bodies(), system.belts(), system.plots());
 		});
 	}
@@ -148,7 +153,7 @@ public final class Universe {
 	/** Makes this the universe that {@link #layout()} returns, and its world size the one {@link PlotLayout} lays out. */
 	public static void setCurrent(@Nullable Universe universe) {
 		current = universe;
-		PlotLayout.use(PlotLayout.Geometry.of(universe == null ? 1 : universe.scale()));
+		PlotLayout.use(universe == null ? PlotLayout.Geometry.of(1) : PlotLayout.Geometry.of(universe.scale(), universe.orbits()));
 	}
 
 	/**
@@ -163,6 +168,11 @@ public final class Universe {
 
 	public long seed() {
 		return seed;
+	}
+
+	/** How far apart its bodies are, as a share of the usual (see {@link WorldScale#ORBITS_DEFAULT}). */
+	public double orbits() {
+		return bodies.isEmpty() ? WorldScale.ORBITS_DEFAULT : bodies.get(0).orbits();
 	}
 
 	/** The world's size (see {@link WorldScale}). */

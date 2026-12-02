@@ -35,7 +35,7 @@ class FacedStructuresTest {
 
 	@Test
 	void villagesCloserStill() {
-		assertArrayEquals(new int[] {15, 4}, FacedStructures.scaled(34, 8, FacedStructures.VILLAGE_SPACING));
+		assertArrayEquals(new int[] {17, 4}, FacedStructures.scaled(34, 8, FacedStructures.VILLAGE_SPACING));
 	}
 
 	@Test

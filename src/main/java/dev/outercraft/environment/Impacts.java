@@ -437,7 +437,7 @@ public final class Impacts {
 				for (int dz = -extent; dz <= extent; dz++) {
 					BlockPos at = BlockPos.containing(middle.x + dx, middle.y + dy, middle.z + dz);
 					Meteorite.Material m = Meteorite.at(at.getX() + 0.5 - middle.x, at.getY() + 0.5 - middle.y, at.getZ() + 0.5 - middle.z, size, fall.seed, at.getX(), at.getY(),
-							at.getZ());
+							at.getZ(), false);
 
 					if (m != null) {
 						level.setBlock(at, UniverseChunkGenerator.meteorite(m), Block.UPDATE_ALL);

@@ -8,8 +8,8 @@ import dev.outercraft.physics.GravityField;
 
 /**
  * A block frame in orbit: a patch of blocks that goes round a body on a fixed orbit, without turning,
- * with nothing pulling on what is inside it. The first ones are the asteroid belt's clusters of rock;
- * satellites and space stations are to be made the same way.
+ * with nothing pulling on what is inside it: the asteroid belt's clusters of rock round the star, and
+ * satellites and space stations round the planets.
  *
  * <p>Each has a plot of its own in the world at normal block heights (see {@link PlotLayout}), with
  * the same axes as every body's space, centered on the middle of the dimension's height. Anything
@@ -25,7 +25,11 @@ import dev.outercraft.physics.GravityField;
 public record OrbitingPlot(int index, String name, Kind kind, Orbit orbit, int reach, long seed, double scale) {
 	public enum Kind {
 		/** One of an asteroid belt's clusters of rock. */
-		ASTEROIDS
+		ASTEROIDS,
+		/** A space station round a planet: a sealed hub with air, an airlock and solar arms (see {@code Stations}). */
+		STATION,
+		/** A satellite round a planet: a small box of iron with solar panels and spare parts inside. */
+		SATELLITE
 	}
 
 	public OrbitingPlot {
@@ -37,6 +41,11 @@ public record OrbitingPlot(int index, String name, Kind kind, Orbit orbit, int r
 	/** How far from its middle a cluster reaches at a world size: 160 blocks at 1x, in proportion, kept inside the world's height. */
 	public static int reachFor(double scale) {
 		return (int) Math.clamp(16 * Math.round(10 * scale), 96, PlotLayout.Geometry.of(scale).maxOrbitingReach());
+	}
+
+	/** Whether it is built from a blueprint, a station or satellite (see {@code Stations}), not an asteroid cluster. */
+	public boolean built() {
+		return kind == Kind.STATION || kind == Kind.SATELLITE;
 	}
 
 	/** The body it goes round. */

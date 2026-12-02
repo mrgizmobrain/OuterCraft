@@ -168,10 +168,30 @@ public final class CloudShellRenderer {
 	}
 
 	/**
-	 * At the end of the main pass: the clouds of the planet whose face the camera is on, at their true
+	 * At the end of the main pass, unless drawn already this frame (see {@link #renderNearBeforeOnTop}): the
+	 * clouds of the planet whose face the camera is on, at their true
 	 * size, the cells that can be seen past the planet.
 	 */
 	public static void renderNear(LevelRenderContext context) {
+		if (!nearDrawnThisFrame) {
+			renderNear(context.levelState().cameraRenderState.pos);
+		}
+	}
+
+	/**
+	 * Before the game draws what goes on top of everything (outlines some mods ask for, through it), which
+	 * clears the depth of what is in front: drawn after that, the clouds were seen through the world and its
+	 * blocks (found 2026-12-01). In a frame without any, they are drawn at the end of the main pass.
+	 */
+	public static void renderNearBeforeOnTop(Vec3 camera) {
+		renderNear(camera);
+	}
+
+	/** Whether the near clouds were drawn already this frame. */
+	private static boolean nearDrawnThisFrame;
+
+	private static void renderNear(Vec3 camera) {
+		nearDrawnThisFrame = true;
 		nearQuadsDrawn = 0;
 
 		if (hideNear) {
@@ -184,7 +204,6 @@ public final class CloudShellRenderer {
 			return;
 		}
 
-		Vec3 camera = context.levelState().cameraRenderState.pos;
 		Frame frame = Universe.layout().frameAt(camera.x, camera.z);
 
 		if (frame == null || !frame.isFace()) {
@@ -393,6 +412,7 @@ public final class CloudShellRenderer {
 	/** Called at the start of each frame's sky. */
 	static void startFrame() {
 		farShellsDrawn = 0;
+		nearDrawnThisFrame = false;
 	}
 
 	/** The shader's extra values (see {@code cloud_shell.fsh}): the camera and the planet's stand-in cube, and the fade. */

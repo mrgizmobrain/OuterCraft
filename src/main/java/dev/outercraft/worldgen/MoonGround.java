@@ -59,6 +59,7 @@ public final class MoonGround {
 		REDSTONE_ORE,
 		LAPIS_ORE,
 		DIAMOND_ORE,
+		EMERALD_ORE,
 		// An icy moon's.
 		AIR,
 		SNOW,
@@ -363,13 +364,14 @@ public final class MoonGround {
 		return roll < 0.5 ? Block.RED_SAND : Block.RED_TERRACOTTA;
 	}
 
-	/** Ore for a crater: a moon's of every kind; a scorched world's mostly metal. */
+	/** Ore for a crater: a moon's of every kind, emeralds among them; a scorched world's mostly metal. */
 	private Block ore(double roll) {
 		if (scorched) {
 			return roll < 0.42 ? Block.IRON_ORE : roll < 0.62 ? Block.GOLD_ORE : roll < 0.82 ? Block.COPPER_ORE : roll < 0.93 ? Block.REDSTONE_ORE : Block.DIAMOND_ORE;
 		}
 
-		return roll < 0.45 ? Block.IRON_ORE : roll < 0.65 ? Block.GOLD_ORE : roll < 0.83 ? Block.REDSTONE_ORE : roll < 0.96 ? Block.LAPIS_ORE : Block.DIAMOND_ORE;
+		return roll < 0.43 ? Block.IRON_ORE : roll < 0.61 ? Block.GOLD_ORE : roll < 0.76 ? Block.REDSTONE_ORE : roll < 0.87 ? Block.LAPIS_ORE : roll < 0.96 ? Block.EMERALD_ORE
+				: Block.DIAMOND_ORE;
 	}
 
 	/** Roughly what the surface looks like from far away in the direction of a point of the cube's surface (RGB). */

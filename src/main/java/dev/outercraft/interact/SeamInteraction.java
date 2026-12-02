@@ -10,10 +10,14 @@ import org.jspecify.annotations.Nullable;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.InteractionResult;
+import net.minecraft.world.entity.EntitySelector;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.entity.projectile.ProjectileUtil;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 
@@ -27,8 +31,8 @@ import dev.outercraft.universe.Universe;
 import dev.outercraft.universe.UniverseDimension;
 
 /**
- * Pointing at, using and placing blocks across a cube edge. Shared by client and server so both
- * reach the same answer.
+ * Pointing at, using and placing blocks across a cube edge, and pointing at mobs and players there.
+ * Shared by client and server so both reach the same answer.
  */
 public final class SeamInteraction {
 	private SeamInteraction() {
@@ -67,22 +71,47 @@ public final class SeamInteraction {
 			FaceTransform there = body.faceTransform(face);
 			here.plotToPlot(there, a.set(from.x, from.y, from.z), a);
 			here.plotToPlot(there, b.set(to.x, to.y, to.z), b);
-			Vec3 mappedFrom = new Vec3(a.x, a.y, a.z);
-			BlockHitResult hit = level.clip(new ClipContext(mappedFrom, new Vec3(b.x, b.y, b.z), ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, viewer));
+			Vec3 mappedFrom = new Vec3(a.x, a.y, a.z), mappedTo = new Vec3(b.x, b.y, b.z);
+			BlockHitResult hit = level.clip(new ClipContext(mappedFrom, mappedTo, ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, viewer));
 
-			if (hit.getType() == HitResult.Type.MISS) {
-				continue;
+			if (hit.getType() != HitResult.Type.MISS) {
+				double distanceSq = hit.getLocation().distanceToSqr(mappedFrom);
+
+				if (distanceSq < nearestDistanceSq) {
+					nearest = hit;
+					nearestDistanceSq = distanceSq;
+				}
 			}
 
-			double distanceSq = hit.getLocation().distanceToSqr(mappedFrom);
+			// Mobs, animals and other players standing on that face, within the reach for them.
+			EntityHitResult entity = entityOn(viewer, mappedFrom, mappedTo.subtract(mappedFrom).normalize(), Math.min(range, viewer.entityInteractionRange()), nearestDistanceSq);
 
-			if (distanceSq < nearestDistanceSq) {
-				nearest = hit;
-				nearestDistanceSq = distanceSq;
+			if (entity != null) {
+				nearest = entity;
+				nearestDistanceSq = entity.getLocation().distanceToSqr(mappedFrom);
 			}
 		}
 
 		return toOwner(nearest);
+	}
+
+	/**
+	 * The nearest entity along a look-ray in another face's map (where the ray has been turned into that
+	 * map's terms) that is closer than {@code nearestDistanceSq}, or null. Only one whose middle is on that
+	 * face counts: the map also holds the ray's start, on the face it came from.
+	 */
+	private static @Nullable EntityHitResult entityOn(Player viewer, Vec3 from, Vec3 direction, double reach, double nearestDistanceSq) {
+		Vec3 to = from.add(direction.scale(reach));
+		AABB around = new AABB(from, to).inflate(1);
+		EntityHitResult hit = ProjectileUtil.getEntityHitResult(viewer, from, to, around,
+				e -> EntitySelector.CAN_BE_PICKED.test(e) && Seams.between(from, e.position()) == null, reach * reach);
+
+		if (hit == null) {
+			return null;
+		}
+
+		double distanceSq = hit.getLocation().distanceToSqr(from);
+		return distanceSq < nearestDistanceSq && distanceSq <= reach * reach ? hit : null;
 	}
 
 	/**
@@ -182,8 +211,8 @@ public final class SeamInteraction {
 		return new BlockHitResult(pair.map(hit.getLocation()), Direction.getApproximateNearest(normal.x, normal.y, normal.z), mappedTarget, false);
 	}
 
-	/** Runs {@code action} with the player's view direction expressed in the map that holds {@code pos}. */
-	private static <T> T seenFrom(Player player, BlockPos pos, Supplier<T> action) {
+	/** Runs {@code action} with the player's view direction expressed in the map that holds {@code pos} (so a hit there knocks the way they look as seen there). */
+	public static <T> T seenFrom(Player player, BlockPos pos, Supplier<T> action) {
 		Seams.Pair pair = Seams.between(player.getBlockX(), player.getBlockZ(), pos.getX(), pos.getZ());
 
 		if (pair == null) {

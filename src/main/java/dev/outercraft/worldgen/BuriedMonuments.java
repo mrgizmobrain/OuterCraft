@@ -28,8 +28,8 @@ import dev.outercraft.universe.Universe;
  * its water up to the world's sea level (63, here the planets' surface), so a mixin takes the base from
  * {@link #BASE} while one is made here (or reloaded), and others keep its water to the buried sea's line.
  *
- * <p>Ocean worlds have them in their open seas the same way ({@link #oceanSite}, in smaller cells), at
- * the game's own height, where the sea floor under the whole footprint is deep: the game's own placement, spread over
+ * <p>Ocean worlds have them in their open seas the same way ({@link #oceanSite}, in smaller cells, at most
+ * one a face), at the game's own height, where the sea floor under the whole footprint is deep: the game's own placement, spread over
  * the world and wanting deep ocean all round, almost never finds one fitting a face.
  */
 public final class BuriedMonuments {
@@ -140,6 +140,39 @@ public final class BuriedMonuments {
 	 * the face's wedge holds it down to its foundations, over deep sea floor.
 	 */
 	public static @Nullable Site oceanSite(BodySpec body, CubeFace face, int cellX, int cellZ) {
+		int[] chosen = OCEAN_FACES.computeIfAbsent(body.seed() + "/" + body.halfWidth() + "/" + face.ordinal(), k -> chooseOceanCell(body, face)).orElse(null);
+		return chosen != null && chosen[0] == cellX && chosen[1] == cellZ ? oceanCellSite(body, face, cellX, cellZ) : null;
+	}
+
+	/** Each face of an ocean world's one cell with a monument (asked for on 2026-12-01: in big worlds there were far too many), if any. */
+	private static final Map<String, Optional<int[]>> OCEAN_FACES = new ConcurrentHashMap<>();
+
+	/**
+	 * The one cell of a face of an ocean world that has its monument, at most one a face (six a world): the
+	 * face's cells tried in an order of the world's own, the first with a place for one.
+	 */
+	private static Optional<int[]> chooseOceanCell(BodySpec body, CubeFace face) {
+		int r = body.halfWidth(), first = oceanCellOf(-r), last = oceanCellOf(r - 1);
+		java.util.List<int[]> cells = new java.util.ArrayList<>();
+
+		for (int cx = first; cx <= last; cx++) {
+			for (int cz = first; cz <= last; cz++) {
+				cells.add(new int[] {cx, cz});
+			}
+		}
+
+		cells.sort(java.util.Comparator.comparingLong(c -> PlanetUnderground.hash(body.seed() ^ 0x0CEA_0FACEL, c[0], face.ordinal(), c[1])));
+
+		for (int[] cell : cells) {
+			if (oceanCellSite(body, face, cell[0], cell[1]) != null) {
+				return Optional.of(cell);
+			}
+		}
+
+		return Optional.empty();
+	}
+
+	private static @Nullable Site oceanCellSite(BodySpec body, CubeFace face, int cellX, int cellZ) {
 		String key = body.seed() + "/" + body.halfWidth() + "/" + face.ordinal() + "/" + cellX + "/" + cellZ;
 		return OCEAN_SITES.computeIfAbsent(key, k -> Optional.ofNullable(findOceanSite(body, face, cellX, cellZ))).orElse(null);
 	}

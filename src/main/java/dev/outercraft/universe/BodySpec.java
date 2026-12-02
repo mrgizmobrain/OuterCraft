@@ -26,9 +26,12 @@ import dev.outercraft.physics.GravityField;
  * @param mu its gravitational pull: acceleration times distance squared, in blocks³ per tick² (see
  *     {@link GravityField#usualMu}); kept with the body rather than worked out, so that stars can differ
  * @param spin how it turns about its own axis ({@link Spin})
+ * @param orbits how far apart the system's bodies are, as a share of the usual, chosen when the world was
+ *     made (see {@link WorldScale#ORBITS_DEFAULT}): the star's planets and the home moon that much nearer
+ *     or farther, years the same
  */
 public record BodySpec(int index, String name, int halfWidth, long seed, int terrainAmplitude, Kind kind, @Nullable Orbit orbit, double scale,
-		double influence, double mu, Spin spin) {
+		double influence, double mu, Spin spin, double orbits) {
 	public enum Kind {
 		/** Gives light, cannot be landed on (it burns), has no face maps, only space around it. */
 		STAR,
@@ -68,6 +71,10 @@ public record BodySpec(int index, String name, int halfWidth, long seed, int ter
 			throw new IllegalArgumentException("A body's pull must be positive, got " + mu);
 		}
 
+		if (!(orbits >= WorldScale.ORBITS_MIN && orbits <= WorldScale.ORBITS_MAX)) {
+			throw new IllegalArgumentException("Orbit size must be between " + WorldScale.ORBITS_MIN + " and " + WorldScale.ORBITS_MAX + ", got " + orbits);
+		}
+
 		if (spin == null) {
 			throw new IllegalArgumentException("A body needs a spin (Spin.NONE for none)");
 		}
@@ -75,7 +82,7 @@ public record BodySpec(int index, String name, int halfWidth, long seed, int ter
 
 	/** A body with the usual pull for its kind and size ({@link GravityField#usualMu}) that does not turn: for tests and tools. */
 	public BodySpec(int index, String name, int halfWidth, long seed, int terrainAmplitude, Kind kind, @Nullable Orbit orbit, double scale, double influence) {
-		this(index, name, halfWidth, seed, terrainAmplitude, kind, orbit, scale, influence, GravityField.usualMu(kind, halfWidth, scale), Spin.NONE);
+		this(index, name, halfWidth, seed, terrainAmplitude, kind, orbit, scale, influence, GravityField.usualMu(kind, halfWidth, scale), Spin.NONE, 1);
 	}
 
 	/** A body with the usual region of influence for its kind and size (see {@link #usualInfluence}). */
@@ -102,12 +109,12 @@ public record BodySpec(int index, String name, int halfWidth, long seed, int ter
 
 	/** The same body with a bigger region of influence. */
 	public BodySpec withInfluence(double radius) {
-		return new BodySpec(index, name, halfWidth, seed, terrainAmplitude, kind, orbit, scale, radius, mu, spin);
+		return new BodySpec(index, name, halfWidth, seed, terrainAmplitude, kind, orbit, scale, radius, mu, spin, orbits);
 	}
 
 	/** The same body, turning differently. */
 	public BodySpec withSpin(Spin turning) {
-		return new BodySpec(index, name, halfWidth, seed, terrainAmplitude, kind, orbit, scale, influence, mu, turning);
+		return new BodySpec(index, name, halfWidth, seed, terrainAmplitude, kind, orbit, scale, influence, mu, turning, orbits);
 	}
 
 	/** A planet that does not move: for tests and tools that only care about one body's geometry. */

@@ -183,6 +183,5 @@ public final class ThrusterItem extends Item implements FuelTank {
 	public void appendHoverText(ItemStack stack, TooltipContext context, TooltipDisplay display, Consumer<Component> builder, TooltipFlag flag) {
 		builder.accept(Component.translatable("item.outercraft.thruster.fuel", String.format(Locale.ROOT, "%.1f", fuel(stack) / 20.0), capacity(stack) / 20)
 				.withStyle(ChatFormatting.GRAY));
-		builder.accept(Component.translatable("item.outercraft.thruster.hint").withStyle(ChatFormatting.DARK_GRAY));
 	}
 }

@@ -6,6 +6,7 @@ import org.joml.Vector3d;
 import org.joml.Vector3f;
 import org.joml.Vector3fc;
 
+import dev.outercraft.universe.BodySpec;
 import dev.outercraft.universe.Frame;
 
 /**
@@ -59,6 +60,35 @@ public final class Orientation {
 	/** Whether anything turns a player's "up" in this frame: not where they are weightless, where whichever way they face is as good as any. */
 	public static boolean steers(Frame frame) {
 		return !frame.isWeightless();
+	}
+
+	/** Out to this many times a body's ceiling (and the star's heat), the body gives an up; beyond, nothing does. */
+	public static final double REFERENCE_REACH = 2;
+
+	/**
+	 * How far from a body's middle it gives an up (asked for on 2026-12-01): twice its ceiling, and for the
+	 * star twice as far as its heat reaches. Farther out its gravity still pulls, but the view is free and
+	 * stays turned however it is, as where nothing pulls at all.
+	 */
+	public static double referenceRadius(BodySpec body) {
+		return REFERENCE_REACH * (body.isStar() ? Math.max(body.ceilingRadius(), body.scorchRadius()) : body.ceilingRadius());
+	}
+
+	/**
+	 * Whether anything turns a player's "up" at a place in this frame: not where they are weightless, nor
+	 * out in a body's space beyond {@link #referenceRadius} of it.
+	 */
+	public static boolean steers(Frame frame, double x, double y, double z) {
+		if (!steers(frame)) {
+			return false;
+		}
+
+		if (!frame.isSpace()) {
+			return true;
+		}
+
+		Vector3d p = frame.transform().plotToBody(new Vector3d(x, y, z), new Vector3d());
+		return p.length() <= referenceRadius(frame.body());
 	}
 
 	/**

@@ -115,6 +115,7 @@ public final class OuterCraft implements ModInitializer {
 		ServerTickEvents.END_SERVER_TICK.register(dev.outercraft.environment.Terraforming::tick);
 		// Sealed rooms: found round players where the world's air is not breathable, their air told to them.
 		PayloadTypeRegistry.clientboundPlay().register(dev.outercraft.environment.RoomAirPayload.TYPE, dev.outercraft.environment.RoomAirPayload.CODEC);
+		PayloadTypeRegistry.clientboundPlay().register(dev.outercraft.environment.RoomPull.Payload.TYPE, dev.outercraft.environment.RoomPull.Payload.CODEC);
 		ServerTickEvents.END_SERVER_TICK.register(dev.outercraft.environment.SealedRooms::tick);
 		// Cells on a boundary between faces, kept in both faces' maps: put in step as their chunks load.
 		net.fabricmc.fabric.api.event.lifecycle.v1.ServerChunkEvents.CHUNK_LOAD.register((level, chunk, generated) -> dev.outercraft.universe.SharedCells.loaded(level, chunk));

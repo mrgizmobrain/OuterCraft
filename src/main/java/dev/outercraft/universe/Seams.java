@@ -231,4 +231,14 @@ public final class Seams {
 		Pair pair = between((int) Math.floor(position.x), (int) Math.floor(position.z), (int) Math.floor(targetX), (int) Math.floor(targetZ));
 		return pair == null ? position : pair.map(position);
 	}
+
+	/**
+	 * A box (an entity's) as seen from the map that holds {@code viewer}, by the maps' layout alone, as
+	 * {@link #mapInto(Vec3, double, double)}: a quarter turn takes a box's corners to a box's corners.
+	 */
+	public static net.minecraft.world.phys.AABB mapBoxInto(net.minecraft.world.phys.AABB box, Vec3 viewer) {
+		Vec3 middle = box.getCenter();
+		Pair pair = between((int) Math.floor(middle.x), (int) Math.floor(middle.z), (int) Math.floor(viewer.x), (int) Math.floor(viewer.z));
+		return pair == null ? box : new net.minecraft.world.phys.AABB(pair.map(box.getMinPosition()), pair.map(box.getMaxPosition()));
+	}
 }

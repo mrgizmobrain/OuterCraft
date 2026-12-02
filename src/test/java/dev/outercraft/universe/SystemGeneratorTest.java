@@ -90,14 +90,15 @@ class SystemGeneratorTest {
 				Universe u = Universe.forSeed(seed, scale);
 				assertEquals(1, u.belts().size(), seed + " at " + scale + "x");
 				Belt belt = u.belts().get(0);
-				int count = u.plots().size();
+				List<OrbitingPlot> clusters = u.plotsAround(u.star());
+				int count = clusters.size();
 				assertTrue(count >= SystemGenerator.FEWEST_CLUSTERS && count <= SystemGenerator.MOST_CLUSTERS, count + " clusters at " + scale + "x");
 				assertTrue(belt.lanes() >= 1 && belt.lanes() <= SystemGenerator.MOST_LANES);
 				Set<String> names = new HashSet<>();
 				u.bodies().forEach(b -> names.add(b.name().toLowerCase(Locale.ROOT)));
 				assertTrue(names.add(belt.name().toLowerCase(Locale.ROOT)), "the belt's name is its own: " + belt.name());
 
-				for (OrbitingPlot plot : u.plots()) {
+				for (OrbitingPlot plot : clusters) {
 					assertEquals(SystemGenerator.STAR, plot.parent());
 					assertTrue(names.add(plot.name().toLowerCase(Locale.ROOT)));
 					double r = plot.orbit().semiMajorAxis(), clearance = SystemGenerator.CLEARANCE * scale;
@@ -156,6 +157,44 @@ class SystemGeneratorTest {
 
 				if (u.parent(body).isStar()) {
 					assertTrue(body.orbit().apoapsis() + Universe.influenceRadius(body) < PlotLayout.spaceRadius(), body.name() + " goes outside the star's space plot");
+				}
+			}
+		}
+	}
+
+	/**
+	 * Satellites and space stations round the planets: Cradle always has a station and two satellites at
+	 * least; every one goes round a planet, its reach clear of the planet's sky and its moons' regions and
+	 * of every other one round it, and inside the planet's region.
+	 */
+	@Test
+	void planetsHaveStationsAndSatellitesClearOfEverything() {
+		for (long seed : SEEDS) {
+			Universe u = Universe.forSeed(seed, 1.5);
+			List<OrbitingPlot> round = u.plotsAround(u.home());
+			assertEquals(1, round.stream().filter(p -> p.kind() == OrbitingPlot.Kind.STATION).count(), "Cradle's station, seed " + seed);
+			assertTrue(round.stream().filter(p -> p.kind() == OrbitingPlot.Kind.SATELLITE).count() >= 2, "Cradle's satellites, seed " + seed);
+
+			for (BodySpec planet : u.bodies()) {
+				List<OrbitingPlot> plots = u.plotsAround(planet).stream().filter(p -> p.kind() != OrbitingPlot.Kind.ASTEROIDS).toList();
+
+				for (OrbitingPlot plot : plots) {
+					assertEquals(BodySpec.Kind.PLANET, planet.kind(), plot.name() + " goes round a planet");
+					double r = plot.orbit().semiMajorAxis();
+					assertTrue(r - plot.reach() > planet.ceilingRadius(), plot.name() + " clear of " + planet.name() + "'s sky, seed " + seed);
+					assertTrue(r + plot.reach() < Universe.influenceRadius(planet), plot.name() + " inside " + planet.name() + "'s region, seed " + seed);
+
+					for (BodySpec moon : u.children(planet)) {
+						double influence = Universe.influenceRadius(moon);
+						assertTrue(r + plot.reach() < moon.orbit().periapsis() - influence || r - plot.reach() > moon.orbit().apoapsis() + influence,
+								plot.name() + " clear of " + moon.name() + ", seed " + seed);
+					}
+
+					for (OrbitingPlot other : plots) {
+						if (other != plot) {
+							assertTrue(Math.abs(r - other.orbit().semiMajorAxis()) > plot.reach() + other.reach(), plot.name() + " clear of " + other.name() + ", seed " + seed);
+						}
+					}
 				}
 			}
 		}

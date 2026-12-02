@@ -116,7 +116,7 @@ public final class PlanetClimate {
 			planet = parent;
 		}
 
-		return planet.orbit() == null ? MILD_DISTANCE * body.scale() : planet.orbit().semiMajorAxis();
+		return planet.orbit() == null ? MILD_DISTANCE * body.scale() * body.orbits() : planet.orbit().semiMajorAxis();
 	}
 
 	PlanetClimate(BodySpec body, double starDistance) {
@@ -126,7 +126,7 @@ public final class PlanetClimate {
 		this.humidityNoise = new Noise3(body.seed() ^ 0x4D1D_17E5L);
 		this.caveNoise = new Noise3(body.seed() ^ 0x0CA7_E5B1L);
 		this.type = body.kind() == BodySpec.Kind.PLANET ? PlanetType.of(body) : null;
-		double byDistance = 0.15 + 0.9 * Math.log(MILD_DISTANCE * body.scale() / Math.max(1, starDistance));
+		double byDistance = 0.15 + 0.9 * Math.log(MILD_DISTANCE * body.scale() * body.orbits() / Math.max(1, starDistance));
 		// Each planet a little wetter or drier than the next; the home planet exactly in between.
 		double bySeed = body.index() == 0 ? 0 : (((body.seed() >>> 20) & 0xFF) / 255.0 - 0.5) * 0.6;
 

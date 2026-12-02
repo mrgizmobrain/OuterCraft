@@ -39,19 +39,19 @@ public final class AlienBlueprints {
 		public final Map<BlockPos, BlockState> blocks = new LinkedHashMap<>();
 		public final List<Map.Entry<BlockPos, ResourceKey<LootTable>>> chests = new ArrayList<>();
 
-		void set(int x, int y, int z, BlockState state) {
+		public void set(int x, int y, int z, BlockState state) {
 			blocks.put(new BlockPos(x, y, z), state);
 		}
 
-		void set(int x, int y, int z, Block block) {
+		public void set(int x, int y, int z, Block block) {
 			set(x, y, z, block.defaultBlockState());
 		}
 
-		void air(int x, int y, int z) {
+		public void air(int x, int y, int z) {
 			set(x, y, z, Blocks.AIR);
 		}
 
-		void chest(int x, int y, int z, Direction facing, ResourceKey<LootTable> loot) {
+		public void chest(int x, int y, int z, Direction facing, ResourceKey<LootTable> loot) {
 			set(x, y, z, Blocks.CHEST.defaultBlockState().setValue(ChestBlock.FACING, facing));
 			chests.add(Map.entry(new BlockPos(x, y, z), loot));
 		}
@@ -191,12 +191,14 @@ public final class AlienBlueprints {
 	private static final int VAULT_WALL = 5;
 
 	// The monolith: a pillar on the ground, a chamber under it, a hidden ladder down to the chamber.
-	static final int PILLAR_HEIGHT = 20, CHAMBER = 4, CHAMBER_DEPTH = 11;
+	static final int PILLAR_HEIGHT = 21, CHAMBER = 4, CHAMBER_DEPTH = 11;
+	/** The height of the pillar's top band of crying obsidian, where a chest is sealed in at its middle. */
+	static final int HIDDEN_CHEST = PILLAR_HEIGHT - 2;
 	/** Where the ladder down to the chamber is (x, at z 0): a couple of blocks from the pillar's footing, against the chamber's wall. */
 	static final int LADDER = CHAMBER;
 
 	private static void monolith(Blueprint b, RandomSource random) {
-		// Its footing, and the pillar: obsidian banded with crying obsidian.
+		// Its footing, and the pillar: obsidian banded with crying obsidian, capped with obsidian.
 		for (int x = -2; x <= 2; x++) {
 			for (int z = -2; z <= 2; z++) {
 				for (int y = -4; y < 0; y++) {
@@ -217,9 +219,11 @@ public final class AlienBlueprints {
 			}
 		}
 
+		// Sealed in the middle of the top band, obsidian all round it: the end city's loot, for whoever digs in.
+		b.chest(0, HIDDEN_CHEST, 0, Direction.NORTH, BuiltInLootTables.END_CITY_TREASURE);
 		b.set(0, PILLAR_HEIGHT, 0, Blocks.END_ROD.defaultBlockState().setValue(EndRodBlock.FACING, Direction.UP));
 
-		// The chamber: walls of deepslate bricks, a floor of tiles, soul lanterns, the loot.
+		// The chamber: walls of deepslate bricks, a floor of tiles, soul lanterns, a stronghold's loot.
 		int floor = -CHAMBER_DEPTH - 1;
 
 		for (int x = -CHAMBER - 1; x <= CHAMBER + 1; x++) {
@@ -241,8 +245,8 @@ public final class AlienBlueprints {
 		}
 
 		b.set(0, floor + 1, 0, Blocks.CRYING_OBSIDIAN);
-		b.chest(0, floor + 1, -1, Direction.NORTH, BuiltInLootTables.END_CITY_TREASURE);
-		b.chest(0, floor + 1, 1, Direction.SOUTH, BuiltInLootTables.END_CITY_TREASURE);
+		b.chest(0, floor + 1, -1, Direction.NORTH, BuiltInLootTables.STRONGHOLD_CORRIDOR);
+		b.chest(0, floor + 1, 1, Direction.SOUTH, BuiltInLootTables.STRONGHOLD_CROSSING);
 
 		// The ladder: a shaft straight down into the chamber's corner of its +x wall, a couple of blocks from the
 		// pillar's footing, its top hidden flush with the ground under a block of marked stone.

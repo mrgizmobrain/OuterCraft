@@ -50,7 +50,7 @@ import dev.outercraft.universe.UniverseDimension;
  * {@link #REFILL_TICKS}. A room is worked out again whenever a block in it or in its walls changes: if
  * it is still sealed it keeps its air (thinned if it got bigger); if not, its air leaks out over a
  * fortieth of a second for each of its blocks of air (see {@link RoomFinder#leakPerTick}), puffs of it
- * seen rushing toward the break, and once it is too thin to breathe the torches, lanterns and fires in
+ * seen rushing toward the break and pulling what is loose in it out ({@link RoomPull}), and once it is too thin to breathe the torches, lanterns and fires in
  * it go out if the world outside has no air; closed again in time, it keeps what is left. While a room
  * fills, puffs rise from its plants. A room never has worse air than the world outside it. Rooms are
  * kept only near players and are not saved.
@@ -84,6 +84,8 @@ public final class SealedRooms {
 		/** Its cells, to pick from for particles. */
 		final long[] cells;
 		double made;
+		/** The box round its cells. */
+		private final net.minecraft.world.phys.AABB bounds;
 		/** Where it was broken open, while its air leaks out (see {@link RoomFinder#leakPerTick}); null while it is sealed. */
 		@Nullable BlockPos breach;
 
@@ -92,6 +94,23 @@ public final class SealedRooms {
 			this.target = shape.target();
 			this.made = Math.min(made, target);
 			this.cells = shape.open().toLongArray();
+			int minX = Integer.MAX_VALUE, minY = Integer.MAX_VALUE, minZ = Integer.MAX_VALUE, maxX = Integer.MIN_VALUE, maxY = Integer.MIN_VALUE, maxZ = Integer.MIN_VALUE;
+
+			for (long cell : cells) {
+				minX = Math.min(minX, BlockPos.getX(cell));
+				minY = Math.min(minY, BlockPos.getY(cell));
+				minZ = Math.min(minZ, BlockPos.getZ(cell));
+				maxX = Math.max(maxX, BlockPos.getX(cell));
+				maxY = Math.max(maxY, BlockPos.getY(cell));
+				maxZ = Math.max(maxZ, BlockPos.getZ(cell));
+			}
+
+			this.bounds = new net.minecraft.world.phys.AABB(minX, minY, minZ, maxX + 1, maxY + 1, maxZ + 1);
+		}
+
+		/** The box round its cells. */
+		public net.minecraft.world.phys.AABB bounds() {
+			return bounds;
 		}
 
 		/** Whether it has been broken open and its air is leaking out. */
@@ -239,6 +258,7 @@ public final class SealedRooms {
 			for (Room room : List.copyOf(rooms.all)) {
 				if (room.leaking()) {
 					boolean had = room.air() != null;
+					RoomPull.tick(level, room);
 					room.made = Math.max(0, room.made - RoomFinder.leakPerTick(room.volume()));
 
 					if (had && room.air() == null) {

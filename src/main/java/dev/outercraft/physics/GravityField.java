@@ -45,7 +45,16 @@ public final class GravityField {
 	 * {@code scale} times as wide and its year √scale times as long.
 	 */
 	public static double starMu(double scale) {
-		double year = HOME_YEAR_TICKS * WorldScale.speed(scale), radius = HOME_ORBIT_RADIUS * scale;
+		return starMu(scale, 1);
+	}
+
+	/**
+	 * The star's gravitational parameter in a world of a given size and orbit size
+	 * ({@link WorldScale#ORBITS_DEFAULT}): the home planet's orbit {@code orbits} times as wide again, and
+	 * its year as long as ever.
+	 */
+	public static double starMu(double scale, double orbits) {
+		double year = HOME_YEAR_TICKS * WorldScale.speed(scale), radius = HOME_ORBIT_RADIUS * scale * orbits;
 		return Math.pow(2 * Math.PI / year, 2) * Math.pow(radius, 3);
 	}
 

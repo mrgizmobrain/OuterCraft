@@ -85,6 +85,34 @@ public final class WorldScale {
 		return Math.sqrt(scale);
 	}
 
+	/**
+	 * How far apart the bodies are, as a share of the usual (asked for on 2026-12-01, so the star and the
+	 * moon can look bigger in the sky): the home planet's orbit, the home moon's and the range other planets
+	 * orbit in that much nearer or farther, with the star pulling more gently or harder so every year stays
+	 * as long. Things look bigger in the sky in proportion as they are nearer; nearer, the moon goes round
+	 * faster and eclipses come more often, and fewer planets fit. Chosen when a world is made, with its size.
+	 */
+	public static final double ORBITS_MIN = 0.5, ORBITS_MAX = 1.5, ORBITS_DEFAULT = 1;
+
+	/** The orbit sizes the slider offers. */
+	public static final List<Double> ORBIT_STEPS = List.of(0.5, 0.6, 0.75, 0.9, 1.0, 1.25, 1.5);
+
+	/** A dedicated server's setting for the orbit size of the new world it makes (see {@code DedicatedServerPropertiesMixin}). */
+	public static final String SERVER_ORBITS_PROPERTY = "outercraft-orbit-size";
+
+	/** An orbit size the slider offers nearest to a given one. */
+	public static double nearestOrbitStep(double orbits) {
+		double best = ORBIT_STEPS.get(0);
+
+		for (double step : ORBIT_STEPS) {
+			if (Math.abs(step - orbits) < Math.abs(best - orbits)) {
+				best = step;
+			}
+		}
+
+		return best;
+	}
+
 	/** A dedicated server's setting for the size of the new world it makes (see {@code DedicatedServerPropertiesMixin}). */
 	public static final String SERVER_PROPERTY = "outercraft-world-size";
 

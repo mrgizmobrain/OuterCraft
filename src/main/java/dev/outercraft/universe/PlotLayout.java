@@ -61,6 +61,11 @@ public final class PlotLayout {
 	 */
 	public record Geometry(int plotSize, int minY, int maxY, int spacePlotSize, int spaceOriginY, int spaceRadius, int spaceColumns) {
 		public static Geometry of(double scale) {
+			return of(scale, WorldScale.ORBITS_DEFAULT);
+		}
+
+		/** {@link #of(double)} for a world whose bodies are this much nearer or farther apart ({@link WorldScale#ORBITS_DEFAULT}). */
+		public static Geometry of(double scale, double orbits) {
 			WorldScale.Band band = WorldScale.band(scale);
 			// Room for the biggest body this world could have, plus a render distance (32 chunks) to the next plot's.
 			double ceiling = BodySpec.ceilingRadius(WorldScale.halfWidth(WorldScale.LARGEST_BASE_HALF_WIDTH, band.upTo()));
@@ -71,7 +76,7 @@ public final class PlotLayout {
 			}
 
 			// The star's space holds the whole system; a margin for anything flying out past the last planet.
-			int spaceRadius = Math.max(120000, (int) Math.ceil(SystemGenerator.reach(scale) * 1.1 / 1000) * 1000);
+			int spaceRadius = Math.max(120000, (int) Math.ceil(SystemGenerator.reach(scale, orbits) * 1.1 / 1000) * 1000);
 			int spacePlotSize = 262144;
 
 			while (2 * spaceRadius + 16384 > spacePlotSize) {

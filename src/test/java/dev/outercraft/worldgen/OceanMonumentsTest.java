@@ -13,7 +13,7 @@ import dev.outercraft.universe.Universe;
 /** Ocean worlds' own ocean monuments (see {@link BuriedMonuments#oceanSite}). */
 class OceanMonumentsTest {
 	/**
-	 * Every ocean world in these worlds has some; each lies inside its face's wedge down to its
+	 * Every ocean world in these worlds has some, at most one a face; each lies inside its face's wedge down to its
 	 * foundations, at the game's height, over sea floor no higher than a little over its base.
 	 */
 	@Test
@@ -31,6 +31,7 @@ class OceanMonumentsTest {
 				worlds++;
 				PlanetTerrain terrain = PlanetTerrain.of(body);
 				int r = body.halfWidth(), cells = (r + BuriedMonuments.OCEAN_CELL - 1) / BuriedMonuments.OCEAN_CELL, sites = 0;
+				int[] perFace = new int[6];
 
 				for (CubeFace face : CubeFace.values()) {
 					for (int cx = -cells; cx < cells; cx++) {
@@ -42,6 +43,7 @@ class OceanMonumentsTest {
 							}
 
 							sites++;
+							perFace[face.ordinal()]++;
 							assertTrue(site.baseCell() == r - (PlotLayout.SURFACE_Y - BuriedMonuments.GAME_BASE), "at the game's height: " + site);
 							assertTrue(Math.max(Math.abs(site.x()), Math.abs(site.z())) + BuriedMonuments.HALF + 1 < site.baseCell(), "inside the face's wedge: " + site);
 							assertTrue(terrain.groundOffset(face, site.x(), site.z()) <= BuriedMonuments.GAME_BASE - PlotLayout.SURFACE_Y + BuriedMonuments.OCEAN_FLOOR_OVER_BASE,
@@ -51,6 +53,7 @@ class OceanMonumentsTest {
 				}
 
 				assertTrue(sites > 0, body.name() + " (seed " + seed + ", " + r + " across half) should have ocean monuments");
+				assertTrue(java.util.Arrays.stream(perFace).allMatch(n -> n <= 1), body.name() + " should have at most one monument a face: " + java.util.Arrays.toString(perFace));
 			}
 		}
 

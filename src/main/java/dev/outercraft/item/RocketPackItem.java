@@ -65,6 +65,5 @@ public final class RocketPackItem extends Item implements FuelTank {
 	public void appendHoverText(ItemStack stack, TooltipContext context, TooltipDisplay display, Consumer<Component> builder, TooltipFlag flag) {
 		builder.accept(Component.translatable("item.outercraft.thruster.fuel", String.format(Locale.ROOT, "%.1f", FuelTank.fuel(stack) / 20.0), CAPACITY / 20)
 				.withStyle(ChatFormatting.GRAY));
-		builder.accept(Component.translatable("item.outercraft.rocket_pack.hint").withStyle(ChatFormatting.DARK_GRAY));
 	}
 }

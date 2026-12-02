@@ -213,6 +213,16 @@ public final class RealGround {
 						continue;
 					}
 
+					// Snow lying on a tree's crown is not the ground under it (taken for it, a snowy tree stood as a white pillar).
+					if (state.is(Blocks.SNOW)) {
+						boolean onLeaves = chunk.getBlockState(pos.set(x0 + x, y - 1, z0 + z)).is(BlockTags.LEAVES);
+						pos.set(x0 + x, y, z0 + z);
+
+						if (onLeaves) {
+							continue;
+						}
+					}
+
 					// Plants, torches and the like are not the ground.
 					if (state.getFluidState().isEmpty() && state.getCollisionShape(chunk, pos).isEmpty() && !state.is(Blocks.SNOW)) {
 						continue;

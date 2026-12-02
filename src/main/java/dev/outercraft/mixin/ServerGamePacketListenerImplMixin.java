@@ -1,5 +1,7 @@
 package dev.outercraft.mixin;
 
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
@@ -9,7 +11,9 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.ServerGamePacketListenerImpl;
+import net.minecraft.world.entity.Entity;
 
+import dev.outercraft.interact.SeamInteraction;
 import dev.outercraft.physics.SpacePhysics;
 import dev.outercraft.universe.Frame;
 import dev.outercraft.universe.Universe;
@@ -18,6 +22,7 @@ import dev.outercraft.universe.UniverseDimension;
 /**
  * A server with flying disabled kicks players who stay in the air without falling. Someone coasting
  * in orbit is doing exactly that, legitimately. Nor is going faster than the game allows, out in space.
+ * And hitting a mob across a cube edge knocks it the right way.
  */
 @Mixin(ServerGamePacketListenerImpl.class)
 abstract class ServerGamePacketListenerImplMixin {
@@ -47,5 +52,19 @@ abstract class ServerGamePacketListenerImplMixin {
 				cir.setReturnValue(false);
 			}
 		}
+	}
+
+	/** A hit across a cube edge knocks the mob back the way the player looks, as seen on the mob's face. */
+	@WrapOperation(method = "handleAttack", at = @At(value = "INVOKE", target = "Lnet/minecraft/server/level/ServerPlayer;attack(Lnet/minecraft/world/entity/Entity;)V"))
+	private void outercraft$hitAcrossFaces(ServerPlayer attacker, Entity target, Operation<Void> original) {
+		if (!UniverseDimension.is(attacker.level())) {
+			original.call(attacker, target);
+			return;
+		}
+
+		SeamInteraction.seenFrom(attacker, target.blockPosition(), () -> {
+			original.call(attacker, target);
+			return null;
+		});
 	}
 }

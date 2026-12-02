@@ -27,8 +27,9 @@ import dev.outercraft.universe.WorldScale;
 import dev.outercraft.worldgen.UniverseChunkGenerator;
 
 /**
- * The OuterCraft world type's "Customize" screen: a slider for the world's size ({@link WorldScale}),
- * with what that size means underneath. Done gives the world a generator of that size and a dimension
+ * The OuterCraft world type's "Customize" screen: a slider for the world's size ({@link WorldScale}) and
+ * one for how far apart its bodies are ({@link WorldScale#ORBITS_DEFAULT}),
+ * with what they mean underneath. Done gives the world a generator of that size and a dimension
  * type tall enough for it.
  */
 public final class WorldSizeScreen extends Screen {
@@ -40,13 +41,15 @@ public final class WorldSizeScreen extends Screen {
 
 	private final CreateWorldScreen parent;
 	private final HeaderAndFooterLayout layout = new HeaderAndFooterLayout(this);
-	private double scale;
-	private StringWidget bodies, times, note;
+	private double scale, orbits;
+	private StringWidget bodies, times, note, sky;
 
 	private WorldSizeScreen(CreateWorldScreen parent, WorldCreationContext settings) {
 		super(Component.translatable("outercraft.world_size.title"));
 		this.parent = parent;
-		this.scale = settings.selectedDimensions().overworld() instanceof UniverseChunkGenerator generator ? generator.scale() : WorldScale.DEFAULT;
+		UniverseChunkGenerator generator = settings.selectedDimensions().overworld() instanceof UniverseChunkGenerator g ? g : null;
+		this.scale = generator != null ? generator.scale() : WorldScale.DEFAULT;
+		this.orbits = generator != null ? generator.orbits() : WorldScale.ORBITS_DEFAULT;
 	}
 
 	@Override
@@ -58,6 +61,8 @@ public final class WorldSizeScreen extends Screen {
 		this.bodies = contents.addChild(new StringWidget(310, 9, Component.empty(), this.font));
 		this.times = contents.addChild(new StringWidget(310, 9, Component.empty(), this.font));
 		this.note = contents.addChild(new StringWidget(310, 9, Component.empty(), this.font));
+		contents.addChild(new OrbitSlider());
+		this.sky = contents.addChild(new StringWidget(310, 9, Component.empty(), this.font));
 		LinearLayout footer = this.layout.addToFooter(LinearLayout.horizontal().spacing(8));
 		footer.addChild(Button.builder(CommonComponents.GUI_DONE, button -> {
 			apply();
@@ -79,7 +84,7 @@ public final class WorldSizeScreen extends Screen {
 		this.minecraft.gui.setScreen(this.parent);
 	}
 
-	/** The lines under the slider: how big the bodies come out, and how much longer things take. */
+	/** The lines under the sliders: how big the bodies come out, how much longer things take, and how big the star and moon look. */
 	private void describe() {
 		this.bodies.setMessage(Component.translatable("outercraft.world_size.bodies", across(SystemGenerator.HOME_HALF_WIDTH),
 				across(SystemGenerator.HOME_MOON_HALF_WIDTH), across(SystemGenerator.STAR_HALF_WIDTH)));
@@ -87,6 +92,7 @@ public final class WorldSizeScreen extends Screen {
 		this.note.setMessage(scale > 4
 				? Component.translatable("outercraft.world_size.slow").withStyle(ChatFormatting.GOLD)
 				: Component.translatable("outercraft.world_size.same").withStyle(ChatFormatting.GRAY));
+		this.sky.setMessage(Component.translatable("outercraft.world_size.sky", format(1 / orbits)).withStyle(ChatFormatting.GRAY));
 	}
 
 	private String across(int baseHalfWidth) {
@@ -94,12 +100,17 @@ public final class WorldSizeScreen extends Screen {
 	}
 
 	private void apply() {
-		useSize(this.parent.getUiState(), scale);
+		useSize(this.parent.getUiState(), scale, orbits);
 	}
 
 	/** Makes the world being created this size: a generator of that size, in a dimension type tall enough for it. */
 	public static void useSize(WorldCreationUiState state, double scale) {
-		state.updateDimensions((registries, dimensions) -> UniverseDimension.sized(registries, dimensions, scale));
+		useSize(state, scale, WorldScale.ORBITS_DEFAULT);
+	}
+
+	/** Makes the world being created this size, with its bodies this much nearer or farther apart than usual. */
+	public static void useSize(WorldCreationUiState state, double scale, double orbits) {
+		state.updateDimensions((registries, dimensions) -> UniverseDimension.sized(registries, dimensions, scale, orbits));
 	}
 
 	/** Steps through {@link WorldScale#STEPS}. */
@@ -125,6 +136,34 @@ public final class WorldSizeScreen extends Screen {
 			this.value = position(scale);
 
 			if (bodies != null) {
+				describe();
+			}
+		}
+	}
+
+	/** Steps through {@link WorldScale#ORBIT_STEPS}. */
+	private final class OrbitSlider extends AbstractSliderButton {
+		private OrbitSlider() {
+			super(0, 0, 310, 20, Component.empty(), position(orbits));
+			updateMessage();
+		}
+
+		private static double position(double orbits) {
+			return WorldScale.ORBIT_STEPS.indexOf(WorldScale.nearestOrbitStep(orbits)) / (WorldScale.ORBIT_STEPS.size() - 1.0);
+		}
+
+		@Override
+		protected void updateMessage() {
+			setMessage(Component.translatable("outercraft.world_size.orbits", format(orbits)));
+		}
+
+		@Override
+		protected void applyValue() {
+			int step = (int) Math.round(this.value * (WorldScale.ORBIT_STEPS.size() - 1));
+			orbits = WorldScale.ORBIT_STEPS.get(step);
+			this.value = position(orbits);
+
+			if (sky != null) {
 				describe();
 			}
 		}

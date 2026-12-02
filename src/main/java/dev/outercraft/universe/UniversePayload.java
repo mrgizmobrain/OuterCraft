@@ -39,7 +39,7 @@ public record UniversePayload(List<BodySpec> bodies, List<Belt> belts, List<Orbi
 			Orbit orbit = buf.readBoolean() ? readOrbit(buf) : null;
 			double scale = buf.readDouble(), influence = buf.readDouble(), mu = buf.readDouble();
 			Spin spin = new Spin(buf.readDouble(), buf.readDouble());
-			bodies.add(new BodySpec(index, name, halfWidth, seed, amplitude, kind, orbit, scale, influence, mu, spin));
+			bodies.add(new BodySpec(index, name, halfWidth, seed, amplitude, kind, orbit, scale, influence, mu, spin, buf.readDouble()));
 		}
 
 		count = buf.readVarInt();
@@ -81,7 +81,7 @@ public record UniversePayload(List<BodySpec> bodies, List<Belt> belts, List<Orbi
 			}
 
 			buf.writeDouble(body.scale()).writeDouble(body.influence()).writeDouble(body.mu());
-			buf.writeDouble(body.spin().rate()).writeDouble(body.spin().phase());
+			buf.writeDouble(body.spin().rate()).writeDouble(body.spin().phase()).writeDouble(body.orbits());
 		}
 
 		buf.writeVarInt(belts.size());

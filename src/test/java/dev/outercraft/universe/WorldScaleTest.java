@@ -130,4 +130,59 @@ class WorldScaleTest {
 		assertEquals(8, WorldScale.viewCap(WorldScale.band(WorldScale.MAX).height()));
 		assertEquals(13, WorldScale.viewCap(WorldScale.band(4).height()));
 	}
+
+	/**
+	 * Orbits nearer or farther apart (asked for on 2026-12-01, so the star and moon look bigger in the sky):
+	 * at every world size and orbit size, every body fits its space, nothing is in anything's way, every
+	 * year is as long as with the usual orbits, Cradle is still temperate, and the star and Pebble are
+	 * nearer in proportion.
+	 */
+	@Test
+	void orbitsNearerOrFartherKeepYearsAndKindsAndFit() {
+		for (double scale : new double[] {0.25, 1, 1.5, 4, 10}) {
+			Universe usual = Universe.forSeed(SEEDS[3], scale);
+			double year = usual.home().orbit().period(GravityField.mu(usual.star()));
+
+			for (double orbits : WorldScale.ORBIT_STEPS) {
+				PlotLayout.Geometry geometry = PlotLayout.Geometry.of(scale, orbits);
+				assertTrue(geometry.spaceRadius() > SystemGenerator.reach(scale, orbits), "the star's space holds the system at " + scale + "x, orbits " + orbits);
+
+				for (int i = 0; i < 12; i++) {
+					long seed = SEEDS[i];
+					Universe u = Universe.forSeed(seed, scale, orbits);
+					List<BodySpec> bodies = u.bodies();
+					assertEquals(orbits, u.orbits());
+					assertEquals(year, u.home().orbit().period(GravityField.mu(u.star())), year * 1e-9, "Cradle's year at " + scale + "x, orbits " + orbits);
+					assertEquals(PlanetType.TEMPERATE, u.type(u.home()), "Cradle at " + scale + "x, orbits " + orbits);
+					assertEquals(GravityField.HOME_ORBIT_RADIUS * scale * orbits, u.home().orbit().semiMajorAxis(), 1e-6);
+
+					for (BodySpec body : bodies) {
+						if (body.orbit() != null && bodies.get(body.orbit().parent()).isStar()) {
+							assertTrue(body.orbit().apoapsis() + Universe.influenceRadius(body) < geometry.spaceRadius(),
+									body.name() + " leaves the star's space at " + scale + "x, orbits " + orbits);
+						}
+					}
+
+					for (int b = SystemGenerator.STAR + 1; b < bodies.size(); b++) {
+						assertTrue(SystemGenerator.fits(bodies.subList(0, b), bodies.get(b)), "seed " + seed + " at " + scale + "x, orbits " + orbits + ": " + bodies.get(b).name());
+					}
+
+					if (orbits < 1 && scale >= 1) {
+						Universe same = Universe.forSeed(seed, scale);
+						assertTrue(u.body(SystemGenerator.HOME_MOON).orbit().semiMajorAxis() < same.body(SystemGenerator.HOME_MOON).orbit().semiMajorAxis(),
+								"Pebble nearer with nearer orbits at " + scale + "x, orbits " + orbits);
+					}
+				}
+
+				// Its space plots inside the world, for every body there could be.
+				try {
+					PlotLayout.use(geometry);
+					int last = 4 * SystemGenerator.MAX_PLANETS * 4;
+					assertTrue(PlotLayout.spaceOriginX(last) + PlotLayout.spaceRadius() < 29_999_984, "space plots inside the world at " + scale + "x, orbits " + orbits);
+				} finally {
+					PlotLayout.use(PlotLayout.Geometry.of(1));
+				}
+			}
+		}
+	}
 }

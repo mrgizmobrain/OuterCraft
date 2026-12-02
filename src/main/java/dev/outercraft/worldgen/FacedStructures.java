@@ -40,16 +40,16 @@ public final class FacedStructures {
 	/** Spacing and separation of the game's structure sets are this times theirs: about 2.8x as many per area. */
 	public static final double SPACING = 0.6;
 	/**
-	 * Villages closer still, about 5x as many per area: big as they are, many places on a small face
+	 * Villages closer still, about 4x as many per area: big as they are, many places on a small face
 	 * leave one too near an edge, and a planet should have a few.
 	 */
-	public static final double VILLAGE_SPACING = 0.45;
+	public static final double VILLAGE_SPACING = 0.5;
 	/**
 	 * Pillager outposts as close as villages, tried at least this often where one may go (the game's
 	 * 0.2), and kept only this much as far (times the game's 10 chunks) from places villages may go:
 	 * on small faces villages leave too little room otherwise, and there would be none.
 	 */
-	public static final double OUTPOST_FREQUENCY = 0.6, OUTPOST_CLEARANCE = 0.3;
+	public static final double OUTPOST_FREQUENCY = 0.45, OUTPOST_CLEARANCE = 0.3;
 	/**
 	 * Structures the game sets at a fixed depth (trial chambers, ancient cities) go down as deep under the
 	 * ground only in bodies of this half-width and bigger; in smaller ones as much less deep as the body

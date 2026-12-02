@@ -3,9 +3,7 @@
   "item.outercraft.thruster": "Thruster",
   "item.outercraft.thruster.tiered": "Thruster %s",
   "item.outercraft.thruster.fuel": "Fuel: %s of %s seconds",
-  "item.outercraft.thruster.hint": "Hold use to fire the way you look. Craft with up to 8 gunpowder to refuel, 5 seconds each.",
   "item.outercraft.rocket_pack": "Rocket Pack",
-  "item.outercraft.rocket_pack.hint": "Wear it. Weightless or in space, the movement keys, jump and sneak fire it; sprint for double. Near a planet or moon, hold jump in the air to hover, then steer with the movement keys and sneak to drop. Craft with up to 8 gunpowder to refuel, 5 seconds each.",
   "outercraft.rocket_pack.firing": "Rocket pack: %s s of fuel, %s blocks a tick",
   "outercraft.rocket_pack.empty": "Rocket pack: out of fuel",
   "outercraft.flight": "%s: %s s of fuel · %s blocks a tick · stop in %s blocks",
@@ -38,6 +36,8 @@
   "outercraft.world_size.times": "Orbits, trips and years take about %sx as long",
   "outercraft.world_size.same": "Day length and gravity stay the same at any size",
   "outercraft.world_size.slow": "Big worlds generate slowly and need 6 GB of memory",
+  "outercraft.world_size.orbits": "Orbit size: %sx",
+  "outercraft.world_size.sky": "Lantern and Pebble look %sx as big in the sky; years stay as long",
   "block.outercraft.burnt_out_torch": "Burnt-out Torch",
   "block.outercraft.burnt_out_wall_torch": "Burnt-out Torch",
   "block.outercraft.burnt_out_lantern": "Burnt-out Lantern"
