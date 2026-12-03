@@ -4,7 +4,8 @@
       "type": "outercraft:universe_150",
       "generator": {
         "type": "outercraft:universe",
-        "scale": 1.5
+        "scale": 1.5,
+        "rules": 1
       }
     },
     "minecraft:the_end": {

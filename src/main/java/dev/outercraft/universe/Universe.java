@@ -24,7 +24,7 @@ import dev.outercraft.physics.GravityField;
  * velocity. Only going down to a body's ground, which turns with it, needs its turn as well.
  */
 public final class Universe {
-	private record Key(long seed, double scale, double orbits) {
+	private record Key(long seed, double scale, double orbits, int rules) {
 	}
 
 	private static final Map<Key, Universe> CACHE = new ConcurrentHashMap<>();
@@ -134,8 +134,16 @@ public final class Universe {
 
 	/** The universe for a world seed, world size and orbit size (see {@link WorldScale#ORBITS_DEFAULT}). Cached like {@link #forSeed(long)}. */
 	public static Universe forSeed(long seed, double scale, double orbits) {
-		return CACHE.computeIfAbsent(new Key(seed, scale, orbits), k -> {
-			SystemGenerator.Generated system = SystemGenerator.system(k.seed(), k.scale(), k.orbits());
+		return forSeed(seed, scale, orbits, SystemGenerator.RULES_ORIGINAL);
+	}
+
+	/**
+	 * {@link #forSeed(long, double, double)} by a given set of generation rules (a world's own: {@link SystemGenerator#RULES_CURRENT}).
+	 * Without them (tests and tools), the original rules.
+	 */
+	public static Universe forSeed(long seed, double scale, double orbits, int rules) {
+		return CACHE.computeIfAbsent(new Key(seed, scale, orbits, rules), k -> {
+			SystemGenerator.Generated system = SystemGenerator.system(k.seed(), k.scale(), k.orbits(), k.rules());
 			return new Universe(k.seed(), system.bodies(), system.belts(), system.plots());
 		});
 	}

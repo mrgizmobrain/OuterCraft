@@ -47,8 +47,13 @@ public final class UniverseDimension {
 
 	/** {@link #sized(HolderLookup.Provider, WorldDimensions, double)} with an orbit size too ({@link WorldScale#ORBITS_DEFAULT}). */
 	public static WorldDimensions sized(HolderLookup.Provider registries, WorldDimensions dimensions, double scale, double orbits) {
+		return sized(registries, dimensions, scale, orbits, SystemGenerator.RULES_CURRENT);
+	}
+
+	/** {@link #sized(HolderLookup.Provider, WorldDimensions, double, double)} with the system's rules too ({@link SystemGenerator#RULES_CURRENT}). */
+	public static WorldDimensions sized(HolderLookup.Provider registries, WorldDimensions dimensions, double scale, double orbits, int rules) {
 		Holder<DimensionType> type = registries.lookupOrThrow(Registries.DIMENSION_TYPE).getOrThrow(type(WorldScale.band(scale)));
-		UniverseChunkGenerator generator = new UniverseChunkGenerator(registries.lookupOrThrow(Registries.BIOME), scale, orbits);
+		UniverseChunkGenerator generator = new UniverseChunkGenerator(registries.lookupOrThrow(Registries.BIOME), scale, orbits, rules);
 		return new WorldDimensions(WorldDimensions.withOverworld(dimensions.dimensions(), type, generator));
 	}
 

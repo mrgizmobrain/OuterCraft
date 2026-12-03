@@ -199,4 +199,52 @@ class SystemGeneratorTest {
 			}
 		}
 	}
+
+	/**
+	 * The newer rules (2026-12-03): at small orbit sizes about as many planets and moons as at 1x, where the
+	 * original rules lost about a planet and a moon and a half; everything still clear of everything else; and
+	 * at 1x and up Cradle's region as the original rules have it.
+	 */
+	@Test
+	void newerRulesKeepPlanetsAndMoonsAtSmallOrbitSizes() {
+		int seeds = 120;
+		double[] original = counts(seeds, 0.5, SystemGenerator.RULES_ORIGINAL), newer = counts(seeds, 0.5, SystemGenerator.RULES_SHRINK);
+		double[] usual = counts(seeds, 1, SystemGenerator.RULES_ORIGINAL);
+		System.out.printf("At 0.5x orbits, planets and moons a system: original rules %.2f and %.2f, newer %.2f and %.2f; at 1x original %.2f and %.2f%n",
+				original[0], original[1], newer[0], newer[1], usual[0], usual[1]);
+		assertTrue(newer[0] > original[0] + 0.8 && newer[1] > original[1] + 1, "the newer rules should keep more planets and moons at 0.5x");
+		assertTrue(newer[0] > usual[0] - 0.3 && newer[1] > usual[1] - 0.3, "at 0.5x about as many as the original rules at 1x");
+
+		for (double orbits : new double[] {0.5, 0.75, 1, 1.5}) {
+			for (long seed = 0; seed < 40; seed++) {
+				List<BodySpec> bodies = SystemGenerator.generate(seed * 31 + 5, 1.5, orbits, SystemGenerator.RULES_SHRINK);
+
+				for (int i = SystemGenerator.STAR + 1; i < bodies.size(); i++) {
+					assertTrue(SystemGenerator.fits(bodies.subList(0, i), bodies.get(i)), "seed " + seed + " at " + orbits + "x: " + bodies.get(i).name() + " does not fit");
+				}
+
+				if (orbits >= 1) {
+					assertTrue(bodies.get(SystemGenerator.HOME).influence() == SystemGenerator.generate(seed * 31 + 5, 1.5, orbits, SystemGenerator.RULES_ORIGINAL)
+							.get(SystemGenerator.HOME).influence(), "at 1x and up Cradle's region should be as it was");
+				}
+			}
+		}
+
+		assertTrue(SystemGenerator.generate(77, 1.5, 0.5, SystemGenerator.RULES_SHRINK).equals(SystemGenerator.generate(77, 1.5, 0.5, SystemGenerator.RULES_SHRINK)),
+				"the newer rules should give the same system every time");
+	}
+
+	/** Planets besides Cradle, and moons, on average over some seeds of a 1.5x world. */
+	private static double[] counts(int seeds, double orbits, int rules) {
+		double planets = 0, moons = 0;
+
+		for (long seed = 0; seed < seeds; seed++) {
+			for (BodySpec body : SystemGenerator.generate(seed * 7919 + 3, 1.5, orbits, rules)) {
+				planets += body.kind() == BodySpec.Kind.PLANET && body.index() != SystemGenerator.HOME ? 1 : 0;
+				moons += body.kind() == BodySpec.Kind.MOON ? 1 : 0;
+			}
+		}
+
+		return new double[] {planets / seeds, moons / seeds};
+	}
 }

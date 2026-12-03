@@ -711,26 +711,44 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 			Object[] ground = server.computeOnServer(s -> {
 				ServerLevel level = s.overworld();
 				BlockPos at = level.getHeightmapPos(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING, new BlockPos(top.originX() + 5, 0, top.originZ() + 5));
-				int water = 0, open = 0;
+				int water = 0, open = 0, inSulfurCaves = 0;
+				String firstWet = "none";
 
 				for (int x = top.originX() - 40; x < top.originX() + 40; x += 2) {
 					for (int z = top.originZ() - 40; z < top.originZ() + 40; z += 2) {
 						int surface = level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.WORLD_SURFACE, x, z);
 
 						for (int y = PlotLayout.SURFACE_Y - 12; y < PlotLayout.SURFACE_Y; y++) {
-							boolean wet = level.getFluidState(new BlockPos(x, y, z)).is(net.minecraft.tags.FluidTags.WATER);
-							water += wet ? 1 : 0;
-							open += wet && y == surface - 1 ? 1 : 0;
+							BlockPos cell = new BlockPos(x, y, z);
+
+							if (!level.getFluidState(cell).is(net.minecraft.tags.FluidTags.WATER)) {
+								continue;
+							}
+
+							// A hothouse's sulfur caves have the game's own springs and pools in them; on a small one they come near the
+							// top. Their water counts as theirs within a biome cell (4 blocks) of them, where it runs out of a spring.
+							var sulfur = net.minecraft.resources.Identifier.parse(dev.outercraft.worldgen.PlanetBiome.SULFUR_CAVES.key());
+
+							if (java.util.stream.Stream.of(cell, cell.below(4), cell.above(4), cell.north(4), cell.south(4), cell.east(4), cell.west(4)).anyMatch(c -> level.getBiome(c).is(sulfur))) {
+								inSulfurCaves++;
+								continue;
+							}
+
+							if (water++ == 0) {
+								firstWet = cell.toShortString() + " in " + level.getBiome(cell).getRegisteredName() + ", " + (surface - 1 - y) + " under the top";
+							}
+
+							open += y == surface - 1 ? 1 : 0;
 						}
 					}
 				}
 
-				return new Object[] {level.getBiome(at).getRegisteredName(), water, open};
+				return new Object[] {level.getBiome(at).getRegisteredName(), water, open, inSulfurCaves, firstWet};
 			});
 			String biome = (String) ground[0];
 			int water = (int) ground[1], openWater = (int) ground[2];
-			OuterCraft.LOGGER.info("On {} ({}, {} air): air {} -> {} in 45 ticks, a pig's air {}; vacuum hearing {}, sky like space {}; ground {}, water {} ({} under the open sky)", body.name(),
-					name, air, before, after, pigAir, vacuum, sky, biome, water, openWater);
+			OuterCraft.LOGGER.info("On {} ({}, {} air): air {} -> {} in 45 ticks, a pig's air {}; vacuum hearing {}, sky like space {}; ground {}, water {} ({} under the open sky, first {}), {} more in sulfur caves",
+					body.name(), name, air, before, after, pigAir, vacuum, sky, biome, water, openWater, ground[4], ground[3]);
 
 			if (air == dev.outercraft.universe.PlanetType.Air.THIN) {
 				// Standing, a player's air runs down eight times slower than under water (5 or 6 in 45 ticks); animals breathe it.
@@ -1589,11 +1607,29 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 		int[] floor = server.computeOnServer(s -> {
 			ServerLevel level = s.overworld();
 			ServerPlayer player = s.getPlayerList().getPlayers().get(0);
-			int coral = 0, kelp = 0, seagrass = 0, pickles = 0, chests = 0, hearts = 0;
+			int coral = 0, kelp = 0, seagrass = 0, pickles = 0, chests = 0, hearts = 0, due = 0;
 
 			for (int cx = (mx - 96) >> 4; cx <= (mx + 96) >> 4; cx++) {
 				for (int cz = (mz - 96) >> 4; cz <= (mz + 96) >> 4; cz++) {
 					net.minecraft.world.level.chunk.LevelChunk chunk = level.getChunk(cx, cz);
+					// Treasure is a roll in each chunk: where it came up over a floor of sand, gravel or clay, in warm ocean (the
+					// biome at the floor; deep down it can be the caverns') three or more blocks deep, a chest is due.
+					int[] spot = dev.outercraft.worldgen.UniverseChunkGenerator.treasureSpot(body, cx, cz);
+
+					if (spot != null) {
+						int floorY = waterY;
+
+						while (floorY > base - 40 && (level.getBlockState(new BlockPos(spot[0], floorY, spot[1])).is(Blocks.WATER) || level.getBlockState(new BlockPos(spot[0], floorY, spot[1])).is(Blocks.CHEST))) {
+							floorY--;
+						}
+
+						BlockState bed = level.getBlockState(new BlockPos(spot[0], floorY, spot[1]));
+
+						if (floorY < waterY && waterY - floorY >= 3 && (bed.is(Blocks.SAND) || bed.is(Blocks.GRAVEL) || bed.is(Blocks.CLAY))
+								&& level.getBiome(new BlockPos(spot[0], floorY + 1, spot[1])).is(net.minecraft.world.level.biome.Biomes.WARM_OCEAN)) {
+							due++;
+						}
+					}
 
 					for (net.minecraft.world.level.block.entity.BlockEntity entity : java.util.List.copyOf(chunk.getBlockEntities().values())) {
 						if (entity instanceof net.minecraft.world.level.block.entity.ChestBlockEntity chest && entity.getBlockPos().getY() <= waterY
@@ -1621,12 +1657,13 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 				}
 			}
 
-			return new int[] {coral, kelp, seagrass, pickles, chests, hearts};
+			return new int[] {coral, kelp, seagrass, pickles, chests, hearts, due};
 		});
-		OuterCraft.LOGGER.info("{}'s buried sea floor within 96 blocks of its monument: {} coral blocks, {} kelp, {} seagrass, {} sea pickles; {} chests of sunken treasure, {} Hearts of the Sea",
-				body.name(), floor[0], floor[1], floor[2], floor[3], floor[4], floor[5]);
+		OuterCraft.LOGGER.info("{}'s buried sea floor within 96 blocks of its monument: {} coral blocks, {} kelp, {} seagrass, {} sea pickles; {} chests of sunken treasure ({} due where it rolled), {} Hearts of the Sea",
+				body.name(), floor[0], floor[1], floor[2], floor[3], floor[4], floor[6], floor[5]);
 		check(floor[0] > 20 && floor[1] > 20 && floor[2] > 20, body.name() + "'s buried sea should have a reef: " + java.util.Arrays.toString(floor));
-		check(floor[4] > 0 && floor[5] == floor[4], body.name() + "'s buried sea should have sunken treasure, each with a Heart of the Sea: " + java.util.Arrays.toString(floor));
+		// Whether any is near depends on the rolls: where one came up over deep sea there should be a chest; every chest has its Heart of the Sea.
+		check((floor[6] == 0 || floor[4] > 0) && floor[5] == floor[4], body.name() + "'s buried sea should have sunken treasure where it rolled, each with a Heart of the Sea: " + java.util.Arrays.toString(floor));
 
 		// Warm down here: swimming in the sea, a player does not freeze.
 		server.runCommand("gamemode survival @p");
@@ -8981,6 +9018,11 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 		state.setGameMode(WorldCreationUiState.SelectedGameMode.CREATIVE);
 		// As in a world made in the game (the test's own default is without), for frozen worlds' monuments.
 		state.setGenerateStructures(true);
+		// The test's worlds (seed 1, and HOTHOUSE_SEED's) keep the system's original rules, which the checks were
+		// written round (their gas giant, scorched world, icy moon, ocean world, hothouse) and which saved worlds
+		// from before 6h.2 keep; worlds sized with WorldSizeScreen.useSize get the current rules.
+		state.updateDimensions((registries, dimensions) -> dev.outercraft.universe.UniverseDimension.sized(registries, dimensions, dev.outercraft.universe.WorldScale.DEFAULT,
+				dev.outercraft.universe.WorldScale.ORBITS_DEFAULT, dev.outercraft.universe.SystemGenerator.RULES_ORIGINAL));
 	}
 
 	private static void teleport(TestServerContext server, double x, double y, double z, float yaw, float pitch) {

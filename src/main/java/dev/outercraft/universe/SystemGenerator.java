@@ -85,6 +85,22 @@ public final class SystemGenerator {
 			"Quil", "Rav", "Sol", "Tam", "Ul", "Vey", "Wen", "Yor", "Zan"};
 	private static final String[] LAST = {"a", "ane", "eth", "ia", "is", "mere", "mont", "ock", "on", "or", "os", "rin", "ta", "ule", "wick", "yx"};
 
+	/**
+	 * Generation rules, saved with each world so that it keeps the planets it was made with. The original rules
+	 * (worlds made before 2026-12-03): a planet with no room in the 12 orbits it tries is dropped, and regions of
+	 * influence are their usual size at any orbit size.
+	 */
+	public static final int RULES_ORIGINAL = 0;
+	/**
+	 * Since 2026-12-03: a planet with no room is tried again smaller (each smaller size, then with the smallest
+	 * moons, then with one moon fewer at a time) rather than dropped, and below 1x orbits regions of influence shrink
+	 * with the orbits (to half at 0.5x), so small orbit sizes keep about as many planets and moons as 1x
+	 * (measured over 300 seeds at 1.5x worlds: 0.5x went from 4.7 planets and 4.0 moons to 6.1 and 6.0).
+	 */
+	public static final int RULES_SHRINK = 1;
+	/** The rules new worlds are made with. */
+	public static final int RULES_CURRENT = RULES_SHRINK;
+
 	private SystemGenerator() {
 	}
 
@@ -103,6 +119,17 @@ public final class SystemGenerator {
 	 * planets' orbits and the home moon's that much nearer or farther, the star's pull to match.
 	 */
 	public static List<BodySpec> generate(long worldSeed, double scale, double orbits) {
+		return generate(worldSeed, scale, orbits, RULES_ORIGINAL);
+	}
+
+	/**
+	 * {@link #generate(long, double, double)} by a given set of generation rules ({@link #RULES_CURRENT}). Without them
+	 * (tests and tools): the original rules, which they have always had; a world always says which are its own.
+	 */
+	public static List<BodySpec> generate(long worldSeed, double scale, double orbits, int rules) {
+		boolean shrink = rules >= RULES_SHRINK;
+		// How big regions of influence are, as a share of the usual: smaller below 1x orbits, under the newer rules.
+		double regions = shrink ? Math.min(1, Math.max(orbits, 0.5)) : 1;
 		Random random = new Random(worldSeed ^ 0x5DEECE66DL);
 		List<BodySpec> bodies = new ArrayList<>();
 		Set<String> names = new HashSet<>(Set.of("cradle", "pebble", "lantern"));
@@ -117,9 +144,9 @@ public final class SystemGenerator {
 		// Pebble is as far out as it is at 1x, times the world's size and orbit size; but every sky keeps some height
 		// whatever the size, so in small worlds Pebble moves out until its region clears Cradle's sky,
 		// and Cradle's region grows to hold it.
-		double moonReach = BodySpec.usualInfluence(BodySpec.Kind.MOON, moon);
+		double moonReach = BodySpec.usualInfluence(BodySpec.Kind.MOON, moon) * regions;
 		double moonDistance = Math.max(PEBBLE_DISTANCE * scale * orbits, (BodySpec.ceilingRadius(home) + clearance + moonReach) / (1 - PEBBLE_ECCENTRICITY) + 1);
-		double homeReach = Math.max(BodySpec.usualInfluence(BodySpec.Kind.PLANET, home), moonDistance * (1 + PEBBLE_ECCENTRICITY) + moonReach + clearance + 1);
+		double homeReach = Math.max(BodySpec.usualInfluence(BodySpec.Kind.PLANET, home) * regions, moonDistance * (1 + PEBBLE_ECCENTRICITY) + moonReach + clearance + 1);
 		Orbit moonOrbit = new Orbit(HOME, moonDistance, PEBBLE_ECCENTRICITY, 0.05, random.nextDouble() * 2 * Math.PI, random.nextDouble() * 2 * Math.PI,
 				random.nextDouble() * 2 * Math.PI);
 		double moonMu = GravityField.usualMu(BodySpec.Kind.MOON, moon, scale);
@@ -136,7 +163,11 @@ public final class SystemGenerator {
 		// Each candidate draws everything it needs from its own sequence, so one that does not fit
 		// does not change the ones after it.
 		for (int candidate = 0; candidate < wanted + 12 && countPlanets(bodies) - 1 < wanted; candidate++) {
-			addPlanet(bodies, star, new Random(random.nextLong()), names, worldSeed, scale, orbits);
+			if (shrink) {
+				addPlanetShrinking(bodies, star, new Random(random.nextLong()), names, worldSeed, scale, orbits, regions);
+			} else {
+				addPlanet(bodies, star, new Random(random.nextLong()), names, worldSeed, scale, orbits);
+			}
 		}
 
 		return List.copyOf(bodies);
@@ -168,7 +199,12 @@ public final class SystemGenerator {
 
 	/** {@link #system(long, double)} with an orbit size ({@link WorldScale#ORBITS_DEFAULT}). */
 	public static Generated system(long worldSeed, double scale, double orbits) {
-		List<BodySpec> bodies = generate(worldSeed, scale, orbits);
+		return system(worldSeed, scale, orbits, RULES_ORIGINAL);
+	}
+
+	/** {@link #system(long, double, double)} by a given set of generation rules ({@link #RULES_CURRENT}). */
+	public static Generated system(long worldSeed, double scale, double orbits, int rules) {
+		List<BodySpec> bodies = generate(worldSeed, scale, orbits, rules);
 		Random random = new Random(worldSeed ^ BELT_SALT);
 		BodySpec star = bodies.get(STAR);
 		double clearance = CLEARANCE * scale;
@@ -405,6 +441,99 @@ public final class SystemGenerator {
 			}
 
 			return;
+		}
+	}
+
+	/**
+	 * {@link #addPlanet} by the newer rules ({@link #RULES_SHRINK}): a planet with no room is tried again smaller
+	 * before it is given up: each smaller size with the moons drawn, then the smallest size with the smallest moons,
+	 * then with one moon fewer at a time. Its moons and its orbits each draw from a sequence of their own, so every
+	 * try is drawn the same way. {@code regions} is how big regions of influence are, as a share of the usual.
+	 */
+	private static void addPlanetShrinking(List<BodySpec> bodies, BodySpec star, Random random, Set<String> names, long worldSeed, double scale, double orbits,
+			double regions) {
+		int index = bodies.size();
+		int sizeIndex = random.nextInt(PLANET_SIZES.length);
+		double day = SHORTEST_DAY * Math.pow(LONGEST_DAY / SHORTEST_DAY, random.nextDouble());
+		double phase = random.nextDouble() * 2 * Math.PI;
+		String name = name(random, names);
+		int moonCount = pick(random, MOON_COUNT);
+		long moonSeed = random.nextLong(), placeSeed = random.nextLong();
+
+		// What to try, in order: {planet size, moons, whether the moons are the smallest}.
+		List<int[]> tries = new ArrayList<>();
+		tries.add(new int[] {sizeIndex, moonCount, 0});
+
+		for (int smaller = sizeIndex - 1; smaller >= 0; smaller--) {
+			tries.add(new int[] {smaller, moonCount, 0});
+		}
+
+		for (int moons = moonCount; moons >= 0; moons--) {
+			tries.add(new int[] {0, moons, 1});
+		}
+
+		Random place = new Random(placeSeed);
+
+		for (int[] attempt : tries) {
+			int size = WorldScale.halfWidth(PLANET_SIZES[attempt[0]], scale);
+			double mu = GravityField.usualMu(BodySpec.Kind.PLANET, size, scale);
+			double ceiling = BodySpec.ceilingRadius(size), clearance = CLEARANCE * scale;
+			Random moonsDrawn = new Random(moonSeed);
+
+			// Moons, from the inside out: each clear of the planet's sky and of the moon inside it.
+			List<Orbit> moonOrbits = new ArrayList<>();
+			List<Integer> moonSizes = new ArrayList<>();
+			double outerEdge = ceiling + clearance;
+
+			for (int m = 0; m < attempt[1]; m++) {
+				int drawn = moonsDrawn.nextInt(MOON_SIZES.length);
+				int moonSize = WorldScale.halfWidth(MOON_SIZES[attempt[2] == 1 ? 0 : drawn], scale);
+				double e = moonsDrawn.nextDouble() * MAX_MOON_ECCENTRICITY;
+				double reach = BodySpec.usualInfluence(BodySpec.Kind.MOON, moonSize) * regions;
+				double distance = (outerEdge + reach) / (1 - e) * (1 + 0.3 * moonsDrawn.nextDouble()) + 1;
+				Orbit orbit = new Orbit(index, distance, e, moonsDrawn.nextDouble() * 0.1, moonsDrawn.nextDouble() * 2 * Math.PI,
+						moonsDrawn.nextDouble() * 2 * Math.PI, moonsDrawn.nextDouble() * 2 * Math.PI);
+
+				if (distance > MOON_REACH * ceiling) {
+					break;
+				}
+
+				moonOrbits.add(orbit);
+				moonSizes.add(moonSize);
+				outerEdge = orbit.apoapsis() + reach + clearance;
+			}
+
+			double influence = Math.max(BodySpec.usualInfluence(BodySpec.Kind.PLANET, size) * regions, moonOrbits.isEmpty() ? 0 : outerEdge + 1);
+
+			// Anywhere between the innermost and outermost orbits, evenly by ratio of distance; the first that fits.
+			for (int orbitTry = 0; orbitTry < 12; orbitTry++) {
+				double distance = INNERMOST * Math.pow(OUTERMOST / INNERMOST, place.nextDouble()) * scale * orbits;
+				Orbit orbit = new Orbit(STAR, distance, place.nextDouble() * MAX_PLANET_ECCENTRICITY, place.nextDouble() * 0.06, place.nextDouble() * 2 * Math.PI,
+						place.nextDouble() * 2 * Math.PI, place.nextDouble() * 2 * Math.PI);
+				BodySpec planet = new BodySpec(index, name, size, bodySeed(worldSeed, index), Math.max(4, size / 7), BodySpec.Kind.PLANET, orbit, scale, influence, mu,
+						Spin.forDay(day, meanMotion(orbit, star.mu()), phase), orbits);
+
+				if (!fits(bodies, planet)) {
+					continue;
+				}
+
+				bodies.add(planet);
+
+				for (int m = 0; m < moonOrbits.size(); m++) {
+					int moonIndex = bodies.size(), moonSize = moonSizes.get(m);
+					Orbit moonOrbit = moonOrbits.get(m);
+					CubeFace near = CubeFace.ALL[moonsDrawn.nextInt(CubeFace.ALL.length)];
+					BodySpec moon = new BodySpec(moonIndex, name(random, names), moonSize, bodySeed(worldSeed, moonIndex), Math.max(3, moonSize / 8), BodySpec.Kind.MOON,
+							moonOrbit, scale, BodySpec.usualInfluence(BodySpec.Kind.MOON, moonSize) * regions,
+							GravityField.usualMu(BodySpec.Kind.MOON, moonSize, scale), locked(moonOrbit, mu, near), orbits);
+
+					if (fits(bodies, moon)) {
+						bodies.add(moon);
+					}
+				}
+
+				return;
+			}
 		}
 	}
 

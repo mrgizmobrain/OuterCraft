@@ -62,6 +62,7 @@ import dev.outercraft.universe.BodySpec;
 import dev.outercraft.universe.OrbitingPlot;
 import dev.outercraft.universe.PlanetType;
 import dev.outercraft.universe.PlotLayout;
+import dev.outercraft.universe.SystemGenerator;
 import dev.outercraft.universe.Universe;
 import dev.outercraft.universe.WorldScale;
 import dev.outercraft.worldgen.PlanetTerrain.Material;
@@ -83,12 +84,15 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 	/**
 	 * Saved with the world: its size ({@link WorldScale}), which worlds made before sizes could be
 	 * chosen do not have and read as 1, and its orbit size ({@link WorldScale#ORBITS_DEFAULT}), 1 for worlds made
-	 * before it could be chosen. Worlds made before biomes also saved a "biome" field; it is ignored.
+	 * before it could be chosen; and the rules its solar system was made by ({@link SystemGenerator#RULES_CURRENT}), the
+	 * original ones for worlds made before rules were saved, so they keep the planets they have. Worlds made before
+	 * biomes also saved a "biome" field; it is ignored.
 	 */
 	public static final MapCodec<UniverseChunkGenerator> CODEC = RecordCodecBuilder.mapCodec(
 			i -> i.group(RegistryOps.retrieveGetter(Registries.BIOME),
 					Codec.doubleRange(WorldScale.MIN, WorldScale.MAX).optionalFieldOf("scale", 1.0).forGetter(UniverseChunkGenerator::scale),
-					Codec.doubleRange(WorldScale.ORBITS_MIN, WorldScale.ORBITS_MAX).optionalFieldOf("orbits", WorldScale.ORBITS_DEFAULT).forGetter(UniverseChunkGenerator::orbits))
+					Codec.doubleRange(WorldScale.ORBITS_MIN, WorldScale.ORBITS_MAX).optionalFieldOf("orbits", WorldScale.ORBITS_DEFAULT).forGetter(UniverseChunkGenerator::orbits),
+					Codec.INT.optionalFieldOf("rules", SystemGenerator.RULES_ORIGINAL).forGetter(UniverseChunkGenerator::rules))
 					.apply(i, i.stable(UniverseChunkGenerator::new)));
 
 	private static final BlockState AIR = Blocks.AIR.defaultBlockState();
@@ -131,14 +135,28 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 	/** How far apart its bodies are, as a share of the usual ({@link WorldScale#ORBITS_DEFAULT}). */
 	private final double orbits;
 
+	/** The rules its solar system is made by, saved with the world (see {@link SystemGenerator#RULES_CURRENT}). */
+	private final int rules;
+
 	public UniverseChunkGenerator(HolderGetter<Biome> biomes, double scale) {
 		this(biomes, scale, WorldScale.ORBITS_DEFAULT);
 	}
 
+	/** A new world's: made by the rules of now ({@link SystemGenerator#RULES_CURRENT}). */
 	public UniverseChunkGenerator(HolderGetter<Biome> biomes, double scale, double orbits) {
+		this(biomes, scale, orbits, SystemGenerator.RULES_CURRENT);
+	}
+
+	public UniverseChunkGenerator(HolderGetter<Biome> biomes, double scale, double orbits, int rules) {
 		super(new PlanetBiomeSource(biomes));
 		this.scale = scale;
 		this.orbits = orbits;
+		this.rules = rules;
+	}
+
+	/** The rules its solar system is made by (see {@link SystemGenerator#RULES_CURRENT}). */
+	public int rules() {
+		return rules;
 	}
 
 	public double orbits() {
@@ -160,7 +178,7 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 		Universe u = universe;
 		// createState always runs first in a real level. The deprecated seed lookup is only a safety
 		// net for callers that use the generator without one (tools, tests).
-		return u != null ? u : Universe.forSeed(randomState.seed(), scale, orbits);
+		return u != null ? u : Universe.forSeed(randomState.seed(), scale, orbits, rules);
 	}
 
 	@Override
@@ -1396,7 +1414,7 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 	 */
 	@Override
 	public ChunkGeneratorStructureState createState(HolderLookup<StructureSet> structureSets, RandomState randomState, long levelSeed) {
-		this.universe = Universe.forSeed(levelSeed, scale, orbits);
+		this.universe = Universe.forSeed(levelSeed, scale, orbits, rules);
 		Universe.setCurrent(this.universe);
 		((PlanetBiomeSource) biomeSource).setUniverse(this.universe);
 		return ChunkGeneratorStructureState.createForFlat(randomState, levelSeed, getOrigin(randomState), biomeSource, FacedStructures.sets(structureSets));
@@ -1574,6 +1592,23 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 	private static final int REEF_DEPTH = 5, KELP_DEPTH = 8;
 	/** The chance a chunk of the buried sea has a chest of sunken treasure on its floor. */
 	static final double TREASURE_CHANCE = 1 / 30.0;
+	/** Seeds the buried sea floor's tries, with the body's seed. */
+	private static final long SEA_FLOOR_SEED = 0x5EA5_EEF5L;
+
+	/**
+	 * Where a chunk of a frozen world's buried sea has its chest of sunken treasure, as block x and z,
+	 * if its roll comes up (else null). The chest is only there if that spot is warm ocean at least
+	 * three blocks deep, on sand, gravel or clay.
+	 */
+	public static int @Nullable [] treasureSpot(BodySpec body, int chunkX, int chunkZ) {
+		long h = PlanetUnderground.hash(body.seed() ^ SEA_FLOOR_SEED, chunkX, REEF_TRIES, chunkZ);
+		return PlanetUnderground.unit(h * 11 + 7) < TREASURE_CHANCE ? floorTry(h, chunkX, chunkZ) : null;
+	}
+
+	/** Where one of a chunk's tries on the buried sea floor is, as block x and z, from its hash. */
+	private static int[] floorTry(long h, int chunkX, int chunkZ) {
+		return new int[] {chunkX * 16 + 2 + (int) (12 * PlanetUnderground.unit(h * 3 + 1)), chunkZ * 16 + 2 + (int) (12 * PlanetUnderground.unit(h * 5 + 2))};
+	}
 
 	/**
 	 * The buried sea's floor: the game's own coral (trees, claws and mounds, with sea pickles among
@@ -1585,12 +1620,12 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 		int waterTop = column.transform.originY() + caverns.topWaterCell(), bottom = column.transform.originY() + caverns.lowestCell();
 		var features = level.registryAccess().lookupOrThrow(Registries.FEATURE);
 		BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
-		long seed = column.body.seed() ^ 0x5EA5_EEF5L;
+		long seed = column.body.seed() ^ SEA_FLOOR_SEED;
 
 		for (int i = 0; i <= REEF_TRIES; i++) {
 			long h = PlanetUnderground.hash(seed, chunkPos.x(), i, chunkPos.z());
-			int x = chunkPos.getMinBlockX() + 2 + (int) (12 * PlanetUnderground.unit(h * 3 + 1));
-			int z = chunkPos.getMinBlockZ() + 2 + (int) (12 * PlanetUnderground.unit(h * 5 + 2));
+			int[] spot = floorTry(h, chunkPos.x(), chunkPos.z());
+			int x = spot[0], z = spot[1];
 			int floor = seaFloor(level, pos, x, z, waterTop, bottom);
 
 			if (floor == Integer.MIN_VALUE) {
@@ -1604,7 +1639,7 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 
 			// The last try is for treasure.
 			if (i == REEF_TRIES) {
-				if (sea && depth >= 3 && PlanetUnderground.unit(h * 11 + 7) < TREASURE_CHANCE) {
+				if (sea && depth >= 3 && treasureSpot(column.body, chunkPos.x(), chunkPos.z()) != null) {
 					sinkTreasure(level, at, random);
 				}
 
