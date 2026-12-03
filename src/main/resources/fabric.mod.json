@@ -5,7 +5,7 @@
 	"name": "OuterCraft",
 	"description": "A procedurally generated solar system of cube planets you can walk around, orbit and fly between.",
 	"authors": [],
-	"license": "All-Rights-Reserved",
+	"license": "MIT",
 	"environment": "*",
 	"accessWidener": "outercraft.classtweaker",
 	"entrypoints": {

@@ -36,3 +36,7 @@ The jar is written to `build/libs/`. In-game tests run with `./gradlew runClient
 ## Status
 
 Early and in active development: expect changes between versions, and back up your worlds. See `docs/PLAN.md` for what is done and what is planned.
+
+## License
+
+MIT: see [LICENSE](LICENSE).
