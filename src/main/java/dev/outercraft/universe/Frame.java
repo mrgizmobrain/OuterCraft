@@ -68,7 +68,7 @@ public record Frame(BodySpec body, @Nullable CubeFace face, @Nullable OrbitingPl
 			return new Frame(body, null);
 		}
 
-		return id >= 0 && id < SPACE_ID ? new Frame(body, CubeFace.values()[id]) : null;
+		return id >= 0 && id < SPACE_ID ? new Frame(body, CubeFace.ALL[id]) : null;
 	}
 
 	/** {@link #byId(BodySpec, int)}, orbiting plots included: one that goes round {@code body}. */

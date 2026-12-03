@@ -384,7 +384,7 @@ public final class CloudShellRenderer {
 			pass.setVertexBuffer(0, mesh.tops.slice());
 			RenderSystem.AutoStorageIndexBuffer quadIndices = RenderSystem.getSequentialBuffer(PrimitiveTopology.QUADS);
 			pass.setIndexBuffer(quadIndices.getBuffer(mesh.topQuads * 6), quadIndices.type());
-			CubeFace[] faces = CubeFace.values();
+			CubeFace[] faces = CubeFace.ALL;
 
 			for (int f = 0; f < faces.length; f++) {
 				// A face of the shell turned away from the camera is behind the planet.
@@ -464,7 +464,7 @@ public final class CloudShellRenderer {
 	/** How much cloud each cell of each face holds. */
 	static float[][] covers(CloudShell clouds, double t, float rain) {
 		int n = clouds.cells();
-		CubeFace[] faces = CubeFace.values();
+		CubeFace[] faces = CubeFace.ALL;
 		float[][] covers = new float[faces.length][n * n];
 
 		for (int f = 0; f < faces.length; f++) {
@@ -488,7 +488,7 @@ public final class CloudShellRenderer {
 	private static Mesh build(CloudShell clouds, float[][] covers, float rain) {
 		int n = clouds.cells();
 		double half = clouds.bottom(), size = clouds.cellSize(), thick = CloudShell.THICK;
-		CubeFace[] faces = CubeFace.values();
+		CubeFace[] faces = CubeFace.ALL;
 		int boxQuads = 0, topQuads = 0;
 
 		for (int f = 0; f < faces.length; f++) {
@@ -610,7 +610,7 @@ public final class CloudShellRenderer {
 	private static float[][] lookouts(CloudShell clouds) {
 		int n = clouds.cells();
 		double half = clouds.bottom(), size = clouds.cellSize(), thick = CloudShell.THICK;
-		CubeFace[] faces = CubeFace.values();
+		CubeFace[] faces = CubeFace.ALL;
 		float[][] lookouts = new float[faces.length][n * n * 5 * 3];
 
 		for (int f = 0; f < faces.length; f++) {

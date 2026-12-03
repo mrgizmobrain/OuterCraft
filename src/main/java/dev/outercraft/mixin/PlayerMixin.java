@@ -82,6 +82,18 @@ abstract class PlayerMixin {
 	}
 
 	/**
+	 * Weightless, sneaking presses the player to rock ({@link Weightless#move}) instead of keeping them from
+	 * stepping off a block's edge, as it does on the ground: that held them back from going round the edge of
+	 * the face they lay on (found on 2026-12-02, over the edge of a block's top, where "down" is the game's).
+	 */
+	@Inject(method = "isStayingOnGroundSurface", at = @At("HEAD"), cancellable = true)
+	private void outercraft$noEdgeStopWhereWeightless(CallbackInfoReturnable<Boolean> cir) {
+		if (Weightless.of((Player) (Object) this)) {
+			cir.setReturnValue(false);
+		}
+	}
+
+	/**
 	 * Weightless, a player floats curled up small: the game's crawling body, a cube 0.6 blocks across,
 	 * which fits however they are turned. So does one being pulled out of a room through a hole a block
 	 * across ({@link RoomPull}).

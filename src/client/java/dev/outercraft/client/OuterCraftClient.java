@@ -61,8 +61,10 @@ public final class OuterCraftClient implements ClientModInitializer {
 			var player = context.client().player;
 
 			if (player != null) {
-				player.setDeltaMovement(payload.set() ? new net.minecraft.world.phys.Vec3(payload.x(), payload.y(), payload.z())
-						: player.getDeltaMovement().add(payload.x(), payload.y(), payload.z()));
+				net.minecraft.world.phys.Vec3 v = player.getDeltaMovement();
+				org.joml.Vector3d carried = dev.outercraft.environment.AirFlow.carry(new org.joml.Vector3d(v.x, v.y, v.z),
+						new org.joml.Vector3d(payload.x(), payload.y(), payload.z()), payload.hold());
+				player.setDeltaMovement(carried.x, carried.y, carried.z);
 
 				if (payload.squeeze()) {
 					dev.outercraft.environment.RoomPull.squeeze(player, player.level().getGameTime());

@@ -54,21 +54,39 @@ abstract class LevelRendererMixin {
 	/**
 	 * Crossing an edge moves the camera thousands of blocks, to the next face's map, which the game
 	 * has not built yet. For a moment afterwards, the sections right around the player are built at
-	 * once instead of in the background, so there is no gap in the ground underfoot.
+	 * once instead of in the background, so there is no gap in the ground underfoot: as many as fit in
+	 * {@link #BUILD_AT_ONCE_PER_FRAME} each frame, nearest first (the game goes through them in the order it
+	 * sees them from the camera), the rest in the background. Building all of them at once (about 70)
+	 * dropped frames at every crossing.
 	 */
 	@WrapOperation(
 			method = "compileSections",
 			at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/chunk/SectionRenderDispatcher$RenderSection;compileAsync(Lnet/minecraft/client/renderer/chunk/RenderSectionRegion;)V"))
 	private void outercraft$buildNearbyAtOnceAfterCrossing(SectionRenderDispatcher.RenderSection section, RenderSectionRegion region, Operation<Void> original,
 			@Local(ordinal = 0) double distanceSquared) {
-		if (distanceSquared < NEARBY_AFTER_CROSSING * NEARBY_AFTER_CROSSING && SeamMeshing.justCrossed()) {
+		if (distanceSquared < NEARBY_AFTER_CROSSING * NEARBY_AFTER_CROSSING && SeamMeshing.justCrossed() && outercraft$builtThisFrame < BUILD_AT_ONCE_PER_FRAME) {
 			long start = System.nanoTime();
 			section.compileSync(region);
-			SeamMeshing.buildAtOnceNanos.addAndGet(System.nanoTime() - start);
+			long took = System.nanoTime() - start;
+			outercraft$builtThisFrame += took;
+			SeamMeshing.buildAtOnceNanos.addAndGet(took);
 			SeamMeshing.builtAtOnce.incrementAndGet();
+			SeamMeshing.slowestBuildFrameNanos.accumulateAndGet(outercraft$builtThisFrame, Math::max);
 		} else {
 			original.call(section, region);
 		}
+	}
+
+	/** How long building sections at once after a crossing may take in one frame, nanoseconds. */
+	@Unique
+	private static final long BUILD_AT_ONCE_PER_FRAME = 6_000_000L;
+	/** How long it has taken in this frame so far. */
+	@Unique
+	private static long outercraft$builtThisFrame;
+
+	@Inject(method = "compileSections", at = @At("HEAD"))
+	private void outercraft$newFrame(CallbackInfo ci) {
+		outercraft$builtThisFrame = 0;
 	}
 
 	@Shadow

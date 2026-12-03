@@ -120,6 +120,8 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 				checkWalkingOverAnEdge(context, server, connection, universe.home());
 				checkBoatingOverAnEdge(context, server, connection, universe.home());
 				checkDiggingDownIntoAnEdge(context, server, connection, universe.home());
+				checkFlyingOverAnEdge(context, server, connection, universe.home());
+				checkStickyFrames(context, server, connection, universe.home());
 			}
 
 			if (wanted("climb")) {
@@ -153,6 +155,7 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 
 			if (wanted("pack")) {
 				checkRocketPack(context, server, connection, universe);
+				checkClingingToRock(context, server, connection, universe);
 				checkPackLift(context, server, connection);
 			}
 
@@ -3089,11 +3092,28 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 		boolean litWhileLeaking = server.computeOnServer(s -> s.overworld().getBlockState(torch).is(net.minecraft.world.level.block.Blocks.TORCH));
 		context.runOnClient(mc -> mc.gui.hud.getChat().clearMessages(false));
 		context.takeScreenshot("phase6e-sealed-room-leaking");
-		context.waitTicks(80);
-		// The player, standing off the line of the hole a block across at head height, thrown out through it, not caught on its side.
+		// Tick by tick: how fast the player goes, and whether they crawl, on the way out.
+		boolean crawled = false;
+		double fastest = 0;
+		StringBuilder speeds = new StringBuilder();
+
+		for (int tick = 0; tick < 80; tick++) {
+			context.waitTicks(1);
+			Object[] now = context.computeOnClient(mc -> new Object[] {mc.player.getPose(), mc.player.getDeltaMovement().length(), mc.player.getX()});
+			crawled |= now[0] == net.minecraft.world.entity.Pose.SWIMMING;
+			fastest = Math.max(fastest, (double) now[1]);
+
+			if (tick < 30) {
+				speeds.append(String.format(java.util.Locale.ROOT, " %.2f%s", (double) now[1], now[0] == net.minecraft.world.entity.Pose.SWIMMING ? "c" : ""));
+			}
+		}
+
+		// The player, standing off the line of the hole a block across at head height, thrown out through it crawling, not caught on its side.
 		double[] blown = context.computeOnClient(mc -> new double[] {mc.player.getX(), mc.player.getY(), mc.player.getZ()});
-		OuterCraft.LOGGER.info("The rush of air out of the room: the player from {}, {}, {} to {}, {}, {}, the hole at {}", x0 + 2.5, floor + 1, z0 + 2.5, blown[0], blown[1], blown[2], pane);
+		OuterCraft.LOGGER.info("The rush of air out of the room: the player from {}, {}, {} to {}, {}, {}, the hole at {}; crawled {}, at most {} blocks a tick; speeds (c: crawling){}",
+				x0 + 2.5, floor + 1, z0 + 2.5, blown[0], blown[1], blown[2], pane, crawled, fastest, speeds);
 		check(blown[0] > pane.getX() + 1, "the rush of air should throw the player out through the hole, not catch them on its side: " + java.util.Arrays.toString(blown));
+		check(crawled, "the player should crawl through a hole a block across");
 		Object[] broken = roomAroundPlayer(server);
 		boolean torchOut = server.computeOnServer(s -> dev.outercraft.block.BurntOut.lit(s.overworld().getBlockState(torch)) != null);
 		int choking = airUsed(context, server, 40);
@@ -4653,6 +4673,38 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 		long after = context.computeOnClient(mc -> dev.outercraft.client.render.seam.SeamMeshing.edgeSidesReplaced.sum());
 		OuterCraft.LOGGER.info("Steps on the edge: edge sides drawn as tops while looking, {}", after - before);
 
+		// Snowy stone steps on the east face rising away from the edge, snow on each, seen over the edge from
+		// the top face: the steps' sides must show (found missing on 2026-12-02, the sky showing through: a
+		// side beside a snow layer was compared with the snow's bottom, in the top face's directions).
+		java.util.List<BlockPos> snowy = new java.util.ArrayList<>();
+
+		for (int z = 40; z < 46; z++) {
+			for (int d = 1; d <= 5; d++) {
+				for (int h = 0; h <= d; h++) {
+					Vector3i cell = east.bodyCellToPlot(r + h, r - 1 - d, z, new Vector3i());
+					BlockPos pos = new BlockPos(cell.x, cell.y, cell.z);
+					boolean snow = h == d;
+					check(server.computeOnServer(s -> s.overworld().setBlock(pos, snow ? Blocks.SNOW.defaultBlockState() : Blocks.STONE.defaultBlockState(), 2)),
+							"the snowy step was not placed at " + pos);
+					snowy.add(pos);
+				}
+			}
+		}
+
+		// Hovering past the edge, still over the top face (which leans out at 45 degrees), looking back down at the cliff.
+		server.runOnServer(OuterCraftClientGameTest::letPlayerHover);
+		teleport(server, top.originX() + r + 6.5, PlotLayout.SURFACE_Y + 10, top.originZ() + 42.5, 90, 68);
+		settle(context, connection);
+		context.waitTicks(40);
+		context.takeScreenshot("phase3-snowy-steps-on-the-east-face-from-the-top");
+		server.runOnServer(OuterCraftClientGameTest::stopFlying);
+		teleport(server, top.originX() + r - 4.5, PlotLayout.SURFACE_Y, top.originZ() + 42.5, -90, 25);
+		settle(context, connection);
+
+		for (BlockPos pos : snowy.reversed()) {
+			server.runOnServer(s -> s.overworld().setBlock(pos, Blocks.AIR.defaultBlockState(), 2));
+		}
+
 		for (BlockPos step : steps) {
 			server.runOnServer(s -> s.overworld().removeBlock(step, false));
 		}
@@ -4957,8 +5009,8 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 	 * Digging straight down near the top face's east edge, one block at a time, as a player would. The
 	 * shaft runs on into the east face's share of the planet, where it is a one-block tunnel lying on its
 	 * side. Standing on the first block past the edge (a block of the east face), the player must stay
-	 * put, upright on the top face, rather than flip back and forth; once that block is dug out there is
-	 * room to lie in the tunnel, and they must cross and end up crawling, and stay crawling.
+	 * put, upright on the top face, rather than flip back and forth; once that block is dug out they drop
+	 * into the hole and, with sticky frames, keep the top face's gravity there, standing (they used to cross and crawl).
 	 */
 	private static void checkDiggingDownIntoAnEdge(ClientGameTestContext context, TestServerContext server, TestServerConnection connection, BodySpec home) {
 		int r = home.halfWidth(), bx = r - 6, top = r + home.terrainAmplitude() + 4;
@@ -5015,60 +5067,33 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 		});
 		OuterCraft.LOGGER.info("Digging down: aimed at {}", target);
 		Vector3i under = home.faceTransform(CubeFace.POS_X).bodyCellToPlot(bx, bx - 1, 0, new Vector3i());
-		context.waitFor(mc -> isIn(mc.player.getX(), mc.player.getZ(), east), 100);
-		check(server.computeOnServer(s -> s.overworld().getBlockState(new BlockPos(under.x, under.y, under.z)).isAir()), "the block underfoot should have been dug out");
+		context.waitFor(mc -> mc.level.getBlockState(new BlockPos(under.x, under.y, under.z)).isAir(), 100);
+		boolean dug = false;
+
+		for (int i = 0; i < 40 && !dug; i++) {
+			context.waitTick();
+			dug = server.computeOnServer(s -> s.overworld().getBlockState(new BlockPos(under.x, under.y, under.z)).isAir());
+		}
+
+		check(dug, "the block underfoot should have been dug out");
+		// Sticky frames (2026-12-02): they drop into the hole and keep the top face's gravity, standing in the
+		// shaft (before, they crossed and lay in the east face's tunnel, on its side).
 		context.waitTicks(10);
 		long crossed = dev.outercraft.client.handoff.ClientHandoff.lastCrossingMillis;
-		boolean lying = true;
+		boolean inShaft = true;
 
 		for (int i = 0; i < 8; i++) {
 			context.waitTicks(5);
-			lying &= context.computeOnClient(mc -> isIn(mc.player.getX(), mc.player.getZ(), east) && mc.player.getPose() == net.minecraft.world.entity.Pose.SWIMMING
-					&& !mc.player.isInWall());
+			inShaft &= context.computeOnClient(mc -> isIn(mc.player.getX(), mc.player.getZ(), topFrame) && mc.player.getPose() == net.minecraft.world.entity.Pose.STANDING
+					&& mc.player.onGround() && !mc.player.isInWall());
 		}
 
-		String client = context.computeOnClient(mc -> mc.player.getPose() + (mc.player.isInWall() ? " in the wall" : " free") + " at " + bodyPosition(mc, east));
-		String onServer = server.computeOnServer(s -> {
-			ServerPlayer p = s.getPlayerList().getPlayers().get(0);
-			return p.getPose() + (p.isInWall() ? " in the wall" : " free");
-		});
-		OuterCraft.LOGGER.info("After digging into the east face's share: client {} | server {} | stayed crawling: {}", client, onServer, lying);
-		check(lying && dev.outercraft.client.handoff.ClientHandoff.lastCrossingMillis == crossed, "the player should cross once and stay crawling in the tunnel: " + client);
-		check(onServer.startsWith("SWIMMING free"), "the server should have the player crawling too: " + onServer);
-		context.takeScreenshot("phase6b-crawling-after-digging-down-into-an-edge");
-
-		// Crawling back the way they came, over the boundary: they stand up in the upright shaft, drop
-		// straight back down into the tunnel and lie there again.
-		org.joml.Vector3d towardTop = east.transform().directionToPlot(new org.joml.Vector3d(0, 1, 0), new org.joml.Vector3d());
-		server.runCommand("execute as @p at @s run tp @s ~ ~ ~ " + dev.outercraft.handoff.Handoff.yawOf(towardTop) + " 0");
-		context.waitTicks(5);
-		context.getInput().holdKey(options -> options.keyUp);
-		boolean stoodUp = false, lyingAgain = false;
-		String inShaft = "never";
-
-		for (int tick = 0; tick < 80 && !lyingAgain; tick++) {
-			context.waitTick();
-			String state = context.computeOnClient(mc -> (isIn(mc.player.getX(), mc.player.getZ(), topFrame) ? "top " : isIn(mc.player.getX(), mc.player.getZ(), east) ? "east " : "? ")
-					+ mc.player.getPose() + (mc.player.isInWall() ? " in the wall" : ""));
-
-			if (state.equals("top STANDING")) {
-				stoodUp = true;
-				inShaft = context.computeOnClient(mc -> bodyPosition(mc, topFrame));
-			}
-
-			lyingAgain = stoodUp && state.equals("east SWIMMING");
-		}
-
-		context.getInput().releaseKey(options -> options.keyUp);
-		context.waitTicks(10);
-		long settled = dev.outercraft.client.handoff.ClientHandoff.lastCrossingMillis;
-		context.waitTicks(30);
-		String after = context.computeOnClient(mc -> (isIn(mc.player.getX(), mc.player.getZ(), east) ? "east " : "elsewhere ") + mc.player.getPose()
-				+ (mc.player.isInWall() ? " in the wall" : " free") + " at " + bodyPosition(mc, east));
-		OuterCraft.LOGGER.info("Crawling back over the boundary: stood up in the shaft {} (at {}), then lay in the tunnel again {}: {}", stoodUp, inShaft, lyingAgain, after);
-		check(stoodUp, "crawling back over the boundary should stand the player up in the shaft");
-		check(lyingAgain && after.startsWith("east SWIMMING free") && dev.outercraft.client.handoff.ClientHandoff.lastCrossingMillis == settled,
-				"after standing up in the shaft the player should drop back into the tunnel and stay there: " + after);
+		String client = context.computeOnClient(mc -> mc.player.getPose() + (mc.player.isInWall() ? " in the wall" : " free") + " at " + bodyPosition(mc, topFrame));
+		OuterCraft.LOGGER.info("After digging into the east face's share: client {}; kept standing in the shaft on the top face: {}", client, inShaft);
+		check(inShaft && dev.outercraft.client.handoff.ClientHandoff.lastCrossingMillis == crossed && crossed == crossingsBefore,
+				"digging into the east face's share, the player should drop into the hole and keep the top face's gravity: " + client);
+		checkServerAgrees(context, server, topFrame, 2);
+		context.takeScreenshot("phase6b-standing-after-digging-down-into-an-edge");
 	}
 
 	/**
@@ -6028,6 +6053,8 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 		int crossings = 0, onSide = 0;
 		boolean wasOnSide = false;
 		double highest = Double.NEGATIVE_INFINITY, worst = 0;
+		// How the view leans over the edge: most before crossing, at the crossing, and the most it turned in a tick.
+		double leanAtCrossing = -1, leanSteepest = 0;
 		StringBuilder trace = new StringBuilder();
 
 		for (int tick = 0; tick < 200 && onSide < 30; tick++) {
@@ -6054,6 +6081,20 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 				worst = Math.max(worst, Math.abs(state[1]));
 			}
 
+			// The camera's up, physically (with the player's own pitch): how far it is from the top face's up.
+			double leanNow = context.computeOnClient(mc -> {
+				org.joml.Vector3f up = mc.gameRenderer.mainCamera().rotation().transform(new org.joml.Vector3f(0, 1, 0));
+				org.joml.Vector3d body = frame.transform().directionToBody(new org.joml.Vector3d(up.x, up.y, up.z), new org.joml.Vector3d());
+				return Math.toDegrees(Math.acos(Math.clamp(body.dot(CubeFace.POS_Y.normalX(), CubeFace.POS_Y.normalY(), CubeFace.POS_Y.normalZ()), -1, 1)));
+			});
+
+			if (leanAtCrossing < 0) {
+				// The first look, kept: how far the view ever turns from it.
+				leanAtCrossing = leanNow;
+			}
+
+			leanSteepest = Math.max(leanSteepest, Math.abs(leanNow - leanAtCrossing));
+
 			if (tick % 10 == 0) {
 				trace.append(String.format(java.util.Locale.ROOT, " | %s %.2f above, %+.2f from the ground%s", nowOnSide ? side.friendlyName() : "top", state[0] - r, state[1],
 						state[2] > 0 ? " grounded" : ""));
@@ -6072,6 +6113,14 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 		check(crossings == 1, "the player should cross onto the " + side.friendlyName() + " face once, crossed " + crossings + " times" + trace);
 		check(after.startsWith(side.friendlyName() + " grounded"), "after walking over the hill the player should stand on the " + side.friendlyName() + " face: " + after);
 		check(worst <= 1.6, "standing on the ground, the feet should be on its top, but were " + worst + " off" + trace);
+		// Walking over the edge the view does not turn at all (it is held as it was: PlayerOrientation.held). Facing
+		// straight over, looking a little down, nothing is rolled sideways: past it the player is simply upright, looking the same way.
+		boolean heldAfter = context.computeOnClient(mc -> dev.outercraft.client.view.PlayerOrientation.heldOverEdge());
+		boolean uprightAfter = context.computeOnClient(mc -> dev.outercraft.client.view.PlayerOrientation.isUpright());
+		OuterCraft.LOGGER.info("The view walking over the edge: turned at most {} degrees from how it started; still held after {}, upright {}", leanSteepest, heldAfter,
+				uprightAfter);
+		check(leanSteepest < 3, "walking over the edge the view should not turn: " + leanSteepest + " degrees");
+		check(uprightAfter, "past the edge, having looked straight over it, the player should be upright again");
 		checkServerAgrees(context, server, sideFrame, 2);
 		server.runCommand("gamemode creative @p");
 		server.runOnServer(OuterCraftClientGameTest::letPlayerHover);
@@ -6649,19 +6698,27 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 		context.runOnClient(mc -> {
 			dev.outercraft.client.render.seam.SeamMeshing.builtAtOnce.set(0);
 			dev.outercraft.client.render.seam.SeamMeshing.buildAtOnceNanos.set(0);
+			dev.outercraft.client.render.seam.SeamMeshing.slowestBuildFrameNanos.set(0);
 			dev.outercraft.client.render.seam.SeamMeshing.viewNanos.set(0);
 		});
+		dev.outercraft.client.debug.SlowFrames.arm(true);
 		context.getInput().holdKey(options -> options.keyUp);
 		context.waitFor(mc -> PlotLayout.faceAt(mc.player.getBlockX()) == CubeFace.POS_X, 100);
 		context.waitTicks(60);
 		context.getInput().releaseKey(options -> options.keyUp);
+		dev.outercraft.client.debug.SlowFrames.arm(false);
+		OuterCraft.LOGGER.info("  slow frames written to debug/: {}; the client's own work at most {} ms in a frame (leaving out waiting for the server's tick, which the test framework keeps in step)",
+				dev.outercraft.client.debug.SlowFrames.saved.get(), dev.outercraft.client.debug.SlowFrames.slowestOwn.get() / 1e6);
 		OuterCraft.LOGGER.info("Performance, walking over an edge of Pebble (3 s from just before crossing): {}", (Object) context.computeOnClient(mc -> dev.outercraft.client.debug.FrameProbe.stats().toString()));
-		OuterCraft.LOGGER.info("  crossed at {} (epoch ms)", (Object) context.computeOnClient(mc -> dev.outercraft.client.handoff.ClientHandoff.lastCrossingMillis));
-		OuterCraft.LOGGER.info("  slowest frames: {}; re-sorting chunks took {} ms; sections built at once: {} taking {} ms; neighboring-face snapshots {} ms in all",
+		OuterCraft.LOGGER.info("  crossed at {} (epoch ms); the crossing itself took {} ms (placing the player {} ms, turning and fitting them {} ms)",
+				context.computeOnClient(mc -> dev.outercraft.client.handoff.ClientHandoff.lastCrossingMillis), context.computeOnClient(mc -> dev.outercraft.client.handoff.ClientHandoff.lastCrossingNanos / 1e6),
+				context.computeOnClient(mc -> dev.outercraft.client.handoff.ClientHandoff.lastCrossingPlaceNanos / 1e6), context.computeOnClient(mc -> dev.outercraft.client.handoff.ClientHandoff.lastCrossingFitNanos / 1e6));
+		OuterCraft.LOGGER.info("  slowest frames: {}; re-sorting chunks took {} ms; sections built at once: {} taking {} ms (at most {} ms in a frame); neighboring-face snapshots {} ms in all",
 				context.computeOnClient(mc -> dev.outercraft.client.debug.FrameProbe.worst(5)),
 				context.computeOnClient(mc -> dev.outercraft.client.handoff.ClientHandoff.lastChunkReorganizeNanos / 1e6),
 				context.computeOnClient(mc -> dev.outercraft.client.render.seam.SeamMeshing.builtAtOnce.get()),
 				context.computeOnClient(mc -> dev.outercraft.client.render.seam.SeamMeshing.buildAtOnceNanos.get() / 1e6),
+				context.computeOnClient(mc -> dev.outercraft.client.render.seam.SeamMeshing.slowestBuildFrameNanos.get() / 1e6),
 				context.computeOnClient(mc -> dev.outercraft.client.render.seam.SeamMeshing.viewNanos.get() / 1e6));
 
 		Runtime runtime = Runtime.getRuntime();
@@ -7444,6 +7501,124 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 
 		server.runCommand("item replace entity @p armor.chest with air");
 		server.runCommand("effect clear @p");
+	}
+
+	/**
+	 * Weightless, without a pack (asked for on 2026-12-02): sneaking presses the player to the rock they are
+	 * on, square to it, whichever way they look. Drifting off a wall looking away from it, they come back
+	 * to it and stay; clambering away from it while sneaking does not take them off; crawling into a corner they
+	 * go on onto the other wall, and past a wall's end, round onto its end, holding on.
+	 */
+	private static void checkClingingToRock(ClientGameTestContext context, TestServerContext server, TestServerConnection connection, Universe universe) {
+		dev.outercraft.universe.OrbitingPlot plot = universe.plots().get(2);
+		Frame inside = Frame.of(universe.star(), plot);
+		server.runCommand("gamemode survival @p");
+		server.runCommand("effect give @p resistance 600 4 true");
+		server.runCommand("execute as @p run oc tp " + plot.name());
+		settle(context, connection);
+		check(context.computeOnClient(mc -> isIn(mc.player.getX(), mc.player.getZ(), inside)), "the player should be in " + plot.name());
+
+		// A wall of stone two blocks east (A), and a second one square to it at its south end (B, facing north,
+		// ending two blocks west of the player), in a box of air, in the cluster's middle (out where it arrives,
+		// the cells may be beyond what it holds).
+		BlockPos at = new BlockPos(plot.transform().originX(), plot.transform().originY(), plot.transform().originZ());
+		int wallX = at.getX() + 2, wallZ = at.getZ() + 3, endX = at.getX() - 2;
+		server.runOnServer(s -> {
+			ServerLevel level = s.overworld();
+
+			for (int dx = -6; dx <= 6; dx++) {
+				for (int dy = -4; dy <= 4; dy++) {
+					for (int dz = -6; dz <= 6; dz++) {
+						BlockPos pos = at.offset(dx, dy, dz);
+						boolean a = pos.getX() == wallX && Math.abs(dy) <= 2 && Math.abs(dz) <= 2;
+						boolean b = pos.getZ() == wallZ && Math.abs(dy) <= 2 && pos.getX() >= endX && pos.getX() < wallX;
+						level.setBlock(pos, a || b ? Blocks.STONE.defaultBlockState() : Blocks.AIR.defaultBlockState(), 3);
+					}
+				}
+			}
+		});
+		// Curled up (a cube 0.6 across), a fifth of a block off the wall, looking away from it (west); sneaking, set drifting away.
+		teleport(server, wallX - 0.3 - 0.2, at.getY() + 0.2, at.getZ() + 0.5, 90, 0);
+		context.waitTicks(10);
+		java.util.function.Function<net.minecraft.client.Minecraft, double[]> state = mc -> new double[] {wallX - mc.player.getBoundingBox().maxX,
+				mc.player.getDeltaMovement().length()};
+		context.getInput().holdKey(options -> options.keyShift);
+		context.waitTicks(2);
+		BlockPos facing = new BlockPos(wallX, at.getY(), at.getZ());
+		String onServer = server.computeOnServer(s -> s.overworld().getBlockState(facing).toString());
+		String sees = context.computeOnClient(mc -> "sneaking " + mc.player.isShiftKeyDown() + ", rock toward " + dev.outercraft.physics.Weightless.wallToward(mc.player, 0.6)
+				+ ", " + (wallX - mc.player.getBoundingBox().maxX) + " off it; wall at " + facing + " " + mc.level.getBlockState(facing) + " (server " + onServer + "), box "
+				+ mc.player.getBoundingBox() + ", at " + at);
+		server.runOnServer(s -> {
+			ServerPlayer player = s.getPlayerList().getPlayers().get(0);
+			player.setDeltaMovement(-0.1, 0, 0);
+			player.connection.send(new net.minecraft.network.protocol.game.ClientboundSetEntityMotionPacket(player));
+		});
+		context.waitTicks(20);
+		double[] held = context.computeOnClient(state::apply);
+		// Clambering away from it, still sneaking.
+		context.getInput().holdKey(options -> options.keyUp);
+		context.waitTicks(20);
+		context.getInput().releaseKey(options -> options.keyUp);
+		double[] clambered = context.computeOnClient(state::apply);
+
+		// Still sneaking, along A (south) into the corner with B, then onto B: up it, as it were, away from A
+		// (asked for on 2026-12-02: sneaking held the player to the face they were on).
+		context.runOnClient(mc -> {
+			mc.player.setYRot(0);
+			mc.player.setXRot(0);
+		});
+		context.getInput().holdKey(options -> options.keyUp);
+		context.waitTicks(30);
+		context.runOnClient(mc -> {
+			mc.player.setYRot(90);
+			mc.player.setXRot(0);
+		});
+		context.waitTicks(12);
+		// How far from A and from B.
+		double[] onB = context.computeOnClient(mc -> new double[] {wallX - mc.player.getBoundingBox().maxX, wallZ - mc.player.getBoundingBox().maxZ});
+		// On along B, past its end: round onto its end, and held there (not flung off) with forward still held.
+		context.waitTicks(50);
+		context.getInput().releaseKey(options -> options.keyUp);
+		context.waitTicks(5);
+		double[] round = context.computeOnClient(mc -> {
+			net.minecraft.world.phys.AABB box = mc.player.getBoundingBox();
+			net.minecraft.world.phys.Vec3 near = dev.outercraft.physics.Weightless.wallToward(mc.player, 0.1);
+			return new double[] {box.maxX, box.maxZ, near == null ? 0 : 1, mc.player.getDeltaMovement().length()};
+		});
+		// On the top of A (up being the game's own up), sneaking east off its edge: round onto its east face, not held
+		// back at the edge as sneaking does on the ground (asked for on 2026-12-02).
+		teleport(server, wallX + 0.5, at.getY() + 3, at.getZ() + 0.5, -90, 0);
+		context.waitTicks(10);
+		context.runOnClient(mc -> {
+			mc.player.setYRot(-90);
+			mc.player.setXRot(0);
+		});
+		context.getInput().holdKey(options -> options.keyUp);
+		context.waitTicks(40);
+		context.getInput().releaseKey(options -> options.keyUp);
+		context.waitTicks(5);
+		double[] overTop = context.computeOnClient(mc -> {
+			net.minecraft.world.phys.AABB box = mc.player.getBoundingBox();
+			net.minecraft.world.phys.Vec3 near = dev.outercraft.physics.Weightless.wallToward(mc.player, 0.1);
+			return new double[] {box.minX, box.minY, near == null ? 0 : 1};
+		});
+		context.getInput().releaseKey(options -> options.keyShift);
+		OuterCraft.LOGGER.info("Sneaking east off the top of a wall: west side at {} (its east face at {}), bottom at {} (its top at {}), on rock {}", overTop[0], wallX + 1,
+				overTop[1], at.getY() + 3, overTop[2] > 0);
+		check(overTop[0] > wallX + 1 - 0.02 && overTop[1] < at.getY() + 3 - 0.05 && overTop[2] > 0,
+				"sneaking off the edge of a block's top, the player should go round onto its side: " + java.util.Arrays.toString(overTop));
+		OuterCraft.LOGGER.info("Sneaking along a wall into a corner and onto the other: {} blocks off the first, {} off the second; on past its end: east side at {} "
+				+ "(its end at {}), south side at {} (its face at {}), on rock {}, moving {}", onB[0], onB[1], round[0], endX, round[1], wallZ, round[2] > 0, round[3]);
+		check(onB[0] > 1 && onB[1] < 0.02, "sneaking, the player should crawl from one wall onto the other in a corner: " + onB[0] + " off the first, " + onB[1] + " off the second");
+		check(round[2] > 0 && round[3] < 0.05 && round[0] < endX + 0.02 && round[1] > wallZ + 0.01,
+				"sneaking on past the wall's end, the player should go round onto its end and hold on there: " + java.util.Arrays.toString(round));
+		OuterCraft.LOGGER.info("Sneaking weightless by a wall ({}), looking away and set drifting away: {} blocks off it after a second, moving {}; "
+				+ "after clambering away a second, {} off it", sees, held[0], held[1], clambered[0]);
+		check(held[0] < 0.02 && held[1] < 0.02, "sneaking should press the player to the wall: " + held[0] + " blocks off it, moving " + held[1]);
+		check(clambered[0] < 0.02, "sneaking, clambering away should not take the player off the wall: " + clambered[0] + " blocks off it");
+		server.runCommand("effect clear @p");
+		server.runCommand("gamemode creative @p");
 	}
 
 	/** The client player's whole view: which way it looks (its forward) and its up, in their map's axes. */
@@ -8827,6 +9002,194 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 	/** The game's pitch for looking along a direction (down is positive). */
 	private static float lookPitch(org.joml.Vector3d way) {
 		return (float) -Math.toDegrees(Math.atan2(way.y, Math.sqrt(way.x * way.x + way.z * way.z)));
+	}
+
+	/**
+	 * Sticky frames (asked for on 2026-12-02): a tunnel ten blocks down on the top face, running toward its
+	 * east edge and on past the boundary between the faces there (which leans out at 45 degrees, so is ten
+	 * blocks short of the edge that far down). Walking along it, the player keeps the top face's gravity on
+	 * its floor past the boundary: "down" does not turn underfoot, making the floor a wall.
+	 */
+	private static void checkStickyFrames(ClientGameTestContext context, TestServerContext server, TestServerConnection connection, BodySpec home) {
+		int r = home.halfWidth(), depth = 10, z = -40;
+		Frame topFrame = home.frame(CubeFace.POS_Y);
+		// The tunnel: three wide and three high, from 16 blocks short of the edge to the edge, with a stone floor,
+		// each cell set in the map of the face that owns it.
+		server.runOnServer(s -> {
+			ServerLevel level = s.overworld();
+			Vector3i plot = new Vector3i();
+
+			for (int bx = r - 17; bx <= r; bx++) {
+				for (int by = r - depth - 2; by <= r - depth + 3; by++) {
+					for (int bz = z - 2; bz <= z + 2; bz++) {
+						boolean floor = by == r - depth - 1 || by == r - depth - 2, inside = by >= r - depth && by <= r - depth + 2 && Math.abs(bz - z) <= 1 && bx >= r - 16;
+						home.faceTransform(CubeFace.ownerOfCell(bx, by, bz)).bodyCellToPlot(bx, by, bz, plot);
+						BlockPos pos = new BlockPos(plot.x, plot.y, plot.z);
+						level.setBlock(pos, inside ? Blocks.AIR.defaultBlockState() : Blocks.STONE.defaultBlockState(), 3);
+					}
+				}
+			}
+		});
+		org.joml.Vector3d start = topFrame.transform().bodyToPlot(new org.joml.Vector3d(r - 15.5, r - depth, z + 0.5), new org.joml.Vector3d());
+		org.joml.Vector3d toward = topFrame.transform().directionToPlot(new org.joml.Vector3d(1, 0, 0), new org.joml.Vector3d());
+		server.runCommand("gamemode survival @p");
+		teleport(server, start.x, start.y + 0.05, start.z, lookYaw(toward), 10);
+		settle(context, connection);
+		context.waitFor(mc -> mc.player.onGround(), 100);
+		int stuckBefore = context.computeOnClient(mc -> dev.outercraft.client.handoff.ClientHandoff.stuck);
+		context.getInput().holdKey(options -> options.keyUp);
+		double past = Double.NEGATIVE_INFINITY;
+		boolean stayed = true, grounded = true;
+		int tick = 0;
+
+		for (; tick < 160 && past < 6; tick++) {
+			context.waitTick();
+			double[] now = context.computeOnClient(mc -> new double[] {isIn(mc.player.getX(), mc.player.getZ(), topFrame) ? 1 : 0,
+					dev.outercraft.handoff.Handoff.pastBoundary(topFrame, CubeFace.POS_X, mc.player.getX(), mc.player.getY(), mc.player.getZ()), mc.player.onGround() ? 1 : 0});
+			stayed &= now[0] > 0;
+
+			if (!stayed) {
+				break;
+			}
+
+			past = now[1];
+
+			if (past > 0) {
+				grounded &= now[2] > 0;
+			}
+		}
+
+		context.getInput().releaseKey(options -> options.keyUp);
+		context.waitTicks(5);
+		int stuck = context.computeOnClient(mc -> dev.outercraft.client.handoff.ClientHandoff.stuck) - stuckBefore;
+		OuterCraft.LOGGER.info("Walking a tunnel ten blocks down across the boundary: still on the top face {}, {} blocks past the boundary after {} ticks, on the floor all the way {}; "
+				+ "kept the top face's gravity {} ticks", stayed, past, tick, grounded, stuck);
+		check(stayed && past >= 6, "walking the tunnel across the boundary, the player should keep the top face's gravity: on it " + stayed + ", " + past + " past it");
+		check(grounded, "walking the tunnel across the boundary, the player should stay on its floor");
+		check(stuck > 0, "keeping the gravity should have been the sticky frames' doing");
+		checkServerAgrees(context, server, topFrame, 2);
+		server.runCommand("gamemode creative @p");
+		server.runCommand("execute as @p run oc tp cradle top");
+		settle(context, connection);
+	}
+
+	/**
+	 * Flying low over an edge (asked for on 2026-12-02): the view does not turn at all, neither leaning nor
+	 * rolled at the crossing, and the player flies on straight where they look; flying back over, they are
+	 * upright again as they were; landing, they are turned upright.
+	 */
+	private static void checkFlyingOverAnEdge(ClientGameTestContext context, TestServerContext server, TestServerConnection connection, BodySpec home) {
+		int r = home.halfWidth();
+		Frame topFrame = home.frame(CubeFace.POS_Y), east = home.frame(CubeFace.POS_X);
+		org.joml.Vector3d start = topFrame.transform().bodyToPlot(new org.joml.Vector3d(r - 12.5, r + 4, 30.5), new org.joml.Vector3d());
+		org.joml.Vector3d way = topFrame.transform().directionToPlot(new org.joml.Vector3d(1, 0, 0), new org.joml.Vector3d());
+		server.runCommand("gamemode creative @p");
+		server.runOnServer(OuterCraftClientGameTest::letPlayerHover);
+		teleport(server, start.x, start.y, start.z, lookYaw(way), 0);
+		settle(context, connection);
+
+		// The view's forward and up, and the way the player moves, physically (in the body's axes).
+		java.util.function.Function<net.minecraft.client.Minecraft, double[]> view = mc -> {
+			Frame frame = Universe.layout().frameAt(mc.player.getX(), mc.player.getZ());
+			org.joml.Quaternionf rotation = mc.gameRenderer.mainCamera().rotation();
+			org.joml.Vector3f forward = rotation.transform(new org.joml.Vector3f(0, 0, -1)), up = rotation.transform(new org.joml.Vector3f(0, 1, 0));
+			org.joml.Vector3d f = frame.transform().directionToBody(new org.joml.Vector3d(forward.x, forward.y, forward.z), new org.joml.Vector3d());
+			org.joml.Vector3d u = frame.transform().directionToBody(new org.joml.Vector3d(up.x, up.y, up.z), new org.joml.Vector3d());
+			net.minecraft.world.phys.Vec3 v = mc.player.getDeltaMovement();
+			org.joml.Vector3d m = frame.transform().directionToBody(new org.joml.Vector3d(v.x, v.y, v.z), new org.joml.Vector3d());
+			return new double[] {f.x, f.y, f.z, u.x, u.y, u.z, m.x, m.y, m.z, frame.id() == east.id() ? 1 : 0};
+		};
+		double[] first = context.computeOnClient(view::apply);
+		double worstForward = 0, worstUp = 0, worstHeading = 0;
+		int onEast = 0;
+		context.getInput().holdKey(options -> options.keyUp);
+
+		for (int tick = 0; tick < 120 && onEast < 20; tick++) {
+			context.waitTick();
+			double[] now = context.computeOnClient(view::apply);
+			worstForward = Math.max(worstForward, angle(first, 0, now, 0));
+			worstUp = Math.max(worstUp, angle(first, 3, now, 3));
+
+			if (Math.sqrt(now[6] * now[6] + now[7] * now[7] + now[8] * now[8]) > 0.2) {
+				worstHeading = Math.max(worstHeading, angle(first, 0, now, 6));
+			}
+
+			onEast = now[9] > 0 ? onEast + 1 : 0;
+		}
+
+		context.getInput().releaseKey(options -> options.keyUp);
+		boolean held = context.computeOnClient(mc -> dev.outercraft.client.view.PlayerOrientation.heldOverEdge());
+		OuterCraft.LOGGER.info("Flying over an edge: on the east face {} ticks; the view turned at most {} degrees (its up {}), moving at most {} off where it looks; held {}", onEast,
+				worstForward, worstUp, worstHeading, held);
+		check(onEast >= 20, "the player should fly on over the edge onto the east face");
+		check(worstForward < 1.5 && worstUp < 1.5, "flying over an edge the view should not turn at all: " + worstForward + " and its up " + worstUp);
+		check(worstHeading < 5, "flying over an edge the player should fly on straight where they look: " + worstHeading);
+		check(held, "past the edge the view should still be held as it was");
+
+		// Turning the view themselves, the player levels it.
+		for (int tick = 0; tick < 60 && !context.computeOnClient(mc -> dev.outercraft.client.view.PlayerOrientation.isUpright()); tick++) {
+			context.runOnClient(mc -> mc.player.setYRot(mc.player.getYRot() + 3));
+			context.waitTick();
+		}
+
+		boolean levelled = context.computeOnClient(mc -> dev.outercraft.client.view.PlayerOrientation.isUpright());
+		OuterCraft.LOGGER.info("Turning the held view: level again {}", levelled);
+		check(levelled, "turning the view should level it again");
+
+		// Flying sideways over the edge, looking along it (found janky on 2026-12-02: the crossing rolled the
+		// view on its side, and it levelled only slowly, as the player turned it): it stays looking where it
+		// looked, and is rolled level about that by itself, smoothly, in about half a second.
+		org.joml.Vector3d along = topFrame.transform().directionToPlot(new org.joml.Vector3d(0, 0, 1), new org.joml.Vector3d());
+		org.joml.Vector3d facing = new org.joml.Vector3d(-way.z, 0, way.x);
+		teleport(server, start.x, start.y, start.z, lookYaw(facing), 0);
+		settle(context, connection);
+		double[] sideways = context.computeOnClient(view::apply);
+		double worstAim = 0, worstStep = 0, crossedAt = -1;
+		double[] last = sideways;
+		int upright = -1;
+		context.getInput().holdKey(options -> options.keyLeft);
+
+		for (int tick = 0; tick < 160 && upright < 0; tick++) {
+			context.waitTick();
+			double[] now = context.computeOnClient(view::apply);
+			worstAim = Math.max(worstAim, angle(sideways, 0, now, 0));
+			worstStep = Math.max(worstStep, angle(last, 3, now, 3));
+			last = now;
+
+			if (now[9] > 0 && crossedAt < 0) {
+				crossedAt = tick;
+			}
+
+			if (crossedAt >= 0 && context.computeOnClient(mc -> dev.outercraft.client.view.PlayerOrientation.isUpright())) {
+				upright = tick;
+			}
+		}
+
+		context.getInput().releaseKey(options -> options.keyLeft);
+		double[] end = context.computeOnClient(view::apply);
+		// Its up, physically, against the east face's up (the body's +x).
+		double offLevel = Math.toDegrees(Math.acos(Math.clamp(end[3], -1, 1)));
+		OuterCraft.LOGGER.info("Flying sideways over an edge looking along it (facing {}): crossed at tick {}, upright at {}; the aim moved at most {} degrees, the up at most {} in a tick; "
+				+ "{} degrees off level after", along, crossedAt, upright, worstAim, worstStep, offLevel);
+		check(crossedAt >= 0, "strafing, the player should fly over the edge onto the east face");
+		check(upright >= 0 && upright - crossedAt <= 20, "past the edge the view should be rolled level by itself within a second, took " + (upright - crossedAt) + " ticks");
+		check(worstAim < 2, "rolling level, the view should keep looking where it looked: moved " + worstAim + " degrees");
+		check(worstStep < 12, "the view should be rolled level smoothly, not at once: " + worstStep + " degrees in a tick");
+		check(offLevel < 2, "rolled level, the view's up should be the east face's: " + offLevel + " degrees off");
+		server.runOnServer(OuterCraftClientGameTest::stopFlying);
+		context.waitFor(mc -> mc.player.onGround(), 200);
+		server.runOnServer(OuterCraftClientGameTest::letPlayerHover);
+	}
+
+	/** The angle in degrees between two directions kept as three numbers each, from the given places in two arrays. */
+	private static double angle(double[] a, int at, double[] b, int bt) {
+		double dot = a[at] * b[bt] + a[at + 1] * b[bt + 1] + a[at + 2] * b[bt + 2];
+		double la = Math.sqrt(a[at] * a[at] + a[at + 1] * a[at + 1] + a[at + 2] * a[at + 2]), lb = Math.sqrt(b[bt] * b[bt] + b[bt + 1] * b[bt + 1] + b[bt + 2] * b[bt + 2]);
+		return Math.toDegrees(Math.acos(Math.clamp(dot / (la * lb), -1, 1)));
+	}
+
+	private static boolean isInOnClient(ClientGameTestContext context, Frame frame) {
+		return context.computeOnClient(mc -> isIn(mc.player.getX(), mc.player.getZ(), frame));
 	}
 
 	private static void stopFlying(MinecraftServer server) {

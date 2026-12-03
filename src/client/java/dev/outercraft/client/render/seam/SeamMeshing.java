@@ -61,6 +61,8 @@ public final class SeamMeshing {
 	// built at once after a crossing and the time that took; neighboring-face blocks and quads built so far.
 	public static final java.util.concurrent.atomic.AtomicLong viewNanos = new java.util.concurrent.atomic.AtomicLong();
 	public static final java.util.concurrent.atomic.AtomicLong buildAtOnceNanos = new java.util.concurrent.atomic.AtomicLong(), builtAtOnce = new java.util.concurrent.atomic.AtomicLong();
+	/** For tests: the most time building sections at once has taken in any one frame (see LevelRendererMixin). */
+	public static final java.util.concurrent.atomic.AtomicLong slowestBuildFrameNanos = new java.util.concurrent.atomic.AtomicLong();
 	public static final java.util.concurrent.atomic.LongAdder foreignBlocksBuilt = new java.util.concurrent.atomic.LongAdder(), foreignQuadsBuilt = new java.util.concurrent.atomic.LongAdder();
 	/** For tests: water cells on an edge folded over it (see WaterFold). */
 	public static final java.util.concurrent.atomic.LongAdder watersFolded = new java.util.concurrent.atomic.LongAdder();
@@ -69,8 +71,8 @@ public final class SeamMeshing {
 	private static final Rot90[][] TURNS = new Rot90[6][6];
 
 	static {
-		for (CubeFace from : CubeFace.values()) {
-			for (CubeFace to : CubeFace.values()) {
+		for (CubeFace from : CubeFace.ALL) {
+			for (CubeFace to : CubeFace.ALL) {
 				TURNS[from.ordinal()][to.ordinal()] = from.localToBody().then(to.bodyToLocal());
 			}
 		}
@@ -133,7 +135,7 @@ public final class SeamMeshing {
 		boolean content = !isEmpty(level, sx, sy, sz);
 		Vector3i cell = new Vector3i();
 
-		for (CubeFace face : CubeFace.values()) {
+		for (CubeFace face : CubeFace.ALL) {
 			if (face == viewer || !mayOwnAny(face, lo, hi)) {
 				continue;
 			}
@@ -234,7 +236,7 @@ public final class SeamMeshing {
 		Vector3i cell = here.plotCellToBody((sx << 4) + 8, (sy << 4) + 8, (sz << 4) + 8, new Vector3i());
 		Vector3i mapped = new Vector3i();
 
-		for (CubeFace face : CubeFace.values()) {
+		for (CubeFace face : CubeFace.ALL) {
 			if (face != viewer && mayOwnAny(face, lo, hi)) {
 				body.faceTransform(face).bodyCellToPlot(cell.x, cell.y, cell.z, mapped);
 
@@ -388,7 +390,7 @@ public final class SeamMeshing {
 		int n = 0;
 		Vector3i mapped = new Vector3i();
 
-		for (CubeFace other : CubeFace.values()) {
+		for (CubeFace other : CubeFace.ALL) {
 			if (other != face) {
 				body.faceTransform(other).bodyCellToPlot(cell.x, cell.y, cell.z, mapped);
 				out[n++] = SectionPos.asLong(mapped.x >> 4, mapped.y >> 4, mapped.z >> 4);
@@ -396,6 +398,30 @@ public final class SeamMeshing {
 		}
 
 		return out;
+	}
+
+	/**
+	 * {@link #viewsOf}, only those in chunks the client has (in the others nothing is drawn, and when the chunk
+	 * arrives its sections are built afresh anyway). Passing every change on to all five other maps, most of them
+	 * thousands of blocks off, was the main thread's biggest cost as chunks arrived after a crossing (2026-12-02).
+	 */
+	public static long[] loadedViewsOf(int sx, int sy, int sz) {
+		long[] all = viewsOf(sx, sy, sz);
+		ClientLevel level = net.minecraft.client.Minecraft.getInstance().level;
+
+		if (all.length == 0 || level == null) {
+			return all;
+		}
+
+		int n = 0;
+
+		for (long node : all) {
+			if (level.getChunkSource().getChunk(SectionPos.x(node), SectionPos.z(node), false) != null) {
+				all[n++] = node;
+			}
+		}
+
+		return n == all.length ? all : java.util.Arrays.copyOf(all, n);
 	}
 
 	// ---- Blocks lying exactly on an edge ----
@@ -491,7 +517,7 @@ public final class SeamMeshing {
 	}
 
 	private static CubeFace faceOf(int axis, int sign) {
-		for (CubeFace face : CubeFace.values()) {
+		for (CubeFace face : CubeFace.ALL) {
 			if (face.axis() == axis && face.sign() == sign) {
 				return face;
 			}

@@ -179,7 +179,7 @@ public final class CloudShell {
 	public double coverage(double t, float rain, int step) {
 		int cloudy = 0, all = 0;
 
-		for (CubeFace face : CubeFace.values()) {
+		for (CubeFace face : CubeFace.ALL) {
 			for (int i = 0; i < cells; i += step) {
 				for (int j = 0; j < cells; j += step) {
 					cloudy += cover(face, i, j, t, rain) > 0 ? 1 : 0;

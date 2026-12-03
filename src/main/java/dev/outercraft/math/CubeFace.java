@@ -24,7 +24,13 @@ public enum CubeFace {
 	POS_Z("south", 2, +1, Rot90.of(0, +1, 2, -1, 1, +1)),
 	NEG_Z("north", 2, -1, Rot90.of(0, +1, 2, +1, 1, -1));
 
-	private static final CubeFace[] VALUES = values();
+	/**
+	 * All six faces, in order: one shared array, as {@code values()} makes a new one at every call (billions of them,
+	 * from the lookups of which face a block is on, a good share of what the client threw away; found on 2026-12-02).
+	 * Not to be changed.
+	 */
+	public static final CubeFace[] ALL = values();
+	private static final CubeFace[] VALUES = ALL;
 
 	private final String friendlyName;
 	private final int axis;

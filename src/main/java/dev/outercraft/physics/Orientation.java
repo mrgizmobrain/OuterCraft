@@ -57,6 +57,65 @@ public final class Orientation {
 		return out.set(p.x * blend, 1 - blend + p.y * blend, p.z * blend).normalize();
 	}
 
+	/** How far either side of the boundary between two faces the view leans over the edge, in blocks (see {@link #edgeUp}). */
+	public static final double EDGE_LEAN = 2.5;
+	/** More than this far below the ground (as the seed has it), in blocks, the view does not lean. */
+	static final double UNDERGROUND = 2;
+
+	/**
+	 * Near a boundary between faces, the up the view leans to (asked for on 2026-12-02, to be play-tested): as
+	 * if the cube's edges were rounded, it turns smoothly from one face's up to the next's as the feet go
+	 * from {@link #EDGE_LEAN} blocks short of the boundary to as far past it, halfway at the boundary itself,
+	 * and where three faces meet, between all three. Only the view leans; gravity still turns a quarter turn
+	 * at once, at the crossing. It is the same physical direction whichever face's map it is asked in, so the
+	 * view is unchanged by the crossing itself.
+	 *
+	 * @param out set to the up to lean to, in the frame's plot's axes
+	 * @return false (leaving {@code out} alone) where there is no lean: anywhere but a face, and away from boundaries
+	 */
+	public static boolean edgeUp(Frame frame, double x, double y, double z, Vector3f out) {
+		if (!frame.isFace()) {
+			return false;
+		}
+
+		Vector3d b = frame.transform().plotToBody(new Vector3d(x, y, z), new Vector3d());
+		double most = Math.max(Math.abs(b.x), Math.max(Math.abs(b.y), Math.abs(b.z)));
+
+		// Underground the boundary runs through the rock, with no edge to go over: no lean there (digging
+		// straight down beside it, say, the view stays straight).
+		if (most < 1e-6) {
+			return false;
+		}
+
+		int r = frame.body().halfWidth();
+		double k = r / most;
+
+		if (most < r + dev.outercraft.worldgen.PlanetTerrain.of(frame.body()).heightAt(b.x * k, b.y * k, b.z * k) - UNDERGROUND) {
+			return false;
+		}
+
+		Vector3d up = new Vector3d();
+		int sharing = 0;
+
+		for (int axis = 0; axis < 3; axis++) {
+			double behind = Math.abs(b.get(axis)) - most;
+			// Each face's share: all of it for the face whose ground this is most, rising from nothing
+			// EDGE_LEAN short of the boundary to all of it at the boundary (squared, to start gently).
+			double t = Math.clamp((behind + EDGE_LEAN) / EDGE_LEAN, 0, 1), share = t * t;
+			sharing += share > 0 ? 1 : 0;
+			up.setComponent(axis, Math.signum(b.get(axis)) * share);
+		}
+
+		// Only one face's: no lean.
+		if (sharing < 2 || up.lengthSquared() < 1e-12) {
+			return false;
+		}
+
+		frame.transform().directionToPlot(up.normalize(), up);
+		out.set((float) up.x, (float) up.y, (float) up.z).normalize();
+		return true;
+	}
+
 	/** Whether anything turns a player's "up" in this frame: not where they are weightless, where whichever way they face is as good as any. */
 	public static boolean steers(Frame frame) {
 		return !frame.isWeightless();

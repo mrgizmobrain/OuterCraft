@@ -47,7 +47,7 @@ public record BodyLod(BodySpec body, float[] positions, int[] colors, double bou
 	}
 
 	public int tilesPerFace() {
-		return colors.length / CubeFace.values().length;
+		return colors.length / CubeFace.ALL.length;
 	}
 
 	public static BodyLod build(BodySpec body) {
@@ -61,7 +61,7 @@ public record BodyLod(BodySpec body, float[] positions, int[] colors, double bou
 		int r = body.halfWidth();
 		int tile = tileSize(r, maxTilesPerSide);
 		int n = 2 * r / tile;
-		CubeFace[] faces = CubeFace.values();
+		CubeFace[] faces = CubeFace.ALL;
 		float[] positions = new float[faces.length * n * n * 4 * 3];
 		int[] colors = new int[faces.length * n * n];
 		// Every grid corner of one face: x, y, z in body coordinates.

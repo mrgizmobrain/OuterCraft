@@ -383,7 +383,7 @@ public final class IcyMoon {
 		Geyser best = null;
 		double bestCrack = Double.POSITIVE_INFINITY;
 
-		for (CubeFace face : CubeFace.values()) {
+		for (CubeFace face : CubeFace.ALL) {
 			Rot90 toBody = face.localToBody();
 
 			for (int i = 0; i < cells; i++) {

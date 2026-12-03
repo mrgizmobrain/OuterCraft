@@ -63,7 +63,7 @@ public final class SeamInteraction {
 		Vec3 to = from.add(direction.scale(range));
 		Vector3d a = new Vector3d(), b = new Vector3d();
 
-		for (CubeFace face : CubeFace.values()) {
+		for (CubeFace face : CubeFace.ALL) {
 			if (face == hereFace || face == hereFace.opposite()) {
 				continue;
 			}

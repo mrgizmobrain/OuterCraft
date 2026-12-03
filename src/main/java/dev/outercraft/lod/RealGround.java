@@ -327,7 +327,7 @@ public final class RealGround {
 		gather(frame.transform(), player.chunkPosition().x(), player.chunkPosition().z(), REACH, reach, sent, chunks, summaries);
 		Vector3d inBody = frame.transform().plotToBody(new Vector3d(player.getX(), player.getY(), player.getZ()), new Vector3d());
 
-		for (CubeFace face : CubeFace.values()) {
+		for (CubeFace face : CubeFace.ALL) {
 			if (face == frame.face()) {
 				continue;
 			}

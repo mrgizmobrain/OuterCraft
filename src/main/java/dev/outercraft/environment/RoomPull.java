@@ -4,6 +4,7 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
+import org.joml.Vector3d;
 import org.jspecify.annotations.Nullable;
 
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
@@ -24,36 +25,21 @@ import dev.outercraft.OuterCraft;
 
 /**
  * The rush of air out of a sealed room broken open (asked for on 2026-12-01): while it still has air
- * leaking out (see {@link SealedRooms}), everything loose in it (players, mobs, dropped items) is pulled
- * toward the break, gently across the room and harder and harder close to it, and once at it thrown out
- * through it, hard; outside, the air pouring out blows away from the break whatever is in front of it. All
- * of it the stronger the more air is left. A player pulled into a hole only a block across is squeezed
- * through it crawling, as if swimming, for a moment.
+ * leaking out (see {@link SealedRooms}), everything loose in it (players, mobs, dropped items) is carried
+ * along by the air ({@link AirFlow}): gently across the room, faster and harder the nearer the break,
+ * violently through it, and outside blown on away from it, all smoothly (asked for on 2026-12-02), and the
+ * stronger the more air is left. A player carried into a hole less than two blocks tall crawls through it
+ * for a moment.
  *
- * <p>Players move themselves, so their pull is sent to their client ({@link Payload}) and added there
- * (or, thrown out, their speed set); everything else is pushed on the server.
+ * <p>Players move themselves, so the air's velocity and hold are sent to their client ({@link Payload}) and
+ * applied there; everything else is carried on the server.
  */
 public final class RoomPull {
-	/**
-	 * The pull toward the break with the room's air all there, blocks per tick²: {@link #PULL_FAR} anywhere
-	 * in the room, and {@link #PULL_NEAR} more at the break, falling off with the square of the distance.
-	 */
-	static final double PULL_FAR = 0.03, PULL_NEAR = 0.5;
-	/** Nothing is pulled toward the break faster than this, blocks per tick. */
-	static final double TOP_SPEED = 1.2;
-	/** Within this of the break, things are thrown out through it at {@link #EJECT_SPEED} (blocks per tick) with all the air there. */
-	static final double EJECT_NEAR = 1.2, EJECT_SPEED = 1.6;
-	/** Outside, the blast from the break reaches this far out, pushing at most {@link #BLAST} blocks per tick² at the break. */
-	static final double BLAST_REACH = 8, BLAST = 0.2;
-	/** How near the break a player is squeezed through a hole a block across, and for how long, in ticks. */
-	static final double SQUEEZE_NEAR = 2.5;
+	/** Outside, the air reaches at most this far from the break (see {@link AirFlow#JET_ENDS}). */
+	static final double BLAST_REACH = AirFlow.JET_ENDS;
+	/** How near a hole less than two blocks tall a player crawls (from the nearest point of their body), and for how long after, in ticks. */
+	static final double SQUEEZE_NEAR = 3;
 	static final int SQUEEZE_TICKS = 20;
-	/**
-	 * Within {@link #LINE_UP_NEAR} of the break, things are also steered onto the line straight out through it,
-	 * by {@link #LINE_UP} of how far off it they are each tick; thrown out, put on it at once. At most
-	 * {@link #MOST_ASIDE} blocks a tick either way; within {@link #ON_LINE} of it they are on it.
-	 */
-	static final double LINE_UP_NEAR = 3.5, LINE_UP = 0.35, MOST_ASIDE = 0.8, ON_LINE = 0.15;
 
 	/** Who is being squeezed through a small hole, until what game time; the client's and the server's own record. */
 	private static final Map<UUID, Long> SQUEEZED_CLIENT = new ConcurrentHashMap<>(), SQUEEZED_SERVER = new ConcurrentHashMap<>();
@@ -63,7 +49,7 @@ public final class RoomPull {
 
 	/**
 	 * The way out through a break: from the room's cell beside it toward it, or null if no cell of the
-	 * room is beside it (it is then straight toward the break).
+	 * room is beside it.
 	 */
 	static @Nullable Direction out(SealedRooms.Room room, BlockPos breach) {
 		for (Direction side : Direction.values()) {
@@ -75,33 +61,31 @@ public final class RoomPull {
 		return null;
 	}
 
-	/** Whether a break is a hole a block across: nothing open round it across the way out. */
-	static boolean small(ServerLevel level, BlockPos breach, @Nullable Direction out) {
-		if (out == null) {
+	/**
+	 * Whether a player goes through a break crawling: one in a wall less than two blocks tall, nothing open
+	 * above it or below it. (Through a floor or a roof, a block across is wide enough standing.)
+	 */
+	static boolean crawlThrough(ServerLevel level, BlockPos breach, @Nullable Direction out) {
+		if (out == null || out.getAxis().isVertical()) {
 			return false;
 		}
 
-		for (Direction side : Direction.values()) {
-			if (side.getAxis() != out.getAxis() && level.getBlockState(breach.relative(side)).getCollisionShape(level, breach.relative(side)).isEmpty()) {
-				return false;
-			}
-		}
-
-		return true;
+		return !open(level, breach.above()) && !open(level, breach.below());
 	}
 
-	/** How hard the air pulls toward the break at this distance from it, with the room's air all there, blocks per tick². */
-	static double pullAt(double far) {
-		return PULL_FAR + PULL_NEAR / (1 + far * far);
+	private static boolean open(ServerLevel level, BlockPos pos) {
+		return level.getBlockState(pos).getCollisionShape(level, pos).isEmpty();
 	}
 
-	/** A vector no longer than {@code most}. */
-	private static Vec3 capped(Vec3 v, double most) {
-		double length = v.length();
-		return length > most ? v.scale(most / length) : v;
+	/** How far a box is from a point: 0 inside it. */
+	private static double distance(AABB box, Vec3 point) {
+		double dx = Math.max(0, Math.max(box.minX - point.x, point.x - box.maxX));
+		double dy = Math.max(0, Math.max(box.minY - point.y, point.y - box.maxY));
+		double dz = Math.max(0, Math.max(box.minZ - point.z, point.z - box.maxZ));
+		return Math.sqrt(dx * dx + dy * dy + dz * dz);
 	}
 
-	/** One tick of pull for a room leaking with air still in it. */
+	/** One tick of the air rushing out of a room leaking with air still in it. */
 	static void tick(ServerLevel level, SealedRooms.Room room) {
 		BlockPos breach = room.breach;
 
@@ -110,11 +94,22 @@ public final class RoomPull {
 		}
 
 		Direction out = out(room, breach);
-		Vec3 outward = out == null ? null : Vec3.atLowerCornerOf(out.getUnitVec3i());
-		boolean small = small(level, breach, out);
 		Vec3 hole = Vec3.atCenterOf(breach);
+		Vector3d outward;
+
+		if (out != null) {
+			outward = new Vector3d(out.getStepX(), out.getStepY(), out.getStepZ());
+		} else {
+			// No cell of the room beside the break: out from the room's middle through it.
+			Vec3 middle = room.bounds().getCenter();
+			outward = new Vector3d(hole.x - middle.x, hole.y - middle.y, hole.z - middle.z);
+			outward = outward.lengthSquared() < 1e-9 ? new Vector3d(0, 1, 0) : outward.normalize();
+		}
+
+		boolean crawl = crawlThrough(level, breach, out);
 		double pressure = Math.min(1, room.made / Math.max(0.05, room.target) * 1.5);
 		AABB box = room.bounds().inflate(BLAST_REACH + 1);
+		Vector3d d = new Vector3d(), flow = new Vector3d();
 
 		for (Entity entity : level.getEntities((Entity) null, box, e -> !e.isSpectator() && !e.isPassenger() && !e.noPhysics)) {
 			if (entity instanceof Player player && player.getAbilities().flying) {
@@ -123,64 +118,32 @@ public final class RoomPull {
 
 			Vec3 middle = entity.getBoundingBox().getCenter();
 			BlockPos cell = BlockPos.containing(middle);
-			Vec3 fromHole = middle.subtract(hole);
-			double far = fromHole.length();
-			boolean inside = room.shape.open().contains(cell.asLong()), atHole = cell.equals(breach) || far < EJECT_NEAR;
-			Vec3 v = entity.getDeltaMovement(), push;
-			// How far off the line straight out through the break the entity's middle is: what would catch it on
-			// the blocks round the break (found on 2026-12-02), so it is steered onto the line as it nears it.
-			Vec3 aside = outward == null ? Vec3.ZERO : fromHole.subtract(outward.scale(fromHole.dot(outward)));
-			boolean set = false;
+			d.set(middle.x - hole.x, middle.y - hole.y, middle.z - hole.z);
 
-			if (atHole && outward != null) {
-				// At the break: thrown out through it, and onto its line at once so as to go through, not against its side.
-				double speed = EJECT_SPEED * Math.max(0.5, pressure);
-
-				if (v.dot(outward) >= 0.9 * speed && aside.length() < ON_LINE) {
-					continue;
-				}
-
-				push = outward.scale(speed).subtract(capped(aside, MOST_ASIDE));
-				set = true;
-			} else if (inside) {
-				// In the room: toward the break, harder the nearer; near it, onto its line too.
-				Vec3 way = hole.subtract(middle).normalize();
-
-				if (v.dot(way) > TOP_SPEED && aside.length() < ON_LINE) {
-					continue;
-				}
-
-				push = way.scale(pullAt(far) * pressure);
-
-				if (far < LINE_UP_NEAR) {
-					push = push.subtract(capped(aside, MOST_ASIDE).scale(LINE_UP));
-				}
-			} else if (outward != null) {
-				// Outside, in front of the break: blown away from it.
-				double along = fromHole.dot(outward), off = aside.length();
-
-				if (along <= 0 || along > BLAST_REACH || off > 1.5 + along * 0.5) {
-					continue;
-				}
-
-				push = outward.scale(BLAST * pressure / (1 + along * 0.5));
-			} else {
+			// Behind the break and not in the room (on the far side of a wall): no air moves there.
+			if (d.dot(outward) < 0 && !cell.equals(breach) && !room.shape.open().contains(cell.asLong())) {
 				continue;
 			}
 
-			boolean squeeze = small && entity instanceof Player && far < SQUEEZE_NEAR;
+			double hold = AirFlow.at(d, outward, pressure, flow);
+
+			if (hold <= 0) {
+				continue;
+			}
+
+			boolean squeeze = crawl && entity instanceof Player && distance(entity.getBoundingBox(), hole) < SQUEEZE_NEAR;
 
 			if (entity instanceof ServerPlayer player) {
 				if (squeeze) {
 					squeeze(player, level.getGameTime());
 				}
 
-				ServerPlayNetworking.send(player, new Payload(push.x, push.y, push.z, squeeze, set));
-			} else if (set) {
-				entity.setDeltaMovement(push);
-				entity.needsSync = true;
+				ServerPlayNetworking.send(player, new Payload(flow.x, flow.y, flow.z, hold, squeeze));
 			} else {
-				entity.push(push);
+				Vec3 v = entity.getDeltaMovement();
+				Vector3d carried = AirFlow.carry(new Vector3d(v.x, v.y, v.z), flow, hold);
+				entity.setDeltaMovement(carried.x, carried.y, carried.z);
+				entity.needsSync = true;
 			}
 		}
 	}
@@ -207,17 +170,17 @@ public final class RoomPull {
 		return true;
 	}
 
-	/** A pull to add to the client's own player this tick (or, thrown out, the speed to set), and whether they are squeezed through a small hole. */
-	public record Payload(double x, double y, double z, boolean squeeze, boolean set) implements CustomPacketPayload {
+	/** For the client's own player this tick: the air's velocity and how strongly it holds them ({@link AirFlow#carry}), and whether they crawl through a small hole. */
+	public record Payload(double x, double y, double z, double hold, boolean squeeze) implements CustomPacketPayload {
 		public static final Type<Payload> TYPE = new Type<>(OuterCraft.id("room_pull"));
 
 		public static final StreamCodec<FriendlyByteBuf, Payload> CODEC = StreamCodec.of((buf, p) -> {
 			buf.writeDouble(p.x);
 			buf.writeDouble(p.y);
 			buf.writeDouble(p.z);
+			buf.writeDouble(p.hold);
 			buf.writeBoolean(p.squeeze);
-			buf.writeBoolean(p.set);
-		}, buf -> new Payload(buf.readDouble(), buf.readDouble(), buf.readDouble(), buf.readBoolean(), buf.readBoolean()));
+		}, buf -> new Payload(buf.readDouble(), buf.readDouble(), buf.readDouble(), buf.readDouble(), buf.readBoolean()));
 
 		@Override
 		public Type<Payload> type() {

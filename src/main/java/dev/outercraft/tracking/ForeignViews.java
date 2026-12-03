@@ -120,7 +120,7 @@ public final class ForeignViews {
 		// The far side of the body is included too when it is close enough, which happens on small moons
 		// (then the whole body is loaded, and walking onto another face needs nothing new) and deep down
 		// near any body's core, where all six faces meet.
-		for (CubeFace face : CubeFace.values()) {
+		for (CubeFace face : CubeFace.ALL) {
 			if (face == here) {
 				continue;
 			}
@@ -535,7 +535,7 @@ public final class ForeignViews {
 		double margin = 16 * (radius + 1), highest = CubeFace.height(inBody.x, inBody.y, inBody.z);
 		Vector3d plot = new Vector3d();
 
-		for (CubeFace face : CubeFace.values()) {
+		for (CubeFace face : CubeFace.ALL) {
 			if (inBody.get(face.axis()) * face.sign() < highest - margin) {
 				continue;
 			}

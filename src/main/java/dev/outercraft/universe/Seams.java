@@ -95,7 +95,7 @@ public final class Seams {
 		CubeFace owner = CubeFace.owner(bx, by, bz);
 		java.util.List<Copy> copies = new java.util.ArrayList<>(2);
 
-		for (CubeFace face : CubeFace.values()) {
+		for (CubeFace face : CubeFace.ALL) {
 			if (face != here && CubeFace.holds(face, bx, by, bz)) {
 				FaceTransform there = body.faceTransform(face);
 				org.joml.Vector3i at = there.bodyCellToPlot(cell.x, cell.y, cell.z, new org.joml.Vector3i());
@@ -145,7 +145,7 @@ public final class Seams {
 			return false;
 		}
 
-		for (CubeFace face : CubeFace.values()) {
+		for (CubeFace face : CubeFace.ALL) {
 			if (face != here && CubeFace.holds(face, bx, by, bz)) {
 				return true;
 			}

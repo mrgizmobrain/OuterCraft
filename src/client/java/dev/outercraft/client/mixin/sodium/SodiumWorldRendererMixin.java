@@ -31,7 +31,7 @@ abstract class SodiumWorldRendererMixin {
 			return;
 		}
 
-		long[] views = SeamMeshing.viewsOf(x, y, z);
+		long[] views = SeamMeshing.loadedViewsOf(x, y, z);
 
 		if (views.length == 0) {
 			return;

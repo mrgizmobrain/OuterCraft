@@ -144,7 +144,7 @@ public final class ForeignFaceRenderer {
 		Matrix4f rotation = new Matrix4f();
 		Vector3d seen = new Vector3d(), middle = new Vector3d();
 
-		for (CubeFace face : CubeFace.values()) {
+		for (CubeFace face : CubeFace.ALL) {
 			if (face == here.face() || face == here.face().opposite()) {
 				continue;
 			}

@@ -1,5 +1,7 @@
 package dev.outercraft.client.mixin;
 
+import com.llamalad7.mixinextras.injector.ModifyReturnValue;
+import com.llamalad7.mixinextras.sugar.Local;
 import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectMaps;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
@@ -129,18 +131,19 @@ abstract class ClientChunkCacheMixin implements dev.outercraft.client.render.Far
 		}
 	}
 
-	@Inject(
-			method = "getChunk(IILnet/minecraft/world/level/chunk/status/ChunkStatus;Z)Lnet/minecraft/world/level/chunk/LevelChunk;",
-			at = @At("HEAD"),
-			cancellable = true)
-	private void outercraft$findFarChunk(int x, int z, ChunkStatus targetStatus, boolean loadOrGenerate, CallbackInfoReturnable<LevelChunk> cir) {
-		if (!outercraft$farChunks.isEmpty()) {
+	// (Where the game finds none, rather than before it looks: a cancellable hook made an object at every
+	// one of these lookups, a great many; found on 2026-12-02. A chunk kept aside is never in its own square.)
+	@ModifyReturnValue(method = "getChunk(IILnet/minecraft/world/level/chunk/status/ChunkStatus;Z)Lnet/minecraft/world/level/chunk/LevelChunk;", at = @At("RETURN"))
+	private LevelChunk outercraft$findFarChunk(LevelChunk found, @Local(argsOnly = true, ordinal = 0) int x, @Local(argsOnly = true, ordinal = 1) int z) {
+		if ((found == null || found instanceof net.minecraft.world.level.chunk.EmptyLevelChunk) && !outercraft$farChunks.isEmpty()) {
 			LevelChunk far = outercraft$farChunks.get(ChunkPos.pack(x, z));
 
 			if (far != null) {
-				cir.setReturnValue(far);
+				return far;
 			}
 		}
+
+		return found;
 	}
 
 	@Shadow

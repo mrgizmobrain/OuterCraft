@@ -52,6 +52,8 @@ public final class KnownGround implements GroundPatch.Known {
 	private final Map<Long, int[]> chunks = new ConcurrentHashMap<>();
 	private final Set<Long> regionsRead = ConcurrentHashMap.newKeySet();
 	private final Set<Long> regionsChanged = ConcurrentHashMap.newKeySet();
+	/** Regions whose file is being read in the background (see {@link #heard}): not written out until it has been. */
+	private final Set<Long> regionsPending = ConcurrentHashMap.newKeySet();
 	private static final ExecutorService WRITER = Executors.newSingleThreadExecutor(task -> {
 		Thread thread = new Thread(task, "OuterCraft far ground cache");
 		thread.setDaemon(true);
@@ -149,14 +151,22 @@ public final class KnownGround implements GroundPatch.Known {
 		return name.replaceAll("[^A-Za-z0-9._-]", "_");
 	}
 
-	/** The server has sent some chunks' summaries. Render thread. */
+	/**
+	 * The server has sent some chunks' summaries. Render thread. What was kept on disk of a region not read yet
+	 * is read in the background (reading it here, as at first, held up the frame by tens of milliseconds just after
+	 * a crossing, when a whole new face's regions are heard of at once; found on 2026-12-02); it never overwrites
+	 * what was heard, and the region is not written out again until it has been read.
+	 */
 	public static void heard(RealGroundPayload payload) {
 		for (int k = 0; k < payload.chunks().length; k++) {
-			long chunk = payload.chunks()[k];
-			// Read what is on disk for its region first, so that it does not overwrite what was just heard.
-			INSTANCE.chunk(chunk);
+			long chunk = payload.chunks()[k], region = region(chunk);
+
+			if (INSTANCE.folder != null && INSTANCE.regionsRead.add(region)) {
+				INSTANCE.readLater(region);
+			}
+
 			INSTANCE.chunks.put(chunk, payload.summaries()[k]);
-			INSTANCE.regionsChanged.add(region(chunk));
+			INSTANCE.regionsChanged.add(region);
 		}
 
 		GroundRings.heardReal(payload.chunks());
@@ -167,11 +177,28 @@ public final class KnownGround implements GroundPatch.Known {
 		}
 	}
 
+	/** Reads a region's file on the writing thread; the far ground's patches over what it held are made again. */
+	private void readLater(long region) {
+		regionsPending.add(region);
+		WRITER.submit(() -> {
+			try {
+				long[] found = read(region);
+
+				if (found.length > 0) {
+					Minecraft.getInstance().execute(() -> GroundRings.heardReal(found));
+				}
+			} finally {
+				regionsPending.remove(region);
+			}
+		});
+	}
+
 	/** Left the world: what was heard is written out, and forgotten here. */
 	public static void forget() {
 		INSTANCE.save(true);
 		INSTANCE.chunks.clear();
 		INSTANCE.regionsRead.clear();
+		INSTANCE.regionsPending.clear();
 		INSTANCE.folder = null;
 	}
 
@@ -187,16 +214,28 @@ public final class KnownGround implements GroundPatch.Known {
 			return;
 		}
 
-		// What to write, taken now: the chunks of each changed region.
+		if (wait) {
+			// Leaving: the regions still being read are read first (the writing thread does one thing at a time).
+			try {
+				WRITER.submit(() -> {
+				}).get();
+			} catch (Exception e) {
+				OuterCraft.LOGGER.warn("Could not finish reading the far ground kept on disk", e);
+			}
+		}
+
+		// What to write, taken now: the chunks of each changed region (not one still being read: next time).
 		Map<Long, List<long[]>> keys = new HashMap<>();
 		Map<Long, List<int[]>> values = new HashMap<>();
 
 		for (long region : regionsChanged) {
-			keys.put(region, new ArrayList<>());
-			values.put(region, new ArrayList<>());
+			if (!regionsPending.contains(region)) {
+				keys.put(region, new ArrayList<>());
+				values.put(region, new ArrayList<>());
+			}
 		}
 
-		regionsChanged.clear();
+		regionsChanged.removeAll(keys.keySet());
 		chunks.forEach((chunk, summary) -> {
 			List<long[]> regionKeys = keys.get(region(chunk));
 
@@ -245,22 +284,25 @@ public final class KnownGround implements GroundPatch.Known {
 		return folder.resolve(ChunkPos.getX(region) + "." + ChunkPos.getZ(region) + ".bin");
 	}
 
-	private void read(long region) {
+	/** Reads what was kept of a region, filling in only chunks not heard of; returns the chunks it held. */
+	private long[] read(long region) {
 		Path from = folder;
 
 		if (from == null) {
-			return;
+			return new long[0];
 		}
 
 		Path file = file(from, region);
 
 		if (!Files.exists(file)) {
-			return;
+			return new long[0];
 		}
+
+		it.unimi.dsi.fastutil.longs.LongArrayList found = new it.unimi.dsi.fastutil.longs.LongArrayList();
 
 		try (InputStream in = Files.newInputStream(file); DataInputStream data = new DataInputStream(new GZIPInputStream(in))) {
 			if (data.readInt() != RealGround.SIZE) {
-				return;
+				return new long[0];
 			}
 
 			int count = data.readInt();
@@ -274,9 +316,12 @@ public final class KnownGround implements GroundPatch.Known {
 				}
 
 				chunks.putIfAbsent(chunk, summary);
+				found.add(chunk);
 			}
 		} catch (IOException e) {
 			OuterCraft.LOGGER.warn("Could not read the far ground kept in {}", file, e);
 		}
+
+		return found.toLongArray();
 	}
 }

@@ -40,7 +40,7 @@ abstract class RenderSectionManagerMixin {
 
 	@Inject(method = "onSectionAdded", at = @At("TAIL"))
 	private void outercraft$rebuildWhereItIsSeen(int x, int y, int z, CallbackInfo ci) {
-		for (long node : SeamMeshing.viewsOf(x, y, z)) {
+		for (long node : SeamMeshing.loadedViewsOf(x, y, z)) {
 			scheduleRebuild(SectionPos.x(node), SectionPos.y(node), SectionPos.z(node), false);
 		}
 	}

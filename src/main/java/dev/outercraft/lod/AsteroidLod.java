@@ -95,7 +95,7 @@ public record AsteroidLod(OrbitingPlot plot, float[] positions, int[] colors, in
 			}
 		});
 
-		CubeFace[] faces = CubeFace.values();
+		CubeFace[] faces = CubeFace.ALL;
 		List<List<float[]>> tiles = new java.util.ArrayList<>();
 		List<List<Integer>> tileColors = new java.util.ArrayList<>();
 		int most = 0;
@@ -163,7 +163,7 @@ public record AsteroidLod(OrbitingPlot plot, float[] positions, int[] colors, in
 		AsteroidField field = AsteroidField.of(plot);
 		List<AsteroidField.Rock> rocks = field.rocks();
 		int n = tilesPerSide;
-		CubeFace[] faces = CubeFace.values();
+		CubeFace[] faces = CubeFace.ALL;
 		float[] positions = new float[faces.length * rocks.size() * n * n * 4 * 3];
 		int[] colors = new int[faces.length * rocks.size() * n * n];
 		double[] corners = new double[(n + 1) * (n + 1) * 3];

@@ -365,6 +365,24 @@ public final class Handoff {
 		return leaves ? owner : null;
 	}
 
+	/**
+	 * Sticky frames (2026-12-02): a player standing on something, or about to land on something close
+	 * below, keeps the gravity of the face whose map they are in past the boundary, up to this many blocks
+	 * past it, so a cave, a pit or a corner of three faces that the boundary runs through can be walked
+	 * without "down" turning underfoot. (See the client's handoff.)
+	 */
+	public static final double STICKY_LIMIT = 8;
+
+	/**
+	 * How far, in blocks, feet at the given position in {@code here}'s plot are past the boundary with
+	 * {@code there} (negative short of it): how much nearer {@code there}'s side of the cube than {@code here}'s
+	 * they are, which is what {@link #HYSTERESIS} is measured by.
+	 */
+	public static double pastBoundary(Frame here, CubeFace there, double x, double y, double z) {
+		Vector3d b = here.transform().plotToBody(new Vector3d(x, y, z), new Vector3d());
+		return Math.abs(b.get(there.axis())) - Math.abs(b.get(here.face().axis()));
+	}
+
 	/** The face-to-face part of {@link #target}, ignoring the ceiling. */
 	public static CubeFace targetFace(BodySpec body, CubeFace here, double x, double y, double z) {
 		return targetFace(here, body.faceTransform(here).plotToBody(new Vector3d(x, y, z), new Vector3d()));

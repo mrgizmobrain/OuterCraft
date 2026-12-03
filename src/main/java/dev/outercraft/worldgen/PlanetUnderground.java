@@ -286,20 +286,59 @@ public final class PlanetUnderground {
 		}
 
 		double x = bx + 0.5, y = by + 0.5, z = bz + 0.5;
+		double allowed = cornerShare(x, y, z);
+
+		if (allowed <= 0) {
+			return false;
+		}
 
 		// Big caverns stay well underground; tunnels may come up to the surface as cave mouths.
-		if (depth >= 10 && cheese.fbm(x / CHEESE_SCALE, y / CHEESE_SCALE * 1.4, z / CHEESE_SCALE, 2) > CHEESE_THRESHOLD) {
+		if (depth >= 10 && cheese.fbm(x / CHEESE_SCALE, y / CHEESE_SCALE * 1.4, z / CHEESE_SCALE, 2) > CHEESE_THRESHOLD + (1 - allowed) * CORNER_CHEESE) {
 			return true;
 		}
 
+		double width = TUNNEL_WIDTH * allowed;
 		double a = tunnelA.sample(x / TUNNEL_SCALE, y / TUNNEL_SCALE, z / TUNNEL_SCALE);
 
-		if (Math.abs(a) < TUNNEL_WIDTH) {
+		if (Math.abs(a) < width) {
 			double b = tunnelB.sample(x / TUNNEL_SCALE, y / TUNNEL_SCALE, z / TUNNEL_SCALE);
-			return a * a + b * b < TUNNEL_WIDTH * TUNNEL_WIDTH;
+			return a * a + b * b < width * width;
 		}
 
 		return false;
+	}
+
+	/**
+	 * Near a corner of the cube, where three faces meet, a cave running along their boundaries was all but
+	 * impossible to get through (each step another "down"; found on 2026-12-02): within {@link #CORNER_CLEAR}
+	 * blocks of the line from the middle out to a corner there are none, and they fade in over
+	 * {@link #CORNER_FADE} more. Along the boundary between two faces, within {@link #ALONG_CLEAR} to
+	 * {@link #ALONG_FADE} blocks of it, they are thinned too, the more the nearer a corner (out to
+	 * {@link #NEAR_CORNER} blocks from that line), so few caves run along a boundary into a corner.
+	 */
+	static final double CORNER_CLEAR = 4, CORNER_FADE = 10, ALONG_CLEAR = 1, ALONG_FADE = 4, NEAR_CORNER = 40;
+	/** Where caves are thinned, how much more of the caverns' noise it takes to open one. */
+	private static final double CORNER_CHEESE = 0.5;
+
+	/**
+	 * How much of the usual caves a point (body coordinates) may have, 0 to 1, by how near it is to the
+	 * boundaries between faces near a corner (see {@link #CORNER_CLEAR}).
+	 */
+	static double cornerShare(double x, double y, double z) {
+		double ax = Math.abs(x), ay = Math.abs(y), az = Math.abs(z);
+		// Out along the three axes, largest first: its own face's, then the nearest boundary's, then the other's.
+		double high = Math.max(ax, Math.max(ay, az)), low = Math.min(ax, Math.min(ay, az)), middle = ax + ay + az - high - low;
+		// How far from the corner's line (where all three are equal), and from the nearest boundary (where the two largest are).
+		double fromCorner = high - low, fromBoundary = high - middle;
+		double corner = smooth((fromCorner - CORNER_CLEAR) / CORNER_FADE);
+		double along = smooth((fromBoundary - ALONG_CLEAR) / (ALONG_FADE - ALONG_CLEAR));
+		double near = 1 - smooth((fromCorner - CORNER_CLEAR - CORNER_FADE) / NEAR_CORNER);
+		return corner * (1 - near * (1 - along));
+	}
+
+	private static double smooth(double t) {
+		double c = Math.max(0, Math.min(1, t));
+		return c * c * (3 - 2 * c);
 	}
 
 	/**

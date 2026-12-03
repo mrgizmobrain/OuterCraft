@@ -106,7 +106,7 @@ public final class FrozenCaverns {
 		this.down = new Noise3(body.seed() ^ 0xF100_2D1BL);
 		this.seas = new Noise3(body.seed() ^ 0x5EA5_B0D1L);
 		this.islands = new Noise3(body.seed() ^ 0x15_1A2DL);
-		this.basinFace = CubeFace.values()[(int) Math.floorMod(PlanetUnderground.hash(body.seed() ^ 0xBA51_7L, 0, 0, 0), (long) CubeFace.values().length)];
+		this.basinFace = CubeFace.ALL[(int) Math.floorMod(PlanetUnderground.hash(body.seed() ^ 0xBA51_7L, 0, 0, 0), (long) CubeFace.ALL.length)];
 		org.joml.Vector3d middle = basinFace.localToBody().apply(new org.joml.Vector3d(0.5, r, 0.5), new org.joml.Vector3d());
 		this.basinX = middle.x;
 		this.basinY = middle.y;

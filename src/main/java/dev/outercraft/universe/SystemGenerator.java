@@ -394,7 +394,7 @@ public final class SystemGenerator {
 			for (int m = 0; m < moonOrbits.size(); m++) {
 				int moonIndex = bodies.size(), moonSize = moonSizes.get(m);
 				Orbit moonOrbit = moonOrbits.get(m);
-				CubeFace near = CubeFace.values()[random.nextInt(CubeFace.values().length)];
+				CubeFace near = CubeFace.ALL[random.nextInt(CubeFace.ALL.length)];
 				BodySpec moon = new BodySpec(moonIndex, name(random, names), moonSize, bodySeed(worldSeed, moonIndex), Math.max(3, moonSize / 8), BodySpec.Kind.MOON,
 						moonOrbit, scale, BodySpec.usualInfluence(BodySpec.Kind.MOON, moonSize),
 						GravityField.usualMu(BodySpec.Kind.MOON, moonSize, scale), locked(moonOrbit, mu, near), orbits);

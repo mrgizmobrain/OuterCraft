@@ -43,6 +43,33 @@ class PlanetUndergroundTest {
 	}
 
 	@Test
+	void noCavesWhereThreeFacesMeetAndFewAlongBoundariesNearCorners() {
+		int r = CRADLE.halfWidth();
+		// Along the line from the middle out to the top-east-south corner, and up to two blocks off it: no caves at all.
+		int near = 0;
+
+		for (int t = CRADLE.coreHalfWidth(); t < r; t++) {
+			for (int dx = -2; dx <= 2; dx++) {
+				for (int dz = -2; dz <= 2; dz++) {
+					if (UNDER.isCave(t + dx, t, t + dz, r - 1 - t, t, false)) {
+						near++;
+					}
+				}
+			}
+		}
+
+		assertTrue(near == 0, near + " cave cells right where three faces meet");
+		// The share of the usual caves allowed: all of them in the middle of a face and along an edge far from a corner;
+		// none on the corner's line; few on a boundary near the corner; more off it.
+		assertTrue(PlanetUnderground.cornerShare(0.5, r - 20, 0.5) == 1, "middle of a face");
+		assertTrue(PlanetUnderground.cornerShare(r - 20, r - 20, 0.5) == 1, "along an edge, far from a corner");
+		assertTrue(PlanetUnderground.cornerShare(r - 20, r - 20, r - 20) == 0, "a corner's line");
+		double onBoundary = PlanetUnderground.cornerShare(r - 20, r - 20, r - 40), offIt = PlanetUnderground.cornerShare(r - 20, r - 26, r - 40);
+		System.out.printf("Near a corner, caves allowed on a boundary %.2f, six blocks off it %.2f%n", onBoundary, offIt);
+		assertTrue(onBoundary < 0.2 && offIt > 0.8, "on a boundary near a corner " + onBoundary + ", off it " + offIt);
+	}
+
+	@Test
 	void lakeBedsStaySealedAndCavesReachTheCore() {
 		int r = CRADLE.halfWidth();
 

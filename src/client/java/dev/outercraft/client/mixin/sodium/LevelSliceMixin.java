@@ -1,5 +1,6 @@
 package dev.outercraft.client.mixin.sodium;
 
+import com.llamalad7.mixinextras.injector.ModifyReturnValue;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.llamalad7.mixinextras.sugar.Local;
@@ -89,45 +90,48 @@ abstract class LevelSliceMixin implements SeamContext {
 		outercraft$view = ((SeamContext) context).outercraft$view();
 	}
 
-	@Inject(method = "getBlockState(III)Lnet/minecraft/world/level/block/state/BlockState;", at = @At("HEAD"), cancellable = true)
-	private void outercraft$fromOwningFace(int x, int y, int z, CallbackInfoReturnable<BlockState> cir) {
+	/**
+	 * (Sodium's own answer, air outside its copy, is replaced rather than skipped: a cancellable hook made an
+	 * object at every one of these lookups, millions a second while sections are built; found on 2026-12-02.)
+	 */
+	@ModifyReturnValue(method = "getBlockState(III)Lnet/minecraft/world/level/block/state/BlockState;", at = @At("RETURN"))
+	private BlockState outercraft$fromOwningFace(BlockState own, @Local(argsOnly = true, ordinal = 0) int x, @Local(argsOnly = true, ordinal = 1) int y,
+			@Local(argsOnly = true, ordinal = 2) int z) {
 		SeamView view = outercraft$view;
 
 		if (view == null) {
-			return;
+			return own;
 		}
 
 		if (!SeamCells.resolve(view, x, y, z)) {
-			cir.setReturnValue(AIR);
+			return AIR;
 		} else if (!SeamCells.ownedHere(view)) {
-			cir.setReturnValue(SeamCells.foreignState(view));
-		} else {
-			BlockPos at = SeamCells.ownerPos(view);
-
-			// One of the viewer's own cells, given in a neighboring face's map: where the viewer stores it.
-			if (at.getX() != x || at.getY() != y || at.getZ() != z) {
-				cir.setReturnValue(getBlockState(at.getX(), at.getY(), at.getZ()));
-			}
+			return SeamCells.seenFromViewer(view, SeamCells.foreignState(view));
 		}
+
+		BlockPos at = SeamCells.ownerPos(view);
+
+		// One of the viewer's own cells, given in a neighboring face's map: where the viewer stores it.
+		return at.getX() != x || at.getY() != y || at.getZ() != z ? getBlockState(at.getX(), at.getY(), at.getZ()) : own;
 	}
 
 	/** Light, too, comes from the face that owns the cell (otherwise space under a face's ground would count as open sky). */
-	@Inject(method = "getBrightness", at = @At("HEAD"), cancellable = true)
-	private void outercraft$lightFromOwningFace(LightLayer layer, BlockPos pos, CallbackInfoReturnable<Integer> cir) {
+	@ModifyReturnValue(method = "getBrightness", at = @At("RETURN"))
+	private int outercraft$lightFromOwningFace(int own, @Local(argsOnly = true) LightLayer layer, @Local(argsOnly = true) BlockPos pos) {
 		SeamView view = outercraft$view;
 
 		if (view == null || !SeamCells.resolve(view, pos.getX(), pos.getY(), pos.getZ())) {
-			return;
+			return own;
 		}
 
 		BlockPos at = SeamCells.ownerPos(view);
 
 		if (!SeamCells.ownedHere(view)) {
 			// As the game's own builder does: from the light engine, where the owning face stores the cell.
-			cir.setReturnValue(level.getBrightness(layer, at.immutable()));
-		} else if (!at.equals(pos)) {
-			cir.setReturnValue(getBrightness(layer, at.immutable()));
+			return level.getBrightness(layer, at.immutable());
 		}
+
+		return at.equals(pos) ? own : getBrightness(layer, at.immutable());
 	}
 
 	/**

@@ -55,7 +55,7 @@ public final class CrossFrameCollision {
 		Vector3d a = new Vector3d(), b = new Vector3d();
 		BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
 
-		for (CubeFace face : CubeFace.values()) {
+		for (CubeFace face : CubeFace.ALL) {
 			if (face == hereFace || face == hereFace.opposite()) {
 				continue;
 			}

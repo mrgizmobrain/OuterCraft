@@ -598,7 +598,7 @@ public final class DistantBodies {
 		}
 
 		GpuBuffer indices = quadIndices.getBuffer(most * 6);
-		GpuBufferSlice[] uniforms = new GpuBufferSlice[CubeFace.values().length], waterUniforms = new GpuBufferSlice[CubeFace.values().length];
+		GpuBufferSlice[] uniforms = new GpuBufferSlice[CubeFace.ALL.length], waterUniforms = new GpuBufferSlice[CubeFace.ALL.length];
 		// How the shader tells where the loaded chunks are (see far_ground.fsh): a turn from the view back into
 		// the camera's map, where the camera is in its section, the middle of the map of drawn chunks, and how
 		// many sections above and below the camera's are drawn; and whether the camera is in water (or another fluid), when the game's fog for
@@ -965,7 +965,7 @@ public final class DistantBodies {
 			RenderSystem.bindDefaultUniforms(pass);
 			pass.setVertexBuffer(0, mesh.vertices().slice());
 			pass.setIndexBuffer(indices, quadIndices.type());
-			CubeFace[] faces = CubeFace.values();
+			CubeFace[] faces = CubeFace.ALL;
 
 			// One draw per face, each lit by how squarely that face looks at the star.
 			for (int f = 0; f < faces.length; f++) {

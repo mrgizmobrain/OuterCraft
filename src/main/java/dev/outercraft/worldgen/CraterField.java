@@ -138,7 +138,7 @@ public final class CraterField {
 		for (int i = 0; i < count; i++) {
 			// Every crater draws the same numbers whether or not it is kept, so one left out changes no other.
 			double u = random.nextDouble(), a = random.nextDouble() * 2 - 1, b = random.nextDouble() * 2 - 1, keep = random.nextDouble();
-			CubeFace face = CubeFace.values()[random.nextInt(6)];
+			CubeFace face = CubeFace.ALL[random.nextInt(6)];
 			// The first is the largest, so every moon has one big crater; the rest follow the power law.
 			double radius = i == 0 ? largest : smallest / Math.sqrt(floor + (1 - floor) * u);
 			double cx = face.localToBody().applyX(a * r, r, b * r), cy = face.localToBody().applyY(a * r, r, b * r), cz = face.localToBody().applyZ(a * r, r, b * r);

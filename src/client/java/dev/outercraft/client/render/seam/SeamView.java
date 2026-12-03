@@ -43,7 +43,8 @@ public final class SeamView {
 
 	private final Vector3i cell = new Vector3i();
 
-	/** Output of {@link #resolve}: which face owns the cell, and where that face stores it. */
+	/** Output of {@link #resolve}: which face's map the position was given in, which face owns the cell, and where that face stores it. */
+	CubeFace askedIn;
 	CubeFace owner;
 	final BlockPos.MutableBlockPos ownerPos = new BlockPos.MutableBlockPos();
 
@@ -51,7 +52,7 @@ public final class SeamView {
 		this.body = body;
 		this.viewer = viewer;
 
-		for (CubeFace face : CubeFace.values()) {
+		for (CubeFace face : CubeFace.ALL) {
 			maps[face.ordinal()] = body.faceTransform(face);
 		}
 
@@ -93,6 +94,7 @@ public final class SeamView {
 		}
 
 		CubeFace face = PlotLayout.faceAt(x);
+		askedIn = face;
 		FaceTransform here = maps[face.ordinal()];
 		face.localToBody().applyCell(x - here.originX(), y - here.originY(), z - here.originZ(), cell);
 		CubeFace ownedBy = CubeFace.ownerOfCell(cell.x, cell.y, cell.z);

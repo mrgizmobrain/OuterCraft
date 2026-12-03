@@ -26,7 +26,7 @@ public final class SeamLookup {
 			return view.inSnapshot(at.getX(), at.getY(), at.getZ()) ? region.outercraft$ownState(at) : AIR;
 		}
 
-		return view.foreignState(at);
+		return SeamCells.seenFromViewer(view, view.foreignState(at));
 	}
 
 	/** Whether a position is one of the viewer's own cells, inside the snapshot. */

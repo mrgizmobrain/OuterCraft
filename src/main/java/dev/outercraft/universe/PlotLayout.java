@@ -186,7 +186,7 @@ public final class PlotLayout {
 
 	/** Which face's plot contains this block column. Only meaningful when {@link #bodyIndexAt} is not -1. */
 	public static CubeFace faceAt(int blockX) {
-		return CubeFace.values()[Math.floorMod(Math.floorDiv(blockX, plotSize()), 6)];
+		return CubeFace.ALL[Math.floorMod(Math.floorDiv(blockX, plotSize()), 6)];
 	}
 
 	/** World X of the body's center in its space plot. */

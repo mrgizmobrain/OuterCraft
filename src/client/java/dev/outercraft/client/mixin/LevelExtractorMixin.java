@@ -37,7 +37,7 @@ abstract class LevelExtractorMixin {
 			return;
 		}
 
-		long[] views = SeamMeshing.viewsOf(sectionX, sectionY, sectionZ);
+		long[] views = SeamMeshing.loadedViewsOf(sectionX, sectionY, sectionZ);
 
 		if (views.length == 0) {
 			return;

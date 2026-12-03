@@ -165,7 +165,7 @@ public final class VolcanoField {
 
 		for (double[] m : made) {
 			double radius = m[0];
-			CubeFace face = CubeFace.values()[(int) m[3]];
+			CubeFace face = CubeFace.ALL[(int) m[3]];
 			// The biggest is always a cone.
 			Kind kind = paterae && !kept.isEmpty() && m[4] < PATERAE ? Kind.PATERA : Kind.CONE;
 			double crater = kind == Kind.PATERA ? PIT * radius : Math.max(1.2, CRATER * radius);
@@ -182,7 +182,7 @@ public final class VolcanoField {
 
 			for (int attempt = 0; attempt < PLACES; attempt++) {
 				if (attempt > 0) {
-					face = CubeFace.values()[elsewhere.nextInt(6)];
+					face = CubeFace.ALL[elsewhere.nextInt(6)];
 					a = elsewhere.nextDouble() * 2 - 1;
 					b = elsewhere.nextDouble() * 2 - 1;
 				}

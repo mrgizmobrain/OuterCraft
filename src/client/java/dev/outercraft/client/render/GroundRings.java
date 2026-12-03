@@ -42,8 +42,13 @@ final class GroundRings {
 	/** Which patches are wanted is worked out again once the camera has moved this far, in blocks. */
 	private static final double MOVE = 4;
 
-	/** At most this many finished patches are put into graphics memory in one frame. */
+	/**
+	 * At most this many finished patches are put into graphics memory in one frame, and no more once this long
+	 * (nanoseconds) has gone on it (but always one): just after a crossing many are finished at once, and putting
+	 * them all in one frame made it the slowest of the crossing (found on 2026-12-02).
+	 */
 	private static final int UPLOADS_PER_FRAME = 48;
+	private static final long UPLOAD_NANOS_PER_FRAME = 3_000_000L;
 
 	/** One patch ready to draw: its ground, and its water's surfaces (each null when there are none). */
 	record Piece(CubeFace face, @Nullable GpuBuffer vertices, int quads, @Nullable GpuBuffer water, int waterQuads) {
@@ -223,7 +228,7 @@ final class GroundRings {
 		GroundPatch.Edits editsNow = edits;
 		BlockTones palette = tones;
 		Universe universe = Universe.layout();
-		CubeFace face = CubeFace.values()[face(key)];
+		CubeFace face = CubeFace.ALL[face(key)];
 		int level = level(key), i = i(key), j = j(key);
 		BUILDING.put(key, CompletableFuture.supplyAsync(() -> wanted.contains(key)
 				? GroundPatch.build(universe, terrainNow, climateNow, palette, KnownGround.INSTANCE, face, level, i, j, editsNow) : null, WORKERS));
@@ -252,7 +257,7 @@ final class GroundRings {
 		// ground can show where the real one is not (their sea's floor, deep below the camera).
 		CubeFace own = CubeFace.owner(eye.x, eye.y, eye.z);
 
-		for (CubeFace face : CubeFace.values()) {
+		for (CubeFace face : CubeFace.ALL) {
 			Vector3d local = face.bodyToLocal().apply(eye, new Vector3d());
 			visit(chosen, face, top, 0, 0, local, face == own ? leftOutWithin : 0, found);
 		}
@@ -317,9 +322,10 @@ final class GroundRings {
 	/** Puts finished patches into graphics memory. */
 	private static void upload() {
 		int uploads = 0;
+		long start = System.nanoTime();
 		Iterator<Map.Entry<Long, CompletableFuture<@Nullable GroundPatch>>> building = BUILDING.entrySet().iterator();
 
-		while (building.hasNext() && uploads < UPLOADS_PER_FRAME) {
+		while (building.hasNext() && uploads < UPLOADS_PER_FRAME && (uploads == 0 || System.nanoTime() - start < UPLOAD_NANOS_PER_FRAME)) {
 			Map.Entry<Long, CompletableFuture<@Nullable GroundPatch>> entry = building.next();
 			CompletableFuture<@Nullable GroundPatch> future = entry.getValue();
 

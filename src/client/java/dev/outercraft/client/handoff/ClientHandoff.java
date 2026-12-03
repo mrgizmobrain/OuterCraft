@@ -50,6 +50,8 @@ public final class ClientHandoff {
 
 	/** For tests: how long re-sorting the client's chunks took at the last crossing. */
 	public static volatile long lastChunkReorganizeNanos, lastCrossingMillis;
+	/** For tests: how long the last crossing took in all, working out where to put the player, and turning and fitting them. */
+	public static volatile long lastCrossingNanos, lastCrossingPlaceNanos, lastCrossingFitNanos;
 
 	private ClientHandoff() {
 	}
@@ -82,11 +84,12 @@ public final class ClientHandoff {
 		Handoff.Arrival arrival = Handoff.arrive(universe, from, player.xo, player.yo, player.zo, player.getX(), player.getY(), player.getZ(), v.length(), t);
 		Frame to = arrival.to();
 
-		if (to.id() == from.id() && to.body() == from.body()) {
+		if (to.id() == from.id() && to.body() == from.body() || sticks(player, level, universe, from, to, arrival)) {
 			return;
 		}
 
-		float oldYaw = player.getYRot(), oldPitch = player.getXRot();
+		long began = System.nanoTime();
+		float oldYaw = player.getYRot(), oldPitch = player.getXRot(), walkedYaw = PlayerOrientation.walkingYaw(player);
 		Handoff.Result r = Handoff.compute(universe, from, to, arrival.x(), arrival.y(), arrival.z(), v.x, v.y, v.z, oldYaw, oldPitch, t);
 		CrossingFit.Placement placement = null;
 
@@ -101,17 +104,36 @@ public final class ClientHandoff {
 		// Between faces a quarter turn; between a face and space, however far the body has turned by now.
 		Quaternionf turn = new Quaternionf().setFromNormalized(dev.outercraft.client.render.ClientSky.toFloat(Handoff.turn(from, to, t, new org.joml.Matrix3d())));
 		Vector3f upThere = Orientation.targetUp(to, r.x(), r.y(), r.z(), player.onGround(), new Vector3f());
-		boolean upright = PlayerOrientation.isUpright() && upThere.y > 0.99999f;
+		// Over an edge the view is kept exactly as it is, walking or flying (see PlayerOrientation.held).
+		boolean holds = PlayerOrientation.isUpright() && upThere.y > 0.99999f && from.isFace() && to.isFace() && from.body() == to.body();
+		boolean upright = PlayerOrientation.isUpright() && upThere.y > 0.99999f && !holds;
 		float yaw = upright ? r.yaw() : oldYaw, pitch = upright ? r.pitch() : oldPitch;
+		Float wall = null;
+
+		long placed = System.nanoTime();
 
 		// Taking hold of a ladder or vine over the edge: face the wall it hangs on, so that walking on
 		// climbs it, whichever way the quarter turn left the view. (The camera roll smooths this too.)
 		if (upright && placement != null) {
-			Float wall = EdgeClimbing.wallYaw(level, placement.position().x, placement.position().y, placement.position().z);
+			wall = EdgeClimbing.wallYaw(level, placement.position().x, placement.position().y, placement.position().z);
 
 			if (wall != null) {
 				yaw = wall;
 			}
+		}
+
+		// Leaning over the edge (see Orientation.edgeUp): the lean is the same physical direction on both
+		// sides, so the view is kept exactly as it is, the yaw re-expressed and the pitch as it was, and
+		// nothing rolls.
+		Quaternionf leanHere = new Quaternionf(), leanThere = new Quaternionf();
+		boolean leaning = upright && wall == null && from.isFace() && to.isFace() && from.body() == to.body()
+				&& PlayerOrientation.leanAt(arrival.x(), arrival.y(), arrival.z(), leanHere) && !PlayerOrientation.inAHole(level, arrival.x(), arrival.y(), arrival.z())
+				&& PlayerOrientation.leanAt(r.x(), r.y(), r.z(), leanThere);
+
+		if (leaning) {
+			Quaternionf aboutUp = new Quaternionf(leanThere).conjugate().mul(turn).mul(leanHere);
+			yaw = oldYaw - Orientation.turnAboutVertical(aboutUp);
+			pitch = oldPitch;
 		}
 
 		player.snapTo(r.x(), r.y(), r.z(), yaw, pitch);
@@ -122,9 +144,19 @@ public final class ClientHandoff {
 			player.setYBodyRot(yaw);
 			player.yBob = player.yBobO = yaw;
 			player.xBob = player.xBobO = pitch;
-			CameraRoll.start(turn.mul(cameraOrientation(oldYaw, oldPitch), new Quaternionf()).mul(cameraOrientation(yaw, pitch).invert()), turn.transform(new Vector3f(0, 1, 0)));
+
+			if (!leaning) {
+				CameraRoll.start(turn.mul(cameraOrientation(oldYaw, oldPitch), new Quaternionf()).mul(cameraOrientation(yaw, pitch).invert()), turn.transform(new Vector3f(0, 1, 0)));
+			}
 		} else {
+			boolean wasHeld = PlayerOrientation.heldOverEdge();
 			PlayerOrientation.changeFrame(turn);
+
+			if (holds || wasHeld) {
+				// The way they were walking, folded over the edge, is the way the movement keys go from now on.
+				org.joml.Vector3d onward = Handoff.fold(from, to, Handoff.lookVector(walkedYaw, 0), new org.joml.Vector3d());
+				PlayerOrientation.holdOverEdge(Handoff.yawOf(onward), yaw);
+			}
 		}
 
 		// The player's box has just pivoted about their feet; if that put it inside a block, crouch, crawl
@@ -142,11 +174,14 @@ public final class ClientHandoff {
 		// Same thing the server will tell us shortly; doing it now keeps the new surroundings loaded.
 		lastCrossingMillis = System.currentTimeMillis();
 		long reorganizeStart = System.nanoTime();
+		lastCrossingFitNanos = reorganizeStart - placed;
+		lastCrossingPlaceNanos = placed - began;
 		level.getChunkSource().updateViewCenter(player.chunkPosition().x(), player.chunkPosition().z());
 		lastChunkReorganizeNanos = System.nanoTime() - reorganizeStart;
 
 		dev.outercraft.client.render.seam.SeamMeshing.onCrossing();
 		ClientPlayNetworking.send(new HandoffPayload(to.body().index(), to.id(), player.getX(), player.getY(), player.getZ(), r.vx(), r.vy(), r.vz(), yaw, pitch));
+		lastCrossingNanos = System.nanoTime() - began;
 
 		if (from.body() != to.body()) {
 			announceGravity(universe, player, from.body(), to.body());
@@ -157,6 +192,59 @@ public final class ClientHandoff {
 			announce(player, notice);
 		}
 	}
+
+	/** Sticky frames: how far below the feet (blocks) ground counts as about to be landed on. */
+	private static final double LANDING = 2.5;
+
+	/**
+	 * Sticky frames (see {@link Handoff#STICKY_LIMIT}): whether a player past the boundary with a neighboring
+	 * face keeps the gravity of the face they are on for now, because they stand on something there, or are
+	 * about to land on something just below (jumping, stepping down), and are not too far past it. Not
+	 * flying, swimming or climbing, where nothing is underfoot to keep to.
+	 */
+	private static boolean sticks(LocalPlayer player, ClientLevel level, Universe universe, Frame from, Frame to, Handoff.Arrival arrival) {
+		if (!from.isFace() || !to.isFace() || from.body() != to.body() || player.isSpectator() || PlayerOrientation.flying(player) || player.isInWater()
+				|| player.onClimbable() || Handoff.pastBoundary(from, to.face(), arrival.x(), arrival.y(), arrival.z()) >= Handoff.STICKY_LIMIT) {
+			return false;
+		}
+
+		// A ladder or vine on the far side, within reach (it is in that face's map, so climbing it is that face's
+		// gravity): taken hold of as before, not walked over (a ladder up a pillar from the edge lay underfoot as a floor).
+		Handoff.Result there = Handoff.compute(from, to, arrival.x(), arrival.y(), arrival.z(), 0, 0, 0, 0, 0);
+
+		if (EdgeClimbing.near(level, there.x(), there.y(), there.z())) {
+			return false;
+		}
+
+		if (player.onGround()) {
+			stuck++;
+			return true;
+		}
+
+		net.minecraft.world.phys.AABB box = player.getBoundingBox();
+		net.minecraft.world.phys.AABB below = new net.minecraft.world.phys.AABB(box.minX, box.minY - LANDING, box.minZ, box.maxX, box.minY, box.maxZ);
+
+		if (!level.noBlockCollision(player, below)) {
+			stuck++;
+			return true;
+		}
+
+		// The ground below may be a neighboring face's blocks.
+		java.util.List<net.minecraft.world.phys.shapes.VoxelShape> theirs = new java.util.ArrayList<>();
+		dev.outercraft.physics.CrossFrameCollision.collect(level, universe, below, theirs);
+
+		for (net.minecraft.world.phys.shapes.VoxelShape shape : theirs) {
+			if (!shape.isEmpty() && shape.bounds().intersects(below)) {
+				stuck++;
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	/** For tests: how many ticks a player past a boundary has kept their face's gravity (see {@link #sticks}). */
+	public static volatile int stuck;
 
 	/**
 	 * Riding something the player steers (a boat), it is the vehicle that crosses, with everyone on it:

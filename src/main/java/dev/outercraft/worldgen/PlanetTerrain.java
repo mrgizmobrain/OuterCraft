@@ -586,7 +586,7 @@ public final class PlanetTerrain {
 		double sum = 0, squares = 0;
 		int k = 0;
 
-		for (CubeFace face : CubeFace.values()) {
+		for (CubeFace face : CubeFace.ALL) {
 			Rot90 toBody = face.localToBody();
 
 			for (int i = 0; i < n; i++) {

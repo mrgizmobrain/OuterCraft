@@ -79,7 +79,7 @@ public final class OuterCraftCommands {
 					universe(context.getSource()).plots().stream().map(p -> p.name().toLowerCase(Locale.ROOT))), builder);
 
 	private static final SuggestionProvider<CommandSourceStack> FACE_NAMES = (context, builder) ->
-			SharedSuggestionProvider.suggest(Stream.concat(Arrays.stream(CubeFace.values()).map(CubeFace::friendlyName), Stream.of(SPACE)), builder);
+			SharedSuggestionProvider.suggest(Stream.concat(Arrays.stream(CubeFace.ALL).map(CubeFace::friendlyName), Stream.of(SPACE)), builder);
 
 	private OuterCraftCommands() {
 	}
