@@ -1,5 +1,8 @@
 # OuterCraft
 
+> [!WARNING]
+> **This mod was made largely with AI.** Most of its code, tests and documentation were written by an AI coding assistant (Claude), directed and play-tested by a person. Expect rough edges, and review the code before you rely on it.
+
 A Fabric mod for Minecraft 26.3 that turns the world into a solar system of cube planets. Each planet is a cube of six faces you can walk all the way around, with its own gravity, day and night, climate and seas. Moons, asteroid clusters, space stations and satellites orbit them. You fly between them with thrusters or a rocket pack.
 
 The mod was inspired by the game Outer Wilds, hence the name OuterCraft.
