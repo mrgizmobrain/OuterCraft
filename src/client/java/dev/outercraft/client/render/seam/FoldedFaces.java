@@ -63,6 +63,14 @@ import dev.outercraft.universe.UniverseDimension;
 public final class FoldedFaces {
 	/** Whether this is in use: with the game's own renderer only. */
 	public static final boolean ACTIVE = !net.fabricmc.loader.api.FabricLoader.getInstance().isModLoaded("sodium");
+	/**
+	 * Neighboring faces are drawn folded, from their own maps, with either renderer: here with the game's
+	 * own, and with Sodium by a terrain manager per face (see {@code FoldedSodium}). A section builds only
+	 * its own face's cells.
+	 */
+	public static final boolean FOLDED = true;
+	/** Folded faces drawn by Sodium (see {@code FoldedSodium}); here so that asking loads none of Sodium's classes. */
+	public static final boolean SODIUM = FOLDED && !ACTIVE;
 
 	/** Sections built in a frame at most, nearest first. */
 	private static final int BUILDS_PER_FRAME = 16;
@@ -576,6 +584,21 @@ public final class FoldedFaces {
 
 	/** This frame's camera as seen from each face's map (null for its own face). */
 	private record Views(BodySpec body, CubeFace face, Vec3[] cameras) {
+	}
+
+	/**
+	 * How a face of the camera's body is turned into the camera's map: {@code rotation} takes a vector
+	 * relative to the camera in that face's axes to the camera's axes, and {@code there} is the camera as
+	 * seen from that face's map. (For a renderer that places terrain relative to an exact camera, as
+	 * Sodium does, that is all a fold needs.)
+	 */
+	public record Folding(Matrix4f rotation, Vec3 there) {
+	}
+
+	public static Folding folding(Frame view, CubeFace face, Vec3 camera) {
+		Fold fold = Fold.of(view.body().faceTransform(face), view.transform(), BlockPos.containing(camera), camera);
+		float[] m = fold.turn().toColumnMajor3x3();
+		return new Folding(new Matrix4f(m[0], m[1], m[2], 0, m[3], m[4], m[5], 0, m[6], m[7], m[8], 0, 0, 0, 0, 1), fold.cameraExact());
 	}
 
 	private static @Nullable Frame frameOf(long node) {

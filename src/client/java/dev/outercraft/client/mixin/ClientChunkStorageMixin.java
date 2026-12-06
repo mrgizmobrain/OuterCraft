@@ -28,7 +28,7 @@ abstract class ClientChunkStorageMixin {
 		ClientLevel level = Minecraft.getInstance().level;
 
 		// (Folded faces: a section builds only its own blocks, so it is empty when its own map has none there.)
-		if (level != null && !dev.outercraft.client.render.seam.FoldedFaces.ACTIVE && SeamMeshing.hasForeignBlocks(level, sectionNode)) {
+		if (level != null && !dev.outercraft.client.render.seam.FoldedFaces.FOLDED && SeamMeshing.hasForeignBlocks(level, sectionNode)) {
 			markSectionNotEmpty(sectionNode);
 			ci.cancel();
 		}

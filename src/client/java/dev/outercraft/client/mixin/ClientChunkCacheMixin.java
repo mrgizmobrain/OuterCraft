@@ -71,6 +71,12 @@ abstract class ClientChunkCacheMixin implements dev.outercraft.client.render.Far
 		level.onChunkLoaded(pos);
 		outercraft$revealIn(chunk);
 		dev.outercraft.client.render.seam.FoldedFaces.onChunkLoaded(pos);
+
+		if (dev.outercraft.client.render.seam.FoldedFaces.SODIUM) {
+			// Sodium hears of a chunk where the game stores it, which a kept one skips; its own face's manager builds it.
+			dev.outercraft.client.compat.sodium.FoldedSodium.onKeptChunk(level, chunkX, chunkZ);
+		}
+
 		cir.setReturnValue(chunk);
 	}
 
@@ -80,7 +86,7 @@ abstract class ClientChunkCacheMixin implements dev.outercraft.client.render.Far
 	 */
 	@Unique
 	private void outercraft$revealIn(LevelChunk farChunk) {
-		if (dev.outercraft.client.render.seam.FoldedFaces.ACTIVE) {
+		if (dev.outercraft.client.render.seam.FoldedFaces.FOLDED) {
 			// Folded faces: a section builds only its own blocks, so a neighboring face's make none of it non-empty.
 			return;
 		}
@@ -111,7 +117,7 @@ abstract class ClientChunkCacheMixin implements dev.outercraft.client.render.Far
 	 */
 	@Inject(method = "onSectionEmptinessChanged", at = @At("HEAD"))
 	private void outercraft$revealWhereSeen(int sectionX, int sectionY, int sectionZ, boolean empty, CallbackInfo ci) {
-		if (empty || !UniverseDimension.is(level) || dev.outercraft.client.render.seam.FoldedFaces.ACTIVE) {
+		if (empty || !UniverseDimension.is(level) || dev.outercraft.client.render.seam.FoldedFaces.FOLDED) {
 			return;
 		}
 

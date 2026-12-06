@@ -53,6 +53,11 @@ abstract class ChunkBuilderMeshingTaskMixin {
 		SeamMeshing.useModels(cache.getBlockModels());
 
 		if (SeamCells.foreign(view, x, y, z)) {
+			if (dev.outercraft.client.render.seam.FoldedFaces.FOLDED) {
+				// Its own face's manager builds it, in its own map (see FoldedSodium).
+				return AIR;
+			}
+
 			BlockState state = SeamCells.foreignState(view);
 
 			if (state.isAir() || !SeamCells.known(view)) {

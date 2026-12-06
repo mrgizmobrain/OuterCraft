@@ -1,5 +1,6 @@
 package dev.outercraft.client.mixin.sodium;
 
+import com.llamalad7.mixinextras.injector.ModifyReturnValue;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.llamalad7.mixinextras.sugar.Local;
@@ -8,20 +9,28 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
+import net.caffeinemc.mods.sodium.client.render.SodiumWorldRenderer;
 import net.caffeinemc.mods.sodium.client.render.chunk.RenderSectionManager;
+import net.caffeinemc.mods.sodium.client.render.chunk.compile.executor.ChunkBuilder;
+import net.caffeinemc.mods.sodium.client.render.chunk.vertex.format.ChunkVertexType;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.SectionPos;
 import net.minecraft.world.level.chunk.LevelChunkSection;
 
+import dev.outercraft.client.compat.sodium.FoldedSodium;
+import dev.outercraft.client.render.seam.FoldedFaces;
 import dev.outercraft.client.render.seam.SeamMeshing;
 
 /**
- * Sodium never builds or draws a section it finds all air when it is added. A section that is empty
- * in its own face's map can still have a neighboring face's blocks built into it; such a section is
- * taken as not empty; and when a neighboring face's section arrives, the sections that show it are
- * built again (they may have been taken as empty before it came).
+ * Sodium's section manager. With a manager per face (see {@link FoldedSodium}) they all share one set of
+ * builder threads. When a section arrives, the sections of the neighboring faces' maps beside it, which
+ * read its blocks turned (for the sides they hide, and light), are built again.
+ *
+ * <p>(Before folded faces, a neighboring face's blocks were built into the viewing face's sections, so a
+ * section of its own all air could still have something to draw: such a section was taken as not empty.)
  */
 @Mixin(RenderSectionManager.class)
 abstract class RenderSectionManagerMixin {
@@ -32,16 +41,84 @@ abstract class RenderSectionManagerMixin {
 	@Shadow
 	public abstract void scheduleRebuild(int x, int y, int z, boolean playerChanged);
 
+	@Redirect(method = "<init>", at = @At(value = "NEW", target = "net/caffeinemc/mods/sodium/client/render/chunk/compile/executor/ChunkBuilder"))
+	private ChunkBuilder outercraft$shareBuilderThreads(ClientLevel level, ChunkVertexType vertexType) {
+		return FoldedSodium.ACTIVE ? FoldedSodium.builder(level, vertexType) : new ChunkBuilder(level, vertexType);
+	}
+
+	@Redirect(method = "destroy", at = @At(value = "INVOKE", target = "Lnet/caffeinemc/mods/sodium/client/render/chunk/compile/executor/ChunkBuilder;shutdown()V"))
+	private void outercraft$stopSharedThreadsOnce(ChunkBuilder builder) {
+		if (FoldedSodium.ACTIVE) {
+			FoldedSodium.shutdown(builder);
+		} else {
+			builder.shutdown();
+		}
+	}
+
+	/**
+	 * Sodium draws sections out to its render distance across the ground and from top to bottom of the
+	 * world, in the manager's own axes. A neighboring face's ground is turned, so that would cut it off
+	 * across the camera's ground; it reaches as far as the camera's distance does in any direction.
+	 */
+	@ModifyReturnValue(method = "getRenderDistance", at = @At("RETURN"))
+	private float outercraft$fartherWhenFolded(float distance) {
+		return FoldedSodium.ACTIVE && FoldedSodium.isFolded((RenderSectionManager) (Object) this) ? distance * FoldedSodium.FOLDED_REACH : distance;
+	}
+
+	/** Nor is it cut off where the fog hides everything, which is a distance in any direction (the fog itself still hides what is past it). */
+	@ModifyReturnValue(method = "getEffectiveRenderDistance", at = @At("RETURN"))
+	private float outercraft$noFogCutWhenFolded(float distance) {
+		return FoldedSodium.ACTIVE && FoldedSodium.isFolded((RenderSectionManager) (Object) this) ? getRenderDistance() : distance;
+	}
+
+	@Shadow
+	private float getRenderDistance() {
+		throw new AssertionError();
+	}
+
+	/**
+	 * Sodium finds what to draw by walking from the camera's section through the ones it can see into. A
+	 * neighboring face's camera is not in that face's ground, so there is nothing to walk from: every
+	 * built section in reach is tested against the view instead (Sodium's own way when the camera is
+	 * outside its sections), as the game's own renderer does for folded faces.
+	 */
+	@ModifyReturnValue(method = "isOutOfGraph", at = @At("RETURN"))
+	private boolean outercraft$noWalkWhenFolded(boolean outside) {
+		return outside || FoldedSodium.ACTIVE && FoldedSodium.isFolded((RenderSectionManager) (Object) this);
+	}
+
+	/** For tests: what Sodium builds near the camera for its own face (see FoldedSodium#buildsNearby). */
+	@Inject(method = "createRebuildTask", at = @At("HEAD"))
+	private void outercraft$countNearbyBuilds(net.caffeinemc.mods.sodium.client.render.chunk.RenderSection render, int frame, boolean blocking, long captureTime,
+			org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable<?> cir) {
+		if (FoldedSodium.ACTIVE && !FoldedSodium.isFolded((RenderSectionManager) (Object) this)) {
+			FoldedSodium.countBuild(render.getChunkX(), render.getChunkY(), render.getChunkZ());
+		}
+	}
+
 	@WrapOperation(method = "onSectionAdded", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/level/chunk/LevelChunkSection;hasOnlyAir()Z"))
 	private boolean outercraft$notEmptyIfNeighborsShowHere(LevelChunkSection section, Operation<Boolean> original, @Local(argsOnly = true, ordinal = 0) int x,
 			@Local(argsOnly = true, ordinal = 1) int y, @Local(argsOnly = true, ordinal = 2) int z) {
-		return original.call(section) && !SeamMeshing.hasForeignBlocks(level, SectionPos.asLong(x, y, z));
+		return original.call(section) && (FoldedFaces.FOLDED || !SeamMeshing.hasForeignBlocks(level, SectionPos.asLong(x, y, z)));
 	}
 
 	@Inject(method = "onSectionAdded", at = @At("TAIL"))
 	private void outercraft$rebuildWhereItIsSeen(int x, int y, int z, CallbackInfo ci) {
-		for (long node : SeamMeshing.loadedViewsOf(x, y, z)) {
-			scheduleRebuild(SectionPos.x(node), SectionPos.y(node), SectionPos.z(node), false);
+		long[] views = SeamMeshing.loadedViewsOf(x, y, z);
+
+		if (views.length == 0) {
+			return;
+		}
+
+		// Those sections are other faces' managers' (the renderer passes each to its own).
+		SodiumWorldRenderer renderer = FoldedSodium.ACTIVE ? SodiumWorldRenderer.instanceNullable() : null;
+
+		for (long node : views) {
+			if (renderer != null) {
+				renderer.scheduleRebuildForChunk(SectionPos.x(node), SectionPos.y(node), SectionPos.z(node), false);
+			} else {
+				scheduleRebuild(SectionPos.x(node), SectionPos.y(node), SectionPos.z(node), false);
+			}
 		}
 	}
 }

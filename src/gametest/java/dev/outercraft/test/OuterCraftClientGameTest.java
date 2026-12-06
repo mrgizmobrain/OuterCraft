@@ -4640,15 +4640,21 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 		settle(context, connection);
 		context.waitTicks(120);
 		context.takeScreenshot("phase2-looking-back-at-the-east-edge");
-		// The east face's terrain must be drawn folded into place (the cliff), or with Sodium built into the top
-		// face's terrain; and the row of blocks right on the edge must show their tops on both sides.
+		// The east face's terrain must be drawn folded into place (the cliff), with the game's renderer or with
+		// Sodium's; and the row of blocks right on the edge must show their tops on both sides.
 		long[] seam = context.computeOnClient(mc -> new long[] {dev.outercraft.client.render.seam.SeamMeshing.foreignBlocksBuilt.sum(),
 				dev.outercraft.client.render.seam.SeamMeshing.foreignQuadsBuilt.sum(), dev.outercraft.client.render.seam.SeamMeshing.edgeSidesReplaced.sum(),
 				dev.outercraft.client.render.seam.FoldedFaces.built.sum(), dev.outercraft.client.render.seam.FoldedFaces.drawnLastFrame});
 		OuterCraft.LOGGER.info("Built into the terrain of other faces so far: {} blocks, {} quads; edge sides drawn as tops: {}; folded faces: {} sections built, {} drawn in the last frame ({})",
 				seam[0], seam[1], seam[2], seam[3], seam[4], context.computeOnClient(mc -> java.util.Arrays.toString(dev.outercraft.client.render.seam.FoldedFaces.counts())));
 		check(seam[2] > 100, "the blocks on the edge should show their tops on both sides: " + seam[2]);
-		check(dev.outercraft.client.render.seam.FoldedFaces.ACTIVE ? seam[3] > 50 && seam[4] > 20 : seam[1] > 1000, "neighboring faces are not being drawn: " + java.util.Arrays.toString(seam));
+		if (dev.outercraft.client.render.seam.FoldedFaces.SODIUM) {
+			int foldedSodium = context.computeOnClient(mc -> dev.outercraft.client.compat.sodium.FoldedSodium.foldedSectionsLastFrame);
+			OuterCraft.LOGGER.info("  with Sodium: {} sections of neighboring faces drawn folded in the last frame; {}", foldedSodium, context.computeOnClient(mc -> dev.outercraft.client.compat.sodium.FoldedSodium.describe()));
+			check(foldedSodium > 20, "neighboring faces are not being drawn: " + foldedSodium);
+		} else {
+			check(seam[3] > 50 && seam[4] > 20, "neighboring faces are not being drawn: " + java.util.Arrays.toString(seam));
+		}
 		int pigsDrawn = context.computeOnClient(mc -> dev.outercraft.client.render.ForeignFaceRenderer.foreignEntitiesDrawn);
 		String clientPigs = context.computeOnClient(mc -> {
 			StringBuilder sb = new StringBuilder();
@@ -6754,6 +6760,12 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 			dev.outercraft.client.render.seam.FoldedFaces.missedNoChunk.reset();
 			dev.outercraft.client.render.seam.FoldedFaces.missedNotHeld.reset();
 			dev.outercraft.client.render.seam.FoldedFaces.missedNotBuilt.reset();
+
+			if (dev.outercraft.client.render.seam.FoldedFaces.SODIUM) {
+				dev.outercraft.client.compat.sodium.FoldedSodium.swaps = 0;
+				dev.outercraft.client.compat.sodium.FoldedSodium.builds.reset();
+				dev.outercraft.client.compat.sodium.FoldedSodium.buildsNearby.reset();
+			}
 		});
 		dev.outercraft.client.debug.SlowFrames.arm(true);
 		context.getInput().holdKey(options -> options.keyUp);
@@ -6786,6 +6798,14 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 
 		if (dev.outercraft.client.render.seam.FoldedFaces.ACTIVE) {
 			check(folding[0] > 50 && folding[1] > 50, "crossing should hand over the terrain built for the new face and keep the old face's: " + java.util.Arrays.toString(folding));
+		}
+
+		if (dev.outercraft.client.render.seam.FoldedFaces.SODIUM) {
+			long[] sodium = context.computeOnClient(mc -> new long[] {dev.outercraft.client.compat.sodium.FoldedSodium.swaps, dev.outercraft.client.compat.sodium.FoldedSodium.builds.sum(),
+					dev.outercraft.client.compat.sodium.FoldedSodium.buildsNearby.sum()});
+			OuterCraft.LOGGER.info("  with Sodium: {} swaps of the face drawn as its own; it built {} sections of the camera's face, {} within {} blocks", sodium[0], sodium[1], sodium[2],
+					dev.outercraft.client.render.seam.FoldedFaces.NEARBY);
+			check(sodium[0] >= 1, "crossing should swap which face's terrain Sodium draws as its own");
 		}
 
 		Runtime runtime = Runtime.getRuntime();
