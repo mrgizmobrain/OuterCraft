@@ -70,6 +70,7 @@ abstract class ClientChunkCacheMixin implements dev.outercraft.client.render.Far
 		chunk.replaceWithPacketData(chunkX, chunkZ, chunkData);
 		level.onChunkLoaded(pos);
 		outercraft$revealIn(chunk);
+		dev.outercraft.client.render.seam.FoldedFaces.onChunkLoaded(pos);
 		cir.setReturnValue(chunk);
 	}
 
@@ -79,6 +80,11 @@ abstract class ClientChunkCacheMixin implements dev.outercraft.client.render.Far
 	 */
 	@Unique
 	private void outercraft$revealIn(LevelChunk farChunk) {
+		if (dev.outercraft.client.render.seam.FoldedFaces.ACTIVE) {
+			// Folded faces: a section builds only its own blocks, so a neighboring face's make none of it non-empty.
+			return;
+		}
+
 		ClientChunkCache.Storage s = storage;
 		ChunkPos pos = farChunk.getPos();
 
@@ -105,7 +111,7 @@ abstract class ClientChunkCacheMixin implements dev.outercraft.client.render.Far
 	 */
 	@Inject(method = "onSectionEmptinessChanged", at = @At("HEAD"))
 	private void outercraft$revealWhereSeen(int sectionX, int sectionY, int sectionZ, boolean empty, CallbackInfo ci) {
-		if (empty || !UniverseDimension.is(level)) {
+		if (empty || !UniverseDimension.is(level) || dev.outercraft.client.render.seam.FoldedFaces.ACTIVE) {
 			return;
 		}
 
@@ -170,6 +176,7 @@ abstract class ClientChunkCacheMixin implements dev.outercraft.client.render.Far
 				s.chunkCount--;
 				s.onChunkRemoved(chunk);
 				outercraft$farChunks.put(chunk.getPos().pack(), chunk);
+				dev.outercraft.client.render.seam.FoldedFaces.onChunkLoaded(chunk.getPos());
 			}
 		}
 	}
@@ -191,6 +198,7 @@ abstract class ClientChunkCacheMixin implements dev.outercraft.client.render.Far
 
 				if (chunk != null) {
 					s.replace(s.getIndex(pos.x(), pos.z()), chunk);
+					dev.outercraft.client.render.seam.FoldedFaces.onChunkToGame(pos);
 				}
 			}
 		}
@@ -198,6 +206,7 @@ abstract class ClientChunkCacheMixin implements dev.outercraft.client.render.Far
 
 	@Inject(method = "drop", at = @At("HEAD"))
 	private void outercraft$dropFarChunk(ChunkPos pos, CallbackInfo ci) {
+		dev.outercraft.client.render.seam.FoldedFaces.onChunkUnloaded(pos);
 		LevelChunk far = outercraft$farChunks.remove(pos.pack());
 
 		if (far != null) {

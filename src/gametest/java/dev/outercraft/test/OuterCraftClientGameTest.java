@@ -2703,6 +2703,12 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 		long folded = context.computeOnClient(mc -> dev.outercraft.client.render.seam.SeamMeshing.watersFolded.sum());
 		OuterCraft.LOGGER.info("Sea at the edges: at z {}; {} water cells on the edge folded over it", z, folded);
 		check(folded > 0, "the sea's water on the edge should be folded over it");
+
+		if (dev.outercraft.client.render.seam.FoldedFaces.ACTIVE) {
+			long resorted = context.computeOnClient(mc -> dev.outercraft.client.render.seam.FoldedFaces.resorted.sum());
+			OuterCraft.LOGGER.info("  folded sections' water sorted again as the camera moved: {}", resorted);
+			check(resorted > 0, "the folded faces' water should be sorted from the camera as seen from their own maps");
+		}
 		context.runOnClient(mc -> mc.options.renderDistance().set(distance));
 	}
 
@@ -4634,12 +4640,15 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 		settle(context, connection);
 		context.waitTicks(120);
 		context.takeScreenshot("phase2-looking-back-at-the-east-edge");
-		// The east face's blocks must have been built into the top face's terrain (the cliff), and the row of
-		// blocks right on the edge must show their tops on both sides.
+		// The east face's terrain must be drawn folded into place (the cliff), or with Sodium built into the top
+		// face's terrain; and the row of blocks right on the edge must show their tops on both sides.
 		long[] seam = context.computeOnClient(mc -> new long[] {dev.outercraft.client.render.seam.SeamMeshing.foreignBlocksBuilt.sum(),
-				dev.outercraft.client.render.seam.SeamMeshing.foreignQuadsBuilt.sum(), dev.outercraft.client.render.seam.SeamMeshing.edgeSidesReplaced.sum()});
-		OuterCraft.LOGGER.info("Built into the terrain of other faces so far: {} blocks, {} quads; edge sides drawn as tops: {}", seam[0], seam[1], seam[2]);
-		check(seam[1] > 1000 && seam[2] > 100, "neighboring faces are not being built into the terrain");
+				dev.outercraft.client.render.seam.SeamMeshing.foreignQuadsBuilt.sum(), dev.outercraft.client.render.seam.SeamMeshing.edgeSidesReplaced.sum(),
+				dev.outercraft.client.render.seam.FoldedFaces.built.sum(), dev.outercraft.client.render.seam.FoldedFaces.drawnLastFrame});
+		OuterCraft.LOGGER.info("Built into the terrain of other faces so far: {} blocks, {} quads; edge sides drawn as tops: {}; folded faces: {} sections built, {} drawn in the last frame ({})",
+				seam[0], seam[1], seam[2], seam[3], seam[4], context.computeOnClient(mc -> java.util.Arrays.toString(dev.outercraft.client.render.seam.FoldedFaces.counts())));
+		check(seam[2] > 100, "the blocks on the edge should show their tops on both sides: " + seam[2]);
+		check(dev.outercraft.client.render.seam.FoldedFaces.ACTIVE ? seam[3] > 50 && seam[4] > 20 : seam[1] > 1000, "neighboring faces are not being drawn: " + java.util.Arrays.toString(seam));
 		int pigsDrawn = context.computeOnClient(mc -> dev.outercraft.client.render.ForeignFaceRenderer.foreignEntitiesDrawn);
 		String clientPigs = context.computeOnClient(mc -> {
 			StringBuilder sb = new StringBuilder();
@@ -6737,6 +6746,14 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 			dev.outercraft.client.render.seam.SeamMeshing.buildAtOnceNanos.set(0);
 			dev.outercraft.client.render.seam.SeamMeshing.slowestBuildFrameNanos.set(0);
 			dev.outercraft.client.render.seam.SeamMeshing.viewNanos.set(0);
+			dev.outercraft.client.render.seam.FoldedFaces.gameBuildsNearby.reset();
+			dev.outercraft.client.render.seam.FoldedFaces.handedOver.reset();
+			dev.outercraft.client.render.seam.FoldedFaces.takenBack.reset();
+			dev.outercraft.client.render.seam.FoldedFaces.missedEmpty.reset();
+			dev.outercraft.client.render.seam.FoldedFaces.handedStale.reset();
+			dev.outercraft.client.render.seam.FoldedFaces.missedNoChunk.reset();
+			dev.outercraft.client.render.seam.FoldedFaces.missedNotHeld.reset();
+			dev.outercraft.client.render.seam.FoldedFaces.missedNotBuilt.reset();
 		});
 		dev.outercraft.client.debug.SlowFrames.arm(true);
 		context.getInput().holdKey(options -> options.keyUp);
@@ -6757,6 +6774,19 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 				context.computeOnClient(mc -> dev.outercraft.client.render.seam.SeamMeshing.buildAtOnceNanos.get() / 1e6),
 				context.computeOnClient(mc -> dev.outercraft.client.render.seam.SeamMeshing.slowestBuildFrameNanos.get() / 1e6),
 				context.computeOnClient(mc -> dev.outercraft.client.render.seam.SeamMeshing.viewNanos.get() / 1e6));
+		// Folded faces (6i): crossing hands the terrain already built for the new face to the game's sections,
+		// and keeps the old face's, so nothing near the player has to be built.
+		long[] folding = context.computeOnClient(mc -> new long[] {dev.outercraft.client.render.seam.FoldedFaces.handedOver.sum(),
+				dev.outercraft.client.render.seam.FoldedFaces.takenBack.sum(), dev.outercraft.client.render.seam.FoldedFaces.gameBuildsNearby.sum()});
+		OuterCraft.LOGGER.info("  folded faces: {} sections' terrain handed to the game at the crossing, {} kept from the face left; the game built {} sections within {} blocks",
+				folding[0], folding[1], folding[2], dev.outercraft.client.render.seam.FoldedFaces.NEARBY);
+		String missed = context.computeOnClient(mc -> java.util.Arrays.toString(new long[] {dev.outercraft.client.render.seam.FoldedFaces.missedEmpty.sum(), dev.outercraft.client.render.seam.FoldedFaces.missedNoChunk.sum(), dev.outercraft.client.render.seam.FoldedFaces.missedNotHeld.sum(), dev.outercraft.client.render.seam.FoldedFaces.missedNotBuilt.sum()}));
+		OuterCraft.LOGGER.info("  nearby sections with nothing to take (all air, no chunk, not held, not built yet): {}", missed);
+		OuterCraft.LOGGER.info("  handed over though changed since built: {}", dev.outercraft.client.render.seam.FoldedFaces.handedStale.sum());
+
+		if (dev.outercraft.client.render.seam.FoldedFaces.ACTIVE) {
+			check(folding[0] > 50 && folding[1] > 50, "crossing should hand over the terrain built for the new face and keep the old face's: " + java.util.Arrays.toString(folding));
+		}
 
 		Runtime runtime = Runtime.getRuntime();
 		OuterCraft.LOGGER.info("Memory: {} MB in use of {} MB allowed", (runtime.totalMemory() - runtime.freeMemory()) >> 20, runtime.maxMemory() >> 20);

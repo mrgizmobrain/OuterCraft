@@ -13,15 +13,22 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
+import com.mojang.renderpearl.api.commands.RenderPass;
+import com.mojang.renderpearl.api.textures.GpuSampler;
+import com.mojang.renderpearl.api.textures.GpuTextureView;
+import org.joml.Matrix4fc;
+
 import net.minecraft.client.renderer.LevelRenderer;
-import net.minecraft.client.renderer.chunk.RenderSectionRegion;
-import net.minecraft.client.renderer.chunk.SectionRenderDispatcher;
+import net.minecraft.client.renderer.chunk.ChunkSectionLayerGroup;
+import net.minecraft.client.renderer.chunk.ChunkSectionsToRender;
+import net.minecraft.client.renderer.oit.OitRenderPassProvider;
+import net.minecraft.client.renderer.oit.OitStage;
 import net.minecraft.client.renderer.state.level.LevelRenderState;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.phys.Vec3;
 
 import dev.outercraft.client.ClientSeams;
-import dev.outercraft.client.render.seam.SeamMeshing;
+import dev.outercraft.client.render.seam.FoldedFaces;
 import dev.outercraft.universe.Seams;
 
 /** Seam fixes in the game's world renderer, and where planets' clouds go in. */
@@ -51,44 +58,6 @@ abstract class LevelRendererMixin {
 		poseStack.mulPose(new Matrix4f(m[0], m[1], m[2], 0, m[3], m[4], m[5], 0, m[6], m[7], m[8], 0, 0, 0, 0, 1));
 	}
 
-	/**
-	 * Crossing an edge moves the camera thousands of blocks, to the next face's map, which the game
-	 * has not built yet. For a moment afterwards, the sections right around the player are built at
-	 * once instead of in the background, so there is no gap in the ground underfoot: as many as fit in
-	 * {@link #BUILD_AT_ONCE_PER_FRAME} each frame, nearest first (the game goes through them in the order it
-	 * sees them from the camera), the rest in the background. Building all of them at once (about 70)
-	 * dropped frames at every crossing.
-	 */
-	@WrapOperation(
-			method = "compileSections",
-			at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/chunk/SectionRenderDispatcher$RenderSection;compileAsync(Lnet/minecraft/client/renderer/chunk/RenderSectionRegion;)V"))
-	private void outercraft$buildNearbyAtOnceAfterCrossing(SectionRenderDispatcher.RenderSection section, RenderSectionRegion region, Operation<Void> original,
-			@Local(ordinal = 0) double distanceSquared) {
-		if (distanceSquared < NEARBY_AFTER_CROSSING * NEARBY_AFTER_CROSSING && SeamMeshing.justCrossed() && outercraft$builtThisFrame < BUILD_AT_ONCE_PER_FRAME) {
-			long start = System.nanoTime();
-			section.compileSync(region);
-			long took = System.nanoTime() - start;
-			outercraft$builtThisFrame += took;
-			SeamMeshing.buildAtOnceNanos.addAndGet(took);
-			SeamMeshing.builtAtOnce.incrementAndGet();
-			SeamMeshing.slowestBuildFrameNanos.accumulateAndGet(outercraft$builtThisFrame, Math::max);
-		} else {
-			original.call(section, region);
-		}
-	}
-
-	/** How long building sections at once after a crossing may take in one frame, nanoseconds. */
-	@Unique
-	private static final long BUILD_AT_ONCE_PER_FRAME = 6_000_000L;
-	/** How long it has taken in this frame so far. */
-	@Unique
-	private static long outercraft$builtThisFrame;
-
-	@Inject(method = "compileSections", at = @At("HEAD"))
-	private void outercraft$newFrame(CallbackInfo ci) {
-		outercraft$builtThisFrame = 0;
-	}
-
 	@Shadow
 	@Final
 	private LevelRenderState levelRenderState;
@@ -99,7 +68,61 @@ abstract class LevelRendererMixin {
 		dev.outercraft.client.render.CloudShellRenderer.renderNearBeforeOnTop(levelRenderState.cameraRenderState.pos);
 	}
 
-	/** How close (in blocks, from a section's center) "right around the player" is. */
-	@Unique
-	private static final double NEARBY_AFTER_CROSSING = 28;
+	// ---- Folded faces (Phase 6i, see FoldedFaces) ----
+
+	/** Which face the camera is on this frame, before the game moves its sections to it. */
+	@Inject(method = "render", at = @At("HEAD"))
+	private void outercraft$noteCameraFace(CallbackInfo ci) {
+		FoldedFaces.beginFrame(levelRenderState.cameraRenderState.pos);
+	}
+
+	/** Beside the game's terrain draw, one for each folded face, made the same way. */
+	@WrapOperation(
+			method = "render",
+			at = {
+					@At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/LevelRenderer;prepareChunkRenders(Lorg/joml/Matrix4fc;Z)Lnet/minecraft/client/renderer/chunk/ChunkSectionsToRender;"),
+					@At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/LevelRenderer;prepareChunkRendersIndirect(Lorg/joml/Matrix4fc;Z)Lnet/minecraft/client/renderer/chunk/ChunkSectionsToRender;")})
+	private ChunkSectionsToRender outercraft$prepareFoldedFaces(LevelRenderer self, Matrix4fc modelView, boolean respectTranslucentOrder, Operation<ChunkSectionsToRender> original) {
+		ChunkSectionsToRender own = original.call(self, modelView, respectTranslucentOrder);
+		FoldedFaces.prepareFrame(self, modelView, levelRenderState.cameraRenderState.pos, levelRenderState.cameraRenderState.cullFrustum,
+				matrix -> original.call(self, matrix, respectTranslucentOrder));
+		return own;
+	}
+
+	@WrapOperation(
+			method = {"executeSolid", "executeClassicTransparency"},
+			at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/chunk/ChunkSectionsToRender;renderGroup(Lnet/minecraft/client/renderer/chunk/ChunkSectionLayerGroup;Lcom/mojang/renderpearl/api/commands/RenderPass;Lcom/mojang/renderpearl/api/textures/GpuSampler;Lcom/mojang/renderpearl/api/textures/GpuTextureView;Z)V"))
+	private void outercraft$drawFoldedFaces(ChunkSectionsToRender draws, ChunkSectionLayerGroup group, RenderPass pass, GpuSampler sampler, GpuTextureView atlas, boolean wireframe,
+			Operation<Void> original) {
+		original.call(draws, group, pass, sampler, atlas, wireframe);
+
+		for (ChunkSectionsToRender folded : FoldedFaces.frameDraws) {
+			original.call(folded, group, pass, sampler, atlas, wireframe);
+		}
+	}
+
+	@WrapOperation(
+			method = "executeOit",
+			at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/chunk/ChunkSectionsToRender;renderOit(Lcom/mojang/renderpearl/api/textures/GpuSampler;Lnet/minecraft/client/renderer/oit/OitStage;Lnet/minecraft/client/renderer/oit/OitRenderPassProvider$Parameters;Lcom/mojang/renderpearl/api/textures/GpuTextureView;Lcom/mojang/renderpearl/api/textures/GpuTextureView;)V"))
+	private void outercraft$drawFoldedFacesOit(ChunkSectionsToRender draws, GpuSampler sampler, OitStage stage, OitRenderPassProvider.Parameters params, GpuTextureView atlas,
+			GpuTextureView lightmap, Operation<Void> original) {
+		original.call(draws, sampler, stage, params, atlas, lightmap);
+
+		for (ChunkSectionsToRender folded : FoldedFaces.frameDraws) {
+			original.call(folded, sampler, stage, params, atlas, lightmap);
+		}
+	}
+
+	/** For tests: the game building its own sections (see {@link FoldedFaces#gameBuilds}). */
+	@Inject(method = "compileSections", at = @At("HEAD"))
+	private void outercraft$countGameBuilds(CallbackInfo ci) {
+		for (net.minecraft.client.renderer.state.level.SectionUpdateRenderState state : levelRenderState.sectionUpdateRenderStates) {
+			FoldedFaces.onGameBuild(state.sectionNode(), levelRenderState.cameraRenderState.pos);
+		}
+	}
+
+	@Inject(method = "resetLevelRenderData", at = @At("HEAD"))
+	private void outercraft$resetFoldedFaces(CallbackInfo ci) {
+		FoldedFaces.reset();
+	}
 }

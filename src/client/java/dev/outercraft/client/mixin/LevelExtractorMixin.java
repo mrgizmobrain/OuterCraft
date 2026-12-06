@@ -33,6 +33,9 @@ abstract class LevelExtractorMixin {
 
 	@Inject(method = "setSectionDirty(IIIZ)V", at = @At("HEAD"))
 	private void outercraft$alsoWhereItIsSeen(int sectionX, int sectionY, int sectionZ, boolean playerChanged, CallbackInfo ci) {
+		// The game only knows its own sections, round the camera; the folded faces' are built by them.
+		dev.outercraft.client.render.seam.FoldedFaces.markDirty(sectionX, sectionY, sectionZ, playerChanged);
+
 		if (outercraft$passingOn) {
 			return;
 		}
@@ -52,6 +55,12 @@ abstract class LevelExtractorMixin {
 		} finally {
 			outercraft$passingOn = false;
 		}
+	}
+
+	/** Another level, or none: the folded faces forget what they held. */
+	@Inject(method = "setLevel", at = @At("HEAD"))
+	private void outercraft$forgetFoldedFaces(CallbackInfo ci) {
+		dev.outercraft.client.render.seam.FoldedFaces.clear();
 	}
 
 	/**

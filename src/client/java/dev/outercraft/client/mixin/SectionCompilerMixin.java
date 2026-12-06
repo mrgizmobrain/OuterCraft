@@ -30,9 +30,12 @@ import dev.outercraft.client.render.seam.SeamRegion;
 import dev.outercraft.client.render.seam.SeamView;
 
 /**
- * The game's section builder. For a section near a cube edge, every cell that belongs to a
- * neighboring face is built from that face's block, turned into place ({@link SeamMeshing}), and
- * the game is told the cell is empty so it does not also build it the usual way.
+ * The game's section builder. A section near a cube edge builds only its own face's cells: those of a
+ * neighboring face are that face's to build, in its own map, and are drawn folded into place (see
+ * {@link dev.outercraft.client.render.seam.FoldedFaces}); here the game is told they are empty. (It
+ * still reads them, turned, through the section's snapshot, so the sides they hide stay hidden and
+ * shading and light are right.) Cells exactly on an edge are built by the one face that owns them, as
+ * a top on both sides ({@link SeamMeshing#buildEdgeCell}).
  */
 @Mixin(SectionCompiler.class)
 abstract class SectionCompilerMixin {
@@ -62,8 +65,7 @@ abstract class SectionCompilerMixin {
 			return original.call(region, pos);
 		}
 
-		if (SeamMeshing.buildForeignCell(view, region, pos, visGraph, blockRenderer, fluidRenderer, quadOutput, opaqueQuadOutput, fluidOutput, cutoutLeaves,
-				blockModelSet)) {
+		if (dev.outercraft.client.render.seam.SeamCells.foreign(view, pos.getX(), pos.getY(), pos.getZ())) {
 			return Blocks.AIR.defaultBlockState();
 		}
 
