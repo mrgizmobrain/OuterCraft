@@ -90,6 +90,10 @@ public final class FoldedFaces {
 
 	/** This frame's draws of folded faces, one per face with sections showing. */
 	public static final List<ChunkSectionsToRender> frameDraws = new ArrayList<>();
+	/** The face of each of {@link #frameDraws}. */
+	public static final List<CubeFace> frameDrawFaces = new ArrayList<>();
+	/** The folded sections shown this frame (for their block entities, gathered before the next frame is drawn). */
+	private static final List<FoldSection> shown = new ArrayList<>();
 
 	/**
 	 * The section position each mesh was built for. A mesh is uploaded after it is built, and the game
@@ -351,7 +355,9 @@ public final class FoldedFaces {
 	 */
 	public static void prepareFrame(LevelRenderer renderer, Matrix4fc modelView, Vec3 camera, Frustum frustum, Preparer prepare) {
 		frameDraws.clear();
+		frameDrawFaces.clear();
 		drawnLastFrame = 0;
+		shown.clear();
 		ClientLevel level = Minecraft.getInstance().level;
 		SectionRenderDispatcher current = renderer.sectionRenderDispatcher();
 
@@ -418,6 +424,7 @@ public final class FoldedFaces {
 					if (frustum.isVisible(fold.shown(section.storageOrigin))) {
 						section.drawnAt = section.storageOrigin.subtract(fold.cameraThere).offset(cameraBlock);
 						visible.add(section);
+						shown.add(section);
 
 						if (sort && section.hasTranslucentGeometry() && !section.transparencyResortingScheduled()) {
 							pointOfView.set(fold.cameraExact, section.getSectionNode());
@@ -434,6 +441,7 @@ public final class FoldedFaces {
 				if (!visible.isEmpty()) {
 					drawn += visible.size();
 					frameDraws.add(prepare.prepare(new Matrix4f(modelView).mul(fold.matrix)));
+					frameDrawFaces.add(face);
 				}
 			}
 		} finally {
@@ -521,6 +529,42 @@ public final class FoldedFaces {
 		}
 	}
 
+	/**
+	 * Gathers the block entities of the folded sections shown in the last frame (the game gathers its
+	 * own before it works out what it shows), each seen from the camera as seen from its face's map.
+	 */
+	public static void extractBlockEntities(Vec3 camera, float partialTicks) {
+		Frame view = ACTIVE ? FoldedBlockEntities.viewOf(camera) : null;
+
+		if (view == null || shown.isEmpty()) {
+			return;
+		}
+
+		Vec3[] there = new Vec3[CubeFace.ALL.length];
+
+		for (FoldSection section : shown) {
+			if (section.body != view.body() || section.face == null || section.face == view.face()) {
+				continue;
+			}
+
+			List<net.minecraft.world.level.block.entity.BlockEntity> blockEntities = section.getSectionMesh().getRenderableBlockEntities();
+
+			if (blockEntities.isEmpty()) {
+				continue;
+			}
+
+			Vec3 seenFrom = there[section.face.ordinal()];
+
+			if (seenFrom == null) {
+				seenFrom = there[section.face.ordinal()] = folding(view, section.face, camera).there();
+			}
+
+			for (net.minecraft.world.level.block.entity.BlockEntity blockEntity : blockEntities) {
+				FoldedBlockEntities.extract(section.face, blockEntity, seenFrom, camera, partialTicks);
+			}
+		}
+	}
+
 	/** Lets go of everything (the game's renderer was made anew). */
 	public static void reset() {
 		for (FoldSection section : sections.values()) {
@@ -532,6 +576,8 @@ public final class FoldedFaces {
 		pendingChunks.clear();
 		pendingChunks.addAll(chunks);
 		frameDraws.clear();
+		frameDrawFaces.clear();
+		shown.clear();
 		dispatcher = null;
 	}
 

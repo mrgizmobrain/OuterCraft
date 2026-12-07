@@ -39,13 +39,14 @@ import dev.outercraft.universe.UniverseClock;
  */
 public final class DayLayers {
 	/**
-	 * What daylight itself is made of, and so what an eclipse dims: the light, the sky, fog and cloud
-	 * colors, the stars coming out, and monsters burning. Routines (villagers, bees, flowers) keep to
-	 * the clock.
+	 * What daylight itself is made of, and so what an eclipse dims and what mixes near an edge (see
+	 * {@link FaceBlend}): the light, the sky, fog and cloud colors, the sunrise glow, the stars coming
+	 * out, and monsters burning. Routines (villagers, bees, flowers) keep to the clock of the place's own
+	 * face.
 	 */
 	private static final Set<EnvironmentAttribute<?>> DAYLIGHT = Set.of(EnvironmentAttributes.SKY_LIGHT_LEVEL, EnvironmentAttributes.SKY_LIGHT_FACTOR,
 			EnvironmentAttributes.SKY_LIGHT_COLOR, EnvironmentAttributes.SKY_COLOR, EnvironmentAttributes.FOG_COLOR, EnvironmentAttributes.CLOUD_COLOR,
-			EnvironmentAttributes.STAR_BRIGHTNESS, EnvironmentAttributes.MONSTERS_BURN);
+			EnvironmentAttributes.STAR_BRIGHTNESS, EnvironmentAttributes.MONSTERS_BURN, EnvironmentAttributes.SUNRISE_SUNSET_COLOR);
 
 	/** What a hothouse's haze colors, which clear toward the universe's own (Cradle's) as it is terraformed. */
 	private static final List<EnvironmentAttribute<?>> CLEARING = List.of(EnvironmentAttributes.SKY_COLOR, EnvironmentAttributes.FOG_COLOR,
@@ -132,9 +133,39 @@ public final class DayLayers {
 		KeyframeTrackSampler<Argument> sampler = track.argumentTrack().bakeSampler(timeline.periodTicks(), modifier.argumentKeyframeLerp(attribute));
 		Argument midnight = sampler.sample(SolarTime.MIDNIGHT);
 
+		ThreadLocal<FaceBlend.Weights> scratch = ThreadLocal.withInitial(FaceBlend.Weights::new);
+
 		builder.addPositionalLayer(attribute, (value, pos, biomes) -> {
 			long t = UniverseClock.time(level);
-			Value day = modifier.apply(value, sampler.sample((long) LocalDay.at(pos.x, pos.y, pos.z, t)));
+			FaceBlend.Weights mix = FaceBlend.at(pos.x, pos.y, pos.z, scratch.get());
+			Value day;
+
+			if (mix == null || mix.body == null) {
+				day = modifier.apply(value, sampler.sample((long) LocalDay.at(pos.x, pos.y, pos.z, t)));
+			} else {
+				// Each face's daylight, mixed by its share (away from edges, only the place's own face).
+				Universe universe = Universe.layout();
+				day = null;
+				double sofar = 0;
+
+				for (int i = 0; i < mix.count; i++) {
+					double share = mix.shares[i];
+
+					if (share <= 0) {
+						continue;
+					}
+
+					Value face = modifier.apply(value,
+							sampler.sample((long) LocalDay.onFace(universe, mix.body, mix.faces[i], mix.place.x, mix.place.y, mix.place.z, t)));
+					sofar += share;
+					day = day == null ? face : attribute.type().spatialLerp().apply((float) (share / sofar), day, face);
+				}
+
+				if (day == null) {
+					day = modifier.apply(value, sampler.sample((long) LocalDay.at(pos.x, pos.y, pos.z, t)));
+				}
+			}
+
 			double dark = Eclipses.darkness(Eclipses.hiddenAt(Universe.layout(), pos.x, pos.y, pos.z, t));
 			return dark <= 0 ? day : attribute.type().spatialLerp().apply((float) dark, day, modifier.apply(value, midnight));
 		});

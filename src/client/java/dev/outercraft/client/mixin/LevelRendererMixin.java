@@ -28,6 +28,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.world.phys.Vec3;
 
 import dev.outercraft.client.ClientSeams;
+import dev.outercraft.client.render.seam.FaceLightmaps;
 import dev.outercraft.client.render.seam.FoldedFaces;
 import dev.outercraft.universe.Seams;
 
@@ -96,8 +97,13 @@ abstract class LevelRendererMixin {
 			Operation<Void> original) {
 		original.call(draws, group, pass, sampler, atlas, wireframe);
 
-		for (ChunkSectionsToRender folded : FoldedFaces.frameDraws) {
-			original.call(folded, group, pass, sampler, atlas, wireframe);
+		try {
+			for (int i = 0; i < FoldedFaces.frameDraws.size(); i++) {
+				FaceLightmaps.drawing(FoldedFaces.frameDrawFaces.get(i));
+				original.call(FoldedFaces.frameDraws.get(i), group, pass, sampler, atlas, wireframe);
+			}
+		} finally {
+			FaceLightmaps.drawing(null);
 		}
 	}
 
@@ -108,9 +114,21 @@ abstract class LevelRendererMixin {
 			GpuTextureView lightmap, Operation<Void> original) {
 		original.call(draws, sampler, stage, params, atlas, lightmap);
 
-		for (ChunkSectionsToRender folded : FoldedFaces.frameDraws) {
-			original.call(folded, sampler, stage, params, atlas, lightmap);
+		try {
+			for (int i = 0; i < FoldedFaces.frameDraws.size(); i++) {
+				FaceLightmaps.drawing(FoldedFaces.frameDrawFaces.get(i));
+				original.call(FoldedFaces.frameDraws.get(i), sampler, stage, params, atlas, FaceLightmaps.forDraw(lightmap));
+			}
+		} finally {
+			FaceLightmaps.drawing(null);
 		}
+	}
+
+	/** After the game draws its block entities, those of the folded faces, turned into place (see {@link dev.outercraft.client.render.seam.FoldedBlockEntities}). */
+	@Inject(method = "submitBlockEntities", at = @At("TAIL"))
+	private void outercraft$submitFoldedBlockEntities(com.mojang.blaze3d.vertex.PoseStack poseStack, LevelRenderState state, net.minecraft.client.renderer.SubmitNodeCollector collector,
+			CallbackInfo ci) {
+		dev.outercraft.client.render.seam.FoldedBlockEntities.submit(poseStack, state, collector, ((LevelRenderer) (Object) this).blockEntityRenderDispatcher());
 	}
 
 	/** For tests: the game building its own sections (see {@link FoldedFaces#gameBuilds}). */

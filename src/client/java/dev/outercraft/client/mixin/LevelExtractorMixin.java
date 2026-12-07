@@ -57,6 +57,19 @@ abstract class LevelExtractorMixin {
 		}
 	}
 
+	/** What block entities the folded faces show is gathered anew each frame. */
+	@Inject(method = "extract", at = @At("HEAD"))
+	private void outercraft$beginFoldedBlockEntities(CallbackInfo ci) {
+		dev.outercraft.client.render.seam.FoldedBlockEntities.begin();
+	}
+
+	/** After the game gathers the block entities of its sections, those of the folded faces (with Sodium, see SodiumWorldRendererMixin). */
+	@Inject(method = "extractVisibleBlockEntities", at = @At("TAIL"))
+	private void outercraft$foldedBlockEntities(net.minecraft.client.Camera camera, float partialTicks, net.minecraft.client.renderer.state.level.LevelRenderState state,
+			CallbackInfo ci) {
+		dev.outercraft.client.render.seam.FoldedFaces.extractBlockEntities(camera.position(), partialTicks);
+	}
+
 	/** Another level, or none: the folded faces forget what they held. */
 	@Inject(method = "setLevel", at = @At("HEAD"))
 	private void outercraft$forgetFoldedFaces(CallbackInfo ci) {

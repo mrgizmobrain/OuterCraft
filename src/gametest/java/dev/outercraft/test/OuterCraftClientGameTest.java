@@ -122,6 +122,7 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 				checkDiggingDownIntoAnEdge(context, server, connection, universe.home());
 				checkFlyingOverAnEdge(context, server, connection, universe.home());
 				checkStickyFrames(context, server, connection, universe.home());
+				checkDaylightOverAnEdge(context, server, connection, universe.home());
 			}
 
 			if (wanted("climb")) {
@@ -4602,6 +4603,77 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 	}
 
 	/**
+	 * Phase 6i.3: at sunset over the top face its east neighbor is in full day or deep night. Walking over
+	 * the edge between them, the daylight changes a little at a time, never all at once; and the east
+	 * face, drawn folded, is lit by its own daylight from the middle of the top face, and by the same as
+	 * the camera right at the edge.
+	 */
+	private static void checkDaylightOverAnEdge(ClientGameTestContext context, TestServerContext server, TestServerConnection connection, BodySpec home) {
+		int r = home.halfWidth();
+		FaceTransform top = home.faceTransform(CubeFace.POS_Y);
+		FaceTransform east = home.faceTransform(CubeFace.POS_X);
+		server.runOnServer(OuterCraftClientGameTest::letPlayerHover);
+		teleport(server, top.originX() + 0.5, PlotLayout.SURFACE_Y + 2, top.originZ() + 0.5, -90, 10);
+		server.runCommand("execute as @p at @s run oc time until sunset");
+		settle(context, connection);
+		context.waitTicks(20);
+
+		// The sky's light along a walk over the edge, a block at a time (up to 60 blocks either side).
+		double[] light = context.computeOnClient(mc -> {
+			double[] out = new double[121];
+
+			for (int i = 0; i <= 120; i++) {
+				int d = i - 60;
+				org.joml.Vector3d body = d < 0 ? new org.joml.Vector3d(r + d + 0.5, r + 1.5, 0.5) : new org.joml.Vector3d(r + 1.5, r - d - 0.5, 0.5);
+				org.joml.Vector3d plot = (d < 0 ? top : east).bodyToPlot(body, new org.joml.Vector3d());
+				out[i] = mc.level.environmentAttributes().getValue(net.minecraft.world.attribute.EnvironmentAttributes.SKY_LIGHT_FACTOR,
+						new net.minecraft.world.phys.Vec3(plot.x, plot.y, plot.z));
+			}
+
+			return out;
+		});
+		double biggestStep = 0;
+
+		for (int i = 1; i < light.length; i++) {
+			biggestStep = Math.max(biggestStep, Math.abs(light[i] - light[i - 1]));
+		}
+
+		OuterCraft.LOGGER.info("Sky light walking over the top face's east edge at its sunset: {} 60 blocks before, {} at the edge, {} 60 blocks past; biggest step {}",
+				light[0], light[60], light[120], biggestStep);
+		check(Math.abs(light[0] - light[120]) > 0.2, "at the top face's sunset the east face should be lit differently: " + light[0] + " and " + light[120]);
+		check(biggestStep < 0.05, "the daylight should change a little at a time over the edge, changed " + biggestStep + " in one block");
+
+		// From the middle of the top face, the east face's lightmap is its own daylight.
+		float[] fromMiddle = context.computeOnClient(mc -> {
+			org.joml.Vector3d eastMiddle = east.bodyToPlot(new org.joml.Vector3d(r + 1.5, 0.5, 0.5), new org.joml.Vector3d());
+			net.minecraft.world.phys.Vec3 camera = mc.gameRenderer.mainCamera().position();
+			return new float[] {dev.outercraft.client.render.seam.FaceLightmaps.skyFactors[CubeFace.POS_X.ordinal()],
+					mc.level.environmentAttributes().getValue(net.minecraft.world.attribute.EnvironmentAttributes.SKY_LIGHT_FACTOR,
+							new net.minecraft.world.phys.Vec3(eastMiddle.x, eastMiddle.y, eastMiddle.z)),
+					mc.level.environmentAttributes().getValue(net.minecraft.world.attribute.EnvironmentAttributes.SKY_LIGHT_FACTOR, camera)};
+		});
+		OuterCraft.LOGGER.info("From the middle of the top face: the east face lit with {} (its own {}), the camera's {}", fromMiddle[0], fromMiddle[1], fromMiddle[2]);
+		check(Math.abs(fromMiddle[0] - fromMiddle[1]) < 0.03, "the east face should be lit by its own daylight: " + java.util.Arrays.toString(fromMiddle));
+
+		// Right at the edge, it is lit as the camera is.
+		teleport(server, top.originX() + r - 0.5, PlotLayout.SURFACE_Y + 3, top.originZ() + 0.5, 90, 30);
+		settle(context, connection);
+		context.waitTicks(10);
+		float[] atEdge = context.computeOnClient(mc -> new float[] {dev.outercraft.client.render.seam.FaceLightmaps.skyFactors[CubeFace.POS_X.ordinal()],
+				mc.level.environmentAttributes().getValue(net.minecraft.world.attribute.EnvironmentAttributes.SKY_LIGHT_FACTOR, mc.gameRenderer.mainCamera().position())});
+		OuterCraft.LOGGER.info("At the edge: the east face lit with {}, the camera's {}", atEdge[0], atEdge[1]);
+		check(Math.abs(atEdge[0] - atEdge[1]) < 0.03, "at the edge the east face should be lit as the camera is: " + java.util.Arrays.toString(atEdge));
+		context.takeScreenshot("phase6i-sunset-at-the-east-edge");
+
+		// Out past the edge, looking back at it, for the eye: each face lit by its own daylight.
+		teleport(server, top.originX() + r + 14, PlotLayout.SURFACE_Y + 22, top.originZ() + 0.5, 90, 62);
+		settle(context, connection);
+		context.waitTicks(20);
+		context.takeScreenshot("phase6i-sunset-looking-at-the-east-edge");
+		server.runCommand("execute as @p run oc tp cradle top");
+	}
+
+	/**
 	 * Phase 2a: standing near a cube edge, the client must hold the neighboring face's real chunks
 	 * (which live thousands of blocks away), and must let go of them after walking away.
 	 */
@@ -4631,6 +4703,14 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 			int groundY = PlotLayout.SURFACE_Y;
 			server.runCommand("summon minecraft:pig " + (east.originX() + spot[0] + 0.5) + " " + groundY + " " + (east.originZ() + spot[1] + 0.5) + " {NoAI:1b}");
 		}
+
+		// Phase 6i.3: a sign and a skull there too, which the game draws apart from the terrain.
+		BlockPos signAt = new BlockPos(east.originX() - r + 7, PlotLayout.SURFACE_Y, east.originZ() + 1);
+		BlockPos skullAt = new BlockPos(east.originX() - r + 9, PlotLayout.SURFACE_Y, east.originZ() - 2);
+		server.runOnServer(s -> {
+			s.overworld().setBlockAndUpdate(signAt, Blocks.OAK_SIGN.defaultBlockState());
+			s.overworld().setBlockAndUpdate(skullAt, Blocks.SKELETON_SKULL.defaultBlockState());
+		});
 
 		// Hover high above the edge (still the top face's territory, which leans out at 45 degrees) and
 		// look down: the east face should hang below the top face as a cliff, pigs and gold block included.
@@ -4666,6 +4746,13 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 		OuterCraft.LOGGER.info("Client entities while hovering past the edge: {}", clientPigs);
 		check(pigsDrawn >= 2, "expected the two pigs on the east face to be drawn, drew " + pigsDrawn);
 		server.runCommand("kill @e[type=minecraft:pig]");
+		int blockEntitiesDrawn = context.computeOnClient(mc -> dev.outercraft.client.render.seam.FoldedBlockEntities.drawnLastFrame);
+		OuterCraft.LOGGER.info("Block entities of neighboring faces drawn in the last frame: {}", blockEntitiesDrawn);
+		check(blockEntitiesDrawn >= 2, "expected the sign and skull on the east face to be drawn, drew " + blockEntitiesDrawn);
+		server.runOnServer(s -> {
+			s.overworld().setBlockAndUpdate(signAt, Blocks.AIR.defaultBlockState());
+			s.overworld().setBlockAndUpdate(skullAt, Blocks.AIR.defaultBlockState());
+		});
 
 		// A block change over there must reach the client too.
 		server.runOnServer(s -> s.overworld().setBlockAndUpdate(eastEdgeBlock, Blocks.GOLD_BLOCK.defaultBlockState()));

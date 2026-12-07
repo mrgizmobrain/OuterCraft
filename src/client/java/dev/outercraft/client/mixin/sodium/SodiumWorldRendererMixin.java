@@ -251,9 +251,42 @@ abstract class SodiumWorldRendererMixin {
 			terrain.manager.prepareChunkRendering(new ChunkRenderMatrices(matrices.projection(), FoldedSodium.modelView(terrain, matrices.modelView())),
 					terrain.there.x, terrain.there.y, terrain.there.z, useTranslucencySorting);
 			drawn += terrain.manager.getVisibleChunkCount();
+			FoldedSodium.gatherBlockEntities(terrain);
 		}
 
 		FoldedSodium.foldedSectionsLastFrame = drawn;
+	}
+
+	/**
+	 * After Sodium gathers the block entities of the camera's face's sections, those of the folded faces
+	 * (as their managers found them shown in the last frame), each seen from the camera as seen from its
+	 * face's map; they are drawn turned into place (see FoldedBlockEntities).
+	 */
+	@Inject(method = "extractBlockEntities", at = @At("TAIL"))
+	private void outercraft$foldedBlockEntities(net.minecraft.client.Camera camera, float partialTicks,
+			it.unimi.dsi.fastutil.longs.Long2ObjectMap<java.util.SortedSet<net.minecraft.server.level.BlockDestructionProgress>> progression,
+			net.minecraft.client.renderer.state.level.LevelRenderState state, CallbackInfo ci) {
+		if (!FoldedSodium.ACTIVE) {
+			return;
+		}
+
+		net.minecraft.world.phys.Vec3 at = camera.position();
+
+		for (FoldedSodium.FaceTerrain terrain : FoldedSodium.folded()) {
+			Vector3d there = terrain.there;
+
+			if (there == null) {
+				continue;
+			}
+
+			net.minecraft.world.phys.Vec3 seenFrom = new net.minecraft.world.phys.Vec3(there.x, there.y, there.z);
+
+			for (net.minecraft.world.level.block.entity.BlockEntity blockEntity : terrain.blockEntities) {
+				if (!blockEntity.isRemoved()) {
+					dev.outercraft.client.render.seam.FoldedBlockEntities.extract(terrain.key.face(), blockEntity, seenFrom, at, partialTicks);
+				}
+			}
+		}
 	}
 
 	/** After Sodium draws a layer of the camera's face, the neighboring faces' same layer, turned into place. */
@@ -271,6 +304,7 @@ abstract class SodiumWorldRendererMixin {
 			for (FoldedSodium.FaceTerrain terrain : FoldedSodium.folded()) {
 				renderSectionManager = terrain.manager;
 				uniformBufferManager = terrain.uniforms;
+				dev.outercraft.client.render.seam.FaceLightmaps.drawing(terrain.key.face());
 				ChunkRenderMatrices turned = new ChunkRenderMatrices(matrices.projection(), FoldedSodium.modelView(terrain, matrices.modelView()));
 				Vector3d at = terrain.there;
 
@@ -284,6 +318,7 @@ abstract class SodiumWorldRendererMixin {
 		} finally {
 			renderSectionManager = main;
 			uniformBufferManager = mainUniforms;
+			dev.outercraft.client.render.seam.FaceLightmaps.drawing(null);
 		}
 	}
 

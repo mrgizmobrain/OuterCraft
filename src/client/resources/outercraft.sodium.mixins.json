@@ -8,6 +8,7 @@
 		"ChunkBuilderMeshingTaskMixin",
 		"ChunkRenderContextMixin",
 		"ChunkTrackerMixin",
+		"DefaultChunkRendererMixin",
 		"DefaultFluidRendererMixin",
 		"LevelSliceMixin",
 		"RenderSectionManagerMixin",

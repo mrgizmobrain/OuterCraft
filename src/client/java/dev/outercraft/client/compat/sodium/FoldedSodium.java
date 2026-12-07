@@ -59,6 +59,8 @@ public final class FoldedSodium {
 		public @Nullable Vector3d there;
 		@Nullable Vector3d lastThere;
 		float lastYaw = Float.NaN, lastPitch = Float.NaN;
+		/** The block entities of the sections it showed in the last frame (see {@link #gatherBlockEntities}). */
+		public final List<net.minecraft.world.level.block.entity.BlockEntity> blockEntities = new ArrayList<>();
 
 		FaceTerrain(Key key, RenderSectionManager manager, UniformBufferManager uniforms) {
 			this.key = key;
@@ -232,7 +234,45 @@ public final class FoldedSodium {
 		terrain.lastThere = terrain.there;
 	}
 
-	/** What a face sees: the camera's view turned into its axes, from the camera as seen from its map. */
+	/**
+	 * Notes the block entities of a folded face near the camera this frame (gathered for drawing in the
+	 * next frame, as with the game's own renderer; the game then leaves out those too far off).
+	 */
+	public static void gatherBlockEntities(FaceTerrain terrain) {
+		terrain.blockEntities.clear();
+		Vector3d there = terrain.there;
+		ClientLevel level = net.minecraft.client.Minecraft.getInstance().level;
+
+		if (there == null || level == null) {
+			return;
+		}
+
+		// Sodium's lists for a folded face are made without its walk through the sections, which is
+		// what notes their block entities; they are taken from the face's chunks near the camera instead.
+		int cx = (int) Math.floor(there.x) >> 4, cz = (int) Math.floor(there.z) >> 4;
+		int reach = BLOCK_ENTITY_REACH >> 4;
+
+		for (int x = cx - reach; x <= cx + reach; x++) {
+			for (int z = cz - reach; z <= cz + reach; z++) {
+				net.minecraft.world.level.chunk.LevelChunk chunk = level.getChunkSource().getChunk(x, z, false);
+
+				if (chunk == null || !terrain.key.equals(keyOf(x, z))) {
+					continue;
+				}
+
+				for (net.minecraft.world.level.block.entity.BlockEntity blockEntity : chunk.getBlockEntities().values()) {
+					if (blockEntity.getBlockPos().distToCenterSqr(there.x, there.y, there.z) < (double) BLOCK_ENTITY_REACH * BLOCK_ENTITY_REACH) {
+						terrain.blockEntities.add(blockEntity);
+					}
+				}
+			}
+		}
+	}
+
+	/** How far from the camera a folded face's block entities are looked for (the game draws most out to 64 blocks). */
+	private static final int BLOCK_ENTITY_REACH = 80;
+
+	/** What a face sees:the camera's view turned into its axes, from the camera as seen from its map. */
 	public static Viewport viewport(FaceTerrain terrain, Matrix4fc cullMatrix) {
 		Matrix4f turned = new Matrix4f(cullMatrix).mul(terrain.rotation);
 		return new Viewport(new SimpleFrustum(new FrustumIntersection(turned)), terrain.there);

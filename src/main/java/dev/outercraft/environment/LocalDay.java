@@ -4,6 +4,7 @@ import java.util.concurrent.atomic.AtomicReferenceArray;
 
 import org.joml.Vector3d;
 
+import dev.outercraft.math.CubeFace;
 import dev.outercraft.physics.GravityField;
 import dev.outercraft.universe.BodySpec;
 import dev.outercraft.universe.Frame;
@@ -37,22 +38,25 @@ public final class LocalDay {
 			return SolarTime.NOON;
 		}
 
-		BodySpec body = frame.body();
 		Vector3d p = frame.transform().plotToBody(new Vector3d(x, y, z), new Vector3d());
+		return onFace(universe, frame.body(), frame.face(), p.x, p.y, p.z, t);
+	}
 
-		if (GravityField.blend(body, p.x, p.y, p.z) > 0) {
+	/** Time of day at {@code (bx, by, bz)} in a body's axes, by the up of {@code face}, at universe time {@code t}. */
+	public static double onFace(Universe universe, BodySpec body, CubeFace face, double bx, double by, double bz, long t) {
+		if (GravityField.blend(body, bx, by, bz) > 0) {
 			// High above the ground the time also depends on height; rare enough not to keep.
-			return SolarTime.dayTicks(universe, body, frame.face(), p.x, p.y, p.z, t);
+			return SolarTime.dayTicks(universe, body, face, bx, by, bz, t);
 		}
 
-		int slot = body.index() * FRAMES_PER_BODY + frame.id();
+		int slot = body.index() * FRAMES_PER_BODY + face.ordinal();
 		Entry kept = slot < SLOTS ? CACHE.get(slot) : null;
 
 		if (kept != null && kept.universe() == universe && kept.time() == t) {
 			return kept.dayTicks();
 		}
 
-		double ticks = SolarTime.dayTicks(universe, body, frame.face(), p.x, p.y, p.z, t);
+		double ticks = SolarTime.dayTicks(universe, body, face, bx, by, bz, t);
 
 		if (slot < SLOTS) {
 			CACHE.set(slot, new Entry(universe, t, ticks));
