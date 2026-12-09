@@ -52,7 +52,7 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 	 * {@code gradlew runClientGameTest -Ptests=survival,fixes}. With no {@code -Ptests}, all of them.
 	 * Starting the game and making the world (about a minute) happens either way.
 	 */
-	private static final String[] SECTIONS = {"faces", "edges", "climb", "terrain", "space", "speed", "system", "belt", "pack", "day", "eclipses", "fixes", "survival", "planets", "performance", "moon", "impacts", "clouds", "types", "frozen", "giants", "moons", "terraform", "structures", "rooms", "aliens", "core", "far", "seaedges", "stations", "reach", "server", "caverns", "hot", "oceans", "sizes", "memory", "bigworld", "mods", "orbit", "lod"};
+	private static final String[] SECTIONS = {"faces", "edges", "climb", "terrain", "space", "speed", "system", "belt", "pack", "day", "eclipses", "fixes", "survival", "planets", "performance", "moon", "impacts", "clouds", "types", "frozen", "giants", "moons", "terraform", "structures", "rooms", "aliens", "core", "far", "seaedges", "stations", "reach", "server", "caverns", "hot", "oceans", "sizes", "memory", "bigworld", "mods", "orbit", "lod", "galaxy"};
 
 	/** Sections too slow for every run: only when asked for by name. */
 	private static final java.util.Set<String> ONLY_WHEN_ASKED = java.util.Set.of("bigworld");
@@ -286,6 +286,10 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 
 			if (wanted("mods")) {
 				OtherModsChecks.run(context, server, connection, universe);
+			}
+
+			if (wanted("galaxy")) {
+				checkGalaxySky(context, server, connection, universe);
 			}
 		}
 
@@ -4878,6 +4882,150 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 	 * (which live thousands of blocks away), and must let go of them after walking away.
 	 */
 	/**
+	 * 7a: the galaxy in the sky. From Cradle's space, on the side facing the galaxy's core: the sky shows
+	 * (nearly) every system in the catalog as a star (a cell of the sky holds a few; past that the fainter are
+	 * left to the glow), and the Milky Way is bright toward the core and dark toward the galaxy's pole (unless
+	 * the star is near one of them). Then the night sky from over Cradle's top face. Screenshots.
+	 */
+	private static void checkGalaxySky(ClientGameTestContext context, TestServerContext server, TestServerConnection connection, Universe universe) {
+		BodySpec cradle = universe.home();
+		dev.outercraft.galaxy.Galaxy galaxy = dev.outercraft.galaxy.Galaxy.of(universe);
+		check(galaxy != null, "the universe should have a galaxy");
+		dev.outercraft.universe.Frame frame = cradle.spaceFrame();
+		org.joml.Vector3d home = galaxy.home().position(new org.joml.Vector3d());
+		org.joml.Vector3d core = galaxy.toSpace().transform(new org.joml.Vector3d(home).negate().normalize(), new org.joml.Vector3d());
+		org.joml.Vector3d pole = galaxy.north(new org.joml.Vector3d());
+		double t = clientTime(context);
+		org.joml.Vector3d from = frame.spaceToPlot(new org.joml.Vector3d(core).mul(cradle.ceilingRadius() + 3000), t, new org.joml.Vector3d());
+		launch(server, from.x, from.y, from.z, 0, 0, 0);
+		server.runOnServer(OuterCraftClientGameTest::letPlayerHover);
+		context.waitFor(mc -> isIn(mc.player.getX(), mc.player.getZ(), cradle.spaceFrame()), 100);
+		context.waitFor(mc -> dev.outercraft.client.render.GalaxySky.starsPlaced > 0, 600);
+		int placed = context.computeOnClient(mc -> dev.outercraft.client.render.GalaxySky.starsPlaced);
+		int seen = context.computeOnClient(mc -> dev.outercraft.client.render.GalaxySky.systemsSeen);
+		OuterCraft.LOGGER.info("The galaxy: {} systems, {} of the others shown as stars in the sky", seen, placed);
+		check(seen == galaxy.systems().size(), "the client's galaxy should be the server's: " + seen + " systems, not " + galaxy.systems().size());
+		check(placed >= 0.9 * (seen - 1), "the sky should show nearly every other system as a star: " + placed + " of " + (seen - 1));
+
+		org.joml.Vector3d sun = new org.joml.Vector3d();
+		universe.stateOf(cradle, clientTime(context), sun, null);
+		sun.negate().normalize();
+		double[] toCore = galaxyView(context, frame, core, "phase7a-galaxy-core-from-space");
+		double[] toPole = galaxyView(context, frame, pole, "phase7a-galaxy-pole-from-space");
+		double coreSun = Math.toDegrees(core.angle(sun)), poleSun = Math.toDegrees(pole.angle(sun));
+		OuterCraft.LOGGER.info("  looking at the core: brightness {}; at the galaxy's pole: {} (the star {} and {} degrees from them)",
+				Math.round(toCore[0] * 10) / 10.0, Math.round(toPole[0] * 10) / 10.0, Math.round(coreSun), Math.round(poleSun));
+
+		if (coreSun > 40 && poleSun > 40) {
+			check(toCore[0] > toPole[0] + 5 && toCore[0] > 2 * toPole[0], "the Milky Way's core should be bright and the galaxy's pole dark: " + toCore[0] + " against " + toPole[0]);
+		}
+
+		// Cradle's air from space: a thin shell, lit on the star's side and dark in Cradle's shadow (asked for on
+		// 2026-12-08, when the whole of it glowed blue round the night side). Looking at Cradle from over its
+		// night side and then over its day side, how bright it and its air are.
+		double[] round = new double[2];
+
+		for (int side = 0; side < 2; side++) {
+			org.joml.Vector3d out = new org.joml.Vector3d(sun).mul(side == 0 ? -1 : 1);
+			double at = clientTime(context);
+			org.joml.Vector3d place = frame.spaceToPlot(new org.joml.Vector3d(out).mul(cradle.ceilingRadius() * 1.15), at, new org.joml.Vector3d());
+			launch(server, place.x, place.y, place.z, 0, 0, 0);
+			server.runOnServer(OuterCraftClientGameTest::letPlayerHover);
+			context.waitTicks(40);
+			round[side] = middleBrightness(galaxyLook(context, frame, new org.joml.Vector3d(out).negate(), side == 0 ? "phase7a-cradle-night-side-from-space" : "phase7a-cradle-day-side-from-space"))[0];
+		}
+
+		OuterCraft.LOGGER.info("  round Cradle from space: brightness {} over its night side, {} over its day side", Math.round(round[0] * 10) / 10.0, Math.round(round[1] * 10) / 10.0);
+		// (A shader pack lights the night side's ground and clouds with its own moonlight, brighter than the game's.)
+		boolean pack = net.fabricmc.loader.api.FabricLoader.getInstance().isModLoaded("iris")
+				&& context.computeOnClient(mc -> dev.outercraft.client.compat.iris.IrisSky.shaderPackInUse());
+		check(round[0] < (pack ? 45 : 30) && round[1] > (pack ? 2 : 3) * round[0],
+				"Cradle's air should be dark over its night side and lit over its day side: " + round[0] + " against " + round[1]);
+
+		server.runCommand("execute as @p run oc tp cradle top");
+		settle(context, connection);
+		server.runOnServer(OuterCraftClientGameTest::letPlayerHover);
+		server.runCommand("execute as @p at @s run tp @s ~ ~30 ~");
+		server.runCommand("execute as @p at @s run oc time until midnight");
+		context.waitTicks(20);
+		context.runOnClient(mc -> {
+			mc.player.setXRot(-70);
+			mc.gui.hud.getChat().clearMessages(false);
+		});
+		context.waitTicks(10);
+		context.takeScreenshot("phase7a-night-sky-over-cradle");
+
+		// The sky from the ground at sunset, toward the star; and at noon going up, from a quarter of the clouds'
+		// height to past the air's top (to space's black there), looking a little above the horizon.
+		double cloudHeight = dev.outercraft.environment.CloudShell.of(cradle).height();
+		server.runCommand("execute as @p at @s run oc time until sunset");
+		context.waitTicks(20);
+		context.runOnClient(mc -> {
+			org.joml.Vector3f star = dev.outercraft.client.render.ClientSky.starDirection();
+
+			if (star != null) {
+				aim(mc, new net.minecraft.world.phys.Vec3(star.x, Math.max(star.y, 0.05), star.z));
+			}
+
+			mc.gui.hud.getChat().clearMessages(false);
+		});
+		context.waitTicks(10);
+		context.takeScreenshot("phase7a-sunset-over-cradle");
+		server.runCommand("execute as @p at @s run oc time until noon");
+
+		for (double share : new double[] {0.25, 1, 1.5, 2.2}) {
+			server.runCommand("execute as @p at @s run tp @s ~ " + Math.round(dev.outercraft.universe.PlotLayout.SURFACE_Y + share * cloudHeight) + " ~");
+			context.waitTicks(20);
+			context.runOnClient(mc -> {
+				mc.player.setXRot(-10);
+				mc.gui.hud.getChat().clearMessages(false);
+			});
+			context.waitTicks(10);
+			context.takeScreenshot("phase7a-noon-sky-at-" + Math.round(share * 100) + "-percent-of-the-clouds-height");
+		}
+	}
+
+	/** Looks along a direction in space's axes from a space frame, and how bright the middle of the screen is then (see {@link #middleBrightness}). */
+	private static double[] galaxyView(ClientGameTestContext context, dev.outercraft.universe.Frame frame, org.joml.Vector3d spaceDirection, String screenshot) {
+		return middleBrightness(galaxyLook(context, frame, spaceDirection, screenshot));
+	}
+
+	/** Looks along a direction in space's axes from a space frame, and takes a screenshot. */
+	private static java.nio.file.Path galaxyLook(ClientGameTestContext context, dev.outercraft.universe.Frame frame, org.joml.Vector3d spaceDirection, String screenshot) {
+		org.joml.Vector3d look = frame.directionFromSpace(spaceDirection, clientTime(context), new org.joml.Vector3d());
+		context.runOnClient(mc -> {
+			aim(mc, new net.minecraft.world.phys.Vec3(look.x, look.y, look.z));
+			mc.gui.hud.getChat().clearMessages(false);
+		});
+		context.waitTicks(10);
+		context.runOnClient(mc -> aim(mc, new net.minecraft.world.phys.Vec3(look.x, look.y, look.z)));
+		context.waitTicks(3);
+		return context.takeScreenshot(screenshot);
+	}
+
+	/** How bright the middle half of a screenshot is on average (0 to 255). */
+	private static double[] middleBrightness(java.nio.file.Path shot) {
+		try {
+			java.awt.image.BufferedImage image = javax.imageio.ImageIO.read(shot.toFile());
+			int w = image.getWidth(), h = image.getHeight();
+			double sum = 0;
+			int n = 0;
+
+			for (int y = h / 4; y < h * 3 / 4; y++) {
+				for (int x = w / 4; x < w * 3 / 4; x++) {
+					int p = image.getRGB(x, y);
+					sum += ((p >> 16 & 0xFF) + (p >> 8 & 0xFF) + (p & 0xFF)) / 3.0;
+					n++;
+				}
+			}
+
+			return new double[] {sum / n};
+		} catch (java.io.IOException e) {
+			throw new java.io.UncheckedIOException(e);
+		}
+	}
+
+	/**
 	 * From Cradle's space, just above its ceiling over the top face: the server sends the real ground
 	 * below (for what is on it), and its ground is drawn as the far ground all round, as from the ground
 	 * (Phase 6m: no circle of real blocks below), with its clouds over it as from the ground.
@@ -4921,10 +5069,23 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 		check(pieces > 0, "Cradle's ground is not drawn as far ground from orbit");
 		check(clouds > 0, "Cradle's clouds are not drawn as from the ground, from orbit");
 		check(real == 0, "real blocks of Cradle's ground are drawn from orbit: " + real + " sections");
-		// The air thins on going up: just above the ceiling, the sky is neither the ground's nor space's black (Phase 6m).
+		// The air thins gradually on going up, to space's black a little above the clouds (Phase 6m; asked for
+		// on 2026-12-08: the air "contained to the clouds", blending away to black on the way up to space).
 		float sky = context.computeOnClient(mc -> dev.outercraft.client.render.DistantBodies.spaceness(mc.level, mc.gameRenderer.mainCamera()));
-		OuterCraft.LOGGER.info("  the sky just above the ceiling is {}% of the way to space's", Math.round(sky * 100));
-		check(sky > 0.1f && sky < 0.95f, "the sky just above the ceiling should be between the ground's and space's: " + sky);
+		double cloudHeight = dev.outercraft.environment.CloudShell.of(cradle).height();
+		double[] thinning = new double[4];
+
+		for (int i = 0; i < thinning.length; i++) {
+			// At the ground, halfway to the clouds, at the clouds and halfway on to the air's top, over the top face's middle.
+			double height = cloudHeight * i / 2;
+			thinning[i] = dev.outercraft.client.render.AtmosphereSky.spaceness(cradle, new org.joml.Vector3d(0, cradle.halfWidth() + height, 0), 0);
+		}
+
+		OuterCraft.LOGGER.info("  the sky above the ceiling is {}% of the way to space's; at the ground, half the clouds' height, the clouds and on halfway to the air's top, {}",
+				Math.round(sky * 100), java.util.Arrays.toString(java.util.Arrays.stream(thinning).map(s -> Math.round(s * 100)).toArray()));
+		check(sky > 0.99f, "the sky above the ceiling should be space's black: " + sky);
+		check(thinning[0] < 0.01 && thinning[1] < thinning[2] && thinning[2] < thinning[3] && thinning[1] > 0.02 && thinning[3] < 0.99,
+				"the sky should darken gradually from the ground to a little above the clouds: " + java.util.Arrays.toString(thinning));
 
 		context.takeScreenshot(screenshot);
 	}

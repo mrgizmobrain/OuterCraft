@@ -31,6 +31,39 @@ class PackSourcePatchesTest {
 	}
 
 	@Test
+	void upFromTheViewReadsOuterCraftsInTheUniverse() {
+		String source = "#version 330\nuniform mat4 gbufferModelView;\nvoid main() {\n\tupVec = normalize(gbufferModelView[1].xyz);\n\tvec3 u = gbufferModelView [1]. xyz;\n}\n";
+		String patched = PackSourcePatches.patch(source);
+		assertTrue(patched.contains("upVec = normalize((outercraft_realSun > 0.5 ? outercraft_up : gbufferModelView[1].xyz));"), patched);
+		assertEquals(2, patched.split("outercraft_up :", -1).length - 1, patched);
+		// Only what is used is declared: no sun here.
+		assertTrue(patched.startsWith("#version 330\nuniform float outercraft_realSun;\nuniform vec3 outercraft_up;\nuniform mat4"), patched);
+		assertEquals(patched, PackSourcePatches.patch(patched), "patching twice should change nothing");
+
+		// With a sun as well: both, each declared once.
+		String both = PackSourcePatches.patch("#version 330\nvoid main() { sunVec = normalize(" + SUN_FROM_TIME + "); upVec = normalize(gbufferModelView[1].xyz); }\n");
+		assertTrue(both.startsWith("#version 330\nuniform float outercraft_realSun;\nuniform vec3 sunPosition;\nuniform vec3 outercraft_up;\n"), both);
+		assertEquals(1, both.split("uniform float outercraft_realSun;", -1).length - 1, both);
+	}
+
+	@Test
+	void airsFogThinsWithTheAir() {
+		String source = "#version 330\nvoid DoBorderFog(inout vec4 color, inout float skyFade, float lPos, float VdotU) {\n\tif (lPos > 1.0) { color.rgb *= 0.5; }\n\tskyFade = 1.0;\n}\n"
+				+ "void main() { vec4 c = vec4(1.0); float f = 0.0; DoBorderFog(c, f, 2.0, 0.0); }\n";
+		String patched = PackSourcePatches.patch(source);
+		// The pack's own, renamed, body and all.
+		assertTrue(patched.contains("void DoBorderFog_outercraft(inout vec4 color, inout float skyFade, float lPos, float VdotU) {\n\tif (lPos > 1.0) { color.rgb *= 0.5; }\n\tskyFade = 1.0;\n}"),
+				patched);
+		// In its place: it, with what it changed taken back toward what it was by how far toward space the sky is.
+		assertTrue(patched.contains("void DoBorderFog(inout vec4 color, inout float skyFade, float lPos, float VdotU) {\n\tvec4 outercraft_was_color = color;\n"
+				+ "\tfloat outercraft_was_skyFade = skyFade;\n\tDoBorderFog_outercraft(color, skyFade, lPos, VdotU);\n\tcolor = mix(color, outercraft_was_color, outercraft_space);\n"
+				+ "\tskyFade = mix(skyFade, outercraft_was_skyFade, outercraft_space);\n}"), patched);
+		assertTrue(patched.contains("DoBorderFog(c, f, 2.0, 0.0);"), "calls are left as they were: " + patched);
+		assertTrue(patched.startsWith("#version 330\nuniform float outercraft_realSun;\nuniform float outercraft_space;\nvoid"), patched);
+		assertEquals(patched, PackSourcePatches.patch(patched), "patching twice should change nothing");
+	}
+
+	@Test
 	void otherSourceIsLeftAlone() {
 		String end = "#version 330\nvoid main() { sunVec = normalize((gbufferModelView * vec4(vec3(0.0, rot * 2000.0), 1.0)).xyz); }\n";
 		assertEquals(end, PackSourcePatches.patch(end));

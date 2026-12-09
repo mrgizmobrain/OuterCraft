@@ -31,18 +31,21 @@ What OuterCraft draws goes through the pack:
 - The far ground is drawn by the pack's terrain and water programs, textured from the block atlas (so resource packs show in it) and marked with each block's ID as the pack's own terrain is, so the pack lights, fogs and colors it as its own terrain (its water as its water, its leaves as leaves). It goes into the pack's shadow map too, so far hills and trees cast shadows. The pack's fog at the edge of the world is pushed out to where the far ground ends.
 - OuterCraft's clouds are drawn by the pack's cloud program; the pack's own flat cloud layer is switched off in the universe. So clouds wrap round edges, grow with the air, and there are none on airless moons, in space or on asteroids.
 - The neighboring faces past an edge go into the pack's shadow map too, so sunlight across an edge casts shadows onto the face beyond.
-- Going up, the pack's sky gives way to OuterCraft's as the air thins (it works out how much air each line of sight passes through), so space's black and the stars come in gradually, and in space and on asteroids only OuterCraft's is left: black space, the stars and the planets, laid over whatever the pack left as sky. Below the horizon (past an edge, or from high up) the sky is OuterCraft's too, so there's no band where the pack's sky ends. What the pack draws of the world (a station, an asteroid, the ground from orbit) stays as it drew it. A moon with no air has space's sky, black with stars by day.
+- Going up, the pack's sky gives way to OuterCraft's as the air thins (it works out how much air each line of sight passes through, up to a little above the clouds), so space's black and the stars come in gradually, and above the air, in space and on asteroids only OuterCraft's is left: black space, the galaxy's stars and the Milky Way, and the planets, laid over whatever the pack left as sky. Below the horizon (past an edge, or from high up) the sky is OuterCraft's too, so there's no band where the pack's sky ends. What the pack draws of the world (a station, an asteroid, the ground from orbit) stays as it drew it. A moon with no air has space's sky, black with stars by day.
+- In a planet's space, packs of BSL's family (Complementary, BSL, Solas) are told which way is up there (away from the planet; on a face, the world's up as always), so they light the planet's day side by day and its night side by night. Complementary's own fog over the land thins with the air too, so there is none over a planet seen from space, or on a moon with no air.
 
 To try another pack in the in-game tests: `./gradlew runClientGameTest -Pwith=iris -Ppack=bsl -Ptests=mods` (or `unbound`, `photon`, `bliss`, `solas`; or a path to a pack's zip). Complementary Reimagined is the one checked in every run.
 
 Limits:
 
 - The planets and moons seen from afar are drawn by OuterCraft's own shaders, not lit by the pack.
-- High up and in space, the pack's own stars, glow and lens effects over the sky are replaced by OuterCraft's as the air thins.
+- High up and in space, the pack's own stars, glow and lens effects over the sky are replaced by OuterCraft's as the air thins. On the ground at night with a pack, the stars are the pack's own, not the galaxy's (the pack draws its whole night sky).
 - Per-face daylight with a pack hasn't been checked in play.
-- On a moon with no air, the pack still lays its own haze over the ground (its fog and air glow); only the sky is replaced.
+- On a moon with no air, packs other than Complementary still lay their own haze over the ground (their fog and air glow); only the sky is replaced.
+- Photon tells day from night by how high the star is against the world's up, worked out in its own settings: in a planet's space, where the world's up is no one's, it can light the planet's day side as night (black). On a face it is right.
+- Seen from above, Complementary colors OuterCraft's clouds a warm khaki rather than white (its light on clouds).
 - Photon's own air haze reaches as far as the far ground does, so from high up at noon it hides most of it in haze (it shows at sunset and at night); lowering its fog in Photon's options brings it back.
-- Each test run checks Complementary Reimagined; BSL and Photon were run through the same checks on 2026-12-07 (sun on the star, far ground, folded faces and their shadows, space, the ground from orbit). Bliss, Solas and Complementary Unbound were looked at for their sun and clouds but not run.
+- Each test run checks Complementary Reimagined; BSL and Photon were run through the same checks on 2026-12-07 (sun on the star, far ground, folded faces and their shadows, space, the ground from orbit), and through the sky checks on 2026-12-08 (the galaxy, a planet's air from space, the ground from orbit). Bliss, Solas and Complementary Unbound were looked at for their sun and clouds but not run.
 
 ## Distant Horizons and Voxy
 

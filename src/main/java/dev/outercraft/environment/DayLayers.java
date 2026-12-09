@@ -2,6 +2,7 @@ package dev.outercraft.environment;
 
 import java.util.List;
 import java.util.Set;
+import java.util.function.Supplier;
 import java.util.function.ToLongFunction;
 
 import com.google.common.collect.Sets;
@@ -52,7 +53,26 @@ public final class DayLayers {
 	private static final List<EnvironmentAttribute<?>> CLEARING = List.of(EnvironmentAttributes.SKY_COLOR, EnvironmentAttributes.FOG_COLOR,
 			EnvironmentAttributes.CLOUD_COLOR);
 
+	/** While set (on this thread), daylight is read at this time of day wherever it is asked about (see {@link #atTime}). */
+	private static final ThreadLocal<Long> FORCED = new ThreadLocal<>();
+
 	private DayLayers() {
+	}
+
+	/**
+	 * Asks something of the game's attributes as they would be at a time of day (in ticks from sunrise),
+	 * everything else (the place, its biome, weather, an eclipse) as it is: for the sky drawn by where its air
+	 * is, which takes the game's colors through the day (see the client's AtmosphereSky).
+	 */
+	public static <T> T atTime(long ticks, Supplier<T> query) {
+		Long before = FORCED.get();
+		FORCED.set(ticks);
+
+		try {
+			return query.get();
+		} finally {
+			FORCED.set(before);
+		}
 	}
 
 	/** Installs the universe's time-dependent layers in place of the game's own ones. */
@@ -137,10 +157,13 @@ public final class DayLayers {
 
 		builder.addPositionalLayer(attribute, (value, pos, biomes) -> {
 			long t = UniverseClock.time(level);
-			FaceBlend.Weights mix = FaceBlend.at(pos.x, pos.y, pos.z, scratch.get());
+			Long forced = FORCED.get();
+			FaceBlend.Weights mix = forced != null ? null : FaceBlend.at(pos.x, pos.y, pos.z, scratch.get());
 			Value day;
 
-			if (mix == null || mix.body == null) {
+			if (forced != null) {
+				day = modifier.apply(value, sampler.sample(forced));
+			} else if (mix == null || mix.body == null) {
 				day = modifier.apply(value, sampler.sample((long) LocalDay.at(pos.x, pos.y, pos.z, t)));
 			} else {
 				// Each face's daylight, mixed by its share (away from edges, only the place's own face).

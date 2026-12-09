@@ -20,16 +20,19 @@ layout(location = 0) in vec2 texCoord0;
 layout(location = 0) out vec4 fragColor;
 
 void main() {
+    // How wide a pixel is, worked out for every pixel alike (before any are discarded).
+    vec3 mapDir = mapDirection(texCoord0);
+    float px = length(fwidth(mapDir));
     float depth = texture(Sampler1, texCoord0).r;
 
-    if (abs(depth - Zenith.w) > 1.0e-7) {
+    if (abs(depth - Axis.w) > 1.0e-7) {
         discard;
     }
 
     vec4 drawn = texture(Sampler0, texCoord0);
     float covered = clamp(drawn.a, 0.0, 1.0), below;
-    vec4 sky = skyColor(mapDirection(texCoord0), below);
+    vec4 sky = skyColor(mapDir, px, below);
     // How much of the pack's sky gives way to OuterCraft's: as the air thins, and below the horizon.
-    float ours = max(max(1.0 - sky.a, 1.0 - Air.z), below);
+    float ours = max(max(1.0 - sky.a, 1.0 - Air.z), max(below, Air.w));
     fragColor = vec4(drawn.rgb + sky.rgb * ours * (1.0 - covered), 1.0 - (1.0 - ours) * (1.0 - covered));
 }

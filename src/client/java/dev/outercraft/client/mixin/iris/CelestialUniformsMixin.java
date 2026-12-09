@@ -48,5 +48,10 @@ abstract class CelestialUniformsMixin {
 	@Inject(method = "addCelestialUniforms", at = @At("TAIL"))
 	private void outercraft$realSunUniform(UniformHolder uniforms, CallbackInfo ci) {
 		uniforms.uniform1f(UniformUpdateFrequency.PER_FRAME, PackSourcePatches.REAL_SUN, () -> IrisSky.star() != null ? 1f : 0f);
+		// Up at the camera in view space, for packs whose up OuterCraft rewrote (in a body's space, away from the body).
+		uniforms.uniform3f(UniformUpdateFrequency.PER_FRAME, PackSourcePatches.UP,
+				() -> new Matrix4f(CapturedRenderingState.INSTANCE.getGbufferModelView()).transformDirection(IrisSky.up()).normalize());
+		// How far toward space's black the sky is at the camera, for packs whose air's fog OuterCraft thins with it.
+		uniforms.uniform1f(UniformUpdateFrequency.PER_FRAME, PackSourcePatches.SPACE, IrisSky::spaceness);
 	}
 }

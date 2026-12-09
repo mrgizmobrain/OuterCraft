@@ -152,6 +152,7 @@ public final class SpaceBackdrop {
 			pass.setUniform("Sampler0", sky.getColorTextureView(), RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST));
 			pass.setUniform("Sampler1", depth, RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST));
 			pass.setUniform("AtmosphereInfo", settings);
+			GalaxySky.bind(pass);
 			pass.drawIndexed(6, 1, 0, 0, 0);
 		}
 

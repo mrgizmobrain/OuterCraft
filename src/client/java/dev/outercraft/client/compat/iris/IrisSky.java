@@ -40,6 +40,37 @@ public final class IrisSky {
 		return ClientSky.starDirection();
 	}
 
+	/**
+	 * Which way is up at the camera, in its map axes, for packs that tell day from night by how high the sun
+	 * stands against up (see {@code PackSourcePatches}): on a face the map's own up; in a body's space, away
+	 * from the body (whose map's up is no one's).
+	 */
+	public static Vector3f up() {
+		Minecraft minecraft = Minecraft.getInstance();
+		Vec3 camera = minecraft.gameRenderer.mainCamera().position();
+		Frame frame = minecraft.level != null && UniverseDimension.is(minecraft.level) ? Universe.layout().frameAt(camera.x, camera.z) : null;
+
+		if (frame == null || !frame.isSpace() || frame.body().isStar()) {
+			return new Vector3f(0, 1, 0);
+		}
+
+		double t = dev.outercraft.universe.UniverseClock.time(minecraft.level) + minecraft.getDeltaTracker().getGameTimeDeltaPartialTick(true);
+		Vector3d away = frame.plotToSpace(new Vector3d(camera.x, camera.y, camera.z), t, new Vector3d());
+
+		if (away.lengthSquared() < 1e-6) {
+			return new Vector3f(0, 1, 0);
+		}
+
+		frame.directionFromSpace(away.normalize(), t, away);
+		return new Vector3f((float) away.x, (float) away.y, (float) away.z).normalize();
+	}
+
+	/** How far toward space's black the sky is at the camera (0 on the ground, 1 above the air; 0 outside the universe). */
+	public static float spaceness() {
+		Minecraft minecraft = Minecraft.getInstance();
+		return minecraft.level == null ? 0 : dev.outercraft.client.render.DistantBodies.spaceness(minecraft.level, minecraft.gameRenderer.mainCamera());
+	}
+
 	/** The body's turning axis in the camera's map axes, which the star's daily path goes round. */
 	static Vector3f axis() {
 		Minecraft minecraft = Minecraft.getInstance();

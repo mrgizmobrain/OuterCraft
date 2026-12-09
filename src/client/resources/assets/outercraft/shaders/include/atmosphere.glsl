@@ -1,131 +1,238 @@
-// The sky of the body the camera is at, by how much air each line of sight passes through (Phase 6m,
-// asked for on 2026-12-08: "sky color should be based on how much atmosphere your looking though so there
-// wouldn't be a sharp line like that over an edge", and going up, the air thinning gradually).
+// The sky of the body the camera is at, by how much air each line of sight passes through and what time of
+// day it is where that air is (Phase 6m, asked for on 2026-12-08: "sky color should be based on how much
+// atmosphere your looking though", and going up, the air thinning gradually; lit by the star where it is,
+// in the body's shadow where it is not, and held to a little above the clouds, asked for the same day).
 //
-// The air hugs the body's cube: its thickness at a point falls off with the point's height above the cube
-// (the distance to it, rounded over edges and corners), by a scale height. Along a line of sight the air is
-// added up, in scale heights (1 straight up from the ground): its brightness, from black where there is
-// next to none (space) to the full sky color; and a lower, thicker layer, the haze, which turns the sky
-// toward the horizon's color where a line of sight runs long and low through it (along the ground, or past
-// an edge down the neighboring face). A line of sight into the body ends at the ground, and is the horizon's
-// color (whatever is drawn there hides it).
+// The air hugs the body's cube up to a top a little above its clouds: its thickness at a point falls off
+// with the point's height above the cube (the distance to it, rounded over edges and corners), to nothing
+// at the top. Along a line of sight the air is added up, in units of the air straight up from the ground
+// (1 there): each bit of it adds the sky's color as it is at that bit's own time of day (the game's own
+// colors through the day, read at the place under it: blue where it is day there, dark where it is night,
+// the sunrise glow on the line between), dimmed by the air in front of it. Seen from space the air is a thin
+// shell, lit on the star's side and dark on the other, with the sunrise's colors round the edge of the
+// night. A lower, thicker layer, the haze, turns the sky toward the horizon's color where a line of sight
+// runs long and low through it. A line of sight into the body ends at the ground, and is the horizon's
+// color there (whatever is drawn there hides it).
 //
 // All set up by AtmosphereSky.java, in the body's axes.
+
+// How many times through the day the sky's colors are given at, evenly from sunrise.
+#define DAY_STEPS 32
+
 layout(std140) uniform AtmosphereInfo {
     // A point on the screen (x, y from -1 to 1) back to a direction in the camera's map axes.
     mat4 ScreenToMap;
-    // The camera's map axes to the body's, and to space's (where the stars are fixed).
+    // The camera's map axes to the body's, and to the galaxy's (where the stars are fixed).
     mat4 MapToBody;
-    mat4 MapToSpace;
+    mat4 MapToGalaxy;
     // The camera, from the body's center, in its axes; w: the body's half-width.
     vec4 Eye;
-    // x: the air's scale height in blocks; y: how fast the sky brightens with the air (in scale heights);
-    // z: how clear of space the sky is at most (thin air's is darker); w: how bright the stars are (the night's).
+    // x: how high the air's top is above the cube, in blocks; y: how fast the sky brightens with the air (per
+    // unit of it); z: how clear of space the sky is at most (thin air's is darker); w: how far toward space the
+    // camera's own sky is (0 to 1).
     vec4 Air;
     // The star's direction in the body's axes; w: 1 when laid over a shader pack's picture.
     vec4 Sun;
-    // The sky's color overhead; w: the depth of the sky in the pack's depth.
-    vec4 Zenith;
-    // The horizon's (the fog's) color.
-    vec4 Horizon;
-    // The sunrise and sunset glow's color and strength.
-    vec4 Glow;
+    // The axis the body turns about, in its axes (the time of day is the star's angle round it); w: the
+    // depth of the sky in the pack's depth.
+    vec4 Axis;
+    // Through the day (step i at day tick 24000 i / DAY_STEPS): the sky's color overhead and how bright the
+    // stars are; the horizon's (the fog's) color; the sunrise and sunset glow's color and strength.
+    vec4 DaySky[DAY_STEPS];
+    vec4 DayHorizon[DAY_STEPS];
+    vec4 DayGlow[DAY_STEPS];
 };
 
-// The haze's scale height, as a share of the air's.
-const float HAZE_HEIGHT = 0.25;
+// The galaxy's stars (GalaxySky.java): on a grid of cells on the faces of a cube round the camera (each face
+// a block of rows), up to six a cell, each a texel: where in the cell (r, g), how bright (b), how hot (a, by its logarithm).
+uniform sampler2D StarCells;
+// The Milky Way's light, by galactic longitude across and the sine of latitude up, as square roots.
+uniform sampler2D MilkyWay;
+
+const float CELLS = 256.0;
+const int SLOTS = 6;
+// How bright the Milky Way's brightest part is drawn.
+const float MILKY_WAY = 0.3;
+
+// The haze's scale height, as a share of the air's top.
+const float HAZE_HEIGHT = 0.1;
 // Line-of-sight steps; spaced closer near the camera, where the air changes fastest.
 const int STEPS = 40;
 // A line of sight this far below the cube's surface is in the ground.
 const float GROUND = 2.0;
 
-// The air (x) and haze (y) along a line of sight, in their scale heights; z 1 if it ends in the ground.
-vec3 airAlong(vec3 eye, vec3 dir) {
-    float r = Eye.w, h = Air.x;
+// Which way is up at a point: away from the nearest point of the cube (over a face, its own up; over an edge, between the two).
+vec3 upAt(vec3 p) {
+    vec3 q = abs(p) - vec3(Eye.w);
+    vec3 out_ = max(q, 0.0);
 
-    if (h <= 0.0) {
-        return vec3(0.0);
+    if (dot(out_, out_) > 1.0e-6) {
+        return normalize(sign(p) * out_);
     }
 
-    float top = r + 10.0 * h;
+    vec3 a = abs(p);
+    return a.x >= a.y && a.x >= a.z ? vec3(sign(p.x), 0.0, 0.0) : a.y >= a.z ? vec3(0.0, sign(p.y), 0.0) : vec3(0.0, 0.0, sign(p.z));
+}
+
+// The time of day, in ticks from sunrise, where up is this way: the star's angle round the body's axis from
+// that place's noon, as SolarTime.dayTicks has it (noon where that is not defined).
+float dayTicks(vec3 up) {
+    vec3 k = Axis.xyz;
+    vec3 u = up - k * dot(up, k), s = Sun.xyz - k * dot(Sun.xyz, k);
+
+    if (dot(u, u) < 1.0e-12 || dot(s, s) < 1.0e-12) {
+        return 6000.0;
+    }
+
+    float angle = atan(-dot(k, cross(u, s)), dot(u, s));
+    return mod(6000.0 + angle / 6.2831853 * 24000.0, 24000.0);
+}
+
+// The sky's colors at a time of day, between the two steps either side of it.
+void dayColors(float ticks, out vec4 sky, out vec3 horizon, out vec4 glow) {
+    float f = ticks / 24000.0 * float(DAY_STEPS);
+    int i = int(floor(f)) % DAY_STEPS, j = (i + 1) % DAY_STEPS;
+    float w = fract(f);
+    sky = mix(DaySky[i], DaySky[j], w);
+    horizon = mix(DayHorizon[i].rgb, DayHorizon[j].rgb, w);
+    glow = mix(DayGlow[i], DayGlow[j], w);
+}
+
+// How thick the air is at a height above the cube (1 at the ground, none at the top).
+float airAt(float height) {
+    float f = clamp(1.0 - height / Air.x, 0.0, 1.0);
+    return f * f;
+}
+
+// What a line of sight passes through, from the eye on: the sky's color and the horizon's from its air, each
+// bit as lit at its own time of day and dimmed by the air in front of it (their weights add up to how bright
+// the sky is there, up to 1); the sunrise glow (its color times its strength, and its strength); how much the
+// air hides the stars (by day). x of amounts: the air, y the haze, in their units; z 1 if it ends in the ground.
+void alongSight(vec3 eye, vec3 dir, out vec3 sky, out vec3 horizon, out vec4 glow, out float hides, out vec3 amounts) {
+    sky = vec3(0.0);
+    horizon = vec3(0.0);
+    glow = vec4(0.0);
+    hides = 0.0;
+    amounts = vec3(0.0);
+    float r = Eye.w, top = Air.x;
+
+    if (top <= 0.0) {
+        return;
+    }
+
     vec3 safe = mix(dir, sign(dir + 1.0e-12) * 1.0e-6, lessThan(abs(dir), vec3(1.0e-6)));
-    vec3 t1 = (vec3(-top) - eye) / safe, t2 = (vec3(top) - eye) / safe;
+    vec3 t1 = (vec3(-(r + top)) - eye) / safe, t2 = (vec3(r + top) - eye) / safe;
     vec3 near = min(t1, t2), far = max(t1, t2);
     float enter = max(max(max(near.x, near.y), near.z), 0.0), leave = min(min(far.x, far.y), far.z);
 
     if (leave <= enter) {
-        return vec3(0.0);
+        return;
     }
 
-    float air = 0.0, haze = 0.0, before = enter, span = leave - enter, hh = h * HAZE_HEIGHT;
+    // The air straight up from the ground, in blocks of air as thick as at the ground: what 1 unit of air is.
+    float unit = top / 3.0, hh = top * HAZE_HEIGHT;
+    float air = 0.0, haze = 0.0, before = enter, span = leave - enter, seen = 1.0;
 
     for (int i = 1; i <= STEPS; i++) {
         float f = float(i) / float(STEPS);
         float t = enter + span * f * f;
-        vec3 q = abs(eye + dir * (0.5 * (before + t))) - vec3(r);
+        vec3 p = eye + dir * (0.5 * (before + t));
+        vec3 q = abs(p) - vec3(r);
+        bool ground = max(q.x, max(q.y, q.z)) < -GROUND;
+        float height = length(max(q, 0.0)), ds = t - before;
+        float thick = ground ? 1.0e9 : airAt(height) * ds / unit;
+        before = t;
 
-        if (max(q.x, max(q.y, q.z)) < -GROUND) {
-            return vec3(air / h, haze / hh, 1.0);
+        if (thick <= 0.0) {
+            continue;
         }
 
-        float height = length(max(q, 0.0)), ds = t - before;
-        air += exp(-height / h) * ds;
-        haze += exp(-height / hh) * ds;
-        before = t;
+        // How much of what is left to see this bit takes up (in the ground, all of it).
+        float next = seen * exp(-Air.y * thick), w = seen - next;
+        seen = next;
+        air += ground ? 0.0 : thick;
+        haze += ground ? 0.0 : exp(-height / hh) * ds / hh;
+        vec4 daySky, dayGlow;
+        vec3 dayHorizon;
+        dayColors(dayTicks(upAt(p)), daySky, dayHorizon, dayGlow);
+        sky += w * daySky.rgb;
+        horizon += w * dayHorizon;
+        glow += w * dayGlow.a * vec4(dayGlow.rgb, 1.0);
+        hides += w * (1.0 - daySky.a);
+
+        if (ground) {
+            amounts = vec3(air, haze, 1.0);
+            return;
+        }
     }
 
-    return vec3(air / h, haze / hh, 0.0);
+    amounts = vec3(air, haze, 0.0);
 }
 
-// Which way is up at the camera: away from the nearest point of the cube (over a face, its own up; over an edge, between the two).
-vec3 upAt(vec3 eye) {
-    vec3 q = abs(eye) - vec3(Eye.w);
-    vec3 out_ = max(q, 0.0);
-
-    if (dot(out_, out_) > 1.0e-6) {
-        return normalize(sign(eye) * out_);
-    }
-
-    vec3 a = abs(eye);
-    return a.x >= a.y && a.x >= a.z ? vec3(sign(eye.x), 0.0, 0.0) : a.y >= a.z ? vec3(0.0, sign(eye.y), 0.0) : vec3(0.0, 0.0, sign(eye.z));
+// A star's color by its surface temperature in kelvin (a blackbody's, softened as the eye sees faint stars).
+vec3 starColor(float kelvin) {
+    float x = kelvin / 100.0;
+    vec3 c;
+    c.r = x <= 66.0 ? 1.0 : clamp(1.292936 * pow(x - 60.0, -0.1332047), 0.0, 1.0);
+    c.g = x <= 66.0 ? clamp(0.3900816 * log(x) - 0.6318414, 0.0, 1.0) : clamp(1.1298909 * pow(x - 60.0, -0.0755148), 0.0, 1.0);
+    c.b = x >= 66.0 ? 1.0 : x <= 19.0 ? 0.0 : clamp(0.5432068 * log(x - 10.0) - 1.1962541, 0.0, 1.0);
+    return mix(vec3(1.0), c, 0.65);
 }
 
-float hash(vec3 p) {
-    p = fract(p * vec3(443.897, 441.423, 437.195));
-    p += dot(p, p.yzx + 19.19);
-    return fract((p.x + p.y) * p.z);
-}
-
-// Stars on the faces of a cube round the camera: in some cells of a grid on each face, a star somewhere in it.
-float stars(vec3 dir) {
+// The galaxy's stars along a direction in its axes; px is how wide a pixel is there, in radians.
+vec3 galaxyStars(vec3 dir, float px) {
     vec3 a = abs(dir);
     vec2 uv;
-    float face;
+    int face;
 
     if (a.x >= a.y && a.x >= a.z) {
         uv = dir.yz / a.x;
-        face = dir.x > 0.0 ? 1.0 : 2.0;
+        face = dir.x > 0.0 ? 0 : 1;
     } else if (a.y >= a.z) {
         uv = dir.xz / a.y;
-        face = dir.y > 0.0 ? 3.0 : 4.0;
+        face = dir.y > 0.0 ? 2 : 3;
     } else {
         uv = dir.xy / a.z;
-        face = dir.z > 0.0 ? 5.0 : 6.0;
+        face = dir.z > 0.0 ? 4 : 5;
     }
 
-    const float CELLS = 140.0;
     vec2 g = (uv * 0.5 + 0.5) * CELLS;
-    vec2 cell = floor(g);
-    float h = hash(vec3(cell, face));
+    vec2 cell = min(floor(g), vec2(CELLS - 1.0));
+    // A pixel in cells (a face's grid is finer in angle away from its middle).
+    float pixel = max(px * 0.5 * CELLS * (1.0 + dot(uv, uv)), 1.0e-5);
+    vec3 light = vec3(0.0);
 
-    if (h > 0.04) {
-        return 0.0;
+    // This cell and those round it (a star's light reaches at most a cell from it).
+    for (int i = 0; i < 9; i++) {
+        vec2 c = cell + vec2(float(i % 3 - 1), float(i / 3 - 1));
+
+        if (c.x < 0.0 || c.y < 0.0 || c.x >= CELLS || c.y >= CELLS) {
+            continue;
+        }
+
+        for (int k = 0; k < SLOTS; k++) {
+            vec4 star = texelFetch(StarCells, ivec2(int(c.x) * SLOTS + k, face * int(CELLS) + int(c.y)), 0);
+
+            if (star.b <= 0.0) {
+                break;
+            }
+
+            vec2 at = c + (floor(star.rg * 255.0 + 0.5) + 0.5) / 256.0;
+            // How far from the star, and its size, in pixels: the brighter, the bigger.
+            float d = length(g - at) / pixel;
+            float size = min(0.7 + 0.8 * star.b * star.b, 0.3 / pixel);
+            float kelvin = exp(mix(log(2500.0), log(40000.0), star.a));
+            light += starColor(kelvin) * (1.6 * star.b * star.b) * exp(-0.5 * d * d / (size * size));
+        }
     }
 
-    vec2 at = vec2(hash(vec3(cell, face + 7.0)), hash(vec3(cell, face + 13.0))) * 0.6 + 0.2;
-    float size = 0.12 + 0.12 * hash(vec3(cell, face + 21.0));
-    float d = length(g - cell - at);
-    return smoothstep(size, 0.0, d) * (0.35 + 0.65 * hash(vec3(cell, face + 29.0)));
+    return light;
+}
+
+// The Milky Way's light along a direction in the galaxy's axes (its fainter reaches lifted a little, as the eye sees them).
+vec3 milkyWay(vec3 dir) {
+    vec3 c = texture(MilkyWay, vec2(fract(atan(dir.z, dir.x) / 6.2831853), dir.y * 0.5 + 0.5)).rgb;
+    return pow(c, vec3(1.5)) * MILKY_WAY;
 }
 
 // The direction in the camera's map axes for a point on the screen (texture coordinates 0 to 1).
@@ -134,32 +241,42 @@ vec3 mapDirection(vec2 screen) {
     return normalize(onRay.xyz / onRay.w);
 }
 
-// The sky along a direction in the camera's map axes: its color, the stars included; in w, how bright the
-// air makes it (0 in space, up to Air.z), and in the second, how far below the camera's horizon it is (0 to 1, past 3 degrees down).
-vec4 skyColor(vec3 mapDir, out float below) {
+
+// The sky along a direction in the camera's map axes: its color, the stars and the Milky Way included; in w,
+// how bright the air makes it (0 in space, up to Air.z), and in the second, how far below the camera's horizon
+// it is (0 to 1, past 3 degrees down). px: how wide a pixel is there, in radians (for the stars' size).
+vec4 skyColor(vec3 mapDir, float px, out float below) {
     vec3 dir = normalize(mat3(MapToBody) * mapDir);
     vec3 eye = Eye.xyz;
-    vec3 air = airAlong(eye, dir);
+    vec3 sky, horizon, amounts;
+    vec4 glow;
+    float hides;
+    alongSight(eye, dir, sky, horizon, glow, hides, amounts);
     vec3 up = upAt(eye);
     float elevation = dot(dir, up);
     below = smoothstep(0.02, -0.05, elevation);
     float clear = Air.z;
-    float bright = air.z > 0.5 ? clear : clear * (1.0 - exp(-Air.y * air.x));
-    float haze = air.z > 0.5 ? 1.0 : 1.0 - exp(-max(air.y - 1.0, 0.0) * 0.45);
-    vec3 color = bright * mix(Zenith.rgb, Horizon.rgb, haze);
+    float haze = amounts.z > 0.5 ? 1.0 : 1.0 - exp(-max(amounts.y - 1.0, 0.0) * 0.45);
+    vec3 color = clear * mix(sky, horizon, haze);
+    // How bright the air makes the sky, as a share of its brightest: the weights of its bits, which add up to 1
+    // where it is thick (the ground's sky) or ends in the ground.
+    float bright = clear * (amounts.z > 0.5 ? 1.0 : 1.0 - exp(-Air.y * amounts.x));
 
-    // The glow round where the star rises or sets, low in the sky on its side.
+    // The glow round where the star rises or sets, low in the sky on its side, from the air where it is
+    // rising or setting.
     vec3 sun = Sun.xyz;
     vec3 flat_ = dir - up * elevation, sunFlat = sun - up * dot(sun, up);
 
-    if (Glow.a > 0.0 && dot(flat_, flat_) > 1.0e-8 && dot(sunFlat, sunFlat) > 1.0e-8) {
+    if (glow.a > 1.0e-5 && bright > 1.0e-5 && dot(flat_, flat_) > 1.0e-8 && dot(sunFlat, sunFlat) > 1.0e-8) {
         float toward = max(dot(normalize(flat_), normalize(sunFlat)), 0.0);
         float low = exp(-abs(elevation) * 4.0);
-        color = mix(color, Glow.rgb * bright, clamp(Glow.a * toward * toward * toward * low, 0.0, 1.0));
+        float strength = glow.a / max(bright / max(clear, 1.0e-5), 1.0e-5);
+        color = mix(color, glow.rgb / glow.a * bright, clamp(strength * toward * toward * toward * low, 0.0, 1.0));
     }
 
-    // The stars, as bright as the night (or space) makes them, fewer through more air.
-    float starLight = max(Air.w, 1.0 - bright) * exp(-0.5 * air.x) * (air.z > 0.5 ? 0.0 : 1.0);
-    color += vec3(stars(normalize(mat3(MapToSpace) * mapDir)) * starLight);
+    // The stars, as bright as the night (or space) makes them where the air is, fewer through more air.
+    float starLight = (1.0 - clear * hides) * exp(-0.5 * amounts.x) * (amounts.z > 0.5 ? 0.0 : 1.0);
+    vec3 galactic = normalize(mat3(MapToGalaxy) * mapDir);
+    color += (galaxyStars(galactic, px) + milkyWay(galactic)) * starLight;
     return vec4(color, bright);
 }

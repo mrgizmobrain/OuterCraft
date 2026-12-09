@@ -28,7 +28,9 @@ On a dedicated server, set `level-type=outercraft:universe` in `server.propertie
 
 `/oc tp <place>` takes you anywhere in the system, for example `/oc tp cradle top` or `/oc tp Cradle-Station`.
 
-Past your render distance you see simplified far ground out to the horizon, made from the real blocks of every chunk the server has generated (and a guess from the world's seed where none has been yet). Going up into space, the whole planet stays drawn that way, coarser the farther off it is, and the sky darkens gradually as the air thins.
+Past your render distance you see simplified far ground out to the horizon, made from the real blocks of every chunk the server has generated (and a guess from the world's seed where none has been yet). Going up into space, the whole planet stays drawn that way, coarser the farther off it is, and the sky darkens gradually as the air thins, to space's black a little above the clouds. Seen from space a planet's air is a thin blue shell, lit on the side facing its star and dark over its night side, with sunset colors along the line between.
+
+The night sky is the galaxy you live in: every star is a real star system, worked out from your world (6,000 at the default world size, fewer in bigger worlds), colored by how hot it is and as bright as its light reaching you. Most are your neighbors, scattered all over the sky; the far-off ones crowd along the band. The Milky Way runs across the sky as a band with dark lanes of dust, brightest toward the galaxy's core.
 
 ## For mod authors
 

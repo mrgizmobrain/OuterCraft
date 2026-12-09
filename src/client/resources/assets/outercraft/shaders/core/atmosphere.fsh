@@ -9,6 +9,8 @@ layout(location = 0) out vec4 fragColor;
 
 // The sky in the universe, without a shader pack: in place of the game's own, the whole of it (see atmosphere.glsl).
 void main() {
-    float below;
-    fragColor = vec4(skyColor(mapDirection(texCoord0), below).rgb, 1.0);
+    // How wide a pixel is, worked out for every pixel alike (before anything differs between them).
+    vec3 mapDir = mapDirection(texCoord0);
+    float px = length(fwidth(mapDir)), below;
+    fragColor = vec4(skyColor(mapDir, px, below).rgb, 1.0);
 }

@@ -30,13 +30,20 @@ import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.MappableRingBuffer;
 import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
+import net.minecraft.world.attribute.EnvironmentAttributeSystem;
+import net.minecraft.world.attribute.EnvironmentAttributes;
+import net.minecraft.world.attribute.SpatialAttributeInterpolator;
 import net.minecraft.world.phys.Vec3;
 
 import dev.outercraft.OuterCraft;
+import dev.outercraft.client.mixin.AttributeProbeAccessor;
+import dev.outercraft.environment.CloudShell;
+import dev.outercraft.environment.DayLayers;
 import dev.outercraft.environment.LocalAir;
 import dev.outercraft.universe.BodySpec;
 import dev.outercraft.universe.Frame;
 import dev.outercraft.universe.SolarTime;
+import dev.outercraft.universe.Spin;
 import dev.outercraft.universe.Universe;
 import dev.outercraft.universe.UniverseClock;
 import dev.outercraft.universe.UniverseDimension;
@@ -44,10 +51,12 @@ import dev.outercraft.universe.UniverseDimension;
 /**
  * The sky in the universe, by how much air each line of sight passes through (Phase 6m; see
  * {@code atmosphere.glsl}). The air of the body the camera is at hugs its cube, thinning with height
- * above it by a scale height, so going up the sky darkens toward space's black and the stars come out
- * gradually, carrying on into the body's space without a jump where its faces' maps end; and past an
- * edge the sky below the camera's horizon is as thick as the air there makes it, with no line at the
- * horizon (asked for on 2026-12-08). Without a shader pack it is the whole sky (in place of the game's
+ * above it up to a top a little above its clouds, so going up the sky darkens toward space's black and the
+ * stars come out gradually, carrying on into the body's space without a jump where its faces' maps end; and
+ * past an edge the sky below the camera's horizon is as thick as the air there makes it, with no line at the
+ * horizon (asked for on 2026-12-08). Each bit of air is lit as the time of day is where it is (the game's
+ * own colors through the day, read here for the camera's place), so that from space the air is lit on the
+ * star's side only, dark in the body's shadow (asked for the same day). Without a shader pack it is the whole sky (in place of the game's
  * own); with one, it is laid over the pack's sky as the air thins and below the horizon (see
  * {@link SpaceBackdrop}).
  */
@@ -58,11 +67,18 @@ public final class AtmosphereSky {
 	/** How fast the sky brightens with the air along a line of sight, in scale heights (the ground's sky straight up is all but full). */
 	public static final double BRIGHTENING = 6;
 
-	/** A body's air's scale height, as a share of how far its ceiling is above the middle of a face. */
-	private static final double HEIGHT_SHARE = 0.4;
+	/** How high a body's air reaches, in how many times its clouds' height (asked for on 2026-12-08: "it should just be contained to the clouds"). */
+	private static final double OVER_CLOUDS = 2;
+	/** How many times through the day the sky's colors are read at (see {@code atmosphere.glsl}'s DAY_STEPS). */
+	private static final int DAY_STEPS = 32;
 
-	static final BindGroupLayout INFO = BindGroupLayout.builder().withUniform("AtmosphereInfo", UniformType.UNIFORM_BUFFER).build();
-	private static final int SIZE = 3 * 64 + 6 * 16;
+	/** The sky's settings, and the galaxy's stars and Milky Way ({@link GalaxySky}). */
+	static final BindGroupLayout INFO = BindGroupLayout.builder()
+			.withUniform("AtmosphereInfo", UniformType.UNIFORM_BUFFER)
+			.withUniform("StarCells", UniformType.COMBINED_IMAGE_SAMPLER)
+			.withUniform("MilkyWay", UniformType.COMBINED_IMAGE_SAMPLER)
+			.build();
+	private static final int SIZE = 3 * 64 + 4 * 16 + 3 * DAY_STEPS * 16;
 
 	private static final RenderPipeline SKY = RenderPipelines.register(RenderPipeline.builder()
 			.withBindGroupLayout(INFO)
@@ -82,6 +98,17 @@ public final class AtmosphereSky {
 	private static final Vector3f ZENITH = new Vector3f(), HORIZON = new Vector3f();
 	private static final Vector4f GLOW = new Vector4f();
 	private static float starBrightness;
+
+	/**
+	 * The game's own sky through the day where the camera is, read once a tick: at each of the day's steps the
+	 * sky's color and the stars' brightness, the horizon's color, and the sunrise glow (four floats each); and
+	 * as they are now, what the colors this frame (which shader packs, dust storms and the like may have
+	 * changed) are measured against.
+	 */
+	private static final float[] DAY = new float[3 * 4 * DAY_STEPS];
+	private static final Vector3f SKY_NOW = new Vector3f(), HORIZON_NOW = new Vector3f();
+	private static float starsNow, glowNow;
+	private static long dayReadAt = Long.MIN_VALUE;
 
 	private static @Nullable MappableRingBuffer info;
 	private static @Nullable GpuBuffer screen;
@@ -111,9 +138,20 @@ public final class AtmosphereSky {
 		HORIZON.set(r, g, b);
 	}
 
-	/** A body's air's scale height in blocks; 0 for none. */
-	public static double scaleHeight(BodySpec body) {
-		return body.isStar() || !LocalAir.hasAir(body) ? 0 : HEIGHT_SHARE * (body.ceilingRadius() - body.halfWidth());
+	/** How high a body's air reaches above its cube, in blocks; 0 for none. */
+	public static double airTop(BodySpec body) {
+		CloudShell clouds = body.isStar() ? null : CloudShell.of(body);
+
+		if (clouds == null) {
+			return 0;
+		}
+
+		// A gas giant is all air: its drawn clouds lie just over the deck underfoot, its air reaches halfway to its ceiling.
+		if (dev.outercraft.universe.PlanetType.of(body) == dev.outercraft.universe.PlanetType.GAS_GIANT) {
+			return Math.max(OVER_CLOUDS * clouds.height(), 0.5 * (body.ceilingRadius() - body.halfWidth()));
+		}
+
+		return OVER_CLOUDS * clouds.height();
 	}
 
 	/** How high a point (in the body's axes, from its center) is above the body's cube: its distance to it, 0 inside. */
@@ -125,17 +163,18 @@ public final class AtmosphereSky {
 
 	/**
 	 * How far toward space's black the sky straight up is (0 to 1), at a point in the body's axes: the air
-	 * above it thinning with height (as the sky shader has it, over a level face), and thin air's sky dark
-	 * even at the ground ({@code thin}).
+	 * above it thinning with height to none at its top (as the sky shader has it, over a level face: the air
+	 * above, in units of the ground's), and thin air's sky dark even at the ground ({@code thin}).
 	 */
 	public static double spaceness(BodySpec body, Vector3d p, double thin) {
-		double h = scaleHeight(body);
+		double top = airTop(body);
 
-		if (h <= 0) {
+		if (top <= 0) {
 			return 1;
 		}
 
-		return 1 - (1 - thin) * (1 - Math.exp(-BRIGHTENING * Math.exp(-heightAbove(body, p) / h)));
+		double left = Math.clamp(1 - heightAbove(body, p) / top, 0, 1);
+		return 1 - (1 - thin) * (1 - Math.exp(-BRIGHTENING * left * left * left));
 	}
 
 	/** The camera's place in its body's axes, from the body's center, and the body; null outside the universe. */
@@ -172,6 +211,7 @@ public final class AtmosphereSky {
 			pass.setVertexBuffer(0, screen().slice());
 			pass.setIndexBuffer(quadIndices.getBuffer(6), quadIndices.type());
 			pass.setUniform("AtmosphereInfo", buffer);
+			GalaxySky.bind(pass);
 			pass.drawIndexed(6, 1, 0, 0, 0);
 		}
 
@@ -200,11 +240,18 @@ public final class AtmosphereSky {
 		Matrix3d mapToSpace = new Matrix3d(fromSpace).transpose();
 		Matrix3d spaceToBody = body.spin().toSpace(t, new Matrix3d()).transpose();
 		Matrix3d mapToBody = new Matrix3d(spaceToBody).mul(mapToSpace);
+		Matrix3d mapToGalaxy = GalaxySky.spaceToGalaxy(new Matrix3d()).mul(mapToSpace);
+		GalaxySky.update();
 		Vector3d eye = frame.plotToSpace(new Vector3d(state.pos.x, state.pos.y, state.pos.z), t, new Vector3d());
 		spaceToBody.transform(eye);
 		Matrix4f screenToMap = new Matrix4f(state.projectionMatrix).mul(state.viewRotationMatrix).invert();
 		Vector3d sun = body.isStar() ? new Vector3d() : SolarTime.sunInBody(Universe.layout(), body, t, new Vector3d());
 		double thin = body.isStar() || !LocalAir.hasAir(body) ? 1 : DistantBodies.thinSky(LocalAir.density(body));
+		readDay(minecraft, level, state.pos);
+		// This frame's colors against the game's own now: what shader packs, dust storms and the like did to them, done to the whole day's.
+		Vector3f skyBy = new Vector3f(by(ZENITH.x, SKY_NOW.x), by(ZENITH.y, SKY_NOW.y), by(ZENITH.z, SKY_NOW.z));
+		Vector3f horizonBy = new Vector3f(by(HORIZON.x, HORIZON_NOW.x), by(HORIZON.y, HORIZON_NOW.y), by(HORIZON.z, HORIZON_NOW.z));
+		float starsBy = by(starBrightness, starsNow), glowBy = by(GLOW.w, glowNow);
 
 		if (info == null) {
 			info = new MappableRingBuffer(() -> "OuterCraft sky", GpuBuffer.USAGE_UNIFORM | GpuBuffer.USAGE_MAP_WRITE, SIZE);
@@ -213,19 +260,80 @@ public final class AtmosphereSky {
 		GpuBuffer buffer = info.currentBuffer();
 
 		try (GpuBufferSlice.MappedView view = buffer.map(false, true)) {
-			Std140Builder.intoBuffer(view.data())
+			Std140Builder into = Std140Builder.intoBuffer(view.data());
+			into
 					.putMat4f(screenToMap)
 					.putMat4f(new Matrix4f().set(ClientSky.toFloat(mapToBody)))
-					.putMat4f(new Matrix4f().set(ClientSky.toFloat(mapToSpace)))
+					.putMat4f(new Matrix4f().set(ClientSky.toFloat(mapToGalaxy)))
 					.putVec4((float) eye.x, (float) eye.y, (float) eye.z, body.halfWidth())
-					.putVec4((float) scaleHeight(body), (float) BRIGHTENING, (float) (1 - thin), starBrightness)
+					.putVec4((float) airTop(body), (float) BRIGHTENING, (float) (1 - thin), (float) spaceness(body, eye, thin))
 					.putVec4((float) sun.x, (float) sun.y, (float) sun.z, overPack ? 1 : 0)
-					.putVec4(ZENITH.x, ZENITH.y, ZENITH.z, skyDepth)
-					.putVec4(HORIZON.x, HORIZON.y, HORIZON.z, 0)
-					.putVec4(GLOW);
+					.putVec4((float) Spin.AXIS.x(), (float) Spin.AXIS.y(), (float) Spin.AXIS.z(), skyDepth);
+
+			for (int i = 0; i < DAY_STEPS; i++) {
+				int at = 4 * i;
+				into.putVec4(DAY[at] * skyBy.x, DAY[at + 1] * skyBy.y, DAY[at + 2] * skyBy.z, Math.min(1, DAY[at + 3] * starsBy));
+			}
+
+			for (int i = 0; i < DAY_STEPS; i++) {
+				int at = 4 * (DAY_STEPS + i);
+				into.putVec4(DAY[at] * horizonBy.x, DAY[at + 1] * horizonBy.y, DAY[at + 2] * horizonBy.z, 0);
+			}
+
+			for (int i = 0; i < DAY_STEPS; i++) {
+				int at = 4 * (2 * DAY_STEPS + i);
+				into.putVec4(DAY[at], DAY[at + 1], DAY[at + 2], Math.min(1, DAY[at + 3] * glowBy));
+			}
 		}
 
 		return buffer;
+	}
+
+	/** How much a value was changed from the game's own: their ratio, or none where the game's is too dark to tell. */
+	private static float by(float changed, float own) {
+		return own < 1e-3f ? 1 : Math.clamp(changed / own, 0, 4);
+	}
+
+	/**
+	 * Reads the game's sky through the day at the camera's place (its biomes blended as the game blends them
+	 * for the camera), once a tick: what each bit of air is lit with by the time of day where it is.
+	 */
+	private static void readDay(Minecraft minecraft, ClientLevel level, Vec3 at) {
+		long tick = level.getGameTime();
+
+		if (tick == dayReadAt) {
+			return;
+		}
+
+		dayReadAt = tick;
+		EnvironmentAttributeSystem attributes = level.environmentAttributes();
+		SpatialAttributeInterpolator biomes = ((AttributeProbeAccessor) minecraft.gameRenderer.mainCamera().attributeProbe()).outercraft$biomeInterpolator();
+
+		for (int i = 0; i < DAY_STEPS; i++) {
+			int step = i;
+			DayLayers.atTime((long) SolarTime.DAY * i / DAY_STEPS, () -> {
+				org.joml.Vector3fc sky = attributes.getValue(EnvironmentAttributes.SKY_COLOR, at, biomes);
+				org.joml.Vector3fc fog = attributes.getValue(EnvironmentAttributes.FOG_COLOR, at, biomes);
+				org.joml.Vector4fc glow = attributes.getValue(EnvironmentAttributes.SUNRISE_SUNSET_COLOR, at, biomes);
+				float stars = attributes.getValue(EnvironmentAttributes.STAR_BRIGHTNESS, at, biomes);
+				put(4 * step, sky.x(), sky.y(), sky.z(), stars);
+				put(4 * (DAY_STEPS + step), fog.x(), fog.y(), fog.z(), 0);
+				put(4 * (2 * DAY_STEPS + step), glow.x(), glow.y(), glow.z(), glow.w());
+				return null;
+			});
+		}
+
+		SKY_NOW.set(attributes.getValue(EnvironmentAttributes.SKY_COLOR, at, biomes));
+		HORIZON_NOW.set(attributes.getValue(EnvironmentAttributes.FOG_COLOR, at, biomes));
+		starsNow = attributes.getValue(EnvironmentAttributes.STAR_BRIGHTNESS, at, biomes);
+		glowNow = attributes.getValue(EnvironmentAttributes.SUNRISE_SUNSET_COLOR, at, biomes).w();
+	}
+
+	private static void put(int at, float a, float b, float c, float d) {
+		DAY[at] = a;
+		DAY[at + 1] = b;
+		DAY[at + 2] = c;
+		DAY[at + 3] = d;
 	}
 
 	/** Moves on to the next frame's settings, once drawn with. */
