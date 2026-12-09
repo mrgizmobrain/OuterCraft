@@ -184,12 +184,14 @@ abstract class SodiumWorldRendererMixin {
 			target = "Lnet/caffeinemc/mods/sodium/client/render/SodiumWorldRenderer;processChunkEvents()V", shift = At.Shift.AFTER))
 	private void outercraft$camerasFace(Camera camera, Viewport viewport, FogParameters fogParameters, boolean useOcclusionCulling, boolean updateChunksImmediately,
 			Matrix4f cullMatrix, CallbackInfo ci) {
-		if (!FoldedSodium.ACTIVE) {
+		// Not in Iris's shadow pass, which runs on the manager Iris swapped to its shadow lists.
+		if (!FoldedSodium.ACTIVE || FoldedSodium.shadowPass()) {
 			return;
 		}
 
 		Frame view = Universe.layout().frameAt(camera.position().x, camera.position().z);
 		outercraft$view = view;
+		FoldedSodium.leaveShadowPass(renderSectionManager);
 		FoldedSodium.FaceTerrain terrain = outercraft$terrain(FoldedSodium.keyOf(view));
 
 		if (terrain.manager != renderSectionManager) {
@@ -209,9 +211,11 @@ abstract class SodiumWorldRendererMixin {
 			return;
 		}
 
+		// (Also for Iris's shadow pass, culled from the star; see FoldedSodium#matchShadowPass.)
 		FoldedSodium.prepareFolded(outercraft$view, camera.position(), renderSectionManager);
 
 		for (FoldedSodium.FaceTerrain terrain : FoldedSodium.folded()) {
+			FoldedSodium.matchShadowPass(terrain);
 			RenderSectionManager manager = terrain.manager;
 			Viewport turned = FoldedSodium.viewport(terrain, cullMatrix);
 			manager.prepareFrame(terrain.there);
@@ -229,12 +233,20 @@ abstract class SodiumWorldRendererMixin {
 
 			FoldedSodium.noteThere(terrain);
 			manager.prepareRender();
-			// (Not culled by what hides what: see RenderSectionManagerMixin#noWalkWhenFolded.)
-			manager.prepareRenderTrees(turned, fogParameters, false);
+			// Iris's shadow pass keeps lists of its own, but not the culling done on Sodium's own thread: a result
+			// taken there would be lost to the usual lists (nothing drawn, nothing built, found on 2026-12-07). So
+			// it culls at once, from its own lists, and leaves the thread's work to the usual pass.
+			boolean shadow = FoldedSodium.shadowPass();
+
+			if (!shadow) {
+				// (Not culled by what hides what: see RenderSectionManagerMixin#noWalkWhenFolded.)
+				manager.prepareRenderTrees(turned, fogParameters, false);
+			}
+
 			manager.cleanupAndFlip(terrain.uniforms);
 			manager.updateChunks(turned, false);
 			manager.processChunkBuilds(turned, terrain.uniforms);
-			manager.finalizeRenderLists(camera, turned, fogParameters, false);
+			manager.finalizeRenderLists(camera, turned, fogParameters, shadow);
 			manager.tickVisibleRenders();
 		}
 	}
@@ -246,15 +258,24 @@ abstract class SodiumWorldRendererMixin {
 		}
 
 		int drawn = 0;
+		boolean shadow = FoldedSodium.shadowPass();
 
 		for (FoldedSodium.FaceTerrain terrain : FoldedSodium.folded()) {
+			FoldedSodium.matchShadowPass(terrain);
 			terrain.manager.prepareChunkRendering(new ChunkRenderMatrices(matrices.projection(), FoldedSodium.modelView(terrain, matrices.modelView())),
 					terrain.there.x, terrain.there.y, terrain.there.z, useTranslucencySorting);
 			drawn += terrain.manager.getVisibleChunkCount();
-			FoldedSodium.gatherBlockEntities(terrain);
+
+			if (!shadow) {
+				FoldedSodium.gatherBlockEntities(terrain);
+			}
 		}
 
-		FoldedSodium.foldedSectionsLastFrame = drawn;
+		if (shadow) {
+			FoldedSodium.foldedShadowSectionsLastFrame = drawn;
+		} else {
+			FoldedSodium.foldedSectionsLastFrame = drawn;
+		}
 	}
 
 	/**
@@ -273,6 +294,7 @@ abstract class SodiumWorldRendererMixin {
 		net.minecraft.world.phys.Vec3 at = camera.position();
 
 		for (FoldedSodium.FaceTerrain terrain : FoldedSodium.folded()) {
+			FoldedSodium.matchShadowPass(terrain);
 			Vector3d there = terrain.there;
 
 			if (there == null) {
@@ -302,17 +324,19 @@ abstract class SodiumWorldRendererMixin {
 
 		try {
 			for (FoldedSodium.FaceTerrain terrain : FoldedSodium.folded()) {
+				FoldedSodium.matchShadowPass(terrain);
 				renderSectionManager = terrain.manager;
 				uniformBufferManager = terrain.uniforms;
 				dev.outercraft.client.render.seam.FaceLightmaps.drawing(terrain.key.face());
 				ChunkRenderMatrices turned = new ChunkRenderMatrices(matrices.projection(), FoldedSodium.modelView(terrain, matrices.modelView()));
 				Vector3d at = terrain.there;
+				net.caffeinemc.mods.sodium.client.util.FogParameters fog = lastFogParameters;
 
 				if (group == ChunkSectionLayerGroup.OPAQUE) {
-					renderLayer(turned, DefaultTerrainRenderPasses.SOLID, at.x, at.y, at.z, lastFogParameters, terrainSampler, pass, stage);
-					renderLayer(turned, DefaultTerrainRenderPasses.CUTOUT, at.x, at.y, at.z, lastFogParameters, terrainSampler, pass, stage);
+					renderLayer(turned, DefaultTerrainRenderPasses.SOLID, at.x, at.y, at.z, fog, terrainSampler, pass, stage);
+					renderLayer(turned, DefaultTerrainRenderPasses.CUTOUT, at.x, at.y, at.z, fog, terrainSampler, pass, stage);
 				} else if (group == ChunkSectionLayerGroup.TRANSLUCENT) {
-					renderLayer(turned, DefaultTerrainRenderPasses.TRANSLUCENT, at.x, at.y, at.z, lastFogParameters, terrainSampler, pass, stage);
+					renderLayer(turned, DefaultTerrainRenderPasses.TRANSLUCENT, at.x, at.y, at.z, fog, terrainSampler, pass, stage);
 				}
 			}
 		} finally {
@@ -329,6 +353,7 @@ abstract class SodiumWorldRendererMixin {
 		}
 
 		for (FoldedSodium.FaceTerrain terrain : FoldedSodium.folded()) {
+			FoldedSodium.matchShadowPass(terrain);
 			terrain.uniforms.endFrame();
 		}
 	}

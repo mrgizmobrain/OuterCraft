@@ -1,0 +1,12 @@
+{
+  "type": "outercraft:refuel_in_book",
+  "category": "equipment",
+  "group": "outercraft:refuel",
+  "tank": {
+    "id": "outercraft:thruster",
+    "components": {
+      "outercraft:thrust": 1,
+      "outercraft:fuel": 1200
+    }
+  }
+}

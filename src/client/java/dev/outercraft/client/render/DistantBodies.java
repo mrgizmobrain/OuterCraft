@@ -26,6 +26,7 @@ import com.mojang.renderpearl.api.pipeline.RenderPipeline;
 import org.joml.Matrix3d;
 import org.joml.Matrix3f;
 import org.joml.Matrix4f;
+import org.joml.Matrix4fc;
 import org.joml.Vector3d;
 import org.joml.Vector3f;
 import org.joml.Vector4f;
@@ -46,7 +47,6 @@ import dev.outercraft.lod.AsteroidLod;
 import dev.outercraft.lod.BodyLod;
 import dev.outercraft.math.CubeFace;
 import dev.outercraft.math.FaceTransform;
-import dev.outercraft.physics.GravityField;
 import dev.outercraft.universe.BodySpec;
 import dev.outercraft.universe.Eclipses;
 import dev.outercraft.universe.Frame;
@@ -220,6 +220,7 @@ public final class DistantBodies {
 
 		drawnAround = 0;
 		mappedAt = Long.MIN_VALUE;
+		shadowGround = null;
 		freeRetired();
 		BeltBand.reset();
 		CloudShellRenderer.reset();
@@ -263,6 +264,7 @@ public final class DistantBodies {
 		CloudShellRenderer.startFrame();
 		clustersDrawn = 0;
 		rocksLeftToBlocks = 0;
+		shadowGround = null;
 		freeRetired();
 
 		if (level == null || !ready || !UniverseDimension.is(level) || target.getColorTextureView() == null || target.getDepthTexture() == null) {
@@ -275,6 +277,11 @@ public final class DistantBodies {
 
 		if (frame == null) {
 			return;
+		}
+
+		// The sky itself, by how much air each line of sight passes through (with a shader pack, laid over the pack's after the world, see SpaceBackdrop).
+		if (!PackTargets.throughPack.getAsBoolean()) {
+			AtmosphereSky.drawSky(target);
 		}
 
 		double t = UniverseClock.time(level) + minecraft.getDeltaTracker().getGameTimeDeltaPartialTick(true);
@@ -352,7 +359,11 @@ public final class DistantBodies {
 			Vector3d lightFrom = body.isStar() || sun.lengthSquared() == 0 ? null : sun.normalize();
 			// Standing on a body, its model is the far-off ground: no glow round it, no haze over it, and in
 			// the same light as where we stand.
-			boolean ground = body == frame.body() && frame.isFace();
+			boolean onFace = body == frame.body() && frame.isFace();
+			// Above it, in its space, its ground is drawn as from the ground (in blocks, coarser the farther they
+			// are), so that going up into space it does not turn into its model, nor the real ground below into a
+			// patch of its own (Phase 6m, asked for on 2026-12-08).
+			boolean ground = onFace || body == frame.body() && frame.isSpace() && body.hasSurface() && !body.isStar();
 			Eclipses.Shadow shadow = body.isStar() ? Eclipses.Shadow.NONE : ground ? new Eclipses.Shadow(hiddenHere, 0) : Eclipses.shadowOn(universe, body, t);
 
 			if (!ground) {
@@ -368,16 +379,19 @@ public final class DistantBodies {
 			// faint glow night sides usually get.
 			double inFront = star == null || body.isStar() || ground ? 0 : Eclipses.hiddenBy(star.center(), Eclipses.radius(star.body()), draw.center(), Eclipses.radius(body));
 			// The far-off ground, beyond the loaded chunks, is hidden by a hothouse's haze as much as their edge is.
-			float hazed = ground ? Haze.over(level, minecraft.gameRenderer.mainCamera(), loadedChunks(minecraft, level) * 16.0) : 0;
+			float hazed = onFace ? Haze.over(level, minecraft.gameRenderer.mainCamera(), loadedChunks(minecraft, level) * 16.0) : 0;
 			// Standing on it, the loaded chunks round the camera are the ground there; its model is left out
 			// of them, where its coarse tiles (a hilltop sampled every so many blocks) could stand above the
 			// real ground behind a crest and show over it.
 			// Only as far as they are all drawn yet, though: while they arrive, the far ground stands in for them.
-			if (ground) {
+			if (onFace) {
 				drawnChunks(level, camera, minecraft.options.getEffectiveRenderDistance());
+			} else if (ground && chunkMap == null) {
+				// (Joined in space: the map is bound, though nothing in it is asked.)
+				chunkMap = new net.minecraft.client.renderer.texture.DynamicTexture(() -> "OuterCraft drawn chunks", CHUNK_MAP, CHUNK_MAP, true);
 			}
 
-			float realGround = ground ? Math.max(0, Math.min(loadedChunks(minecraft, level), drawnAround) - 2) * 16f : 0;
+			float realGround = onFace ? Math.max(0, Math.min(loadedChunks(minecraft, level), drawnAround) - 2) * 16f : 0;
 			// Standing on it, its ground is drawn in patches finer the nearer they are, once they are ready:
 			// last of all, at their true distances (see drawRings).
 			List<GroundRings.Piece> rings = null;
@@ -392,14 +406,26 @@ public final class DistantBodies {
 				// Where in its section the camera is, in its face's map: the game draws the loaded chunks' sections by how far they are from the camera's.
 				Vector3f inSection = new Vector3f((float) (camera.x - Math.floor(camera.x / 16) * 16), (float) (camera.y - Math.floor(camera.y / 16) * 16),
 						(float) (camera.z - Math.floor(camera.z / 16) * 16));
-				ringsToDraw = new GroundDraw(rings, draw.center(), mesh.boundingRadius(), bodyToMap, lightInBody, new Vector3f(HORIZON).mul(hazed), 1 - hazed, frame.face(),
-						minecraft.options.getEffectiveRenderDistance(), inSection);
+				// From space, the face under the camera counts as its own, and nothing is drawn by the game (no sections: -1).
+				Vector3d eye = new Matrix3d(bodyToMap).transpose().transform(new Vector3d(draw.center()).negate());
+				CubeFace own = onFace ? frame.face() : CubeFace.owner(eye.x, eye.y, eye.z);
+				double cameraLight = cameraDaylight(body, own, eye, lightInBody);
+				ringsToDraw = new GroundDraw(rings, draw.center(), mesh.boundingRadius(), bodyToMap, lightInBody, new Vector3f(HORIZON).mul(hazed), 1 - hazed,
+						own, onFace ? minecraft.options.getEffectiveRenderDistance() : -1, inSection, cameraLight);
+
+				for (CubeFace face : CubeFace.ALL) {
+					FACE_LIGHT[face.ordinal()] = (float) Math.min(1, lit(face, lightInBody) / cameraLight);
+				}
 			} else {
 				drawBody(target, mesh, draw.center(), bodyToMap, lightInBody, sunlight(shadow), (float) (NIGHT_SIDE * (1 - 0.9 * inFront)),
 						ground ? new Vector3f(HORIZON).mul(hazed) : haze(draw), ground ? 1 - hazed : body.isStar() ? 1 : exposure, null, realGround);
 			}
 
-			// Its clouds over it, lit as it is; standing on it, they are drawn overhead at their true size instead.
+			// Its clouds over it, lit as it is; standing on it (or above it, in its space), they are drawn at their true size instead.
+			if (ground && !onFace) {
+				CloudShellRenderer.fromSpace(body, draw.center(), bodyToMap);
+			}
+
 			if (!ground && !body.isStar()) {
 				float shrink = (float) Math.min(1, DRAW_DISTANCE / (draw.center().length() + mesh.boundingRadius()));
 				Vector3d center = draw.center();
@@ -422,9 +448,14 @@ public final class DistantBodies {
 			drawRings(target, rings);
 		}
 
+		// (From space, none: the ground is past where the pack's shadows reach, and the whole planet in its shadow map shaded the side facing the star.)
+		shadowGround = rings != null && !hideGround && PackTargets.throughPack.getAsBoolean() && rings.sections() >= 0 ? rings : null;
+		shadowCamera = camera;
+
 		// Off the ground (or its model not ready): its patches are let go of.
 		if (!groundRings) {
 			GroundRings.reset();
+			java.util.Arrays.fill(FACE_LIGHT, 1);
 		}
 	}
 
@@ -437,7 +468,30 @@ public final class DistantBodies {
 	 * @param inSection where the camera is in its section, in its face's map
 	 */
 	private record GroundDraw(List<GroundRings.Piece> pieces, Vector3d center, double boundingRadius, Matrix3d bodyToMap, @Nullable Vector3d sun, Vector3f haze,
-			float exposure, CubeFace own, int sections, Vector3f inSection) {
+			float exposure, CubeFace own, int sections, Vector3f inSection, double cameraLight) {
+	}
+
+	/** How lit each face of the ground underfoot is, against the daylight the camera's lightmap has (for the clouds over it: see CloudShellRenderer). */
+	private static final float[] FACE_LIGHT = {1, 1, 1, 1, 1, 1};
+
+	public static float faceLight(CubeFace face) {
+		return FACE_LIGHT[face.ordinal()];
+	}
+
+	/**
+	 * How lit the camera's lightmap has the ground, as a face is ({@link #lit}): its day is that of its up,
+	 * which turns from its face's toward the star as it goes up (see {@code SolarTime.up}), so that high up
+	 * and in space it is noon. Each face of the ground is lit against it by how lit it is itself, so that
+	 * going up, the ground below keeps its own day and night, with no jump where the face's map ends
+	 * (found on 2026-12-08: from space, the ground beneath turned from day to night at once).
+	 */
+	private static double cameraDaylight(BodySpec body, CubeFace own, Vector3d eye, @Nullable Vector3d sun) {
+		if (sun == null) {
+			return 1;
+		}
+
+		Vector3d up = dev.outercraft.universe.SolarTime.up(body, own, eye.x, eye.y, eye.z, sun, new Vector3d());
+		return NIGHT_SIDE + (1 - NIGHT_SIDE) * Math.max(0, up.dot(sun));
 	}
 
 	/** Chunks a side of the map of which chunks round the camera's the game draws (a texture; see far_ground.fsh). */
@@ -448,14 +502,16 @@ public final class DistantBodies {
 	/** Where the fog hides everything, as last set up: Sodium draws no section past it (its fog occlusion). */
 	public static volatile float fogCull = Float.MAX_VALUE;
 	private static net.minecraft.client.renderer.texture.@Nullable DynamicTexture chunkMap;
+	/** The same, for drawing with a shader pack (see {@link #drawLeavingOutLoaded}), and the chunk in its middle. */
+	private static final boolean[] drawnMap = new boolean[CHUNK_MAP * CHUNK_MAP];
+	private static int drawnMapX, drawnMapZ;
 	private static int chunkMapAge;
 
 	/**
 	 * Marks in the map of chunks round the camera's which ones the game draws: those within its render
 	 * distance (a chunk's grace given, as {@code ChunkTrackingView.isInViewDistance} has it) that are
-	 * loaded, with all eight round them loaded too (it builds none before). Its neighboring faces' blocks
-	 * near an edge are built into the sections of the camera's own map, so this says where they are drawn
-	 * too. Every few frames, as chunks arrive.
+	 * loaded, with all eight round them loaded too (it builds none before). Of the camera's own face only:
+	 * the neighboring faces' are drawn folded (see {@link #drawLeavingOutLoaded}). Every few frames, as chunks arrive.
 	 */
 	private static void drawnChunks(ClientLevel level, Vec3 camera, int distance) {
 		int cx = (int) Math.floor(camera.x / 16), cz = (int) Math.floor(camera.z / 16), half = CHUNK_MAP / 2, w = CHUNK_MAP + 2;
@@ -497,11 +553,14 @@ public final class DistantBodies {
 				}
 
 				pixels.setPixel(dx + half, dz + half, drawn ? -1 : 0);
+				drawnMap[(dx + half) * CHUNK_MAP + dz + half] = drawn;
 			}
 		}
 
 		chunkMap.upload();
 		drawnAround = (int) reach;
+		drawnMapX = cx;
+		drawnMapZ = cz;
 	}
 
 	/**
@@ -536,12 +595,12 @@ public final class DistantBodies {
 			.withBindGroupLayout(BindGroupLayouts.PROJECTION)
 			.withBindGroupLayout(BindGroupLayouts.FOG)
 			.withBindGroupLayout(BindGroupLayouts.DYNAMIC_TRANSFORMS)
-			.withBindGroupLayout(BindGroupLayouts.SAMPLER0_SAMPLER2)
+			.withBindGroupLayout(BindGroupLayouts.SAMPLER0_SAMPLER1_SAMPLER2)
 			.withLocation(OuterCraft.id("pipeline/far_ground"))
 			.withVertexShader(OuterCraft.id("core/far_ground"))
 			.withFragmentShader(OuterCraft.id("core/far_ground"))
 			.withColorTargetState(ColorTargetState.DEFAULT)
-			.withVertexBinding(0, DefaultVertexFormat.POSITION_COLOR_LIGHTMAP)
+			.withVertexBinding(0, DefaultVertexFormat.BLOCK)
 			.withPrimitiveTopology(PrimitiveTopology.QUADS)
 			.withDepthStencilState(DepthStencilState.DEFAULT)
 			.withCull(true)
@@ -579,8 +638,8 @@ public final class DistantBodies {
 	 * where it is. Lit as the real ground is, by the lightmap; a face turned further from the star than
 	 * the camera's own is dimmed by as much. Left out where the loaded chunks are, which are the real
 	 * ground: in the sections the game draws (the chunks it draws, from a map of them, and the sections
-	 * within its render distance above and below the camera's), so the two meet exactly; the neighboring
-	 * faces' too, since near an edge their blocks are built into the camera's own map's sections.
+	 * within its render distance above and below the camera's), so the two meet exactly; on the neighboring
+	 * faces, the chunks drawn folded over the edge.
 	 */
 	private static void drawRings(RenderTarget target, GroundDraw ground) {
 		Vector3d center = ground.center();
@@ -591,35 +650,52 @@ public final class DistantBodies {
 		groundFar = (float) ((center.length() + ground.boundingRadius()) * PUSH) + 16;
 		List<GroundRings.Piece> pieces = ground.pieces();
 		RenderSystem.AutoStorageIndexBuffer quadIndices = RenderSystem.getSequentialBuffer(PrimitiveTopology.QUADS);
-		int most = pieces.stream().mapToInt(piece -> Math.max(piece.quads(), piece.waterQuads())).max().orElse(0);
+		int most = pieces.stream().mapToInt(piece -> Math.max(piece.quads(), Math.max(piece.waterQuads(), piece.cutOutQuads()))).max().orElse(0);
 
 		if (most == 0) {
 			return;
 		}
 
+		// With a shader pack, through its terrain and water programs (see compat/iris), into the game's target as
+		// the game's terrain is: the pack lights, shadows and fogs it, and keeps its depths. Those programs cannot
+		// tell where the loaded chunks are, so the patches' quads over them are left out here instead (by chunk).
+		boolean pack = PackTargets.throughPack.getAsBoolean();
+		RenderTarget into = pack ? Minecraft.getInstance().gameRenderer.mainRenderTarget() : target;
+		// From space (no sections drawn by the game), nothing is drawn as real blocks.
+		boolean fromSpace = ground.sections() < 0;
+
+		ownDrawnByTheGame = !fromSpace;
+
+		if (fromSpace) {
+			folded.clear();
+		} else {
+			gatherFolded();
+		}
+
+		if (into.getColorTextureView() == null || into.getDepthTextureView() == null) {
+			return;
+		}
+
 		GpuBuffer indices = quadIndices.getBuffer(most * 6);
-		GpuBufferSlice[] uniforms = new GpuBufferSlice[CubeFace.ALL.length], waterUniforms = new GpuBufferSlice[CubeFace.ALL.length];
+		GpuBufferSlice[] uniforms = new GpuBufferSlice[CubeFace.ALL.length];
 		// How the shader tells where the loaded chunks are (see far_ground.fsh): a turn from the view back into
 		// the camera's map, where the camera is in its section, the middle of the map of drawn chunks, and how
 		// many sections above and below the camera's are drawn; and whether the camera is in water (or another fluid), when the game's fog for
 		// it (which covers the loaded chunks, the game's fog wall at their edge being taken away) covers the far ground too.
+		// A pack's programs take this as the texture's matrix, and the haze as an offset: neither, there.
 		Vector3f in = ground.inSection();
-		Matrix4f loaded = new Matrix4f().set(new Matrix3f(view).transpose().scale(1 / PUSH)).m30(in.x).m31(in.y).m32(in.z).m33(CHUNK_MAP / 2).m03(ground.sections())
+		Matrix4f loaded = pack ? new Matrix4f() : new Matrix4f().set(new Matrix3f(view).transpose().scale(1 / PUSH)).m30(in.x).m31(in.y).m32(in.z).m33(CHUNK_MAP / 2).m03(ground.sections())
 				.m13(SODIUM ? Math.min(ground.sections() * 16f, fogCull + 0.5f) : 0)
 				.m23(Minecraft.getInstance().gameRenderer.mainCamera().getFluidInCamera() == net.minecraft.world.level.material.FogType.NONE ? 0 : 1);
-		double ownLight = lit(ground.own(), ground.sun());
+		Vector3f haze = pack ? new Vector3f() : ground.haze();
+		double ownLight = ground.cameraLight();
+		var atlas = Minecraft.getInstance().getTextureManager().getTexture(net.minecraft.client.renderer.texture.TextureAtlas.LOCATION_BLOCKS).getTextureView();
 
-		try (RenderPass pass = RenderSystem.getDevice().createCommandEncoder()
-				.createRenderPass(() -> "OuterCraft far ground", target.getColorTextureView(), Optional.empty(), target.getDepthTextureView(), OptionalDouble.empty())) {
-			pass.setPipeline(RenderSystem.getCompiledPipeline(GROUND));
-			RenderSystem.bindDefaultUniforms(pass);
-			pass.setUniform("Sampler2", Minecraft.getInstance().gameRenderer.lightmap(),
-					RenderSystem.getSamplerCache().getClampToEdge(com.mojang.renderpearl.api.textures.FilterMode.LINEAR));
-			pass.setUniform("Sampler0", chunkMap.getTextureView(), RenderSystem.getSamplerCache().getClampToEdge(com.mojang.renderpearl.api.textures.FilterMode.NEAREST));
-			pass.setIndexBuffer(indices, quadIndices.type());
+		try (RenderPass pass = farGroundPass(into, atlas, indices, quadIndices)) {
+			pass.setPipeline(RenderSystem.getCompiledPipeline(pack ? GROUND : PackTargets.pipeline(GROUND, into)));
 
 			for (GroundRings.Piece piece : pieces) {
-				if (piece.vertices() == null) {
+				if (piece.vertices == null || piece.ground == null) {
 					continue;
 				}
 
@@ -628,35 +704,265 @@ public final class DistantBodies {
 
 				if (uniforms[f] == null) {
 					float light = (float) Math.min(1, lit(face, ground.sun()) / ownLight) * ground.exposure();
-					uniforms[f] = RenderSystem.getDynamicUniforms().writeTransform(modelView, new Vector4f(light, light, light, 1), ground.haze(), loaded);
+					uniforms[f] = RenderSystem.getDynamicUniforms().writeTransform(modelView, new Vector4f(light, light, light, 1), haze, face == ground.own() ? loaded : otherFace(loaded));
 				}
 
 				pass.setUniform("DynamicTransforms", uniforms[f]);
-				pass.setVertexBuffer(0, piece.vertices().slice());
-				pass.drawIndexed(piece.quads() * 6, 1, 0, 0, 0);
+				pass.setVertexBuffer(0, piece.vertices.slice());
+				drawLeavingOutLoaded(pass, piece, piece.ground, pack, ground.own());
 			}
 
-			// Then the water over it, see-through (its color modulator's alpha 0 tells the shader so).
-			pass.setPipeline(RenderSystem.getCompiledPipeline(WATER));
+			// Leaves (and anything else with holes), cut out as the game draws them: what is under them shows through.
+			pass.setPipeline(RenderSystem.getCompiledPipeline(pack ? GROUND_CUT_OUT : PackTargets.pipeline(GROUND_CUT_OUT, into)));
 
 			for (GroundRings.Piece piece : pieces) {
-				if (piece.water() == null) {
+				if (piece.cutOutVertices == null || piece.cutOut == null) {
 					continue;
 				}
 
 				CubeFace face = piece.face();
 				int f = face.ordinal();
 
-				if (waterUniforms[f] == null) {
+				if (uniforms[f] == null) {
 					float light = (float) Math.min(1, lit(face, ground.sun()) / ownLight) * ground.exposure();
-					waterUniforms[f] = RenderSystem.getDynamicUniforms().writeTransform(modelView, new Vector4f(light, light, light, 0), ground.haze(), loaded);
+					uniforms[f] = RenderSystem.getDynamicUniforms().writeTransform(modelView, new Vector4f(light, light, light, 1), haze, face == ground.own() ? loaded : otherFace(loaded));
 				}
 
-				pass.setUniform("DynamicTransforms", waterUniforms[f]);
-				pass.setVertexBuffer(0, piece.water().slice());
-				pass.drawIndexed(piece.waterQuads() * 6, 1, 0, 0, 0);
+				pass.setUniform("DynamicTransforms", uniforms[f]);
+				pass.setVertexBuffer(0, piece.cutOutVertices.slice());
+				drawLeavingOutLoaded(pass, piece, piece.cutOut, pack, ground.own());
+			}
+
+			if (!pack) {
+				drawWater(pass, into, pieces, ground, modelView, haze, loaded, ownLight, false);
 			}
 		}
+
+		// With a pack, the water is drawn after the world's solid ground, as the game's own water is (see
+		// #drawWaterAfterTheWorld): the pack keeps what is see-through apart, and would lay it over everything.
+		pendingWater = pack ? () -> {
+			try (RenderPass pass = farGroundPass(into, atlas, quadIndices.getBuffer(most * 6), quadIndices)) {
+				drawWater(pass, into, pieces, ground, modelView, haze, loaded, ownLight, true);
+			}
+		} : null;
+	}
+
+	/**
+	 * The far ground drawn in the last frame, and where the camera was then, for a shader pack's shadow pass
+	 * in this one, which comes before it is drawn (see {@link #drawShadow}). Its patches are let go of only as
+	 * it is drawn, after the pass.
+	 */
+	private static @Nullable GroundDraw shadowGround;
+	private static @Nullable Vec3 shadowCamera;
+
+	/**
+	 * Draws the far ground's solid ground and leaves into a shader pack's shadow map, from the star
+	 * ({@code shadowModelView}, about the camera now at x, y, z), as the pack draws its terrain there (the pack's
+	 * shadow programs draw it, see compat/iris): its hills and trees cast shadows on the ground and are shaded
+	 * by what is round them. Over the chunks the game draws, its own terrain casts them. With the far ground
+	 * of the last frame (this frame's is worked out as the sky is drawn, after the pass).
+	 */
+	public static void drawShadow(Matrix4fc shadowModelView, double x, double y, double z) {
+		GroundDraw ground = shadowGround;
+		Vec3 then = shadowCamera;
+		RenderTarget into = Minecraft.getInstance().gameRenderer.mainRenderTarget();
+
+		if (ground == null || then == null || chunkMap == null || into.getColorTextureView() == null || into.getDepthTextureView() == null) {
+			return;
+		}
+
+		List<GroundRings.Piece> pieces = ground.pieces();
+		int most = pieces.stream().mapToInt(piece -> Math.max(piece.quads(), piece.cutOutQuads())).max().orElse(0);
+		ownDrawnByTheGame = ground.sections() >= 0;
+
+		if (most == 0) {
+			return;
+		}
+
+		Vector3d center = ground.center();
+		Matrix4f modelView = new Matrix4f(shadowModelView).translate((float) (center.x + then.x - x), (float) (center.y + then.y - y), (float) (center.z + then.z - z))
+				.mul(new Matrix4f().set(ClientSky.toFloat(ground.bodyToMap())));
+		GpuBufferSlice uniforms = RenderSystem.getDynamicUniforms().writeTransform(modelView, new Vector4f(1, 1, 1, 1), new Vector3f(), new Matrix4f());
+		RenderSystem.AutoStorageIndexBuffer quadIndices = RenderSystem.getSequentialBuffer(PrimitiveTopology.QUADS);
+		var atlas = Minecraft.getInstance().getTextureManager().getTexture(net.minecraft.client.renderer.texture.TextureAtlas.LOCATION_BLOCKS).getTextureView();
+		int drawn = 0;
+
+		try (RenderPass pass = farGroundPass(into, atlas, quadIndices.getBuffer(most * 6), quadIndices)) {
+			pass.setUniform("DynamicTransforms", uniforms);
+			pass.setPipeline(RenderSystem.getCompiledPipeline(GROUND));
+
+			for (GroundRings.Piece piece : pieces) {
+				if (piece.vertices != null && piece.ground != null) {
+					pass.setVertexBuffer(0, piece.vertices.slice());
+					drawLeavingOutLoaded(pass, piece, piece.ground, true, ground.own());
+					drawn++;
+				}
+			}
+
+			pass.setPipeline(RenderSystem.getCompiledPipeline(GROUND_CUT_OUT));
+
+			for (GroundRings.Piece piece : pieces) {
+				if (piece.cutOutVertices != null && piece.cutOut != null) {
+					pass.setVertexBuffer(0, piece.cutOutVertices.slice());
+					drawLeavingOutLoaded(pass, piece, piece.cutOut, true, ground.own());
+				}
+			}
+		}
+
+		shadowPiecesDrawn = drawn;
+	}
+
+	/** For tests: how many patches of far ground the last shadow pass drew. */
+	public static volatile int shadowPiecesDrawn;
+
+	/** The far ground's water, waiting to be drawn after the world's solid ground (with a shader pack). */
+	private static @Nullable Runnable pendingWater;
+
+	/** Draws the far ground's water now, if it waits (with a shader pack: after the world's solid ground, before the clouds). */
+	public static void drawWaterAfterTheWorld() {
+		Runnable water = pendingWater;
+		pendingWater = null;
+
+		if (water != null) {
+			water.run();
+		}
+	}
+
+	private static RenderPass farGroundPass(RenderTarget into, com.mojang.renderpearl.api.textures.GpuTextureView atlas, GpuBuffer indices,
+			RenderSystem.AutoStorageIndexBuffer quadIndices) {
+		RenderPass pass = RenderSystem.getDevice().createCommandEncoder()
+				.createRenderPass(() -> "OuterCraft far ground", into.getColorTextureView(), Optional.empty(), into.getDepthTextureView(), OptionalDouble.empty());
+		RenderSystem.bindDefaultUniforms(pass);
+		pass.setUniform("Sampler0", atlas, RenderSystem.getSamplerCache().getClampToEdge(com.mojang.renderpearl.api.textures.FilterMode.NEAREST, true));
+		pass.setUniform("Sampler1", chunkMap.getTextureView(), RenderSystem.getSamplerCache().getClampToEdge(com.mojang.renderpearl.api.textures.FilterMode.NEAREST));
+		pass.setUniform("Sampler2", Minecraft.getInstance().gameRenderer.lightmap(),
+				RenderSystem.getSamplerCache().getClampToEdge(com.mojang.renderpearl.api.textures.FilterMode.LINEAR));
+		pass.setIndexBuffer(indices, quadIndices.type());
+		return pass;
+	}
+
+	/** The water over the far ground, see-through (its color modulator's alpha 0 tells OuterCraft's shader so). */
+	private static void drawWater(RenderPass pass, RenderTarget into, List<GroundRings.Piece> pieces, GroundDraw ground, Matrix4f modelView, Vector3f haze, Matrix4f loaded,
+			double ownLight, boolean pack) {
+		GpuBufferSlice[] waterUniforms = new GpuBufferSlice[CubeFace.ALL.length];
+		pass.setPipeline(RenderSystem.getCompiledPipeline(pack ? WATER : PackTargets.pipeline(WATER, into)));
+
+		for (GroundRings.Piece piece : pieces) {
+			if (piece.waterVertices == null || piece.water == null) {
+				continue;
+			}
+
+			CubeFace face = piece.face();
+			int f = face.ordinal();
+
+			if (waterUniforms[f] == null) {
+				float light = (float) Math.min(1, lit(face, ground.sun()) / ownLight) * ground.exposure();
+				waterUniforms[f] = RenderSystem.getDynamicUniforms().writeTransform(modelView, new Vector4f(light, light, light, pack ? 1 : 0), haze, face == ground.own() ? loaded : otherFace(loaded));
+			}
+
+			pass.setUniform("DynamicTransforms", waterUniforms[f]);
+			pass.setVertexBuffer(0, piece.waterVertices.slice());
+			drawLeavingOutLoaded(pass, piece, piece.water, pack, ground.own());
+		}
+	}
+
+	/** The shader's map of what the game draws is of the camera's own face: for another face's patches, it is not asked (see far_ground.fsh). */
+	private static Matrix4f otherFace(Matrix4f loaded) {
+		return new Matrix4f(loaded).m03(-1);
+	}
+
+	/** The chunks of the neighboring faces the client holds and draws folded (see {@code FoldedFaces}), gathered once a frame. */
+	private static final it.unimi.dsi.fastutil.longs.LongOpenHashSet folded = new it.unimi.dsi.fastutil.longs.LongOpenHashSet();
+
+	/** Whether the game draws any of the camera's own face's chunks (not from space, where all of the ground is the far ground's). */
+	private static boolean ownDrawnByTheGame = true;
+
+	private static void gatherFolded() {
+		folded.clear();
+		ClientLevel level = Minecraft.getInstance().level;
+
+		if (level != null && (Object) level.getChunkSource() instanceof FarChunks far) {
+			for (long key : far.outercraft$farChunkKeys()) {
+				if (!dev.outercraft.client.render.seam.FoldedFaces.waitsToBeBuilt(key)) {
+					folded.add(key);
+				}
+			}
+		}
+	}
+
+	/**
+	 * Draws a patch's quads, but for those over chunks drawn as real blocks: on the camera's own face, the
+	 * chunks the game draws, when asked ({@code pack}: a shader pack's programs cannot tell; OuterCraft's own
+	 * shader leaves them out itself); on the neighboring faces, always, the chunks drawn folded over the edge
+	 * (found on 2026-12-08: with a pack, the neighboring face's far trees stood among its real ones). Its quads
+	 * are sorted by chunk, and drawn in runs between those left out.
+	 */
+	private static void drawLeavingOutLoaded(RenderPass pass, GroundRings.Piece piece, FarGroundMesh mesh, boolean pack, CubeFace own) {
+		int[] bounds = piece.chunks;
+		int half = CHUNK_MAP / 2;
+		boolean ownFace = piece.face() == own;
+
+		if (ownFace ? !pack || !ownDrawnByTheGame || bounds[2] < drawnMapX - half || bounds[0] >= drawnMapX + half || bounds[3] < drawnMapZ - half || bounds[1] >= drawnMapZ + half
+				: folded.isEmpty()) {
+			pass.drawIndexed(mesh.quads() * 6, 1, 0, 0, 0);
+			return;
+		}
+
+		int[] chunks = mesh.groupChunk(), first = mesh.groupFirst();
+		float[] heights = mesh.groupHeights();
+		Vec3 camera = Minecraft.getInstance().gameRenderer.mainCamera().position();
+		int sections = Minecraft.getInstance().options.getEffectiveRenderDistance();
+		int from = -1;
+
+		for (int g = 0; g <= mesh.groups(); g++) {
+			boolean drawn = g < mesh.groups() && (ownFace ? drawnByTheGame(chunks[g * 2], chunks[g * 2 + 1], heights[g * 2], heights[g * 2 + 1], camera, sections)
+					: folded.contains(net.minecraft.world.level.ChunkPos.pack(chunks[g * 2], chunks[g * 2 + 1])));
+
+			if (g < mesh.groups() && !drawn) {
+				if (from < 0) {
+					from = first[g];
+				}
+
+				continue;
+			}
+
+			if (from >= 0) {
+				pass.drawIndexed((first[g] - from) * 6, 1, 0, from * 4, 0);
+				from = -1;
+			}
+		}
+	}
+
+	/**
+	 * Whether the game draws the ground of a chunk of the camera's map from {@code low} to {@code high}, as
+	 * last measured ({@link #drawnChunks}), as far up and down as it draws sections round the camera's
+	 * ({@code sections} of them; Sodium, as far as its render distance reaches in any direction, and none
+	 * past where its fog hides everything). From high up, the loaded ground below may be out of the game's
+	 * reach (found on 2026-12-07: with a shader pack, flying up past the render distance, the ground
+	 * beneath went, neither drawn by the game nor by this).
+	 */
+	private static boolean drawnByTheGame(int chunkX, int chunkZ, float low, float high, Vec3 camera, int sections) {
+		int half = CHUNK_MAP / 2, dx = chunkX - drawnMapX, dz = chunkZ - drawnMapZ;
+
+		if (dx < -half || dx >= half || dz < -half || dz >= half || !drawnMap[(dx + half) * CHUNK_MAP + dz + half]) {
+			return false;
+		}
+
+		int cameraSection = Math.floorDiv((int) Math.floor(camera.y), 16);
+
+		if (Math.floorDiv((int) Math.floor(low), 16) < cameraSection - sections || Math.floorDiv((int) Math.floor(high), 16) > cameraSection + sections) {
+			return false;
+		}
+
+		if (SODIUM) {
+			// Its farthest point from the camera, from its chunk's corner nearest it, as Sodium judges a section (its sections being whole: a block's grace).
+			double nearX = Math.max(0, Math.abs(dx) - 1) * 16.0, nearZ = Math.max(0, Math.abs(dz) - 1) * 16.0;
+			double below = Math.max(0, camera.y - (Math.floorDiv((int) Math.floor(low), 16) * 16 + 16)), above = Math.max(0, Math.floorDiv((int) Math.floor(high), 16) * 16 - camera.y);
+			double up = Math.max(below, above);
+			return Math.sqrt(nearX * nearX + up * up + nearZ * nearZ) < Math.min(sections * 16.0, fogCull);
+		}
+
+		return true;
 	}
 
 	/** The far ground's water: see-through, over the ground under it, hiding nothing behind it from what is drawn later. */
@@ -664,16 +970,45 @@ public final class DistantBodies {
 			.withBindGroupLayout(BindGroupLayouts.PROJECTION)
 			.withBindGroupLayout(BindGroupLayouts.FOG)
 			.withBindGroupLayout(BindGroupLayouts.DYNAMIC_TRANSFORMS)
-			.withBindGroupLayout(BindGroupLayouts.SAMPLER0_SAMPLER2)
+			.withBindGroupLayout(BindGroupLayouts.SAMPLER0_SAMPLER1_SAMPLER2)
 			.withLocation(OuterCraft.id("pipeline/far_water"))
 			.withVertexShader(OuterCraft.id("core/far_ground"))
 			.withFragmentShader(OuterCraft.id("core/far_ground"))
 			.withColorTargetState(new ColorTargetState(BlendFunction.TRANSLUCENT))
-			.withVertexBinding(0, DefaultVertexFormat.POSITION_COLOR_LIGHTMAP)
+			.withVertexBinding(0, DefaultVertexFormat.BLOCK)
 			.withPrimitiveTopology(PrimitiveTopology.QUADS)
 			.withDepthStencilState(new DepthStencilState(DepthStencilState.DEFAULT.depthTest(), false))
 			.withCull(true)
 			.build());
+
+	/** The far ground's leaves (and anything else with holes): as {@link #GROUND}, cut out (see far_ground.fsh). */
+	private static final RenderPipeline GROUND_CUT_OUT = RenderPipelines.register(RenderPipeline.builder(RenderPipelines.GLOBALS_SNIPPET)
+			.withBindGroupLayout(BindGroupLayouts.PROJECTION)
+			.withBindGroupLayout(BindGroupLayouts.FOG)
+			.withBindGroupLayout(BindGroupLayouts.DYNAMIC_TRANSFORMS)
+			.withBindGroupLayout(BindGroupLayouts.SAMPLER0_SAMPLER1_SAMPLER2)
+			.withLocation(OuterCraft.id("pipeline/far_ground_cut_out"))
+			.withVertexShader(OuterCraft.id("core/far_ground"))
+			.withFragmentShader(OuterCraft.id("core/far_ground"))
+			.withColorTargetState(ColorTargetState.DEFAULT)
+			.withVertexBinding(0, DefaultVertexFormat.BLOCK)
+			.withPrimitiveTopology(PrimitiveTopology.QUADS)
+			.withDepthStencilState(DepthStencilState.DEFAULT)
+			.withCull(true)
+			.build());
+
+	/** The pipelines the far ground, its leaves and its water are drawn with: a shader pack draws them with its terrain and water programs instead (see {@code compat/iris}). */
+	public static RenderPipeline groundPipeline() {
+		return GROUND;
+	}
+
+	public static RenderPipeline cutOutPipeline() {
+		return GROUND_CUT_OUT;
+	}
+
+	public static RenderPipeline waterPipeline() {
+		return WATER;
+	}
 
 	/** How lit a face of the body is by the star: as the whole model's faces are (see {@link #drawBody}), without the starlight's color. */
 	private static double lit(CubeFace face, @Nullable Vector3d sun) {
@@ -690,20 +1025,62 @@ public final class DistantBodies {
 		RETIRED.add(buffer);
 	}
 
-	/** Puts quads (four corners each, a color and a sky light level for each corner) into a vertex buffer. */
-	static GpuBuffer uploadCorners(float[] positions, int[] colors, int[] skyLight, String name) {
-		try (ByteBufferBuilder bytes = ByteBufferBuilder.exactlySized(colors.length * DefaultVertexFormat.POSITION_COLOR_LIGHTMAP.getVertexSize())) {
-			BufferBuilder builder = new BufferBuilder(bytes, PrimitiveTopology.QUADS, DefaultVertexFormat.POSITION_COLOR_LIGHTMAP);
+	/**
+	 * Puts textured quads of far ground into a vertex buffer, laid out as blocks are: for the game's own drawing,
+	 * or ({@code extended}) for a shader pack's, which wants more of each vertex and fills it in itself.
+	 */
+	static GpuBuffer uploadTextured(FarGroundMesh mesh, boolean extended, boolean opaque, String name) {
+		GpuBuffer[] made = new GpuBuffer[1];
+		Runnable upload = () -> {
+			// (Growable: laid out for a pack, each vertex takes more than the game's own layout says.)
+			try (ByteBufferBuilder bytes = new ByteBufferBuilder(mesh.colors().length * DefaultVertexFormat.BLOCK.getVertexSize())) {
+				BufferBuilder builder = new BufferBuilder(bytes, PrimitiveTopology.QUADS, DefaultVertexFormat.BLOCK);
+				float[] positions = mesh.positions(), uvs = mesh.uvs();
+				int[] colors = mesh.colors(), light = mesh.light(), blocks = mesh.blocks();
+				PackTargets.BlockMarker marker = extended ? PackTargets.blockMarker : null;
+				// A sea's floor is marked for OuterCraft's own shader by its alpha (see far_ground.fsh); a pack would take it as see-through.
+				int solid = extended && opaque ? 0xFF000000 : 0;
 
-			for (int v = 0; v < colors.length; v++) {
-				builder.addVertex(positions[v * 3], positions[v * 3 + 1], positions[v * 3 + 2]).setColor(colors[v])
-						.setLight(net.minecraft.util.LightCoordsUtil.pack(0, skyLight[v]));
-			}
+				Vector3f normal = new Vector3f();
 
-			try (MeshData data = builder.buildOrThrow()) {
-				return RenderSystem.getDevice().createBuffer(() -> name, GpuBuffer.USAGE_VERTEX, data.vertexBuffer());
+				for (int v = 0; v < colors.length; v++) {
+					// Each quad's facing (a pack's layout has room for it; the game's has none, and leaves it out), and its block (for a pack).
+					if (v % 4 == 0) {
+						if (marker != null) {
+							marker.mark(builder, blocks[v / 4]);
+						}
+
+						int p = v * 3;
+						float ux = positions[p + 3] - positions[p], uy = positions[p + 4] - positions[p + 1], uz = positions[p + 5] - positions[p + 2];
+						float wx = positions[p + 9] - positions[p], wy = positions[p + 10] - positions[p + 1], wz = positions[p + 11] - positions[p + 2];
+						normal.set(uy * wz - uz * wy, uz * wx - ux * wz, ux * wy - uy * wx);
+
+						if (normal.lengthSquared() > 0) {
+							normal.normalize();
+						}
+					}
+
+					builder.addVertex(positions[v * 3], positions[v * 3 + 1], positions[v * 3 + 2]).setColor(colors[v] | solid).setUv(uvs[v * 2], uvs[v * 2 + 1])
+							.setLight(net.minecraft.util.LightCoordsUtil.pack(light[v] >> 4, light[v] & 15)).setNormal(normal.x, normal.y, normal.z);
+				}
+
+				if (marker != null) {
+					marker.mark(builder, -1);
+				}
+
+				try (MeshData data = builder.buildOrThrow()) {
+					made[0] = RenderSystem.getDevice().createBuffer(() -> name, GpuBuffer.USAGE_VERTEX, data.vertexBuffer());
+				}
 			}
+		};
+
+		if (extended) {
+			PackTargets.extendedBlocks.accept(upload);
+		} else {
+			PackTargets.plainBlocks.accept(upload);
 		}
+
+		return made[0];
 	}
 
 	/** An offset from the camera map's middle, in space's axes, as a position from the camera in the map's axes. Turns {@code offset} into the result. */
@@ -912,7 +1289,7 @@ public final class DistantBodies {
 
 		try (RenderPass pass = RenderSystem.getDevice().createCommandEncoder()
 				.createRenderPass(() -> "OuterCraft body glow", target.getColorTextureView(), Optional.empty(), target.getDepthTextureView(), OptionalDouble.empty())) {
-			pass.setPipeline(RenderSystem.getCompiledPipeline(HALO));
+			pass.setPipeline(RenderSystem.getCompiledPipeline(PackTargets.pipeline(HALO, target)));
 			RenderSystem.bindDefaultUniforms(pass);
 			pass.setVertexBuffer(0, haloQuad().slice());
 			pass.setIndexBuffer(quadIndices.getBuffer(6), quadIndices.type());
@@ -961,7 +1338,7 @@ public final class DistantBodies {
 
 		try (RenderPass pass = RenderSystem.getDevice().createCommandEncoder()
 				.createRenderPass(() -> "OuterCraft distant bodies", target.getColorTextureView(), Optional.empty(), target.getDepthTextureView(), OptionalDouble.empty())) {
-			pass.setPipeline(RenderSystem.getCompiledPipeline(PIPELINE));
+			pass.setPipeline(RenderSystem.getCompiledPipeline(PackTargets.pipeline(PIPELINE, target)));
 			RenderSystem.bindDefaultUniforms(pass);
 			pass.setVertexBuffer(0, mesh.vertices().slice());
 			pass.setIndexBuffer(indices, quadIndices.type());
@@ -1095,8 +1472,10 @@ public final class DistantBodies {
 	}
 
 	/**
-	 * How far the camera is out of the atmosphere, 0 to 1: the same measure that decides how orbital
-	 * the physics is. Used to fade the daytime sky to black and bring the stars out on the way up.
+	 * How far the camera is out of the air, 0 to 1, as the sky straight up shows it: the air of the body it is
+	 * at thinning with height above its cube (see {@link AtmosphereSky}), on through the body's space (going up,
+	 * it does not jump where the faces' maps end; Phase 6m). Moons have no air, nor the star's space: their sky is
+	 * black with stars even by day. Used to fade the daytime sky to black and bring the stars out on the way up.
 	 */
 	public static float spaceness(ClientLevel level, Camera camera) {
 		if (!UniverseDimension.is(level)) {
@@ -1110,13 +1489,15 @@ public final class DistantBodies {
 			return 0;
 		}
 
-		// Space has no air, and neither do moons: their sky is black with stars even by day.
-		if (!frame.isFace() || !LocalAir.hasAir(frame.body())) {
+		BodySpec body = frame.body();
+
+		if (body.isStar() || !LocalAir.hasAir(body)) {
 			return 1;
 		}
 
-		Vector3d p = frame.transform().plotToBody(new Vector3d(at.x, at.y, at.z), new Vector3d());
-		return (float) Math.max(thinSky(LocalAir.density(frame.body())), GravityField.blend(frame.body(), p.x, p.y, p.z));
+		double t = UniverseClock.time(level);
+		Vector3d p = body.spin().toBody(frame.plotToSpace(new Vector3d(at.x, at.y, at.z), t, new Vector3d()), t, new Vector3d());
+		return (float) AtmosphereSky.spaceness(body, p, thinSky(LocalAir.density(body)));
 	}
 
 	/**
@@ -1169,6 +1550,9 @@ public final class DistantBodies {
 
 			s *= 1 - depths;
 		}
+
+		// The sky drawn by how much air each line of sight passes through starts from these (see AtmosphereSky).
+		AtmosphereSky.sky(state.skyColor, state.sunriseAndSunsetColor, state.starBrightness);
 
 		if (s > 0 && state.skyColor != null) {
 			state.skyColor = new Vector3f(state.skyColor).mul(1 - s);

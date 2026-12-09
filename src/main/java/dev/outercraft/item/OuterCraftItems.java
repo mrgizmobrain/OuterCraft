@@ -53,6 +53,7 @@ public final class OuterCraftItems {
 	/** Called once when the mod starts: makes sure everything above is registered, and adds the recipes and creative-menu entries. */
 	public static void init() {
 		Registry.register(BuiltInRegistries.RECIPE_SERIALIZER, OuterCraft.id("thruster_refuel"), ThrusterRecipes.Refuel.SERIALIZER);
+		Registry.register(BuiltInRegistries.RECIPE_SERIALIZER, OuterCraft.id("refuel_in_book"), ThrusterRecipes.InBook.SERIALIZER);
 		CreativeModeTabEvents.modifyOutputEvent(CreativeModeTabs.TOOLS_AND_UTILITIES)
 				.register(output -> output.insertAfter(Items.FIREWORK_ROCKET, ThrusterItem.full(1), ThrusterItem.full(2), ThrusterItem.full(3), ThrusterItem.full(4), RocketPackItem.full()));
 	}

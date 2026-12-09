@@ -69,11 +69,16 @@ public final class CloudShellRenderer {
 			.withVertexShader(OuterCraft.id("core/cloud_shell"))
 			.withFragmentShader(OuterCraft.id("core/cloud_shell"))
 			.withColorTargetState(new ColorTargetState(BlendFunction.TRANSLUCENT))
-			.withVertexBinding(0, DefaultVertexFormat.POSITION_COLOR)
+			.withVertexBinding(0, DefaultVertexFormat.POSITION_COLOR_NORMAL)
 			.withPrimitiveTopology(PrimitiveTopology.QUADS)
 			.withDepthStencilState(DepthStencilState.DEFAULT)
 			.withCull(true)
 			.build());
+
+	/** The pipeline clouds overhead are drawn with: a shader pack draws them with its cloud program instead (see {@code compat/iris}). */
+	public static RenderPipeline nearPipeline() {
+		return NEAR;
+	}
 
 	/** Clouds over a far-off planet in the sky: over its model, with no depths of their own. */
 	private static final RenderPipeline FAR = RenderPipelines.register(RenderPipeline.builder(RenderPipelines.GLOBALS_SNIPPET)
@@ -190,7 +195,25 @@ public final class CloudShellRenderer {
 	/** Whether the near clouds were drawn already this frame. */
 	private static boolean nearDrawnThisFrame;
 
+	/** Above a planet, in its space: the planet, where its center is from the camera, and its turn into the map (set as the sky is drawn). */
+	private static @Nullable BodySpec spaceBody;
+	private static @Nullable Vector3d spaceCenter;
+	private static org.joml.@Nullable Matrix3d spaceBodyToMap;
+
+	/**
+	 * Above a planet, in its space, its clouds are drawn as from its ground (at their true size, boxes and
+	 * all) rather than as tops over its model, so that going up into space they carry on as they were
+	 * (Phase 6m): the camera's planet, where its center is from the camera, and its turn into the map.
+	 */
+	static void fromSpace(BodySpec body, Vector3d center, org.joml.Matrix3d bodyToMap) {
+		spaceBody = body;
+		spaceCenter = new Vector3d(center);
+		spaceBodyToMap = new org.joml.Matrix3d(bodyToMap);
+	}
+
 	private static void renderNear(Vec3 camera) {
+		// With a shader pack, the far ground's water goes in first, after the world's solid ground (see DistantBodies).
+		DistantBodies.drawWaterAfterTheWorld();
 		nearDrawnThisFrame = true;
 		nearQuadsDrawn = 0;
 
@@ -205,21 +228,40 @@ public final class CloudShellRenderer {
 		}
 
 		Frame frame = Universe.layout().frameAt(camera.x, camera.z);
+		BodySpec above = spaceBody;
+		Vector3d center = spaceCenter;
+		org.joml.Matrix3d bodyToMap = spaceBodyToMap;
+		spaceBody = null;
 
-		if (frame == null || !frame.isFace()) {
+		if (frame == null || !frame.isFace() && (!frame.isSpace() || above != frame.body() || center == null || bodyToMap == null)) {
 			return;
 		}
 
 		Shell shell = shellFor(frame.body(), level);
 		Mesh mesh = shell == null ? null : shell.mesh;
-		RenderTarget target = minecraft.gameRenderer.mainRenderTarget();
+		// With a shader pack, through its cloud program (see compat/iris), into the game's target as the game's clouds are.
+		boolean throughPack = PackTargets.throughPack.getAsBoolean();
+		RenderTarget target = throughPack ? minecraft.gameRenderer.mainRenderTarget() : PackTargets.world.apply(minecraft.gameRenderer.mainRenderTarget());
 
 		if (mesh == null || target.getColorTextureView() == null || target.getDepthTextureView() == null) {
 			return;
 		}
 
-		FaceTransform map = frame.transform();
-		Vector3d eye = map.plotToBody(new Vector3d(camera.x, camera.y, camera.z), new Vector3d());
+		Vector3d eye;
+		Matrix4f modelView;
+
+		if (frame.isFace()) {
+			FaceTransform map = frame.transform();
+			eye = map.plotToBody(new Vector3d(camera.x, camera.y, camera.z), new Vector3d());
+			modelView = RenderSystem.getModelViewMatrixCopy()
+					.translate((float) (map.originX() - camera.x), (float) (map.originY() - camera.y), (float) (map.originZ() - camera.z))
+					.mul(matrix(frame.face().bodyToLocal()));
+		} else {
+			eye = new org.joml.Matrix3d(bodyToMap).transpose().transform(new Vector3d(center).negate());
+			modelView = RenderSystem.getModelViewMatrixCopy().translate((float) center.x, (float) center.y, (float) center.z)
+					.mul(new Matrix4f().set(ClientSky.toFloat(bodyToMap)));
+		}
+
 		double planet = frame.body().halfWidth() - UNDERGROUND;
 
 		// The cells that can be seen, worked out again once the camera has moved a little.
@@ -237,31 +279,39 @@ public final class CloudShellRenderer {
 			return;
 		}
 
-		Matrix4f modelView = RenderSystem.getModelViewMatrixCopy()
-				.translate((float) (map.originX() - camera.x), (float) (map.originY() - camera.y), (float) (map.originZ() - camera.z))
-				.mul(matrix(frame.face().bodyToLocal()));
 		int color = frameColor;
 		Vector4f light = new Vector4f(ARGB.red(color) / 255f, ARGB.green(color) / 255f, ARGB.blue(color) / 255f, ARGB.alpha(color) / 255f);
 		// In a hothouse's haze they fade out with everything else, so its overcast's far reaches (where the
 		// shell bends over the cube's edges, drawn as lines across the sky) are hidden too.
 		float[] haze = Haze.distances(level, minecraft.gameRenderer.mainCamera());
-		Matrix4f extra = haze == null ? extra(eye, planet, FADE_FROM, FADE_TO) : extra(eye, planet, Math.min(FADE_FROM, haze[0]), Math.min(FADE_TO, haze[1]));
+		// Going up, they fade farther off, as the far ground below is seen farther (all the way round the planet, from space).
+		float height = (float) AtmosphereSky.heightAbove(frame.body(), eye), from = FADE_FROM + 2 * height, to = FADE_TO + 4 * height;
+		Matrix4f extra = haze == null ? extra(eye, planet, from, to) : extra(eye, planet, Math.min(from, haze[0]), Math.min(to, haze[1]));
 		int longest = 0, drawn = 0;
 
-		for (int r = 1; r < shell.runs.length; r += 2) {
+		for (int r = 1; r < shell.runs.length; r += 3) {
 			longest = Math.max(longest, shell.runs[r]);
 		}
 
 		try (RenderPass pass = RenderSystem.getDevice().createCommandEncoder()
 				.createRenderPass(() -> "OuterCraft clouds", target.getColorTextureView(), Optional.empty(), target.getDepthTextureView(), OptionalDouble.empty())) {
-			pass.setPipeline(RenderSystem.getCompiledPipeline(NEAR));
+			pass.setPipeline(RenderSystem.getCompiledPipeline(throughPack ? NEAR : PackTargets.pipeline(NEAR, target)));
 			RenderSystem.bindDefaultUniforms(pass);
 			pass.setVertexBuffer(0, mesh.boxes.slice());
 			RenderSystem.AutoStorageIndexBuffer quadIndices = RenderSystem.getSequentialBuffer(PrimitiveTopology.QUADS);
 			pass.setIndexBuffer(quadIndices.getBuffer(longest * 6), quadIndices.type());
-			pass.setUniform("DynamicTransforms", RenderSystem.getDynamicUniforms().writeTransform(modelView, light, new Vector3f(), extra));
+			// Each face's lit as the far ground under it is (see DistantBodies.faceLight).
+			com.mojang.renderpearl.api.buffers.GpuBufferSlice[] uniforms = new com.mojang.renderpearl.api.buffers.GpuBufferSlice[CubeFace.ALL.length];
 
-			for (int r = 0; r < shell.runs.length; r += 2) {
+			for (int r = 0; r < shell.runs.length; r += 3) {
+				int f = shell.runs[r + 2];
+
+				if (uniforms[f] == null) {
+					float lit = DistantBodies.faceLight(CubeFace.ALL[f]);
+					uniforms[f] = RenderSystem.getDynamicUniforms().writeTransform(modelView, new Vector4f(light.x * lit, light.y * lit, light.z * lit, light.w), new Vector3f(), extra);
+				}
+
+				pass.setUniform("DynamicTransforms", uniforms[f]);
 				pass.drawIndexed(shell.runs[r + 1] * 6, 1, 0, shell.runs[r] * 4, 0);
 				drawn += shell.runs[r + 1];
 			}
@@ -271,8 +321,9 @@ public final class CloudShellRenderer {
 	}
 
 	/**
-	 * The runs of quads (first, count, first, count, ...) of the cells that can be seen from {@code eye}
-	 * (in the body's coordinates): those with some point of their top not behind the planet's cube.
+	 * The runs of quads (first, count, face, first, count, face, ...) of the cells that can be seen from {@code eye}
+	 * (in the body's coordinates): those with some point of their top not behind the planet's cube. A run
+	 * is of one face's cells.
 	 */
 	private static int[] visibleRuns(Mesh mesh, float[][] allLookouts, Vector3d eye, double planet) {
 		int[] runs = new int[64];
@@ -281,6 +332,12 @@ public final class CloudShellRenderer {
 		for (int f = 0; f < mesh.cellFirst.length; f++) {
 			int[] first = mesh.cellFirst[f], count = mesh.cellCount[f];
 			float[] lookouts = allLookouts[f];
+
+			if (open >= 0) {
+				runs = add(runs, n, open, end - open, f - 1);
+				n += 3;
+				open = -1;
+			}
 
 			for (int k = 0; k < first.length; k++) {
 				if (count[k] == 0) {
@@ -299,32 +356,33 @@ public final class CloudShellRenderer {
 					end += count[k];
 				} else if (seen) {
 					if (open >= 0) {
-						runs = add(runs, n, open, end - open);
-						n += 2;
+						runs = add(runs, n, open, end - open, f);
+						n += 3;
 					}
 
 					open = first[k];
 					end = first[k] + count[k];
 				} else if (open >= 0) {
-					runs = add(runs, n, open, end - open);
-					n += 2;
+					runs = add(runs, n, open, end - open, f);
+					n += 3;
 					open = -1;
 				}
 			}
 		}
 
 		if (open >= 0) {
-			runs = add(runs, n, open, end - open);
-			n += 2;
+			runs = add(runs, n, open, end - open, mesh.cellFirst.length - 1);
+			n += 3;
 		}
 
 		return Arrays.copyOf(runs, n);
 	}
 
-	private static int[] add(int[] runs, int n, int first, int count) {
-		int[] out = n + 2 > runs.length ? Arrays.copyOf(runs, runs.length * 2) : runs;
+	private static int[] add(int[] runs, int n, int first, int count, int face) {
+		int[] out = n + 3 > runs.length ? Arrays.copyOf(runs, runs.length * 2) : runs;
 		out[n] = first;
 		out[n + 1] = count;
+		out[n + 2] = face;
 		return out;
 	}
 
@@ -379,7 +437,7 @@ public final class CloudShellRenderer {
 
 		try (RenderPass pass = RenderSystem.getDevice().createCommandEncoder()
 				.createRenderPass(() -> "OuterCraft far clouds", target.getColorTextureView(), Optional.empty(), target.getDepthTextureView(), OptionalDouble.empty())) {
-			pass.setPipeline(RenderSystem.getCompiledPipeline(FAR));
+			pass.setPipeline(RenderSystem.getCompiledPipeline(PackTargets.pipeline(FAR, target)));
 			RenderSystem.bindDefaultUniforms(pass);
 			pass.setVertexBuffer(0, mesh.tops.slice());
 			RenderSystem.AutoStorageIndexBuffer quadIndices = RenderSystem.getSequentialBuffer(PrimitiveTopology.QUADS);
@@ -506,8 +564,8 @@ public final class CloudShellRenderer {
 		int[] topFirst = new int[faces.length], topCount = new int[faces.length];
 		GpuBuffer boxes, tops;
 
-		try (ByteBufferBuilder bytes = ByteBufferBuilder.exactlySized(Math.max(1, boxQuads * 4) * DefaultVertexFormat.POSITION_COLOR.getVertexSize())) {
-			BufferBuilder builder = new BufferBuilder(bytes, PrimitiveTopology.QUADS, DefaultVertexFormat.POSITION_COLOR);
+		try (ByteBufferBuilder bytes = ByteBufferBuilder.exactlySized(Math.max(1, boxQuads * 4) * DefaultVertexFormat.POSITION_COLOR_NORMAL.getVertexSize())) {
+			BufferBuilder builder = new BufferBuilder(bytes, PrimitiveTopology.QUADS, DefaultVertexFormat.POSITION_COLOR_NORMAL);
 			int quads = 0;
 
 			for (int f = 0; f < faces.length; f++) {
@@ -531,27 +589,27 @@ public final class CloudShellRenderer {
 						double[] b = box(i, j, n, half, size, thick, thick), own = box(i, j, n, half, size, thick, 0);
 						double dx = own[3] - own[0], dy = thick, dz = own[5] - own[2];
 						int side = color(SIDE * gray, cover);
-						quad(builder, clouds, toBody, b[0], b[4], b[2], 0, 0, b[5] - b[2], b[3] - b[0], 0, 0, color(TOP * gray, cover));
-						quad(builder, clouds, toBody, own[0], own[1], own[2], dx, 0, 0, 0, 0, dz, color(BOTTOM * gray, cover));
+						quad(builder, true, clouds, toBody, b[0], b[4], b[2], 0, 0, b[5] - b[2], b[3] - b[0], 0, 0, color(TOP * gray, cover));
+						quad(builder, true, clouds, toBody, own[0], own[1], own[2], dx, 0, 0, 0, 0, dz, color(BOTTOM * gray, cover));
 						quads += 2;
 
 						if (i + 1 < n && face[(i + 1) * n + j] <= THINNEST) {
-							quad(builder, clouds, toBody, own[3], own[1], own[2], 0, dy, 0, 0, 0, dz, side);
+							quad(builder, true, clouds, toBody, own[3], own[1], own[2], 0, dy, 0, 0, 0, dz, side);
 							quads++;
 						}
 
 						if (i > 0 && face[(i - 1) * n + j] <= THINNEST) {
-							quad(builder, clouds, toBody, own[0], own[1], own[2], 0, 0, dz, 0, dy, 0, side);
+							quad(builder, true, clouds, toBody, own[0], own[1], own[2], 0, 0, dz, 0, dy, 0, side);
 							quads++;
 						}
 
 						if (j + 1 < n && face[i * n + j + 1] <= THINNEST) {
-							quad(builder, clouds, toBody, own[0], own[1], own[5], dx, 0, 0, 0, dy, 0, side);
+							quad(builder, true, clouds, toBody, own[0], own[1], own[5], dx, 0, 0, 0, dy, 0, side);
 							quads++;
 						}
 
 						if (j > 0 && face[i * n + j - 1] <= THINNEST) {
-							quad(builder, clouds, toBody, own[0], own[1], own[2], 0, dy, 0, dx, 0, 0, side);
+							quad(builder, true, clouds, toBody, own[0], own[1], own[2], 0, dy, 0, dx, 0, 0, side);
 							quads++;
 						}
 
@@ -577,7 +635,7 @@ public final class CloudShellRenderer {
 
 						if (cover > THINNEST) {
 							double[] b = box(i, j, n, half, size, thick, thick);
-							quad(builder, clouds, toBody, b[0], b[4], b[2], 0, 0, b[5] - b[2], b[3] - b[0], 0, 0, color(TOP * gray, cover));
+							quad(builder, false, clouds, toBody, b[0], b[4], b[2], 0, 0, b[5] - b[2], b[3] - b[0], 0, 0, color(TOP * gray, cover));
 							quads++;
 						}
 					}
@@ -649,16 +707,29 @@ public final class CloudShellRenderer {
 	}
 
 	/** One quad from a corner along two edges, in a face's own axes turned into the body's: its front is the side u x v points to. */
-	private static void quad(BufferBuilder builder, CloudShell clouds, Rot90 toBody, double ox, double oy, double oz, double ux, double uy, double uz, double vx, double vy, double vz, int color) {
-		vertex(builder, clouds, toBody, ox, oy, oz, color);
-		vertex(builder, clouds, toBody, ox + ux, oy + uy, oz + uz, color);
-		vertex(builder, clouds, toBody, ox + ux + vx, oy + uy + vy, oz + uz + vz, color);
-		vertex(builder, clouds, toBody, ox + vx, oy + vy, oz + vz, color);
+	private static void quad(BufferBuilder builder, boolean normals, CloudShell clouds, Rot90 toBody, double ox, double oy, double oz, double ux, double uy, double uz, double vx, double vy, double vz, int color) {
+		// Facing u x v, in the body's axes (for a shader pack's lighting: clouds overhead only, see NEAR).
+		float[] normal = null;
+
+		if (normals) {
+			double nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+			double bx = toBody.applyX(nx, ny, nz), by = toBody.applyY(nx, ny, nz), bz = toBody.applyZ(nx, ny, nz), length = Math.sqrt(bx * bx + by * by + bz * bz);
+			normal = length == 0 ? new float[] {0, 1, 0} : new float[] {(float) (bx / length), (float) (by / length), (float) (bz / length)};
+		}
+
+		vertex(builder, clouds, toBody, ox, oy, oz, color, normal);
+		vertex(builder, clouds, toBody, ox + ux, oy + uy, oz + uz, color, normal);
+		vertex(builder, clouds, toBody, ox + ux + vx, oy + uy + vy, oz + uz + vz, color, normal);
+		vertex(builder, clouds, toBody, ox + vx, oy + vy, oz + vz, color, normal);
 	}
 
-	private static void vertex(BufferBuilder builder, CloudShell clouds, Rot90 toBody, double x, double y, double z, int color) {
+	private static void vertex(BufferBuilder builder, CloudShell clouds, Rot90 toBody, double x, double y, double z, int color, float @org.jspecify.annotations.Nullable [] normal) {
 		double bx = toBody.applyX(x, y, z), by = toBody.applyY(x, y, z), bz = toBody.applyZ(x, y, z), k = domed(clouds, bx, by, bz);
-		builder.addVertex((float) (bx * k), (float) (by * k), (float) (bz * k)).setColor(color);
+		var vertex = builder.addVertex((float) (bx * k), (float) (by * k), (float) (bz * k)).setColor(color);
+
+		if (normal != null) {
+			vertex.setNormal(normal[0], normal[1], normal[2]);
+		}
 	}
 
 	/**

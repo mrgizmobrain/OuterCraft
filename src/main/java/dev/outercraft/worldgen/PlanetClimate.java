@@ -81,6 +81,8 @@ public final class PlanetClimate {
 	private final BodySpec body;
 	private final PlanetTerrain terrain;
 	private final Noise3 temperatureNoise, humidityNoise, caveNoise;
+	/** For biome mods ({@link ModdedBiomes}): the game's "weirdness" (which variant of a biome), and which region of their table. */
+	private final Noise3 oddNoise, regionNoise;
 	private final double baseTemperature, baseHumidity;
 	/** A planet's type; null for moons. */
 	private final @Nullable PlanetType type;
@@ -125,6 +127,8 @@ public final class PlanetClimate {
 		this.temperatureNoise = new Noise3(body.seed() ^ 0x7E3F_A11CL);
 		this.humidityNoise = new Noise3(body.seed() ^ 0x4D1D_17E5L);
 		this.caveNoise = new Noise3(body.seed() ^ 0x0CA7_E5B1L);
+		this.oddNoise = new Noise3(body.seed() ^ 0x0DD5_3A17L);
+		this.regionNoise = new Noise3(body.seed() ^ 0x2E61_0B5DL);
 		this.type = body.kind() == BodySpec.Kind.PLANET ? PlanetType.of(body) : null;
 		double byDistance = 0.15 + 0.9 * Math.log(MILD_DISTANCE * body.scale() * body.orbits() / Math.max(1, starDistance));
 		// Each planet a little wetter or drier than the next; the home planet exactly in between.
@@ -312,6 +316,48 @@ public final class PlanetClimate {
 		}
 
 		return surface;
+	}
+
+	/** The game's climate values at a place on land, and where it falls among a biome table's regions (0 to 1). */
+	public record LandClimate(net.minecraft.world.level.biome.Climate.TargetPoint target, double region) {
+	}
+
+	/** Weirdness this close to 0 is the game's river valleys: kept away from (OuterCraft makes no rivers). */
+	static final double VALLEYS = 0.08;
+
+	/**
+	 * For biome mods ({@link ModdedBiomes}): the game's climate values at a point of a living world's
+	 * land (body coordinates). Temperature and humidity are the planet's own (cooled by height); how far
+	 * inland and how worn down follow the ground's height (low and flat by the sea, high and rugged on the
+	 * peaks); weirdness, which picks a biome's variants, is a noise of its own. Null where the planet keeps
+	 * its own biome: lifeless and desert worlds, seas and shores, and deep underground.
+	 */
+	public @Nullable LandClimate landClimate(double bx, double by, double bz) {
+		if (waste != null || type == PlanetType.DESERT) {
+			return null;
+		}
+
+		double height = CubeFace.height(bx, by, bz);
+		int r = body.halfWidth();
+		double k = r / Math.max(height, 1e-9);
+		double sx = bx * k, sy = by * k, sz = bz * k;
+		int ground = terrain.heightAt(sx, sy, sz);
+
+		if (ground < PlanetTerrain.SEA_LEVEL_OFFSET || r + ground - height >= CAVE_BIOME_DEPTH) {
+			return null;
+		}
+
+		double t = temperature(sx, sy, sz) - COOLING_PER_BLOCK / body.scale() * Math.max(0, ground);
+		double h = humidity(sx, sy, sz);
+		int amplitude = body.terrainAmplitude();
+		double rise = amplitude > 0 ? Math.clamp(ground / (PEAKS * amplitude), 0, 1) : 0;
+		double continentalness = 0.05 + 0.5 * rise;
+		double erosion = 0.6 - 1.4 * rise;
+		double odd = Math.clamp(1.5 * oddNoise.fbm(sx / (0.8 * climateScale), sy / (0.8 * climateScale), sz / (0.8 * climateScale), 2), -1, 1);
+		double weirdness = odd >= 0 ? VALLEYS + (1 - VALLEYS) * odd : -VALLEYS + (1 - VALLEYS) * odd;
+		double region = Math.clamp(0.5 + 0.8 * regionNoise.fbm(sx / (2.5 * climateScale), sy / (2.5 * climateScale), sz / (2.5 * climateScale), 2), 0, 1);
+		return new LandClimate(net.minecraft.world.level.biome.Climate.target((float) Math.clamp(t, -1, 1), (float) Math.clamp(h, -1, 1), (float) continentalness, (float) erosion, 0,
+				(float) weirdness), region);
 	}
 
 	/**

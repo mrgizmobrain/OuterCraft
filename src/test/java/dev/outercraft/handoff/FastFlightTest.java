@@ -1,7 +1,6 @@
 package dev.outercraft.handoff;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -10,6 +9,7 @@ import it.unimi.dsi.fastutil.longs.LongSet;
 import org.joml.Vector3d;
 import org.junit.jupiter.api.Test;
 
+import dev.outercraft.math.CubeFace;
 import dev.outercraft.math.FaceTransform;
 import dev.outercraft.pack.FlightReadout;
 import dev.outercraft.physics.SpacePhysics;
@@ -126,8 +126,33 @@ class FastFlightTest {
 			assertEquals(CRADLE, UNIVERSE.bodyAt(cx * 16 + 8, cz * 16 + 8), "every chunk sent ahead is Cradle's ground");
 		}
 
-		assertTrue(ForeignViews.compute(UNIVERSE, at.x, at.y, at.z, 0, -2, 0, 8, T).isEmpty(), "slow, it loads in time after the crossing, as always");
-		assertTrue(ForeignViews.compute(UNIVERSE, at.x, at.y, at.z, 0, 40, 0, 8, T).isEmpty(), "heading away, nothing");
-		assertFalse(fast.isEmpty());
+		// (Not far above it, the ground below is sent all the same, moving or not: see the next test.)
+		LongSet still = ForeignViews.compute(UNIVERSE, at.x, at.y, at.z, 0, 0, 0, 8, T);
+		assertEquals(still, ForeignViews.compute(UNIVERSE, at.x, at.y, at.z, 0, -2, 0, 8, T), "slow, it loads in time after the crossing, as always");
+		assertEquals(still, ForeignViews.compute(UNIVERSE, at.x, at.y, at.z, 0, 40, 0, 8, T), "heading away, nothing more");
+		assertTrue(fast.size() > still.size());
+	}
+
+	/** Not far above a planet, in its space, the ground below is sent (for what is on it); farther out, nothing. */
+	@Test
+	void theGroundBelowIsSentFromNearOrbit() {
+		FaceTransform plot = CRADLE.spaceTransform();
+		double ceiling = CRADLE.ceilingRadius();
+		// Over the middle of the face under it, a little above the ceiling.
+		Vector3d below = CRADLE.spin().toSpace(new Vector3d(0, 1, 0), T, new Vector3d());
+		Vector3d at = plot.bodyToPlot(new Vector3d(below).mul(ceiling + 50), new Vector3d());
+		LongSet near = ForeignViews.compute(UNIVERSE, at.x, at.y, at.z, 6, T);
+		FaceTransform top = CRADLE.faceTransform(CubeFace.POS_Y);
+		assertTrue(near.contains(ForeignViews.pack(Math.floorDiv(top.originX(), 16), Math.floorDiv(top.originZ(), 16))), "the chunk right under them");
+		// A circle of six chunks round it: about 113 chunks.
+		assertTrue(near.size() > 90 && near.size() < 160, "got " + near.size());
+
+		for (long packed : near) {
+			int cx = (int) packed, cz = (int) (packed >> 32);
+			assertEquals(CRADLE, UNIVERSE.bodyAt(cx * 16 + 8, cz * 16 + 8));
+		}
+
+		Vector3d far = plot.bodyToPlot(new Vector3d(below).mul(ForeignViews.GROUND_FROM_SPACE * ceiling + 50), new Vector3d());
+		assertTrue(ForeignViews.compute(UNIVERSE, far.x, far.y, far.z, 6, T).isEmpty(), "too high: its far model stands in");
 	}
 }

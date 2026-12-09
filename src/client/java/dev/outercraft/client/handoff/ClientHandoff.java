@@ -105,7 +105,7 @@ public final class ClientHandoff {
 		Quaternionf turn = new Quaternionf().setFromNormalized(dev.outercraft.client.render.ClientSky.toFloat(Handoff.turn(from, to, t, new org.joml.Matrix3d())));
 		Vector3f upThere = Orientation.targetUp(to, r.x(), r.y(), r.z(), player.onGround(), new Vector3f());
 		// Over an edge the view is kept exactly as it is, walking or flying (see PlayerOrientation.held).
-		boolean holds = PlayerOrientation.isUpright() && upThere.y > 0.99999f && from.isFace() && to.isFace() && from.body() == to.body();
+		boolean holds = PlayerOrientation.isUpright() && upThere.y > 0.99999f && from.isFace() && to.isFace() && from.body() == to.body() && !player.isPassenger();
 		boolean upright = PlayerOrientation.isUpright() && upThere.y > 0.99999f && !holds;
 		float yaw = upright ? r.yaw() : oldYaw, pitch = upright ? r.pitch() : oldPitch;
 		Float wall = null;
@@ -122,20 +122,6 @@ public final class ClientHandoff {
 			}
 		}
 
-		// Leaning over the edge (see Orientation.edgeUp): the lean is the same physical direction on both
-		// sides, so the view is kept exactly as it is, the yaw re-expressed and the pitch as it was, and
-		// nothing rolls.
-		Quaternionf leanHere = new Quaternionf(), leanThere = new Quaternionf();
-		boolean leaning = upright && wall == null && from.isFace() && to.isFace() && from.body() == to.body()
-				&& PlayerOrientation.leanAt(arrival.x(), arrival.y(), arrival.z(), leanHere) && !PlayerOrientation.inAHole(level, arrival.x(), arrival.y(), arrival.z())
-				&& PlayerOrientation.leanAt(r.x(), r.y(), r.z(), leanThere);
-
-		if (leaning) {
-			Quaternionf aboutUp = new Quaternionf(leanThere).conjugate().mul(turn).mul(leanHere);
-			yaw = oldYaw - Orientation.turnAboutVertical(aboutUp);
-			pitch = oldPitch;
-		}
-
 		player.snapTo(r.x(), r.y(), r.z(), yaw, pitch);
 		player.setDeltaMovement(r.vx(), r.vy(), r.vz());
 
@@ -145,9 +131,7 @@ public final class ClientHandoff {
 			player.yBob = player.yBobO = yaw;
 			player.xBob = player.xBobO = pitch;
 
-			if (!leaning) {
-				CameraRoll.start(turn.mul(cameraOrientation(oldYaw, oldPitch), new Quaternionf()).mul(cameraOrientation(yaw, pitch).invert()), turn.transform(new Vector3f(0, 1, 0)));
-			}
+			CameraRoll.start(turn.mul(cameraOrientation(oldYaw, oldPitch), new Quaternionf()).mul(cameraOrientation(yaw, pitch).invert()), turn.transform(new Vector3f(0, 1, 0)));
 		} else {
 			boolean wasHeld = PlayerOrientation.heldOverEdge();
 			PlayerOrientation.changeFrame(turn);

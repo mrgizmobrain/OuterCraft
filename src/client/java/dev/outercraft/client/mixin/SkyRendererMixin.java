@@ -42,7 +42,7 @@ abstract class SkyRendererMixin {
 
 	@Inject(method = "render", at = @At("TAIL"))
 	private void outercraft$drawBodies(GpuBufferSlice skyFog, SkyRenderState state, CallbackInfo ci) {
-		DistantBodies.render(renderTarget);
+		DistantBodies.render(dev.outercraft.client.render.PackTargets.sky.apply(renderTarget));
 	}
 
 	@WrapOperation(method = "renderSunMoonAndStars", at = @At(value = "INVOKE",

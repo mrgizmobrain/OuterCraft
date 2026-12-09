@@ -59,6 +59,7 @@ public final class OuterCraft implements ModInitializer {
 		// Lets world presets and saved worlds refer to the generator as "outercraft:universe".
 		Registry.register(BuiltInRegistries.CHUNK_GENERATOR, id("universe"), UniverseChunkGenerator.CODEC);
 		Registry.register(BuiltInRegistries.BIOME_SOURCE, id("planets"), PlanetBiomeSource.CODEC);
+		dev.outercraft.worldgen.ModdedBiomes.init();
 		OuterCraftItems.init();
 		// Torches and lanterns gone out for want of air.
 		dev.outercraft.block.BurntOut.init();

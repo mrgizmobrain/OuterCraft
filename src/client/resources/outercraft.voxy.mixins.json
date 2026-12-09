@@ -1,0 +1,12 @@
+{
+	"required": true,
+	"package": "dev.outercraft.client.mixin.voxy",
+	"plugin": "dev.outercraft.client.compat.voxy.VoxyMixinPlugin",
+	"compatibilityLevel": "JAVA_25",
+	"client": [
+		"WorldIdentifierMixin"
+	],
+	"injectors": {
+		"defaultRequire": 1
+	}
+}

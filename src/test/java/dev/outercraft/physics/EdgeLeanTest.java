@@ -62,7 +62,7 @@ class EdgeLeanTest {
 	void sameFromEitherFace() {
 		double height = R + dev.outercraft.worldgen.PlanetTerrain.of(HOME).maxRise() + 3;
 
-		for (double past : new double[] {-2, -0.3, 0, 0.3, 1.7}) {
+		for (double past : new double[] {-0.9, -0.3, 0, 0.3, 0.8}) {
 			Vector3d fromTop = leanAt(CubeFace.POS_Y, height + past, height, 5), fromEast = leanAt(CubeFace.POS_X, height + past, height, 5);
 			assertTrue(fromTop.distance(fromEast) < 1e-5, "the lean should be the same from either face, " + past + " past: " + fromTop + " and " + fromEast);
 		}

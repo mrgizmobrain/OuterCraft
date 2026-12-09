@@ -1,6 +1,7 @@
 package dev.outercraft.worldgen;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.EnumMap;
@@ -196,5 +197,52 @@ class PlanetClimateTest {
 		assertTrue(lush > total * 0.05 && dripstone > total * 0.05, "lush " + lush + ", dripstone " + dripstone + " of " + total);
 		// Never at the surface.
 		assertTrue(!climate.biomeAt(0.5, cradle.halfWidth() + 2.5, 0.5).isCave());
+	}
+
+	/**
+	 * For biome mods: the game's climate values on a living world's land, none at sea or on a moon;
+	 * weirdness kept off the river valleys; both halves of the region noise met.
+	 */
+	@Test
+	void landClimateForBiomeMods() {
+		Universe universe = Universe.forSeed(20261117L);
+		BodySpec cradle = universe.home();
+		PlanetClimate climate = PlanetClimate.of(universe, cradle);
+		PlanetTerrain terrain = PlanetTerrain.of(cradle);
+		int r = cradle.halfWidth(), step = Math.max(1, r / 40), land = 0, sea = 0, low = 0, high = 0;
+
+		for (int x = -r + 1; x < r; x += step) {
+			for (int z = -r + 1; z < r; z += step) {
+				int ground = terrain.groundOffset(CubeFace.POS_Y, x, z);
+
+				if (ground == PlanetTerrain.NO_GROUND) {
+					continue;
+				}
+
+				// Just above the ground, in the body's axes (the face's own are turned).
+				org.joml.Vector3d s = terrain.surfacePoint(CubeFace.POS_Y, x, z, ground, new org.joml.Vector3d()).mul((r + ground + 0.5) / r);
+				PlanetClimate.LandClimate c = climate.landClimate(s.x, s.y, s.z);
+
+				if (climate.biomeAt(s.x, s.y, s.z).name().contains("OCEAN")) {
+					assertNull(c, "a sea at " + x + ", " + z);
+					sea++;
+				} else if (c != null) {
+					assertTrue(Math.abs(c.target().weirdness()) >= PlanetClimate.VALLEYS * 10000 - 1, "weirdness " + c.target().weirdness());
+					assertTrue(Math.abs(c.target().temperature()) <= 10000 && Math.abs(c.target().humidity()) <= 10000);
+					land++;
+
+					if (c.region() < 0.5) {
+						low++;
+					} else {
+						high++;
+					}
+				}
+			}
+		}
+
+		assertTrue(land > 100 && sea > 0, "land " + land + ", sea " + sea);
+		assertTrue(low > 0 && high > 0, "regions " + low + " and " + high);
+		BodySpec moon = universe.bodies().stream().filter(b -> b.kind() == BodySpec.Kind.MOON).findFirst().orElseThrow();
+		assertNull(PlanetClimate.of(universe, moon).landClimate(0.5, moon.halfWidth() + 1.5, 0.5));
 	}
 }

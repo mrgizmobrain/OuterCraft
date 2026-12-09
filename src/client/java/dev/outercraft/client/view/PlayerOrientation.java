@@ -85,15 +85,24 @@ public final class PlayerOrientation {
 		if (held && jumped) {
 			tilt.identity();
 			previousTilt.identity();
-		}
-
-		if (held && !isTilted()) {
 			held = false;
 		}
 
-		// Over an edge, the view is held where it looks (see held), and only its roll is taken out.
+		// Near an edge the view is held where it looks, and rolled by where the player stands (see held).
+		Vector3f edgeUp = new Vector3f();
+		boolean nearEdge = frame != null && !player.isPassenger() && Orientation.edgeUp(frame, player.getX(), player.getY(), player.getZ(), edgeUp)
+				&& !inAHole(player.level(), player.getX(), player.getY(), player.getZ());
+
+		if (nearEdge && !held && !isTilted()) {
+			held = true;
+		}
+
+		if (held && !isTilted() && !nearEdge) {
+			held = false;
+		}
+
 		if (held) {
-			levelHeld(player, targetUp);
+			levelHeld(player, nearEdge ? edgeUp : targetUp, nearEdge);
 			return;
 		}
 
@@ -209,13 +218,27 @@ public final class PlayerOrientation {
 	}
 
 	/**
-	 * Where the local player's eyes are while free: turned with the view about the middle of their
-	 * (small, cube-shaped) body, not about their feet, so they are always inside it whichever way they
-	 * face, close to where the server, which does not know the view's tilt, has them.
+	 * Where the local player's eyes are, as the camera has them (so what the crosshair is on is what it
+	 * shows). While free: turned with the view about the middle of their (small, cube-shaped) body, not
+	 * about their feet, so they are always inside it whichever way they face, close to where the server,
+	 * which does not know the view's tilt, has them. Otherwise, leaning over an edge or tilted: up from
+	 * the feet the way the eyes are (see {@link #eyeDirection}); the crosshair's ray used to start straight
+	 * up the map from the feet while going the leaned way, and clipped the ground at an edge.
 	 */
 	public static Vec3 eyePosition(Entity entity, Vec3 eyes, float partialTick) {
-		if (!free || entity != Minecraft.getInstance().player) {
+		if (entity != Minecraft.getInstance().player) {
 			return eyes;
+		}
+
+		if (!free) {
+			Vector3f way = new Vector3f();
+
+			if (!eyeDirection(way)) {
+				return eyes;
+			}
+
+			double eye = entity.getEyeHeight();
+			return eyes.add(way.x * eye, way.y * eye - eye, way.z * eye);
 		}
 
 		double eye = entity.getEyeHeight(), half = entity.getBbHeight() / 2;
@@ -281,37 +304,29 @@ public final class PlayerOrientation {
 		}
 
 		if (isUpright()) {
-			return lean(minecraft.player, framePartialTick(), out);
+			return false;
 		}
 
 		at(framePartialTick(), out);
 		return true;
 	}
 
-	/**
-	 * Upright near a boundary between faces: the turn leaning the view over the edge ({@link Orientation#edgeUp}),
-	 * at the feet's place between the last tick and this one. Returns false (and leaves {@code out} as "no
-	 * rotation") where there is none: tilted, free, riding, or away from boundaries.
-	 */
-	public static boolean lean(LocalPlayer player, float partialTick, Quaternionf out) {
-		return lean(player, partialTick, out, false);
+	/** Flying the player's own way, creative or with wings. */
+	public static boolean flying(LocalPlayer player) {
+		return player.getAbilities().flying || player.isFallFlying();
 	}
 
 	/**
-	 * Whether the view leans over edges as the player goes over them ({@link Orientation#edgeUp}). Off for
-	 * now (2026-12-02): it is being tried with the view held over edges instead, see {@link #held}.
-	 */
-	private static final boolean LEAN_OVER_EDGES = false;
-
-	/**
-	 * Over an edge, the view is held looking where it looked (asked for on 2026-12-02, to be tried
-	 * everywhere: walking, in caves, flying): at the crossing it is kept rather than turned upright, as a
-	 * tilt, so the crosshair stays on what it was on and a flier flies on straight where they look. What
-	 * the crossing turns sideways is then rolled level about the crosshair by itself, in about half a
-	 * second ({@link #levelHeld}; at first only as the player turned the view, which felt janky looking
-	 * along an edge), after which they are simply upright again, looking the same way. Looking (nearly)
-	 * straight up or down there is no horizon to level: it stays held until they look away, or go back
-	 * over. Meanwhile the movement keys walk the way the view faces along the ground ({@link #walkingYaw}).
+	 * Near and over an edge, the view is held looking where it looks (asked for on 2026-12-07, after trying a
+	 * lean over the edge): nothing pitches or turns it by itself, approaching the edge or crossing it (the
+	 * crossing keeps it, as a tilt, see {@code ClientHandoff}). Only its roll follows where the player stands:
+	 * over the 2 blocks round the boundary it is level with the up there ({@link Orientation#edgeUp}, between
+	 * the two faces' ups), so walking along an edge the horizon turns as the feet go over it, and walking
+	 * straight at one nothing turns at all (on the far side, the same spot is up in the new face's sky). Past
+	 * the band, level with the new face, it is handed back to the yaw and pitch, upright, looking the same
+	 * way. Looking (nearly) straight up or down there is no horizon to level: it stays held until they look
+	 * away (then rolled level in about half a second), or go back over. Meanwhile the movement keys walk on the
+	 * way they were walking when they crossed ({@link #walkingYaw}).
 	 */
 	private static boolean held;
 	/** Where the player was at the last tick, and whether they have changed frame since: to tell a teleport. */
@@ -319,22 +334,23 @@ public final class PlayerOrientation {
 	private static boolean changedFrame;
 	/** Moved farther than this in a tick (blocks), not by changing frame, the player was teleported. */
 	private static final double TELEPORTED = 8;
-	/** How fast a held view is rolled level, degrees a tick at most (a quarter turn in about half a second). */
+	/** Past the band round an edge, how fast a held view is rolled level, degrees a tick at most (a quarter turn in about half a second). */
 	private static final float LEVELLING = 9;
 	/**
 	 * How far from straight up or down the view must look (the sine of it) before a held view is rolled level
-	 * at all, and from how far at full speed: rolling a view that looks nearly straight up or down only spins
-	 * what is in front of it.
+	 * at all, and from how far fully: rolling a view that looks nearly straight up or down only spins what is
+	 * in front of it.
 	 */
 	private static final float LEVEL_FROM = 0.15f, LEVEL_FULLY = 0.5f;
-	/** Within this many degrees of level, a held view is level: it becomes an ordinary upright one. */
+	/** Within this many degrees of level, a held view is level. */
 	private static final float LEVEL = 0.05f;
 
 	/**
-	 * A tick of a held view (see {@link #held}): rolled about where it looks toward level with {@code up},
-	 * and once level, handed over to the player's yaw and pitch, upright, looking the same way.
+	 * A tick of a held view (see {@link #held}): rolled about where it looks to level with {@code up} (in the
+	 * band round an edge, by where the player stands, at once; past it, toward level over time), and once
+	 * level with {@code up} straight up the map, handed back to the yaw and pitch, upright, looking the same way.
 	 */
-	private static void levelHeld(LocalPlayer player, Vector3f up) {
+	private static void levelHeld(LocalPlayer player, Vector3f up, boolean byPosition) {
 		Quaternionf view = Orientation.cameraRotation(player.getYRot(), player.getXRot(), new Quaternionf()).premul(tilt);
 		Vector3f forward = Orientation.forwardOf(view, new Vector3f()), own = Orientation.upOf(view, new Vector3f());
 		// How far from straight up or down it looks (the sine of the angle).
@@ -344,11 +360,10 @@ public final class PlayerOrientation {
 			return;
 		}
 
-		// Level: its up as near the true up as looking this way allows.
+		// Level: its up as near the up there as looking this way allows.
 		Vector3f level = new Vector3f(forward).mul(-forward.dot(up)).add(up).normalize();
 		float roll = (float) Math.toDegrees(Math.atan2(own.cross(level, new Vector3f()).dot(forward), own.dot(level)));
-
-		float speed = Mth.clamp((across - LEVEL_FROM) / (LEVEL_FULLY - LEVEL_FROM), 0, 1) * LEVELLING;
+		float speed = Mth.clamp((across - LEVEL_FROM) / (LEVEL_FULLY - LEVEL_FROM), 0, 1) * (byPosition ? 180 : LEVELLING);
 
 		if (Math.abs(roll) >= LEVEL && Math.abs(roll) > speed) {
 			// A step toward level (none looking nearly straight up or down).
@@ -359,79 +374,68 @@ public final class PlayerOrientation {
 			return;
 		}
 
-		// Level by the end of this tick: the last step is taken, and the view handed over to the yaw and pitch.
-		// (Not waiting for a tick that starts level: one the player turns the view in never does, as turning
-		// about a tilted up rolls it a little.) How it looked at the last tick is kept, for drawing in between.
-		Quaternionf before = Orientation.cameraRotation(player.yRotO, player.xRotO, new Quaternionf()).premul(previousTilt);
-		{
-			float[] look = Orientation.yawAndPitch(forward);
-			float yaw = player.getYRot() + Mth.wrapDegrees(look[0] - player.getYRot());
-			float turned = yaw - player.getYRot();
-			player.setYRot(yaw);
-			player.yRotO += turned;
-			player.setYHeadRot(player.getYHeadRot() + turned);
-			player.yHeadRotO += turned;
-			player.setYBodyRot(player.yBodyRot + turned);
-			player.yBodyRotO += turned;
-			player.yBob += turned;
-			player.yBobO += turned;
-			float tipped = look[1] - player.getXRot();
-			player.setXRot(look[1]);
-			player.xRotO += tipped;
-			player.xBob += tipped;
-			player.xBobO += tipped;
-			tilt.identity();
-			Orientation.tiltFor(before, player.yRotO, player.xRotO, previousTilt);
-			held = false;
-		}
-	}
+		// Level by the end of this tick: the last of the roll is taken. Upright on a face, the view is handed
+		// back to the yaw and pitch, looking the same way; how it looked at the last tick is kept, for drawing in
+		// between. (Not otherwise: the yaw and pitch stay measured in the held frame, so flying goes on where it looks.)
+		tilt.premul(new Quaternionf().rotationAxis((float) Math.toRadians(roll), forward)).normalize();
 
-	/** While held, how far the way the movement keys go is turned from the player's yaw (see {@link #walkingYaw}). */
-	private static float walkingTurn;
+		if (up.y <= 0.99999f) {
+			return;
+		}
+
+		Quaternionf before = Orientation.cameraRotation(player.yRotO, player.xRotO, new Quaternionf()).premul(previousTilt);
+		float[] look = Orientation.yawAndPitch(forward);
+		float yaw = player.getYRot() + Mth.wrapDegrees(look[0] - player.getYRot());
+		float turned = yaw - player.getYRot();
+		player.setYRot(yaw);
+		player.yRotO += turned;
+		player.setYHeadRot(player.getYHeadRot() + turned);
+		player.yHeadRotO += turned;
+		player.setYBodyRot(player.yBodyRot + turned);
+		player.yBodyRotO += turned;
+		player.yBob += turned;
+		player.yBobO += turned;
+		float tipped = look[1] - player.getXRot();
+		player.setXRot(look[1]);
+		player.xRotO += tipped;
+		player.xBob += tipped;
+		player.xBobO += tipped;
+		tilt.identity();
+		held = false;
+		Orientation.tiltFor(before, player.yRotO, player.xRotO, previousTilt);
+	}
 
 	/**
 	 * The yaw the movement keys go by on the ground: the player's own, or while the view is held over an edge,
-	 * the way they were going folded over the edge (going on away from it; see {@code Handoff.fold}), turning
-	 * as they turn.
+	 * the way they were walking when they crossed it, folded over the edge (turned as they turn), so walking on
+	 * goes on the same way. (Fixed at the crossing: worked out from the view each tick, which rolls as they go,
+	 * it would wander.)
 	 */
 	public static float walkingYaw(LocalPlayer player) {
 		return held && !free && isTilted() ? player.getYRot() + walkingTurn : player.getYRot();
 	}
 
-	/** Whether the view is held as it was while flying over an edge (see {@link #held}). */
+	/** While the view is held over an edge, how far the way the movement keys go is turned from the yaw (see walkingYaw). */
+	private static float walkingTurn;
+
+	/** Whether the view is held over an edge (see {@link #held}). */
 	public static boolean heldOverEdge() {
 		return held;
 	}
 
-	/** Crossed an edge flying, the view kept as it was: it stays so while flying (see {@link #held}). */
+	/** Crossed an edge with the view kept as it was (see {@link #held}): it stays held. */
 	public static void holdOverEdge(float walkingYaw, float yaw) {
 		held = isTilted();
 		walkingTurn = Mth.wrapDegrees(walkingYaw - yaw);
 	}
 
-	/** Flying the player's own way, creative or with wings: where the view is held over edges. */
-	public static boolean flying(LocalPlayer player) {
-		return player.getAbilities().flying || player.isFallFlying();
-	}
-
-	private static boolean lean(LocalPlayer player, float partialTick, Quaternionf out, boolean evenFlying) {
-		out.identity();
-
-		if (!LEAN_OVER_EDGES || free || !isUpright() || player.isPassenger() || !evenFlying && flying(player) || player.level() == null || !UniverseDimension.is(player.level())) {
-			return false;
-		}
-
-		double x = Mth.lerp(partialTick, player.xo, player.getX()), y = Mth.lerp(partialTick, player.yo, player.getY()), z = Mth.lerp(partialTick, player.zo, player.getZ());
-		return leanAt(x, y, z, out) && !inAHole(player.level(), x, y, z);
-	}
-
-	/** Below the ground round about by more than this, in blocks, the view does not lean. */
+	/** Below the ground round about by more than this, in blocks, the view is not held over an edge. */
 	private static final int HOLE = 2;
 
 	/**
 	 * Whether a place is down in a hole, a shaft or under an overhang: more than {@link #HOLE} blocks below the
 	 * highest ground (leaves aside) within two blocks of it. There the boundary between faces runs through
-	 * the rock round about, with no edge to go over, so the view does not lean (digging straight down beside
+	 * the rock round about, with no edge to go over, so the view is not held (digging straight down beside
 	 * it, say, it stays straight).
 	 */
 	public static boolean inAHole(net.minecraft.world.level.Level level, double x, double y, double z) {
@@ -444,23 +448,6 @@ public final class PlayerOrientation {
 		}
 
 		return y < highest - HOLE;
-	}
-
-	/**
-	 * The lean over an edge at a place in the map the player is in, from where it is alone (see {@link #lean},
-	 * which also leaves it out in a hole); false where there is none.
-	 */
-	public static boolean leanAt(double x, double y, double z, Quaternionf out) {
-		out.identity();
-		Frame frame = Universe.layout().frameAt((int) Math.floor(x), (int) Math.floor(z));
-		Vector3f up = new Vector3f();
-
-		if (frame == null || !Orientation.edgeUp(frame, x, y, z, up)) {
-			return false;
-		}
-
-		out.rotationTo(new Vector3f(0, 1, 0), up);
-		return true;
 	}
 
 	/**
@@ -481,11 +468,11 @@ public final class PlayerOrientation {
 			return direction;
 		}
 
-		Quaternionf turn = new Quaternionf();
-
-		if (isUpright() ? !lean(Minecraft.getInstance().player, partialTick, turn) : at(partialTick, turn) == null) {
+		if (isUpright()) {
 			return direction;
 		}
+
+		Quaternionf turn = at(partialTick, new Quaternionf());
 
 		Vector3f v = turn.transform(new Vector3f((float) direction.x, (float) direction.y, (float) direction.z));
 		return new Vec3(v.x, v.y, v.z);

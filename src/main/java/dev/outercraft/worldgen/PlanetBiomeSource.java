@@ -66,7 +66,11 @@ public final class PlanetBiomeSource extends BiomeSource {
 
 	@Override
 	protected Stream<Holder<Biome>> collectPossibleBiomes() {
-		return Stream.concat(holders.values().stream(), Stream.of(empty));
+		// With a biome mod, its biomes too (see ModdedBiomes): the game only decorates biomes named here.
+		ModdedBiomes modded = ModdedBiomes.current();
+		dev.outercraft.OuterCraft.LOGGER.info("The planets' possible biomes are gathered {}", modded == null ? "with OuterCraft's own alone" : "with the overworld's table's " + modded.biomes().size());
+		Stream<Holder<Biome>> own = Stream.concat(holders.values().stream(), Stream.of(empty));
+		return modded == null ? own : Stream.concat(own, modded.biomes().stream()).distinct();
 	}
 
 	/** Which planet biome is at a block, or null in empty space. */
@@ -84,13 +88,37 @@ public final class PlanetBiomeSource extends BiomeSource {
 
 	@Override
 	public BiomeResolver createResolver(Climate.Sampler sampler) {
+		ModdedBiomes modded = ModdedBiomes.current();
 		return (quartX, quartY, quartZ) -> {
 			int x = QuartPos.toBlock(quartX) + 2, y = QuartPos.toBlock(quartY) + 2, z = QuartPos.toBlock(quartZ) + 2;
 			// High in the sky, the whole sub-chunk takes the biome at its middle (so it is kept as one value).
 			int midX = (x & ~15) + 8, midY = (y & ~15) + 8, midZ = (z & ~15) + 8;
-			PlanetBiome biome = highInTheSky(midX, midY, midZ) ? planetBiomeAt(midX, midY, midZ) : planetBiomeAt(x, y, z);
-			return biome == null ? empty : holders.get(biome);
+			return highInTheSky(midX, midY, midZ) ? holderAt(midX, midY, midZ, modded) : holderAt(x, y, z, modded);
 		};
+	}
+
+	/** The biome at a block: the planet's own, or on a living world's land with a biome mod, the mod's for its climate (see {@link ModdedBiomes}). */
+	private Holder<Biome> holderAt(double x, double y, double z, @Nullable ModdedBiomes modded) {
+		Universe u = universe();
+		Frame frame = u.frameAt(x, z);
+
+		if (frame == null || !frame.isFace() || !frame.body().hasSurface()) {
+			return empty;
+		}
+
+		Vector3d b = frame.transform().plotToBody(new Vector3d(x, y, z), new Vector3d());
+		PlanetClimate climate = PlanetClimate.of(u, frame.body());
+
+		if (modded != null) {
+			PlanetClimate.LandClimate land = climate.landClimate(b.x, b.y, b.z);
+			Holder<Biome> biome = land == null ? null : modded.landBiome(land.target(), land.region());
+
+			if (biome != null) {
+				return biome;
+			}
+		}
+
+		return holders.get(climate.biomeAt(b.x, b.y, b.z));
 	}
 
 	/** Over a planet's ground, by more than this many blocks over its highest peaks, the sky's biomes are kept a sub-chunk at a time. */

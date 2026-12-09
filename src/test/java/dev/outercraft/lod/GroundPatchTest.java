@@ -17,6 +17,24 @@ import dev.outercraft.worldgen.PlanetTerrain;
 class GroundPatchTest {
 	private static final BodySpec HOME = Universe.forSeed(42).home();
 
+	/** A torch on the real ground lights the far ground's cell it is in at night, at any cell size; the biome in the same number is kept apart. */
+	@Test
+	void lightsOnTheRealGroundLightTheirCells() {
+		int[] summary = new int[RealGround.SIZE];
+		int column = (5 + 16 * 9) * RealGround.PER_COLUMN;
+		summary[column + 7] = 3 | 14 << 16;
+		assertEquals(3, RealGround.biomeOf(summary[column + 7]));
+		assertEquals(14, RealGround.glowOf(summary[column + 7]));
+		// The chunk at (2, -1): blocks 32 to 47 across, -16 to -1 along.
+		GroundPatch.Known known = pos -> pos == net.minecraft.world.level.ChunkPos.pack(2, -1) ? summary : null;
+		Map<Long, Integer> chunks = new HashMap<>();
+		assertEquals(14, GroundPatch.glowIn(known, 36, -8, 4, chunks), "the cell with the torch");
+		assertEquals(0, GroundPatch.glowIn(known, 32, -8, 4, chunks), "the cell beside it");
+		assertEquals(14, GroundPatch.glowIn(known, 32, -16, 16, chunks), "the whole chunk");
+		assertEquals(14, GroundPatch.glowIn(known, 0, -32, 64, chunks), "a cell of many chunks");
+		assertEquals(0, GroundPatch.glowIn(known, 64, -32, 32, chunks), "chunks with none");
+	}
+
 	@Test
 	void theGridOfPatchesCoversEveryColumnThatCanHoldGround() {
 		PlanetTerrain terrain = PlanetTerrain.of(HOME);

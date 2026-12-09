@@ -40,6 +40,45 @@ loom {
 	}
 }
 
+// With -Pwith=iris: Complementary Reimagined in the in-game tests' shader packs, turned on; or with -Ppack=<name>, another
+// pack (unbound, bsl, photon, bliss or solas: see gradle.properties), or -Ppack=<a pack's zip>, that one.
+def irisWanted = (project.findProperty("with") ?: "").split(",").collect { it.trim() }.contains("iris")
+tasks.matching { it.name == "runClientGameTest" }.configureEach {
+	def runDir = file("build/run/clientGameTest")
+	def packUrl = project.complementary_url
+	def withIris = irisWanted
+	def packFile = project.findProperty("pack")
+	def namedPack = packFile && project.hasProperty("pack_" + packFile + "_url") ? project.property("pack_" + packFile + "_url").toString() : null
+
+	if (namedPack) {
+		packUrl = namedPack
+		packFile = null
+	}
+	doFirst {
+		def config = new File(runDir, "config/iris.properties")
+
+		if (!withIris) {
+			config.delete()
+			return
+		}
+
+		def packs = new File(runDir, "shaderpacks")
+		packs.mkdirs()
+		def own = packFile ? new File(packFile.toString()) : null
+		def name = own ? own.name : URLDecoder.decode(packUrl.substring(packUrl.lastIndexOf('/') + 1), "UTF-8")
+		def pack = new File(packs, name)
+
+		if (own) {
+			pack.bytes = own.bytes
+		} else if (!pack.exists()) {
+			new URL(packUrl).withInputStream { input -> pack.withOutputStream { it << input } }
+		}
+
+		config.parentFile.mkdirs()
+		config.text = "enableShaders=true\nshaderPack=${name}\n"
+	}
+}
+
 // A fresh world each time, made from these settings (the EULA as the project owner accepted it).
 def serverCheckDir = file("build/run/serverCheck")
 def serverCheckSize = project.findProperty("size") ?: "4"
@@ -104,6 +143,34 @@ dependencies {
 	if (project.hasProperty("sodium")) {
 		clientRuntimeOnly "maven.modrinth:sodium:${project.sodium_version}"
 	}
+
+	// Other mods (Phase 6j), in the game only when asked for: -Pwith=iris,distanthorizons (or any of
+	// the names below, comma-separated). Iris brings Sodium, and Complementary Reimagined as its shader
+	// pack. Those OuterCraft has an adapter for are built against always (see compat/<mod>).
+	clientCompileOnly "maven.modrinth:iris:${project.iris_version}"
+	clientCompileOnly "maven.modrinth:distanthorizons:${project.distanthorizons_version}"
+	clientCompileOnly "maven.modrinth:voxy:${project.voxy_version}"
+	// TerraBlender: its overworld regions (Biomes O' Plenty's) read for the planets (see compat/terrablender).
+	compileOnly "maven.modrinth:terrablender:${project.terrablender_version}"
+	clientCompileOnly "maven.modrinth:xaeros-minimap:${project.xaeros_minimap_version}"
+	clientCompileOnly "maven.modrinth:journeymap:${project.journeymap_version}"
+	def otherMods = [
+		iris: ["sodium:${project.sodium_version}", "iris:${project.iris_version}"],
+		distanthorizons: ["distanthorizons:${project.distanthorizons_version}"],
+		voxy: ["sodium:${project.voxy_sodium_version}", "voxy:${project.voxy_version}"],
+		xaero: ["xaeros-minimap:${project.xaeros_minimap_version}"],
+		journeymap: ["journeymap:${project.journeymap_version}"],
+		terralith: ["lithostitched:${project.lithostitched_version}", "terralith:${project.terralith_version}"],
+		biomesoplenty: ["biomes-o-plenty:${project.biomes_o_plenty_version}", "terrablender:${project.terrablender_version}", "glitchcore:${project.glitchcore_version}"],
+		dungeons: ["dungeons-and-taverns:${project.dungeons_and_taverns_version}"],
+	]
+	def wanted = (project.findProperty("with") ?: "").split(",").collect { it.trim() }.findAll { it }
+	wanted.each { name ->
+		if (!otherMods.containsKey(name)) {
+			throw new GradleException("Unknown mod '${name}' in -Pwith; known: ${otherMods.keySet().join(', ')}")
+		}
+	}
+	wanted.collectMany { otherMods[it] }.unique().each { runtimeOnly "maven.modrinth:${it}" }
 
 	// Unit tests (src/test). The Fabric JUnit runner lets tests touch game classes when needed.
 	testImplementation "net.fabricmc:fabric-loader-junit:${project.loader_version}"

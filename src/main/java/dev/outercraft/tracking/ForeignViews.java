@@ -93,6 +93,7 @@ public final class ForeignViews {
 				Vector3d velocity = new Vector3d(vx, vy, vz);
 				approachingPlots(universe, around, x, y, z, velocity, Math.min(radiusChunks, MAX_RADIUS_CHUNKS), t, result);
 				approachingGround(universe, around, x, y, z, velocity, t, result);
+				groundBelow(around, x, y, z, radiusChunks, t, result);
 			}
 
 			return result;
@@ -458,6 +459,64 @@ public final class ForeignViews {
 				Vector3d entry = body.spin().toBody(from.fma(along, ahead, new Vector3d()), t, new Vector3d());
 				Vector3d down = body.spin().toBody(ahead.normalize(new Vector3d()), t, new Vector3d());
 				landing(body, entry, down, 2 * body.ceilingRadius(), result);
+			}
+		}
+	}
+
+	/**
+	 * Up to how far from a body's center, in its ceilings ({@link BodySpec#ceilingRadius}), a player in
+	 * its space is still sent the ground below them (past it, its far model stands in for it).
+	 */
+	public static final double GROUND_FROM_SPACE = 2;
+
+	/**
+	 * For a player in a body's space not far above it: the chunks of the faces below them, as far round
+	 * the spot under them as they would see standing there, so the real ground (what is built on it, its
+	 * lights) is seen from orbit as it is from the ground. The client draws them turned into place.
+	 */
+	private static void groundBelow(BodySpec body, double x, double y, double z, int radiusChunks, double t, LongSet result) {
+		if (!body.hasSurface() || radiusChunks <= 0) {
+			return;
+		}
+
+		// Where the player is in the body's own axes, which turn with it: what is under them now.
+		Vector3d inBody = body.spin().toBody(body.spaceTransform().plotToBody(new Vector3d(x, y, z), new Vector3d()), t, new Vector3d());
+
+		if (inBody.length() > GROUND_FROM_SPACE * body.ceilingRadius()) {
+			return;
+		}
+
+		int r = body.halfWidth(), overhang = overhang(body), reach = radiusChunks * 16;
+		Vector3d mapped = new Vector3d();
+
+		for (CubeFace face : CubeFace.ALL) {
+			FaceTransform to = body.faceTransform(face);
+			to.bodyToPlot(inBody, mapped);
+			double lx = mapped.x - to.originX(), ly = mapped.y - to.originY(), lz = mapped.z - to.originZ();
+
+			// Only faces they are over, or near enough over (a face's cells are a pyramid from the center out).
+			if (ly <= 0 || Math.max(Math.abs(lx), Math.abs(lz)) - ly > reach) {
+				continue;
+			}
+
+			int minCx = Math.floorDiv((int) Math.floor(mapped.x) - reach, 16), maxCx = Math.floorDiv((int) Math.floor(mapped.x) + reach, 16);
+			int minCz = Math.floorDiv((int) Math.floor(mapped.z) - reach, 16), maxCz = Math.floorDiv((int) Math.floor(mapped.z) + reach, 16);
+
+			for (int cx = minCx; cx <= maxCx; cx++) {
+				for (int cz = minCz; cz <= maxCz; cz++) {
+					int cLx = cx * 16 - to.originX(), cLz = cz * 16 - to.originZ();
+
+					if (cLx >= r + overhang || cLx + 16 <= -r - overhang || cLz >= r + overhang || cLz + 16 <= -r - overhang) {
+						continue;
+					}
+
+					// Round the spot under them, as the game's view distance is (across the ground, however high they are).
+					double dx = Math.clamp(mapped.x, cx * 16, cx * 16 + 16) - mapped.x, dz = Math.clamp(mapped.z, cz * 16, cz * 16 + 16) - mapped.z;
+
+					if (dx * dx + dz * dz <= (double) reach * reach) {
+						result.add(pack(cx, cz));
+					}
+				}
 			}
 		}
 	}

@@ -29,6 +29,8 @@ abstract class FogRendererMixin {
 		org.joml.Vector3f fog = new org.joml.Vector3f(dest.x, dest.y, dest.z);
 		Haze.tint(level, camera, fog);
 		dest.set(fog.x, fog.y, fog.z, dest.w);
+		// The sky's horizon, before the air thins (see AtmosphereSky).
+		dev.outercraft.client.render.AtmosphereSky.horizon(fog.x, fog.y, fog.z);
 		float s = DistantBodies.spaceness(level, camera);
 
 		if (s > 0) {

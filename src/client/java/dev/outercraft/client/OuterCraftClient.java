@@ -53,6 +53,16 @@ public final class OuterCraftClient implements ClientModInitializer {
 				java.util.List.of(net.minecraft.client.color.block.BlockTintSources.constant(BURNT_OUT_GLASS)), dev.outercraft.block.BurntOut.LANTERN);
 
 		DistantBodies.init();
+
+		// With Iris: the real star for shader packs, and OuterCraft's own drawing into the pack's targets.
+		if (net.fabricmc.loader.api.FabricLoader.getInstance().isModLoaded("iris")) {
+			dev.outercraft.client.compat.iris.IrisTargets.install();
+		}
+
+		// Distant Horizons is kept out of the universe (Voxy is too, by a mixin).
+		if (net.fabricmc.loader.api.FabricLoader.getInstance().isModLoaded("distanthorizons")) {
+			dev.outercraft.client.compat.distanthorizons.DistantHorizonsOff.install();
+		}
 		ClientPlayNetworking.registerGlobalReceiver(UniversePayload.TYPE, (payload, context) -> context.client().execute(() -> DistantBodies.onUniverse(payload)));
 		ClientPlayNetworking.registerGlobalReceiver(UniverseClockPayload.TYPE, (payload, context) -> context.client().execute(() -> UniverseClock.setSkipped(payload.skipped())));
 		ClientPlayNetworking.registerGlobalReceiver(dev.outercraft.environment.RoomAirPayload.TYPE,

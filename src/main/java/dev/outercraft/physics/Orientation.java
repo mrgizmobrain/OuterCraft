@@ -57,21 +57,22 @@ public final class Orientation {
 		return out.set(p.x * blend, 1 - blend + p.y * blend, p.z * blend).normalize();
 	}
 
-	/** How far either side of the boundary between two faces the view leans over the edge, in blocks (see {@link #edgeUp}). */
-	public static final double EDGE_LEAN = 2.5;
-	/** More than this far below the ground (as the seed has it), in blocks, the view does not lean. */
+	/** How far either side of the boundary between two faces the view is held and rolled by where the player is, in blocks (see {@link #edgeUp}). */
+	public static final double EDGE_LEAN = 1;
+	/** More than this far below the ground (as the seed has it), in blocks, there is no edge to go over. */
 	static final double UNDERGROUND = 2;
 
 	/**
-	 * Near a boundary between faces, the up the view leans to (asked for on 2026-12-02, to be play-tested): as
-	 * if the cube's edges were rounded, it turns smoothly from one face's up to the next's as the feet go
-	 * from {@link #EDGE_LEAN} blocks short of the boundary to as far past it, halfway at the boundary itself,
-	 * and where three faces meet, between all three. Only the view leans; gravity still turns a quarter turn
-	 * at once, at the crossing. It is the same physical direction whichever face's map it is asked in, so the
-	 * view is unchanged by the crossing itself.
+	 * Near a boundary between faces, the up the view is rolled level with, looking where it looks (see
+	 * {@code PlayerOrientation.held}; 2 blocks across in all, one either side, since 2026-12-07): as if the
+	 * cube's edges were rounded, it turns smoothly from one face's up to the next's as the feet go from
+	 * {@link #EDGE_LEAN} blocks short of the boundary to as far past it, halfway at the boundary itself, and
+	 * where three faces meet, between all three. Gravity still turns a quarter turn at once, at the crossing.
+	 * It is the same physical direction whichever face's map it is asked in, so the view is unchanged by the
+	 * crossing itself.
 	 *
-	 * @param out set to the up to lean to, in the frame's plot's axes
-	 * @return false (leaving {@code out} alone) where there is no lean: anywhere but a face, and away from boundaries
+	 * @param out set to the up there, in the frame's plot's axes
+	 * @return false (leaving {@code out} alone) where there is none: anywhere but a face, and away from boundaries
 	 */
 	public static boolean edgeUp(Frame frame, double x, double y, double z, Vector3f out) {
 		if (!frame.isFace()) {

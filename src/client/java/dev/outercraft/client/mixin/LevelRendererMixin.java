@@ -75,6 +75,7 @@ abstract class LevelRendererMixin {
 	@Inject(method = "render", at = @At("HEAD"))
 	private void outercraft$noteCameraFace(CallbackInfo ci) {
 		FoldedFaces.beginFrame(levelRenderState.cameraRenderState.pos);
+		dev.outercraft.client.render.AtmosphereSky.camera = levelRenderState.cameraRenderState;
 	}
 
 	/** Beside the game's terrain draw, one for each folded face, made the same way. */
@@ -137,6 +138,12 @@ abstract class LevelRendererMixin {
 		for (net.minecraft.client.renderer.state.level.SectionUpdateRenderState state : levelRenderState.sectionUpdateRenderStates) {
 			FoldedFaces.onGameBuild(state.sectionNode(), levelRenderState.cameraRenderState.pos);
 		}
+	}
+
+	/** The world drawn (with a shader pack, its last pass too): out in space, space laid over the pack's sky (see SpaceBackdrop). */
+	@Inject(method = "render", at = @At("RETURN"))
+	private void outercraft$spaceBehindThePack(CallbackInfo ci) {
+		dev.outercraft.client.render.SpaceBackdrop.afterTheWorld(levelRenderState.cameraRenderState);
 	}
 
 	@Inject(method = "resetLevelRenderData", at = @At("HEAD"))

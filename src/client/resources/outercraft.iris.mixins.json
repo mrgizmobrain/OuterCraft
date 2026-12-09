@@ -1,0 +1,20 @@
+{
+	"required": true,
+	"package": "dev.outercraft.client.mixin.iris",
+	"plugin": "dev.outercraft.client.compat.iris.IrisMixinPlugin",
+	"compatibilityLevel": "JAVA_25",
+	"client": [
+		"CapturedRenderingStateMixin",
+		"CameraUniformsMixin",
+		"CelestialUniformsMixin",
+		"CommonUniformsAccessor",
+		"CommonUniformsMixin",
+		"IrisRenderingPipelineAccessor",
+		"IrisPackOptionsMixin",
+		"JcppProcessorMixin",
+		"ShadowMatricesMixin"
+	],
+	"injectors": {
+		"defaultRequire": 1
+	}
+}

@@ -117,7 +117,7 @@ final class BeltBand {
 
 			try (RenderPass pass = RenderSystem.getDevice().createCommandEncoder()
 					.createRenderPass(() -> "OuterCraft belt specks", target.getColorTextureView(), Optional.empty(), target.getDepthTextureView(), OptionalDouble.empty())) {
-				pass.setPipeline(RenderSystem.getCompiledPipeline(SPECKS));
+				pass.setPipeline(RenderSystem.getCompiledPipeline(PackTargets.pipeline(SPECKS, target)));
 				RenderSystem.bindDefaultUniforms(pass);
 				pass.setVertexBuffer(0, mesh.slice());
 				pass.setIndexBuffer(quadIndices.getBuffer(SPECKS_PER_BELT * 6), quadIndices.type());

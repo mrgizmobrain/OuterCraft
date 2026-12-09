@@ -13,13 +13,13 @@ The mod was inspired by the game Outer Wilds, hence the name OuterCraft.
 - **A whole system.** A star, several planets (temperate, ocean, desert, frozen, hot and gas giants), moons and asteroid clusters, all moving in their orbits with eclipses.
 - **Space.** No air, weightlessness where nothing pulls, re-entry fire, sealed rooms that hold air and rush it out through a breach.
 - **Getting around.** Thrusters and a rocket pack. In zero g, push off rock with jump and hold on to it with sneak.
-- **Multiplayer**, and it works with Sodium.
+- **Multiplayer**, and it works with Sodium, Iris shader packs, and biome mods such as Terralith and Biomes O' Plenty.
 
 ## Installing
 
 1. Install [Fabric Loader](https://fabricmc.net/use/) 0.20.1 or newer for Minecraft 26.3.
 2. Put [Fabric API](https://modrinth.com/mod/fabric-api) and `outercraft-<version>.jar` (from the releases) in your `mods` folder.
-3. Optional: [Sodium](https://modrinth.com/mod/sodium) 0.9.3.
+3. Optional: [Sodium](https://modrinth.com/mod/sodium) 0.9.3. Iris with shader packs, Distant Horizons, Voxy, minimaps, and biome and structure mods work too, some with limits: see [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md).
 4. Create a new world and choose the **OuterCraft** world type. The world-size screen also sets the planets' size and how far apart their orbits are.
 
 On a dedicated server, set `level-type=outercraft:universe` in `server.properties` (and optionally `outercraft-world-size` and `outercraft-orbit-size`).
@@ -27,6 +27,12 @@ On a dedicated server, set `level-type=outercraft:universe` in `server.propertie
 ## Getting started
 
 `/oc tp <place>` takes you anywhere in the system, for example `/oc tp cradle top` or `/oc tp Cradle-Station`.
+
+Past your render distance you see simplified far ground out to the horizon, made from the real blocks of every chunk the server has generated (and a guess from the world's seed where none has been yet). Going up into space, the whole planet stays drawn that way, coarser the farther off it is, and the sky darkens gradually as the air thins.
+
+## For mod authors
+
+The whole system is one dimension, with each face of each planet laid out as a flat map of its own, so a place's coordinates don't say where it really is. `dev.outercraft.api.OuterCraftApi` does: which body and face a place is on (or whether it's in space), which way is really up there, where a place past a face's edge lands on the neighboring face and how directions turn on the way, where the star is, and the local time of day. It works on the client and the server. Only the `dev.outercraft.api` package is kept stable.
 
 ## Building
 
@@ -36,7 +42,7 @@ Requires JDK 25.
 ./gradlew build
 ```
 
-The jar is written to `build/libs/`. In-game tests run with `./gradlew runClientGameTest` (add `-Psodium` to run them with Sodium, or `-Ptests=edges,far` to run only some sections).
+The jar is written to `build/libs/`. In-game tests run with `./gradlew runClientGameTest` (add `-Psodium` to run them with Sodium, `-Ptests=edges,far` to run only some sections, or `-Pwith=iris -Ptests=mods` to check another mod; see [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md)).
 
 ## Status
 

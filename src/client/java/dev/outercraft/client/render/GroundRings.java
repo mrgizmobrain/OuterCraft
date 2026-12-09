@@ -19,6 +19,7 @@ import org.jspecify.annotations.Nullable;
 import dev.outercraft.OuterCraft;
 import dev.outercraft.lod.GroundPatch;
 import dev.outercraft.math.CubeFace;
+import dev.outercraft.math.FaceTransform;
 import dev.outercraft.universe.BodySpec;
 import dev.outercraft.universe.Universe;
 import dev.outercraft.worldgen.PlanetClimate;
@@ -50,8 +51,56 @@ final class GroundRings {
 	private static final int UPLOADS_PER_FRAME = 48;
 	private static final long UPLOAD_NANOS_PER_FRAME = 3_000_000L;
 
-	/** One patch ready to draw: its ground, and its water's surfaces (each null when there are none). */
-	record Piece(CubeFace face, @Nullable GpuBuffer vertices, int quads, @Nullable GpuBuffer water, int waterQuads) {
+	/**
+	 * One patch ready to draw: its ground, and its water's surfaces (each null when there are none), textured;
+	 * and the chunks of its face's map it covers (x0, z0, x1, z1). Its vertices are laid out for the game's own
+	 * drawing, or for a shader pack's (which wants more of each vertex, see {@link PackTargets#extendedBlocks}),
+	 * and are made again when that changes.
+	 */
+	static final class Piece {
+		final CubeFace face;
+		/** Its solid ground, its leaves (and anything else with holes, drawn cut out), and its water. */
+		final @Nullable FarGroundMesh ground, cutOut, water;
+		final int[] chunks;
+		@Nullable GpuBuffer vertices, cutOutVertices, waterVertices;
+		boolean extended;
+
+		Piece(CubeFace face, @Nullable FarGroundMesh ground, @Nullable FarGroundMesh cutOut, @Nullable FarGroundMesh water, int[] chunks) {
+			this.face = face;
+			this.ground = ground;
+			this.cutOut = cutOut;
+			this.water = water;
+			this.chunks = chunks;
+		}
+
+		CubeFace face() {
+			return face;
+		}
+
+		int quads() {
+			return ground == null ? 0 : ground.quads();
+		}
+
+		int waterQuads() {
+			return water == null ? 0 : water.quads();
+		}
+
+		int cutOutQuads() {
+			return cutOut == null ? 0 : cutOut.quads();
+		}
+
+		/** Puts its quads into graphics memory, laid out as now wanted (letting go of any it had). */
+		void upload(boolean extendedNow) {
+			retire(this);
+			extended = extendedNow;
+			vertices = ground == null ? null : DistantBodies.uploadTextured(ground, extendedNow, true, "OuterCraft far ground " + face);
+			cutOutVertices = cutOut == null ? null : DistantBodies.uploadTextured(cutOut, extendedNow, true, "OuterCraft far leaves " + face);
+			waterVertices = water == null ? null : DistantBodies.uploadTextured(water, extendedNow, false, "OuterCraft far water " + face);
+		}
+	}
+
+	/** A patch worked out, made ready to draw textured. */
+	private record Built(GroundPatch patch, @Nullable FarGroundMesh ground, @Nullable FarGroundMesh cutOut, @Nullable FarGroundMesh water, int[] chunks) {
 	}
 
 	private static final ExecutorService WORKERS = Executors.newFixedThreadPool(Math.max(1, Runtime.getRuntime().availableProcessors() / 2), task -> {
@@ -61,7 +110,7 @@ final class GroundRings {
 		return thread;
 	});
 
-	private static final Map<Long, CompletableFuture<@Nullable GroundPatch>> BUILDING = new HashMap<>();
+	private static final Map<Long, CompletableFuture<@Nullable Built>> BUILDING = new HashMap<>();
 	private static final Map<Long, Piece> PIECES = new HashMap<>();
 
 	/** The patches now wanted; read by the workers, which skip a patch no longer wanted by the time they come to it. */
@@ -122,6 +171,14 @@ final class GroundRings {
 
 		upload();
 		Set<Long> now = wanted;
+		// Laid out again for a shader pack switched on or off.
+		boolean extended = PackTargets.throughPack.getAsBoolean();
+
+		for (Piece piece : PIECES.values()) {
+			if (piece.extended != extended) {
+				piece.upload(extended);
+			}
+		}
 
 		if (!now.isEmpty() && PIECES.keySet().containsAll(now) && !drawn.equals(now)) {
 			drawn = now;
@@ -230,17 +287,33 @@ final class GroundRings {
 		Universe universe = Universe.layout();
 		CubeFace face = CubeFace.ALL[face(key)];
 		int level = level(key), i = i(key), j = j(key);
-		BUILDING.put(key, CompletableFuture.supplyAsync(() -> wanted.contains(key)
-				? GroundPatch.build(universe, terrainNow, climateNow, palette, KnownGround.INSTANCE, face, level, i, j, editsNow) : null, WORKERS));
+		BUILDING.put(key, CompletableFuture.supplyAsync(() -> {
+			if (!wanted.contains(key) || palette == null || terrainNow == null) {
+				return null;
+			}
+
+			GroundPatch patch = GroundPatch.build(universe, terrainNow, climateNow, palette, KnownGround.INSTANCE, face, level, i, j, editsNow);
+			FaceTransform map = terrainNow.body().faceTransform(face);
+			int extent = GroundPatch.extent(terrainNow);
+			return new Built(patch, FarGroundMesh.of(patch, FarGroundMesh.Kind.SOLID, palette, extent, map), FarGroundMesh.of(patch, FarGroundMesh.Kind.CUT_OUT, palette, extent, map),
+					FarGroundMesh.of(patch, FarGroundMesh.Kind.WATER, palette, extent, map), FarGroundMesh.chunkBounds(patch, extent, map.originX(), map.originZ()));
+		}, WORKERS));
 	}
 
 	private static void retire(Piece piece) {
-		if (piece.vertices() != null) {
-			DistantBodies.retire(piece.vertices());
+		if (piece.vertices != null) {
+			DistantBodies.retire(piece.vertices);
+			piece.vertices = null;
 		}
 
-		if (piece.water() != null) {
-			DistantBodies.retire(piece.water());
+		if (piece.waterVertices != null) {
+			DistantBodies.retire(piece.waterVertices);
+			piece.waterVertices = null;
+		}
+
+		if (piece.cutOutVertices != null) {
+			DistantBodies.retire(piece.cutOutVertices);
+			piece.cutOutVertices = null;
 		}
 	}
 
@@ -323,18 +396,19 @@ final class GroundRings {
 	private static void upload() {
 		int uploads = 0;
 		long start = System.nanoTime();
-		Iterator<Map.Entry<Long, CompletableFuture<@Nullable GroundPatch>>> building = BUILDING.entrySet().iterator();
+		Iterator<Map.Entry<Long, CompletableFuture<@Nullable Built>>> building = BUILDING.entrySet().iterator();
+		boolean extended = PackTargets.throughPack.getAsBoolean();
 
 		while (building.hasNext() && uploads < UPLOADS_PER_FRAME && (uploads == 0 || System.nanoTime() - start < UPLOAD_NANOS_PER_FRAME)) {
-			Map.Entry<Long, CompletableFuture<@Nullable GroundPatch>> entry = building.next();
-			CompletableFuture<@Nullable GroundPatch> future = entry.getValue();
+			Map.Entry<Long, CompletableFuture<@Nullable Built>> entry = building.next();
+			CompletableFuture<@Nullable Built> future = entry.getValue();
 
 			if (!future.isDone()) {
 				continue;
 			}
 
 			building.remove();
-			GroundPatch patch;
+			Built patch;
 
 			try {
 				patch = future.join();
@@ -351,11 +425,9 @@ final class GroundRings {
 				continue;
 			}
 
-			GpuBuffer vertices = patch.quadCount() == 0 ? null
-					: DistantBodies.uploadCorners(patch.positions(), patch.colors(), patch.light(), "OuterCraft far ground " + patch.face() + " " + patch.level());
-			GpuBuffer water = patch.waterQuadCount() == 0 ? null
-					: DistantBodies.uploadCorners(patch.waterPositions(), patch.waterColors(), patch.waterLight(), "OuterCraft far water " + patch.face() + " " + patch.level());
-			Piece old = PIECES.put(entry.getKey(), new Piece(patch.face(), vertices, patch.quadCount(), water, patch.waterQuadCount()));
+			Piece piece = new Piece(patch.patch().face(), patch.ground(), patch.cutOut(), patch.water(), patch.chunks());
+			piece.upload(extended);
+			Piece old = PIECES.put(entry.getKey(), piece);
 
 			// Made again with what the server has said: the old one goes.
 			if (old != null) {

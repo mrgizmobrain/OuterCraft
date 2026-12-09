@@ -58,9 +58,9 @@ abstract class DefaultFluidRendererMixin {
 			float[] corners = new float[12];
 
 			for (int i = 0; i < 4; i++) {
-				corners[i * 3] = quad.sodium$getX(i);
-				corners[i * 3 + 1] = quad.sodium$getY(i);
-				corners[i * 3 + 2] = quad.sodium$getZ(i);
+				corners[i * 3] = dev.outercraft.client.compat.sodium.QuadCorners.x(quad, i);
+				corners[i * 3 + 1] = dev.outercraft.client.compat.sodium.QuadCorners.y(quad, i);
+				corners[i * 3 + 2] = dev.outercraft.client.compat.sodium.QuadCorners.z(quad, i);
 			}
 
 			WaterFold.Part part = folding.fold.classify(corners);
@@ -118,7 +118,7 @@ abstract class DefaultFluidRendererMixin {
 	}
 
 	@Inject(method = "writeQuad", at = @At(value = "INVOKE",
-			target = "Lnet/caffeinemc/mods/sodium/client/model/quad/ModelQuadView;sodium$getSprite()Lnet/minecraft/client/renderer/texture/TextureAtlasSprite;"))
+			target = "Lnet/caffeinemc/mods/sodium/client/render/chunk/compile/buffers/ChunkModelBuilder;addSprite(Lnet/minecraft/client/renderer/texture/TextureAtlasSprite;)V"))
 	private void outercraft$turnVertices(ChunkModelBuilder builder, TranslucentGeometryCollector collector, Material material, BlockPos offset, ModelQuadView quad,
 			ModelQuadFacing facing, boolean flip, CallbackInfo ci) {
 		FluidFold folding = FluidFold.active();

@@ -57,10 +57,13 @@ public final class FoldedSodium {
 		/** While drawn folded: how it is turned into the camera's map, and the camera as seen from its own. */
 		public @Nullable Matrix4f rotation;
 		public @Nullable Vector3d there;
-		@Nullable Vector3d lastThere;
-		float lastYaw = Float.NaN, lastPitch = Float.NaN;
+		/** The camera as last seen, for the usual lists [0] and Iris's shadow pass's [1], which are updated apart. */
+		final Vector3d[] lastThere = new Vector3d[2];
+		final float[] lastYaw = {Float.NaN, Float.NaN}, lastPitch = {Float.NaN, Float.NaN};
 		/** The block entities of the sections it showed in the last frame (see {@link #gatherBlockEntities}). */
 		public final List<net.minecraft.world.level.block.entity.BlockEntity> blockEntities = new ArrayList<>();
+		/** Whether its lists are Iris's shadow pass's set now (see {@link #matchShadowPass}). */
+		boolean inShadowScope;
 
 		FaceTerrain(Key key, RenderSectionManager manager, UniformBufferManager uniforms) {
 			this.key = key;
@@ -80,6 +83,8 @@ public final class FoldedSodium {
 	/** For tests: sections Sodium built for the camera's face, and those of them near the camera (see FoldedFaces#NEARBY). */
 	public static final java.util.concurrent.atomic.LongAdder builds = new java.util.concurrent.atomic.LongAdder(), buildsNearby = new java.util.concurrent.atomic.LongAdder();
 	public static volatile int foldedSectionsLastFrame;
+	/** For tests: sections drawn folded in Iris's last shadow pass (cast shadows). */
+	public static volatile int foldedShadowSectionsLastFrame;
 
 	/** For tests: each manager, its sections, and whether it is drawn folded. */
 	public static String describe() {
@@ -87,7 +92,8 @@ public final class FoldedSodium {
 
 		for (FaceTerrain terrain : terrains.values()) {
 			out.append(terrain.key.face() == null ? "other" : terrain.key.body().name() + " " + terrain.key.face()).append(": ").append(terrain.manager.getTotalSections())
-					.append(" sections").append(folded.contains(terrain) ? ", folded, " + terrain.manager.getVisibleChunkCount() + " drawn" : "").append("; ");
+					.append(" sections").append(folded.contains(terrain) ? ", folded, " + terrain.manager.getVisibleChunkCount() + " drawn (" + terrain.manager.getChunksDebugString()
+							+ ", " + String.join(", ", terrain.manager.getDebugStrings(false)) + (terrain.inShadowScope ? ", in the shadow pass's lists" : "") + ")" : "").append("; ");
 		}
 
 		return out.toString();
@@ -177,6 +183,45 @@ public final class FoldedSodium {
 		return terrains.values();
 	}
 
+	// ---- Iris's shadow pass ----
+
+	private static final boolean IRIS = net.fabricmc.loader.api.FabricLoader.getInstance().isModLoaded("iris");
+
+	/** Whether Iris is drawing its shadow map now (the terrain is culled and drawn again, from the star). */
+	public static boolean shadowPass() {
+		return IRIS && dev.outercraft.client.compat.iris.IrisShadows.active();
+	}
+
+	/**
+	 * Iris keeps a second set of a manager's lists for its shadow pass, and swaps them in on Sodium's
+	 * own manager only: a folded face's manager is swapped to match before it is used.
+	 */
+	public static void matchShadowPass(FaceTerrain terrain) {
+		if (!IRIS) {
+			return;
+		}
+
+		boolean shadow = shadowPass();
+
+		if (terrain.inShadowScope != shadow) {
+			dev.outercraft.client.compat.iris.IrisShadows.scope(terrain.manager, terrain.uniforms, shadow);
+			terrain.inShadowScope = shadow;
+		}
+	}
+
+	/** Out of the shadow pass, every manager but Sodium's own back to its usual lists (a face may have stopped being folded during one). */
+	public static void leaveShadowPass(RenderSectionManager main) {
+		if (!IRIS || shadowPass()) {
+			return;
+		}
+
+		for (FaceTerrain terrain : terrains.values()) {
+			if (terrain.manager != main) {
+				matchShadowPass(terrain);
+			}
+		}
+	}
+
 	/** How much farther a folded face's manager reaches across its own ground (at least the square root of two: see RenderSectionManagerMixin). */
 	public static final float FOLDED_REACH = 1.5f;
 
@@ -202,6 +247,7 @@ public final class FoldedSodium {
 	public static void prepareFolded(@Nullable Frame view, Vec3 camera, RenderSectionManager main) {
 		folded.clear();
 
+		// (From a body's space its ground is all far ground, drawn by OuterCraft: no circle of real blocks below, Phase 6m.)
 		if (view == null || view.face() == null) {
 			return;
 		}
@@ -220,18 +266,21 @@ public final class FoldedSodium {
 
 	/** Whether the camera has moved or turned for a face since its last frame (and notes it). */
 	public static boolean cameraChanged(FaceTerrain terrain, float yaw, float pitch) {
-		boolean changed = terrain.lastThere == null || !terrain.lastThere.equals(terrain.there) || yaw != terrain.lastYaw || pitch != terrain.lastPitch;
-		terrain.lastYaw = yaw;
-		terrain.lastPitch = pitch;
+		// Each pass on its own: Iris's shadow pass comes first, and would otherwise use up the change for the usual lists.
+		int pass = shadowPass() ? 1 : 0;
+		Vector3d last = terrain.lastThere[pass];
+		boolean changed = last == null || !last.equals(terrain.there) || yaw != terrain.lastYaw[pass] || pitch != terrain.lastPitch[pass];
+		terrain.lastYaw[pass] = yaw;
+		terrain.lastPitch[pass] = pitch;
 		return changed;
 	}
 
 	public static @Nullable Vector3d lastThere(FaceTerrain terrain) {
-		return terrain.lastThere;
+		return terrain.lastThere[shadowPass() ? 1 : 0];
 	}
 
 	public static void noteThere(FaceTerrain terrain) {
-		terrain.lastThere = terrain.there;
+		terrain.lastThere[shadowPass() ? 1 : 0] = terrain.there;
 	}
 
 	/**
@@ -240,6 +289,7 @@ public final class FoldedSodium {
 	 */
 	public static void gatherBlockEntities(FaceTerrain terrain) {
 		terrain.blockEntities.clear();
+
 		Vector3d there = terrain.there;
 		ClientLevel level = net.minecraft.client.Minecraft.getInstance().level;
 
@@ -274,7 +324,9 @@ public final class FoldedSodium {
 
 	/** What a face sees:the camera's view turned into its axes, from the camera as seen from its map. */
 	public static Viewport viewport(FaceTerrain terrain, Matrix4fc cullMatrix) {
-		Matrix4f turned = new Matrix4f(cullMatrix).mul(terrain.rotation);
+		// In Iris's shadow pass, what the shadow map sees (from the star): the face's sections there cast its shadows.
+		Matrix4fc sees = shadowPass() ? dev.outercraft.client.compat.iris.IrisShadows.cullMatrix() : cullMatrix;
+		Matrix4f turned = new Matrix4f(sees).mul(terrain.rotation);
 		return new Viewport(new SimpleFrustum(new FrustumIntersection(turned)), terrain.there);
 	}
 

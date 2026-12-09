@@ -169,8 +169,13 @@ public final class FacedStructures {
 		};
 	}
 
+	/**
+	 * As {@link #whole(String)}; and every structure from a mod (or data pack): many are of rooms that lead
+	 * into each other (dungeons, taverns, towers), and which can lose a piece is not known.
+	 */
 	public static boolean whole(Holder<Structure> structure) {
-		return whole(name(structure));
+		String namespace = structure.unwrapKey().map(key -> key.identifier().getNamespace()).orElse("minecraft");
+		return !namespace.equals("minecraft") && !namespace.equals(dev.outercraft.OuterCraft.MOD_ID) || whole(name(structure));
 	}
 
 	/**

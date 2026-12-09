@@ -387,6 +387,11 @@ public final class PlanetTerrain {
 		return maxRise;
 	}
 
+	/** Whether this is a gas giant, whose ground is the top of its deck of cloud (see {@link GiantClouds}). */
+	public boolean isGiant() {
+		return flat;
+	}
+
 	/** The most the ground falls below the nominal surface anywhere. */
 	public int maxDepth() {
 		return maxDepth;

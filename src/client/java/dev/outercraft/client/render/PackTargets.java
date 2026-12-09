@@ -1,0 +1,97 @@
+package dev.outercraft.client.render;
+
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.function.UnaryOperator;
+
+import org.jspecify.annotations.Nullable;
+
+import com.mojang.blaze3d.pipeline.RenderTarget;
+import com.mojang.renderpearl.api.GpuFormat;
+import com.mojang.renderpearl.api.pipeline.ColorTargetState;
+import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import com.mojang.renderpearl.api.textures.GpuTextureView;
+import com.mojang.renderpearl.api.vertex.VertexFormat;
+
+/**
+ * Where OuterCraft's own drawing (the distant bodies, the far ground, cloud shells) goes. Usually the
+ * game's main target. A shader pack (Iris) draws the world into targets of its own instead, through
+ * its own programs, and leaves out what it has none for; there OuterCraft draws, with its own
+ * shaders, straight into the pack's main color target (see {@code compat/iris}).
+ */
+public final class PackTargets {
+	/** For what is drawn with the sky (behind everything): the pack's color and a depth target of OuterCraft's own. */
+	public static volatile UnaryOperator<RenderTarget> sky = UnaryOperator.identity();
+	/** For what is drawn among the world (near cloud shells): the pack's color and its depth. */
+	public static volatile UnaryOperator<RenderTarget> world = UnaryOperator.identity();
+	/**
+	 * Whether OuterCraft's drawing that a pack has programs for (cloud shells, the far ground) goes through
+	 * them now, into the game's target as the game's own drawing does, for the pack to light and fog.
+	 */
+	public static volatile java.util.function.BooleanSupplier throughPack = () -> false;
+	/**
+	 * Runs the making of a vertex buffer laid out as blocks are, for a shader pack's drawing: the pack wants
+	 * more of each vertex (its normal, the middle of its texture, ...), which it adds itself as the buffer is
+	 * made (Iris does so only while the world is being drawn, and a pack is on).
+	 */
+	public static volatile java.util.function.Consumer<Runnable> extendedBlocks = Runnable::run;
+	/** Likewise, for the game's own drawing, as the game lays it out (Iris left from adding anything). */
+	public static volatile java.util.function.Consumer<Runnable> plainBlocks = Runnable::run;
+
+	/**
+	 * Says which block the next quads put into a buffer laid out for a pack ({@link #extendedBlocks}) are of
+	 * (by {@link net.minecraft.world.level.block.Block#getId}; -1 for none), so the pack draws them as it draws
+	 * that block (water as its water, leaves waving), as it does the game's own terrain.
+	 */
+	public static volatile BlockMarker blockMarker = (builder, block) -> {
+	};
+
+	@FunctionalInterface
+	public interface BlockMarker {
+		void mark(com.mojang.blaze3d.vertex.BufferBuilder builder, int block);
+	}
+
+	private PackTargets() {
+	}
+
+	private static final Map<RenderPipeline, Map<GpuFormat, RenderPipeline>> COPIES = new HashMap<>();
+
+	/**
+	 * {@code pipeline} for drawing into {@code target}. A pipeline is made for one color format (the
+	 * game's main target's), and a pack's targets have others: there, a copy made for its format.
+	 */
+	public static RenderPipeline pipeline(RenderPipeline pipeline, RenderTarget target) {
+		GpuTextureView view = target.getColorTextureView();
+		ColorTargetState state = pipeline.getColorTargetStates().isEmpty() ? null : pipeline.getColorTargetStates().getFirst();
+
+		if (view == null || state == null || view.texture().getFormat() == state.format()) {
+			return pipeline;
+		}
+
+		GpuFormat format = view.texture().getFormat();
+		return COPIES.computeIfAbsent(pipeline, p -> new HashMap<>()).computeIfAbsent(format, f -> copy(pipeline, f));
+	}
+
+	private static RenderPipeline copy(RenderPipeline pipeline, GpuFormat format) {
+		List<@Nullable ColorTargetState> states = pipeline.getColorTargetStates();
+		ColorTargetState[] targets = new ColorTargetState[ColorTargetState.MAX_COLOR_TARGETS];
+
+		for (int i = 0; i < states.size(); i++) {
+			ColorTargetState state = states.get(i);
+			targets[i] = state == null ? null : new ColorTargetState(state.blendFunction(), i == 0 ? format : state.format(), state.writeMask());
+		}
+
+		VertexFormat[] vertices = new VertexFormat[16];
+
+		for (int i = 0; i < pipeline.getVertexFormatBindings().size(); i++) {
+			vertices[i] = pipeline.getVertexFormatBinding(i);
+		}
+
+		RenderPipeline.Snippet snippet = new RenderPipeline.Snippet(pipeline.getShaders(), Optional.of(pipeline.getShaderDefines()), Optional.of(pipeline.getBindGroupLayouts()),
+				targets, states.size(), Optional.ofNullable(pipeline.getDepthStencilState()), Optional.of(pipeline.getPolygonMode()), Optional.of(pipeline.isCull()), vertices,
+				Optional.of(pipeline.getPrimitiveTopology()), pipeline.pushConstantSize());
+		return RenderPipeline.builder(snippet).withLocation(pipeline.getLocation().withSuffix("/" + format.name().toLowerCase(java.util.Locale.ROOT))).build();
+	}
+}

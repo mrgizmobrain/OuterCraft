@@ -1,0 +1,161 @@
+package dev.outercraft.client.render;
+
+import java.util.Optional;
+import java.util.OptionalDouble;
+import java.util.function.Supplier;
+
+import com.mojang.blaze3d.pipeline.RenderTarget;
+import com.mojang.blaze3d.pipeline.TextureTarget;
+import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.blaze3d.vertex.DefaultVertexFormat;
+import com.mojang.renderpearl.api.GpuFormat;
+import com.mojang.renderpearl.api.buffers.GpuBuffer;
+import com.mojang.renderpearl.api.commands.RenderPass;
+import com.mojang.renderpearl.api.pipeline.ColorTargetState;
+import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
+import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import com.mojang.renderpearl.api.textures.FilterMode;
+import com.mojang.renderpearl.api.textures.GpuTextureView;
+import org.joml.Vector4f;
+import org.jspecify.annotations.Nullable;
+
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.BindGroupLayouts;
+import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.client.renderer.state.level.CameraRenderState;
+import net.minecraft.world.phys.Vec3;
+
+import dev.outercraft.OuterCraft;
+import dev.outercraft.universe.Universe;
+import dev.outercraft.universe.UniverseDimension;
+
+/**
+ * The sky with a shader pack on. A pack draws its own sky (its colors, its stars, its haze) and lays its
+ * fog and glow over the picture after; out in space that turned the black of space a hazy gray over
+ * everything far off, and on a body with no air it drew a bright blue sky by day (Phase 6l). Once the
+ * pack has finished its picture, wherever it left only sky, OuterCraft's sky ({@link AtmosphereSky}) is
+ * laid over it as far as the air along each line of sight is thin, and below the camera's horizon (past an
+ * edge, where the pack's sky has a band and a line at the horizon of its own): going up, the pack's sky
+ * gives way to space's black and stars gradually (Phase 6m, asked for on 2026-12-08); out in space, or on
+ * a body without air, only space is left. What the pack drew of the world (the ground, a station, an
+ * asteroid) stays as the pack drew it.
+ *
+ * <p>Once the air has thinned some way (and in space), the bodies OuterCraft draws with the sky go into a
+ * picture of their own, against black, laid over with the sky, rather than into the pack's sky, which
+ * would dim them with it.
+ */
+public final class SpaceBackdrop {
+	private SpaceBackdrop() {
+	}
+
+	/** The pack's depth, when a pack is on (set by the shader-pack support). */
+	public static volatile Supplier<@Nullable GpuTextureView> packDepth = () -> null;
+
+	private static final RenderPipeline BACKDROP = RenderPipelines.register(RenderPipeline.builder()
+			.withBindGroupLayout(AtmosphereSky.INFO)
+			.withBindGroupLayout(BindGroupLayouts.SAMPLER0_SAMPLER1)
+			.withLocation(OuterCraft.id("pipeline/space_backdrop"))
+			.withVertexShader(OuterCraft.id("core/atmosphere"))
+			.withFragmentShader(OuterCraft.id("core/space_backdrop"))
+			.withColorTargetState(new ColorTargetState(com.mojang.renderpearl.api.pipeline.BlendFunction.TRANSLUCENT_PREMULTIPLIED_ALPHA))
+			.withVertexBinding(0, DefaultVertexFormat.POSITION_TEX)
+			.withPrimitiveTopology(PrimitiveTopology.QUADS)
+			.withCull(false)
+			.build());
+
+	/** The depth of the sky: nothing drawn there (the game's depth runs from 1 near to 0 far off). */
+	private static final float SKY_DEPTH = 0f;
+
+	private static @Nullable TextureTarget sky;
+	/** Whether the bodies were drawn into {@link #sky} this frame (the backdrop is laid only then). */
+	private static boolean drawnThisFrame;
+
+	/** For tests: whether the backdrop was laid over the pack's picture in the last frame. */
+	public static volatile boolean laidLastFrame;
+
+	/** Above this much of the way to space's black, the bodies go into a picture of their own (see the class's description). */
+	private static final float OWN_PICTURE_FROM = 0.05f;
+
+	/** Whether OuterCraft's sky is laid over the pack's: in the universe, with a pack on. */
+	public static boolean wanted() {
+		Minecraft minecraft = Minecraft.getInstance();
+
+		if (minecraft.level == null || !UniverseDimension.is(minecraft.level) || !PackTargets.throughPack.getAsBoolean()) {
+			return false;
+		}
+
+		Vec3 camera = minecraft.gameRenderer.mainCamera().position();
+		return Universe.layout().frameAt(camera.x, camera.z) != null;
+	}
+
+	/** Whether the bodies go into a picture of their own this frame: out of the air some way, in space, or on a body without air. */
+	public static boolean ownPicture() {
+		Minecraft minecraft = Minecraft.getInstance();
+		return wanted() && DistantBodies.spaceness(minecraft.level, minecraft.gameRenderer.mainCamera()) >= OWN_PICTURE_FROM;
+	}
+
+	/**
+	 * What the bodies are drawn into this frame, in place of the pack's sky: a picture of their own
+	 * the size of {@code main}, cleared to black and see-through (its depth is cleared by what draws in it).
+	 */
+	public static RenderTarget sky(RenderTarget main) {
+		if (sky == null || sky.width != main.width || sky.height != main.height) {
+			if (sky != null) {
+				sky.destroyBuffers();
+			}
+
+			sky = new TextureTarget("OuterCraft space behind a shader pack", main.width, main.height, GpuFormat.RGBA8_UNORM, GpuFormat.D32_FLOAT);
+		}
+
+		// Alpha none: what is drawn in it marks where it is (see space_backdrop.fsh).
+		RenderSystem.getDevice().createCommandEncoder().clearColorTexture(sky.getColorTexture(), new Vector4f(0, 0, 0, 0));
+		drawnThisFrame = true;
+		return sky;
+	}
+
+	/** The pack has finished its picture (in the game's main target): space laid over wherever it left only sky. */
+	public static void afterTheWorld(CameraRenderState camera) {
+		boolean drawn = drawnThisFrame;
+		drawnThisFrame = false;
+		laidLastFrame = false;
+
+		if (!wanted()) {
+			return;
+		}
+
+		GpuTextureView depth = packDepth.get();
+		RenderTarget main = Minecraft.getInstance().gameRenderer.mainRenderTarget();
+
+		if (depth == null || main.getColorTextureView() == null) {
+			return;
+		}
+
+		// The bodies went into the pack's sky this frame: nothing of theirs to lay over it.
+		if (!drawn) {
+			sky(main);
+			drawnThisFrame = false;
+		}
+
+		GpuBuffer settings = AtmosphereSky.write(camera, SKY_DEPTH, true);
+
+		if (settings == null) {
+			return;
+		}
+
+		RenderSystem.AutoStorageIndexBuffer quadIndices = RenderSystem.getSequentialBuffer(PrimitiveTopology.QUADS);
+
+		try (RenderPass pass = RenderSystem.getDevice().createCommandEncoder()
+				.createRenderPass(() -> "OuterCraft sky over a shader pack's", main.getColorTextureView(), Optional.empty(), null, OptionalDouble.empty())) {
+			pass.setPipeline(RenderSystem.getCompiledPipeline(BACKDROP));
+			pass.setVertexBuffer(0, AtmosphereSky.screen().slice());
+			pass.setIndexBuffer(quadIndices.getBuffer(6), quadIndices.type());
+			pass.setUniform("Sampler0", sky.getColorTextureView(), RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST));
+			pass.setUniform("Sampler1", depth, RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST));
+			pass.setUniform("AtmosphereInfo", settings);
+			pass.drawIndexed(6, 1, 0, 0, 0);
+		}
+
+		AtmosphereSky.rotate();
+		laidLastFrame = true;
+	}
+}

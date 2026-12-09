@@ -129,6 +129,31 @@ public final class GiantClouds {
 	}
 
 	/**
+	 * For the far model: how high the deck's top stands above the nominal surface in the direction of a point
+	 * (body coordinates), as thick as its clumps are at its base there (rounded billows over thick clumps); or
+	 * {@link Integer#MIN_VALUE} where it has a gap (clear sky down through it).
+	 */
+	public int deckTopAt(double x, double y, double z) {
+		double ax = Math.abs(x), ay = Math.abs(y), az = Math.abs(z), m = Math.max(ax, Math.max(ay, az));
+
+		if (m == 0) {
+			return TOP;
+		}
+
+		// The point on the deck's base in that direction (the cube's way, as heights are measured).
+		double k = (r + BASE + 0.5) / m, bx = x * k, by = y * k, bz = z * k;
+		double thick = clumps.sample(bx / CLUMPS, by / CLUMPS, bz / CLUMPS) + BILLOWING * billows.sample(bx / BILLOWS, by / BILLOWS, bz / BILLOWS) + BASE_COVER;
+
+		if (thick <= 0) {
+			return Integer.MIN_VALUE;
+		}
+
+		// Where isCloud stops (for the base's noise): thick = THINNING t^2.
+		double t = Math.min(1, Math.sqrt(thick / THINNING));
+		return (int) Math.round(BASE + t * (TOP - BASE));
+	}
+
+	/**
 	 * What the cell with this middle (body coordinates) is, at this height (a face's local y), from the
 	 * rocky core's top up; below that, rock.
 	 */

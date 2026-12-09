@@ -146,6 +146,11 @@ public final class FoldedFaces {
 		markChunkDirty(pos.x(), pos.z() + 1);
 	}
 
+	/** Whether a chunk held here has no sections made yet (with the game's own renderer; Sodium makes its own as it draws). */
+	public static boolean waitsToBeBuilt(long chunk) {
+		return ACTIVE && pendingChunks.contains(chunk);
+	}
+
 	/** A chunk is gone from the client. */
 	public static void onChunkUnloaded(ChunkPos pos) {
 		if (!ACTIVE) {

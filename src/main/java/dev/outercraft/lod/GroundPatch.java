@@ -46,12 +46,18 @@ import dev.outercraft.worldgen.UniverseChunkGenerator;
  *
  * @param positions x, y, z of the four corners of every opaque quad (counter-clockwise seen from its front), in the body's own coordinates
  * @param colors one RGB color per corner (the same for a quad's four), shading of sides included; alpha 0 for a sea's floor, else 255
- * @param light the sky light at each corner, 0 to 15, as the game would light the block face there (less under water)
+ * @param light the light at each corner as the game would light the block face there: its sky light, 0 to 15 (less
+ *     under water), and 16 times the light given off on the real ground there (torches, lanterns, lava; see RealGround)
  * @param waterPositions likewise for the water's surfaces (and its sides where a sea ends)
  * @param waterColors likewise, their alpha how much they hide
  * @param waterLight likewise
+ * @param sprites for each opaque quad, the texture it shows, as the palette numbers them ({@link Palette#sprite}), or -1 for none
+ * @param cells for each opaque quad, the column it belongs to, {@code a * CELLS + b}
+ * @param waterSprites likewise for the water's quads
+ * @param waterCells likewise
  */
-public record GroundPatch(CubeFace face, int level, int i, int j, float[] positions, int[] colors, int[] light, float[] waterPositions, int[] waterColors, int[] waterLight) {
+public record GroundPatch(CubeFace face, int level, int i, int j, float[] positions, int[] colors, int[] light, float[] waterPositions, int[] waterColors, int[] waterLight,
+		int[] sprites, int[] cells, int[] waterSprites, int[] waterCells) {
 	/** Columns along a side of a patch. */
 	public static final int CELLS = 32;
 
@@ -79,6 +85,22 @@ public record GroundPatch(CubeFace face, int level, int i, int j, float[] positi
 
 		/** A block's side, likewise. */
 		int side(BlockState state, PlanetBiome biome);
+
+		/**
+		 * A block's top (or side) tinted as in a biome as the game has it, by its number in the biome registry
+		 * + 1 ({@link RealGround#realBiomeOf}); in {@code biome} if that is 0, or the palette does not know it.
+		 */
+		default int tone(BlockState state, PlanetBiome biome, int realBiome, boolean top) {
+			return top ? top(state, biome) : side(state, biome);
+		}
+
+		/**
+		 * The texture a block shows on top (or on its sides), as a number the palette gives it, for drawing
+		 * the far ground textured; -1 for none (the quad is then drawn in its color alone).
+		 */
+		default int sprite(BlockState state, boolean top) {
+			return -1;
+		}
 	}
 
 	public int quadCount() {
@@ -180,12 +202,20 @@ public record GroundPatch(CubeFace face, int level, int i, int j, float[] positi
 		// The biome at each column's top, which tints grass, leaves and water: as the server stores it (by the
 		// point itself, not the column's ground: under a sea, the water's own), where known.
 		PlanetBiome[] tints = new PlanetBiome[w * w];
+		// The same, as the game has it (see RealGround#realBiomeOf), 0 where not known.
+		int[] realTints = new int[w * w];
 		// A sea's water color, blended with its neighbors' (see WATER_BLEND).
 		int[] waterTones = new int[w * w];
 		// What tops the column and its crown, where known (from the server, or a tree's own); otherwise worked out from the generator.
 		BlockState[] topState = new BlockState[w * w], crownState = new BlockState[w * w];
 		int[] edited = new int[w * w];
 		double[] share = new double[w * w];
+		// The brightest light the real ground gives off in each cell (torches, lanterns, lava), lighting its top at night; and each chunk's.
+		int[] glow = new int[w * w];
+		java.util.Map<Long, Integer> chunkGlow = new java.util.HashMap<>();
+
+		dev.outercraft.worldgen.GiantClouds giant = terrain.isGiant() ? dev.outercraft.worldgen.GiantClouds.of(body) : null;
+		Vector3d direction = new Vector3d();
 
 		for (int a = -1; a <= CELLS; a++) {
 			for (int b = -1; b <= CELLS; b++) {
@@ -234,14 +264,26 @@ public record GroundPatch(CubeFace face, int level, int i, int j, float[] positi
 						crowned[at] = true;
 						crownLow[at] = r + real[col + 2];
 						crownTop[at] = r + real[col + 3];
+
+						// Its trunk, up to the crown, in single-block columns (coarser ones stand for many: no single trunk among them).
+						if (real[col + 8] != 0 && c == 1 && sea[at] == 0 && crownLow[at] > top[at]) {
+							trunk[at] = true;
+							top[at] = crownLow[at];
+						}
 					}
 
-					tints[at] = real[col + 7] > 0 ? PlanetBiome.values()[real[col + 7] - 1] : null;
+					int tint = RealGround.biomeOf(real[col + 7]);
+					tints[at] = tint > 0 ? PlanetBiome.values()[tint - 1] : null;
+					realTints[at] = RealGround.realBiomeOf(real[col + 7]);
+
+					if (inner) {
+						glow[at] = glowIn(known, px - c / 2, pz - c / 2, c, chunkGlow);
+					}
 
 					if (inner) {
 						// The biome is the generator's, from the ground as the seed has it (under a sea, its floor; not the water, which would make it land).
 						biomes[at] = climate == null ? null : climate.surfaceBiome(face, lx, lz, terrain.groundOffset(face, lx, lz));
-						topState[at] = sea[at] == 0 ? Block.stateById(real[col + 1]) : real[col + 6] != 0 ? Block.stateById(real[col + 6]) : null;
+						topState[at] = trunk[at] ? Block.stateById(real[col + 8]) : sea[at] == 0 ? Block.stateById(real[col + 1]) : real[col + 6] != 0 ? Block.stateById(real[col + 6]) : null;
 						crownState[at] = crowned[at] ? Block.stateById(real[col + 4]) : null;
 					}
 
@@ -252,6 +294,17 @@ public record GroundPatch(CubeFace face, int level, int i, int j, float[] positi
 
 				if (offset == PlanetTerrain.NO_GROUND) {
 					continue;
+				}
+
+				// A gas giant's deck: a slab from its base up to its top, as high as its clumps are thick there, with
+				// gaps where it has none (rather than a level shell at its highest, as its ground is otherwise taken to be).
+				if (giant != null) {
+					terrain.surfacePoint(face, lx, lz, 0, direction);
+					offset = giant.deckTopAt(direction.x, direction.y, direction.z);
+
+					if (offset == Integer.MIN_VALUE) {
+						continue;
+					}
 				}
 
 				int @Nullable [] edit = edits != null && inMap ? edits.at(face, lx, lz) : null;
@@ -272,7 +325,7 @@ public record GroundPatch(CubeFace face, int level, int i, int j, float[] positi
 
 				ground[at] = offset;
 				top[at] = r + surface;
-				low[at] = held;
+				low[at] = giant != null ? Math.min(Math.max(held, giant.deckBase()), top[at] - 1) : held;
 
 				// A sea (not lava): the column stands to its floor (unless the floor's cells are a neighboring face's, near an edge).
 				if (surface > offset && !terrain.seasAreLava()) {
@@ -326,7 +379,7 @@ public record GroundPatch(CubeFace face, int level, int i, int j, float[] positi
 			PlanetBiome tint = tints[at] != null ? tints[at] : biomes[at];
 
 			if (sea[at] != 0) {
-				waterTones[at] = palette != null && tint != null ? palette.top(net.minecraft.world.level.block.Blocks.WATER.defaultBlockState(), tint)
+				waterTones[at] = palette != null && tint != null ? palette.tone(net.minecraft.world.level.block.Blocks.WATER.defaultBlockState(), tint, realTints[at], true)
 						: PLAIN_WATER_ALPHA << 24 | PLAIN_WATER & 0xFFFFFF;
 			}
 		}
@@ -340,6 +393,7 @@ public record GroundPatch(CubeFace face, int level, int i, int j, float[] positi
 		// underside there, or a land column's side), as this face's own columns do not know.
 		int seaLevel = terrain.hasSeas() && !terrain.seasAreLava() ? r + PlanetTerrain.SEA_LEVEL_OFFSET : 0;
 		Vector3d point = new Vector3d();
+		int waterSprite = palette != null ? palette.sprite(net.minecraft.world.level.block.Blocks.WATER.defaultBlockState(), true) : -1;
 
 		for (int a = 0; a < CELLS; a++) {
 			for (int b = 0; b < CELLS; b++) {
@@ -350,19 +404,24 @@ public record GroundPatch(CubeFace face, int level, int i, int j, float[] positi
 				}
 
 				int lx = x0 + a * c + c / 2, lz = z0 + b * c + c / 2;
-				int topColor, sideColor;
+				int topColor, sideColor, topSprite = -1, sideSprite = -1;
+				quads.cell = water.cell = a * CELLS + b;
 
 				PlanetBiome tint = tints[at] != null ? tints[at] : biomes[at];
 
 				if (topState[at] != null && palette != null && tint != null) {
-					topColor = palette.top(topState[at], tint);
-					sideColor = palette.side(topState[at], tint);
+					topColor = palette.tone(topState[at], tint, realTints[at], true);
+					sideColor = palette.tone(topState[at], tint, realTints[at], false);
+					topSprite = palette.sprite(topState[at], true);
+					sideSprite = palette.sprite(topState[at], false);
 				} else if (trunk[at]) {
 					topColor = sideColor = PLAIN_LOG;
 				} else {
 					int[] tones = groundColors(universe, terrain, climate, palette, face, lx, lz, ground[at], biomes[at], steep(ground, at, w, c), sea[at] != 0, point);
 					topColor = tones[0];
 					sideColor = tones[1];
+					topSprite = tones[2];
+					sideSprite = tones[3];
 				}
 
 				if (edited[at] != 0) {
@@ -373,13 +432,16 @@ public record GroundPatch(CubeFace face, int level, int i, int j, float[] positi
 				float x = x0 + a * c, z = z0 + b * c;
 				int y = top[at], bottom = low[at];
 				boolean crown = crowned[at] && crownTop[at] > crownLow[at];
+				// Its leaves textured, with their holes (see the crown below): the ground under them shows through.
+				int crownSprite = crown && crownState[at] != null && palette != null ? palette.sprite(crownState[at], true) : -1;
 
 				// A sea's floor is drawn even where the loaded chunks are (where theirs is, it hides this).
 				quads.alpha = sea[at] != 0 ? 0 : 0xFF;
 
 				// The ground's (or trunk's) top, unless a crown sits right on it; under water, lit as deep as it is.
-				if (!bare[at] && (!crown || crownLow[at] > y)) {
-					quads.light = sea[at] != 0 ? under(sea[at] - y) : 15;
+				if (!bare[at] && (!crown || crownLow[at] > y || crownSprite >= 0)) {
+					quads.light = (sea[at] != 0 ? under(sea[at] - y) : 15) | glow[at] << 4;
+					quads.sprite = topSprite;
 					quads.add(x, y, z, 0, 0, c, c, 0, 0, topColor, 1);
 					quads.light = 15;
 				}
@@ -391,18 +453,21 @@ public record GroundPatch(CubeFace face, int level, int i, int j, float[] positi
 				if (sea[at] != 0) {
 					waterTone = c > WATER_BLEND ? waterTones[at] : blend(waterTones, sea, at, w);
 					water.alpha = waterTone >>> 24;
+					water.sprite = waterSprite;
 					water.add(x, sea[at] - WATER_DIP, z, 0, 0, c, c, 0, 0, waterTone, 1);
 					// Its underside, seen only from under it: from this face's sea, the neighbor's surface at the
 					// edge, where real water reflects the dark deep rather than letting the sky through. Opaque,
 					// with the ground (or the sky shows through it all the same).
 					int floorAlpha = quads.alpha;
 					quads.alpha = 0xFF;
+					quads.sprite = -1;
 					quads.add(x, sea[at] - WATER_DIP, z, c, 0, 0, 0, 0, c, DEEP, 1);
 					quads.alpha = floorAlpha;
 				}
 
 				if (bottom > deep && !bare[at]) {
 					quads.light = seaLevel > bottom ? under(seaLevel - bottom) : 15;
+					quads.sprite = sideSprite;
 					quads.add(x, bottom, z, c, 0, 0, 0, 0, c, sideColor, SHADE_BELOW);
 					quads.light = 15;
 				}
@@ -411,10 +476,21 @@ public record GroundPatch(CubeFace face, int level, int i, int j, float[] positi
 				quads.alpha = 0xFF;
 
 				if (crown) {
-					leaves = crownState[at] != null && palette != null && tint != null ? palette.top(crownState[at], tint) : PLAIN_LEAVES;
-					leaves = 0xFF000000 | BodyLod.mix(0, leaves & 0xFFFFFF, LEAF_SHADE);
+					leaves = crownState[at] != null && palette != null && tint != null ? palette.tone(crownState[at], tint, realTints[at], true) : PLAIN_LEAVES;
+					quads.sprite = crownSprite;
+
+					// Drawn in its color alone, darker for the gaps; textured, its holes show what is under them.
+					if (crownSprite < 0) {
+						leaves = 0xFF000000 | BodyLod.mix(0, leaves & 0xFFFFFF, LEAF_SHADE);
+					}
+
 					int leavesTop = snowy[at] ? 0xFF000000 | BodyLod.mix(leaves & 0xFFFFFF, SNOW & 0xFFFFFF, SNOWY_LEAVES) : leaves;
 					quads.add(x, crownTop[at], z, 0, 0, c, c, 0, 0, leavesTop, 1);
+
+					// Textured, a second layer of leaves a block down, seen through the first's holes, as a crown's are.
+					if (crownSprite >= 0 && crownTop[at] - 1 > crownLow[at]) {
+						quads.add(x, crownTop[at] - 1, z, 0, 0, c, c, 0, 0, leaves, 1);
+					}
 
 					if (crownLow[at] > y) {
 						quads.add(x, crownLow[at], z, c, 0, 0, 0, 0, c, leaves, SHADE_BELOW);
@@ -434,6 +510,7 @@ public record GroundPatch(CubeFace face, int level, int i, int j, float[] positi
 					quads.alpha = sea[at] != 0 ? 0 : 0xFF;
 
 					if (!bare[at]) {
+						quads.sprite = sideSprite;
 						side(quads, side, x, z, c, exposed(Math.max(bottom, deep), y, covers), sideColor, y, Math.max(Math.max(sea[at], sea[next]), seaLevel));
 					}
 
@@ -446,16 +523,63 @@ public record GroundPatch(CubeFace face, int level, int i, int j, float[] positi
 					quads.alpha = 0xFF;
 
 					if (crown) {
+						quads.sprite = crownSprite;
 						side(quads, side, x, z, c, exposed(crownLow[at], crownTop[at], covers), leaves, crownTop[at], 0);
 					}
 				}
 			}
 		}
 
-		return new GroundPatch(face, level, i, j, quads.positions(), quads.colors(), quads.lights(), water.positions(), water.colors(), water.lights());
+		return new GroundPatch(face, level, i, j, quads.positions(), quads.colors(), quads.lights(), water.positions(), water.colors(), water.lights(),
+				quads.sprites(), quads.cells(), water.sprites(), water.cells());
 	}
 
 	/** What the server has said chunks really look like (see {@link RealGround}). */
+	/**
+	 * The brightest light given off in a cell {@code c} blocks a side from (px0, pz0) in the world, as the
+	 * server's summaries have it: column by column within a chunk, and by each whole chunk's brightest
+	 * (worked out once, in {@code chunkGlow}) for cells of whole chunks.
+	 */
+	static int glowIn(Known known, int px0, int pz0, int c, java.util.Map<Long, Integer> chunkGlow) {
+		int glow = 0;
+
+		if (c < 16) {
+			int @Nullable [] real = known.chunk(ChunkPos.pack(px0 >> 4, pz0 >> 4));
+
+			if (real == null) {
+				return 0;
+			}
+
+			for (int x = px0; x < px0 + c; x++) {
+				for (int z = pz0; z < pz0 + c; z++) {
+					glow = Math.max(glow, RealGround.glowOf(real[((x & 15) + 16 * (z & 15)) * RealGround.PER_COLUMN + 7]));
+				}
+			}
+
+			return glow;
+		}
+
+		for (int cx = px0 >> 4; cx < (px0 + c) >> 4; cx++) {
+			for (int cz = pz0 >> 4; cz < (pz0 + c) >> 4; cz++) {
+				long key = ChunkPos.pack(cx, cz);
+				glow = Math.max(glow, chunkGlow.computeIfAbsent(key, k -> {
+					int @Nullable [] real = known.chunk(k);
+					int most = 0;
+
+					if (real != null) {
+						for (int column = 0; column < 256; column++) {
+							most = Math.max(most, RealGround.glowOf(real[column * RealGround.PER_COLUMN + 7]));
+						}
+					}
+
+					return most;
+				}));
+			}
+		}
+
+		return glow;
+	}
+
 	public interface Known {
 		/** A chunk's summary, by its position in the world ({@link ChunkPos#pack}); null if not known. */
 		int @Nullable [] chunk(long pos);
@@ -470,7 +594,7 @@ public record GroundPatch(CubeFace face, int level, int i, int j, float[] positi
 			BlockState state = UniverseChunkGenerator.topState(universe, body, face, lx, lz, ground, steep, floor);
 
 			if (state != null) {
-				return new int[] {palette.top(state, biome), palette.side(state, biome)};
+				return new int[] {palette.top(state, biome), palette.side(state, biome), palette.sprite(state, true), palette.sprite(state, false)};
 			}
 		}
 
@@ -481,7 +605,7 @@ public record GroundPatch(CubeFace face, int level, int i, int j, float[] positi
 			tint = BodyLod.groundColor(body, terrain, climate, point.x, point.y, point.z, ground);
 		}
 
-		return new int[] {tint, tint};
+		return new int[] {tint, tint, -1, -1};
 	}
 
 	/** Whether a column is a crag, as the generator judges it (see {@link UniverseChunkGenerator#STEEP_RISE}), its neighbors being {@code c} blocks off. */
@@ -606,6 +730,9 @@ public record GroundPatch(CubeFace face, int level, int i, int j, float[] positi
 		/** The alpha given the quads added from now on, and their sky light. */
 		int alpha = 0xFF, light = 15;
 		private int[] lights = new int[4096 * 4];
+		/** The texture (as the palette numbers them) and the column given the quads added from now on. */
+		int sprite = -1, cell;
+		private int[] sprites = new int[4096], cells = new int[4096];
 
 		Quads(Rot90 toBody) {
 			this.toBody = toBody;
@@ -617,7 +744,12 @@ public record GroundPatch(CubeFace face, int level, int i, int j, float[] positi
 				positions = Arrays.copyOf(positions, positions.length * 2);
 				colors = Arrays.copyOf(colors, colors.length * 2);
 				lights = Arrays.copyOf(lights, lights.length * 2);
+				sprites = Arrays.copyOf(sprites, sprites.length * 2);
+				cells = Arrays.copyOf(cells, cells.length * 2);
 			}
+
+			sprites[count] = sprite;
+			cells[count] = cell;
 
 			int shaded = alpha << 24 | (shade == 1 ? color : BodyLod.mix(0, color & 0xFFFFFF, shade)) & 0xFFFFFF;
 
@@ -657,6 +789,14 @@ public record GroundPatch(CubeFace face, int level, int i, int j, float[] positi
 
 		int[] lights() {
 			return Arrays.copyOf(lights, count * 4);
+		}
+
+		int[] sprites() {
+			return Arrays.copyOf(sprites, count);
+		}
+
+		int[] cells() {
+			return Arrays.copyOf(cells, count);
 		}
 	}
 

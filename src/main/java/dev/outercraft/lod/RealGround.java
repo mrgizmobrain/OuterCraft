@@ -57,13 +57,19 @@ import dev.outercraft.worldgen.PlanetTerrain;
  * top of any leaves over it and their block, and under water (or lava) the top of the floor and its
  * block (0 if none was found: near an edge, the cells under a deep sea can be the neighboring face's),
  * and the biome at its top (as {@link dev.outercraft.worldgen.PlanetBiome#ordinal} + 1; 0 for none of
- * planets), which tints grass, leaves and water; heights are above the face's nominal surface, as
+ * planets; in its low 16 bits, see {@link #biomeOf}; and above those, the biome as the game has it, {@link #realBiomeOf}),
+ * which tints grass, leaves and water, and the brightest
+ * light anything on its ground gives off (a torch, a lantern, lava; {@link #glowOf}), so lights show from afar
+ * at night; and the log of a tree's trunk standing in the column under its crown (0 if none). A tree's logs
+ * under or among its leaves are not the ground (taken for it, a far tree stood as a pillar from the ground to
+ * its top), and its crown ends where two blocks of air come under its leaves (a bush under a tree is not part of
+ * it; taken for it, the crown hung to the ground). Heights are above the face's nominal surface, as
  * {@link PlanetTerrain#groundOffset} gives them, and blocks are by {@link Block#getId} (0: none).
  *
  * <p>Server thread only.
  */
 public final class RealGround {
-	public static final int PER_COLUMN = 8;
+	public static final int PER_COLUMN = 9;
 	public static final int SIZE = 256 * PER_COLUMN;
 
 	/** How many chunks round a player, along their face, are sent, and made where never made. */
@@ -98,6 +104,28 @@ public final class RealGround {
 	private static final Map<UUID, Long> WHERE = new HashMap<>();
 	private static int quietUntil;
 	private static @Nullable Path folder;
+
+	/** A column's biome from its summary's last number (as {@link dev.outercraft.worldgen.PlanetBiome#ordinal} + 1; 0 for none). */
+	public static int biomeOf(int value) {
+		return value & 0xFFFF;
+	}
+
+	/** How many biomes a summary can tell apart by their own registry numbers (see {@link #realBiomeOf}). */
+	private static final int REAL_BIOMES = 1 << 12;
+
+	/**
+	 * A column's biome as the game has it (Terralith's, Biomes O' Plenty's, or vanilla's own), from its summary's
+	 * last number: its number in the biome registry (which the server sends the client in the same order) + 1;
+	 * 0 for none known (summaries from before 2026-12-08, or past {@link #REAL_BIOMES}).
+	 */
+	public static int realBiomeOf(int value) {
+		return value >>> 20;
+	}
+
+	/** The brightest light given off on a column's ground, 0 to 15, from its summary's last number (0 in summaries from before 2026-12-07). */
+	public static int glowOf(int value) {
+		return (value >>> 16) & 15;
+	}
 
 	/** For tests: how many chunks have been summed up, and asked to be made, since the server started. */
 	public static int summed, made;
@@ -193,15 +221,23 @@ public final class RealGround {
 			for (int x = 0; x < 16; x++) {
 				int at = (x + 16 * z) * PER_COLUMN;
 				int top = chunk.getHeight(Heightmap.Types.WORLD_SURFACE, x, z);
-				int crownTop = Integer.MIN_VALUE, crownBottom = 0;
-				BlockState leaves = null;
+				int crownTop = Integer.MIN_VALUE, crownBottom = 0, glow = 0, gap = 0;
+				BlockState leaves = null, log = null;
+				// Under a crown's leaves: still in it, or below it (the crown has ended).
+				boolean crownEnded = false;
 
 				for (int y = top; y >= Math.max(top - SCAN, chunk.getMinY()); y--) {
 					BlockState state = chunk.getBlockState(pos.set(x0 + x, y, z0 + z));
 
 					if (state.isAir()) {
+						if (leaves != null && ++gap >= 2) {
+							crownEnded = true;
+						}
+
 						continue;
 					}
+
+					glow = Math.max(glow, state.getLightEmission());
 
 					if (state.is(BlockTags.LEAVES)) {
 						if (leaves == null) {
@@ -209,7 +245,16 @@ public final class RealGround {
 							crownTop = y + 1;
 						}
 
-						crownBottom = y;
+						if (!crownEnded) {
+							crownBottom = y;
+							gap = 0;
+						}
+
+						continue;
+					}
+
+					// A tree's trunk (and the logs among its leaves) under its crown.
+					if (leaves != null && state.is(BlockTags.LOGS)) {
 						continue;
 					}
 
@@ -230,9 +275,17 @@ public final class RealGround {
 
 					summary[at] = y + 1 - surface;
 					summary[at + 1] = Block.getId(state);
-					dev.outercraft.worldgen.PlanetBiome biome = chunk.getNoiseBiome(net.minecraft.core.QuartPos.fromBlock(x0 + x), net.minecraft.core.QuartPos.fromBlock(y),
-							net.minecraft.core.QuartPos.fromBlock(z0 + z)).unwrapKey().map(key -> dev.outercraft.worldgen.PlanetBiome.byKey(key.identifier().toString())).orElse(null);
-					summary[at + 7] = biome == null ? 0 : biome.ordinal() + 1;
+					// A trunk stands on the ground (a branch higher up is no trunk).
+					BlockState onIt = chunk.getBlockState(pos.set(x0 + x, y + 1, z0 + z));
+
+					if (leaves != null && onIt.is(BlockTags.LOGS)) {
+						log = onIt;
+					}
+					net.minecraft.core.Holder<net.minecraft.world.level.biome.Biome> real = chunk.getNoiseBiome(net.minecraft.core.QuartPos.fromBlock(x0 + x),
+							net.minecraft.core.QuartPos.fromBlock(y), net.minecraft.core.QuartPos.fromBlock(z0 + z));
+					dev.outercraft.worldgen.PlanetBiome biome = real.unwrapKey().map(key -> dev.outercraft.worldgen.PlanetBiome.byKey(key.identifier().toString())).orElse(null);
+					int realId = chunk.getLevel().registryAccess().lookupOrThrow(net.minecraft.core.registries.Registries.BIOME).getId(real.value());
+					summary[at + 7] = (biome == null ? 0 : biome.ordinal() + 1) | (realId >= 0 && realId < REAL_BIOMES - 1 ? realId + 1 : 0) << 20;
 
 					// Under water, its floor.
 					if (state.getBlock() instanceof net.minecraft.world.level.block.LiquidBlock) {
@@ -254,10 +307,13 @@ public final class RealGround {
 					break;
 				}
 
+				summary[at + 7] |= Math.min(glow, 15) << 16;
+
 				if (leaves != null) {
 					summary[at + 2] = crownBottom - surface;
 					summary[at + 3] = crownTop - surface;
 					summary[at + 4] = Block.getId(leaves);
+					summary[at + 8] = log == null ? 0 : Block.getId(log);
 				}
 			}
 		}
