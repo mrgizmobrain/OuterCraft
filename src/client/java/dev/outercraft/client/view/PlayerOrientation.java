@@ -57,10 +57,11 @@ public final class PlayerOrientation {
 			return;
 		}
 
-		Frame frame = Universe.layout().frameAt(player.getBlockX(), player.getBlockZ());
+		Frame frame = dev.outercraft.client.ClientSystem.current().frameAt(player.getBlockX(), player.getBlockZ());
 
-		// Weightless, or far out from any body, the view is free and stays turned however it is.
-		if (frame != null && !Orientation.steers(frame, player.getX(), player.getY(), player.getZ())) {
+		// Weightless, or far out from any body (out between the stars too, Phase 7c), the view is free and stays turned however it is.
+		if (frame != null && !Orientation.steers(frame, player.getX(), player.getY(), player.getZ())
+				|| frame == null && dev.outercraft.universe.Interstellar.isIn(player.getX(), player.getZ())) {
 			if (!free) {
 				startFree(player);
 			} else {

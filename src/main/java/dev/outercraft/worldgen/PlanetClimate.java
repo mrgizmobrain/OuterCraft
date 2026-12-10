@@ -132,7 +132,7 @@ public final class PlanetClimate {
 		this.type = body.kind() == BodySpec.Kind.PLANET ? PlanetType.of(body) : null;
 		double byDistance = 0.15 + 0.9 * Math.log(MILD_DISTANCE * body.scale() * body.orbits() / Math.max(1, starDistance));
 		// Each planet a little wetter or drier than the next; the home planet exactly in between.
-		double bySeed = body.index() == 0 ? 0 : (((body.seed() >>> 20) & 0xFF) / 255.0 - 0.5) * 0.6;
+		double bySeed = body.isCradle() ? 0 : (((body.seed() >>> 20) & 0xFF) / 255.0 - 0.5) * 0.6;
 
 		if (type == null) {
 			this.baseTemperature = byDistance;

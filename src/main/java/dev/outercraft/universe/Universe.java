@@ -13,10 +13,16 @@ import org.jspecify.annotations.Nullable;
 import dev.outercraft.physics.GravityField;
 
 /**
- * Every celestial body in a world, and where each one is at any moment.
+ * One star system of a world: its star, planets, moons and what else orbits, and where each one is at any moment.
  *
- * <p>The bodies come from the world seed ({@link SystemGenerator}). The server builds them from the
- * seed; clients are sent the result (never the seed) and use that.
+ * <p>A world has a galaxy of them ({@link dev.outercraft.galaxy.Galaxy}): the home system, number 0, where new
+ * players start, and one round every other star in the catalog, numbered as the catalog numbers its stars. Each
+ * comes from the world seed ({@link SystemGenerator}). The server builds the home system when the world loads and
+ * the others the first time anything asks for them ({@link #system(int)}); clients are sent the home system and
+ * each other one as they arrive in it (never the seed).
+ *
+ * <p>Asked about a body or orbiting plot of another system, a system answers as that one would, so code holding
+ * any body can ask any system about it.
  *
  * <p>Bodies turn ({@link Spin}), but the space round each of them does not: every body's space has
  * the same fixed axes. A body's position is therefore all that differs between its space and its
@@ -27,12 +33,26 @@ public final class Universe {
 	private record Key(long seed, double scale, double orbits, int rules) {
 	}
 
+
+
 	private static final Map<Key, Universe> CACHE = new ConcurrentHashMap<>();
 
 	/** The universe this game is playing in: set by the server when the world loads, and on clients when told. */
 	private static volatile @Nullable Universe current;
 
 	private final long seed;
+	/** Its number: 0 for home, otherwise its star's number in the galaxy's catalog. */
+	private final int system;
+	/** The galaxy's seed (see {@link #galaxySeed}); only kept for systems other than home's, whose star it is not from. */
+	private final long galaxySeed;
+	/** The rules it was made by, where it was made from a seed (so others can be made the same way); -1 for one sent. */
+	private final int rules;
+	/** Its star in the galaxy's catalog, for systems other than home's (home's is worked out when asked for). */
+	private final dev.outercraft.galaxy.Galaxy.@Nullable StarSystem starInfo;
+	/** A home system's others that have been made or sent, by number. */
+	private final Map<Integer, Universe> others = new ConcurrentHashMap<>();
+	/** Another system's home system, whose others it can find; null for home's own. */
+	private volatile @Nullable Universe homeSystem;
 	private final double scale;
 	private final List<BodySpec> bodies;
 	private final List<List<BodySpec>> children;
@@ -43,7 +63,20 @@ public final class Universe {
 	private final List<@Nullable PlanetType> types;
 
 	private Universe(long seed, List<BodySpec> bodies, List<Belt> belts, List<OrbitingPlot> plots) {
+		this(seed, 0, 0, -1, null, bodies, belts, plots);
+	}
+
+	private Universe(long seed, int system, long galaxySeed, int rules, dev.outercraft.galaxy.Galaxy.@Nullable StarSystem starInfo, List<BodySpec> bodies,
+			List<Belt> belts, List<OrbitingPlot> plots) {
 		this.seed = seed;
+		this.system = system;
+		this.galaxySeed = galaxySeed;
+		this.rules = rules;
+		this.starInfo = starInfo;
+
+		if (system != 0 && starInfo == null) {
+			throw new IllegalArgumentException("A system other than home's needs its star from the catalog");
+		}
 		this.bodies = List.copyOf(bodies);
 		this.belts = List.copyOf(belts);
 		this.plots = List.copyOf(plots);
@@ -57,7 +90,7 @@ public final class Universe {
 		for (int i = 0; i < plots.size(); i++) {
 			OrbitingPlot plot = plots.get(i);
 
-			if (plot.index() != i || plot.parent() >= bodies.size()) {
+			if (plot.index() != i || plot.parent() >= bodies.size() || plot.system() != system) {
 				throw new IllegalArgumentException("Orbiting plot " + plot.name() + " is listed at the wrong index or goes round no body");
 			}
 
@@ -81,6 +114,10 @@ public final class Universe {
 				throw new IllegalArgumentException("Body " + body.name() + " is listed at the wrong index");
 			}
 
+			if (body.system() != system) {
+				throw new IllegalArgumentException("Body " + body.name() + " is of system " + body.system() + ", not " + system);
+			}
+
 			if (body.orbit() != null && body.orbit().parent() < bodies.size()) {
 				kids.get(body.orbit().parent()).add(body);
 			}
@@ -90,7 +127,7 @@ public final class Universe {
 		List<@Nullable PlanetType> kinds = new ArrayList<>();
 
 		for (BodySpec body : this.bodies) {
-			kinds.add(PlanetType.of(body, body.kind() == BodySpec.Kind.MOON ? parent(body) : null));
+			kinds.add(PlanetType.of(body, body.kind() == BodySpec.Kind.MOON ? parent(body) : null, starInfo == null ? 1 : starInfo.luminosity()));
 		}
 
 		this.types = java.util.Collections.unmodifiableList(kinds);
@@ -100,6 +137,12 @@ public final class Universe {
 	public @Nullable PlanetType type(BodySpec body) {
 		if (holds(body)) {
 			return types.get(body.index());
+		}
+
+		Universe own = own(body);
+
+		if (own != this && own.holds(body)) {
+			return own.type(body);
 		}
 
 		// A body from another universe (a tool's or a test's): typed in the one it is from, if that is known,
@@ -144,8 +187,19 @@ public final class Universe {
 	public static Universe forSeed(long seed, double scale, double orbits, int rules) {
 		return CACHE.computeIfAbsent(new Key(seed, scale, orbits, rules), k -> {
 			SystemGenerator.Generated system = SystemGenerator.system(k.seed(), k.scale(), k.orbits(), k.rules());
-			return new Universe(k.seed(), system.bodies(), system.belts(), system.plots());
+			return new Universe(k.seed(), 0, 0, k.rules(), null, system.bodies(), system.belts(), system.plots());
 		});
+	}
+
+	/** A system other than home's, as it was sent to a client or worked out elsewhere. Its seed is unknown, so 0. */
+	public static Universe of(int system, long galaxySeed, List<BodySpec> bodies, List<Belt> belts, List<OrbitingPlot> plots) {
+		if (system == 0) {
+			return of(bodies, belts, plots);
+		}
+
+		double scale = bodies.isEmpty() ? 1 : bodies.getFirst().scale(), orbits = bodies.isEmpty() ? WorldScale.ORBITS_DEFAULT : bodies.getFirst().orbits();
+		dev.outercraft.galaxy.Galaxy galaxy = dev.outercraft.galaxy.Galaxy.of(galaxySeed, dev.outercraft.galaxy.Galaxy.systemCount(scale, orbits));
+		return new Universe(0, system, galaxySeed, -1, galaxy.systems().get(system), bodies, belts, plots);
 	}
 
 	/** A universe made of bodies someone else worked out, with nothing else in orbit. Its seed is unknown, so 0. */
@@ -158,10 +212,172 @@ public final class Universe {
 		return new Universe(0, bodies, belts, plots);
 	}
 
-	/** Makes this the universe that {@link #layout()} returns, and its world size the one {@link PlotLayout} lays out. */
+	/**
+	 * Makes this the home system that {@link #layout()} returns, and its world size the one {@link PlotLayout} lays
+	 * out. A client's copy of the home system the server here (in single player) already holds leaves the server's in
+	 * place, as that one can make the other systems. Other systems made or sent before are forgotten when it is
+	 * another world's.
+	 */
 	public static void setCurrent(@Nullable Universe universe) {
+		Universe before = current;
+
+		if (universe != null && before != null && before != universe && before.canMakeOthers() && !universe.canMakeOthers()
+				&& before.bodies().equals(universe.bodies()) && before.plots().equals(universe.plots())) {
+			return;
+		}
+
 		current = universe;
 		PlotLayout.use(universe == null ? PlotLayout.Geometry.of(1) : PlotLayout.Geometry.of(universe.scale(), universe.orbits()));
+	}
+
+	/**
+	 * The system with this number in the world being played in: home's for 0, otherwise one round that star of the
+	 * galaxy. On a server it is made the first time it is asked for; a client has only those it was sent. Null for
+	 * one there is not (or not here).
+	 */
+	public static @Nullable Universe system(int number) {
+		return layout().systemFor(number);
+	}
+
+	/** The body with this {@link BodySpec#number() number} in the world being played in, or null. */
+	public static @Nullable BodySpec bodyByNumber(int number) {
+		return layout().bodyOfNumber(number);
+	}
+
+	/** The orbiting plot with this {@link OrbitingPlot#number() number} in the world being played in, or null. */
+	public static @Nullable OrbitingPlot plotByNumber(int number) {
+		return layout().plotOfNumber(number);
+	}
+
+	/** Keeps a system a client was sent, among the home system's others, for as long as it plays in this world. */
+	public static void register(Universe system) {
+		if (system.system() != 0) {
+			Universe home = layout(), known = home.others.get(system.system());
+
+			// The same as one made here already (a client in single player) keeps that one.
+			if (known == null || !known.bodies().equals(system.bodies()) || !known.plots().equals(system.plots())) {
+				system.homeSystem = home;
+				home.others.put(system.system(), system);
+			}
+		}
+	}
+
+	/**
+	 * The system with this number in this one's world: this one, its home system, or another (see {@link #system(int)}).
+	 * Null for one there is not, or one not sent here.
+	 */
+	public @Nullable Universe systemFor(int number) {
+		if (number == system) {
+			return this;
+		}
+
+		Universe home = system == 0 ? this : homeSystem;
+
+		if (home == null) {
+			home = layout();
+		}
+
+		if (number == 0) {
+			return home;
+		}
+
+		Universe known = home.others.get(number);
+
+		// Only the systems round home that can be flown to are real; the galaxy's other stars are only in the sky (Phase 7c.2).
+		if (known != null || !home.canMakeOthers() || number < 0 || number >= dev.outercraft.galaxy.Galaxy.roomFor(home.scale(), home.orbits())
+				|| !Interstellar.of(home).reachable(number)) {
+			return known;
+		}
+
+		Universe from = home;
+		return home.others.computeIfAbsent(number, from::makeOther);
+	}
+
+	/** A system of this one's world that has been made or sent already, by number; null if it has not (none is made here). */
+	public @Nullable Universe known(int number) {
+		if (number == system) {
+			return this;
+		}
+
+		Universe home = system == 0 ? this : homeSystem != null ? homeSystem : layout();
+		return number == 0 ? home : home.others.get(number);
+	}
+
+	/** The body with this {@link BodySpec#number() number} in this one's world, or null. */
+	public @Nullable BodySpec bodyOfNumber(int number) {
+		Universe in = number < 0 ? null : systemFor(BodySpec.systemOf(number));
+		return in == null ? null : in.body(BodySpec.indexOf(number));
+	}
+
+	/** The orbiting plot with this {@link OrbitingPlot#number() number} in this one's world, or null. */
+	public @Nullable OrbitingPlot plotOfNumber(int number) {
+		Universe in = number < 0 ? null : systemFor(Math.floorDiv(number, OrbitingPlot.PER_SYSTEM));
+		return in == null ? null : in.plot(Math.floorMod(number, OrbitingPlot.PER_SYSTEM));
+	}
+
+	/** Whether other systems can be made from this one: it is a home system made from its world's seed. */
+	private boolean canMakeOthers() {
+		return system == 0 && rules >= 0;
+	}
+
+	/** Another system of this home system's world, made from its seed and the galaxy's star. */
+	private Universe makeOther(int number) {
+		dev.outercraft.galaxy.Galaxy galaxy = dev.outercraft.galaxy.Galaxy.of(this);
+		dev.outercraft.galaxy.Galaxy.StarSystem star = galaxy.systems().get(number);
+		SystemGenerator.Generated made = SystemGenerator.otherSystem(seed, number, star, scale, orbits(), galaxy.seed());
+		Universe other = new Universe(0, number, galaxy.seed(), -1, star, made.bodies(), made.belts(), made.plots());
+		other.homeSystem = this;
+		return other;
+	}
+
+	/** Its star in the galaxy's catalog: its kind, temperature, brightness and mass, and where it is. */
+	public dev.outercraft.galaxy.Galaxy.StarSystem starSystem() {
+		return starInfo != null ? starInfo : dev.outercraft.galaxy.Galaxy.of(this).home();
+	}
+
+	/** The system a body belongs to: this one, or the one it is from if that is known. */
+	public Universe own(BodySpec body) {
+		if (body.system() == system) {
+			return this;
+		}
+
+		Universe own = systemFor(body.system());
+		return own != null ? own : this;
+	}
+
+	/** The system an orbiting plot belongs to: this one, or the one it is from if that is known. */
+	public Universe own(OrbitingPlot plot) {
+		if (plot.system() == system) {
+			return this;
+		}
+
+		Universe own = systemFor(plot.system());
+		return own != null ? own : this;
+	}
+
+	/** Its number: 0 for home, otherwise its star's number in the galaxy's catalog. */
+	public int system() {
+		return system;
+	}
+
+	/** Whether it is the home system. */
+	public boolean isHome() {
+		return system == 0;
+	}
+
+	/** The galaxy's seed, the same for every system of a world: from the home star's (see {@link dev.outercraft.galaxy.Galaxy}). */
+	public long galaxySeed() {
+		if (system != 0) {
+			return galaxySeed;
+		}
+
+		for (BodySpec body : bodies) {
+			if (body.isStar()) {
+				return dev.outercraft.galaxy.Galaxy.seedFor(body.seed());
+			}
+		}
+
+		return 0;
 	}
 
 	/**
@@ -192,13 +408,13 @@ public final class Universe {
 		return bodies;
 	}
 
-	/** The body new players start on. */
+	/** The body new players start on; in another system, the one its arrivals come to ({@link SystemGenerator#arrival}). */
 	public BodySpec home() {
-		return bodies.get(SystemGenerator.HOME);
+		return system == 0 ? bodies.get(SystemGenerator.HOME) : bodies.get(SystemGenerator.arrival(this));
 	}
 
 	public BodySpec star() {
-		return bodies.get(SystemGenerator.STAR);
+		return bodies.get(system == 0 ? SystemGenerator.STAR : PlotLayout.OTHER_STAR);
 	}
 
 	/** The body with this index, or {@code null} if there is none (including for -1). */
@@ -208,23 +424,28 @@ public final class Universe {
 
 	/** The body this one orbits, or null for the star. */
 	public @Nullable BodySpec parent(BodySpec body) {
-		return body.orbit() == null ? null : body(body.orbit().parent());
+		Universe own = own(body);
+		return body.orbit() == null ? null : own.body(body.orbit().parent());
 	}
 
 	/** The bodies that orbit this one. */
 	public List<BodySpec> children(BodySpec body) {
-		return body.index() < children.size() && bodies.get(body.index()) == body ? children.get(body.index()) : List.of();
+		Universe own = own(body);
+		return body.index() < own.children.size() && own.bodies.get(body.index()) == body ? own.children.get(body.index()) : List.of();
 	}
 
-	/** The body whose face plot contains this block column, or {@code null} (empty space, or the star, which has no ground). */
+	/**
+	 * The body whose face plot contains this block column, or {@code null} (empty space, or the star, which has no
+	 * ground). In any system of the world, not only this one.
+	 */
 	public BodySpec bodyAt(int blockX, int blockZ) {
-		BodySpec body = body(PlotLayout.bodyIndexAt(blockX, blockZ));
+		BodySpec body = bodyOfNumber(PlotLayout.bodyIndexAt(blockX, blockZ));
 		return body != null && body.hasSurface() ? body : null;
 	}
 
-	/** The body whose space plot contains this block column, or {@code null}. */
+	/** The body whose space plot contains this block column, or {@code null}. In any system of the world. */
 	public BodySpec spaceBodyAt(int blockX, int blockZ) {
-		return body(PlotLayout.spaceBodyIndexAt(blockX, blockZ));
+		return bodyOfNumber(PlotLayout.spaceBodyIndexAt(blockX, blockZ));
 	}
 
 	/** The frame (a face map or a body's space) that this block column belongs to, or {@code null}. */
@@ -242,7 +463,7 @@ public final class Universe {
 		}
 
 		OrbitingPlot plot = plotAt(blockX, blockZ);
-		return plot == null ? null : Frame.of(bodies.get(plot.parent()), plot);
+		return plot == null ? null : Frame.of(own(plot).bodies.get(plot.parent()), plot);
 	}
 
 	/** The asteroid belts. */
@@ -262,12 +483,13 @@ public final class Universe {
 
 	/** The orbiting plots that go round a body. */
 	public List<OrbitingPlot> plotsAround(BodySpec body) {
-		return body.index() < plotsAround.size() && bodies.get(body.index()) == body ? plotsAround.get(body.index()) : List.of();
+		Universe own = own(body);
+		return body.index() < own.plotsAround.size() && own.bodies.get(body.index()) == body ? own.plotsAround.get(body.index()) : List.of();
 	}
 
-	/** The orbiting plot whose part of the world contains this block column, or null. */
+	/** The orbiting plot whose part of the world contains this block column, or null. In any system of the world. */
 	public @Nullable OrbitingPlot plotAt(int blockX, int blockZ) {
-		return plot(PlotLayout.orbitingIndexAt(blockX, blockZ));
+		return plotOfNumber(PlotLayout.orbitingIndexAt(blockX, blockZ));
 	}
 
 	public Optional<OrbitingPlot> plotByName(String name) {
@@ -276,7 +498,7 @@ public final class Universe {
 
 	/** Where an orbiting plot's middle is relative to the star, and how fast it moves, at time {@code t}. Either output may be null. */
 	public void stateOf(OrbitingPlot plot, double t, @Nullable Vector3d position, @Nullable Vector3d velocity) {
-		BodySpec parent = bodies.get(plot.parent());
+		BodySpec parent = own(plot).bodies.get(plot.parent());
 		stateOf(parent, t, position, velocity);
 
 		if (position != null) {
@@ -321,9 +543,10 @@ public final class Universe {
 		}
 
 		Vector3d p = new Vector3d(), v = new Vector3d();
+		Universe own = own(body);
 
-		for (BodySpec b = body; b != null && b.orbit() != null; b = parent(b)) {
-			BodySpec parent = parent(b);
+		for (BodySpec b = body; b != null && b.orbit() != null; b = own.parent(b)) {
+			BodySpec parent = own.parent(b);
 
 			if (parent == null) {
 				break;

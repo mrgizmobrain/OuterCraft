@@ -68,7 +68,19 @@ public final class ServerCheck implements DedicatedServerModInitializer {
 			problems.add("the world is " + generator.scale() + "x, not the " + size + "x of outercraft-world-size");
 		}
 
-		for (BodySpec body : universe.bodies()) {
+		// Another star's system too (Phase 7b), made on the server the first time it is asked for: the last one there is room for.
+		int last = dev.outercraft.galaxy.Galaxy.roomFor(universe.scale(), universe.orbits()) - 1;
+		Universe other = universe.systemFor(last);
+
+		if (other == null) {
+			problems.add("there should be room for system " + last);
+			return;
+		}
+
+		OuterCraft.LOGGER.info("Server check: system {} of {} ({}), {} bodies", last, last + 1, other.star().name(), other.bodies().size());
+
+		for (BodySpec body : java.util.stream.Stream.concat(universe.bodies().stream(),
+				java.util.stream.Stream.of(other.body(dev.outercraft.universe.SystemGenerator.arrival(other)))).toList()) {
 			if (!body.hasSurface()) {
 				continue;
 			}

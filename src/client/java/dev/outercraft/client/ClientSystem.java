@@ -1,0 +1,111 @@
+package dev.outercraft.client;
+
+import org.joml.Vector3d;
+import org.jspecify.annotations.Nullable;
+
+import net.minecraft.client.Minecraft;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.phys.Vec3;
+
+import dev.outercraft.universe.Frame;
+import dev.outercraft.universe.Interstellar;
+import dev.outercraft.universe.Universe;
+import dev.outercraft.universe.UniverseDimension;
+
+/**
+ * The star system this client is in (Phase 7b): the one whose plots the camera is in, from the systems the server has
+ * sent ({@link Universe#register}). What is drawn (the bodies, the belt, the star and its light, the galaxy's sky as
+ * seen from there) is this system's. Kept apart from {@link Universe#layout()}, which is always the home system, so
+ * that in single player the server, which shares it, is not moved along with the client.
+ *
+ * <p>Out between the stars (Phase 7c, {@link Interstellar}) it is no system's: {@link #interstellar()}, and
+ * {@link #current()} stays the last one's, of which nothing is drawn there.
+ *
+ * <p>Worked out on the client's thread each tick; read from anywhere.
+ */
+public final class ClientSystem {
+	private static volatile @Nullable Universe here;
+	private static volatile boolean between;
+
+	private ClientSystem() {
+	}
+
+	/** The system the client is in: home's until it is somewhere else it has been sent. */
+	public static Universe current() {
+		Universe home = Universe.layout(), known = here;
+
+		// Another world's, from before.
+		return known != null && known.systemFor(0) == home ? known : home;
+	}
+
+	/** Whether the camera is out between the stars. */
+	public static boolean interstellar() {
+		return between;
+	}
+
+	/** Whether a place is out between the stars, in the universe (a camera's, this frame). */
+	public static boolean interstellarAt(Vec3 at) {
+		Minecraft minecraft = Minecraft.getInstance();
+		return minecraft.level != null && UniverseDimension.is(minecraft.level) && Interstellar.isIn(at.x, at.z);
+	}
+
+	/** Where a camera is in the galaxy (parsecs, the galaxy's axes): out between the stars, its place; in a system, its star's. */
+	public static Vector3d inGalaxy(Vec3 camera, Vector3d into) {
+		if (Interstellar.isIn(camera.x, camera.z)) {
+			return Interstellar.of(Universe.layout()).galaxyAt(camera.x, camera.y, camera.z, into);
+		}
+
+		// In a system: as far from its star as the camera is, as the system is out there (Phase 7c.2), so that
+		// crossing its edge the place goes on smoothly.
+		Universe system = current();
+		system.starSystem().position(into);
+		Minecraft minecraft = Minecraft.getInstance();
+		dev.outercraft.galaxy.Galaxy galaxy = dev.outercraft.galaxy.Galaxy.of(system);
+		Frame frame = system.frameAt(camera.x, camera.z);
+
+		if (frame == null || galaxy == null || minecraft.level == null) {
+			return into;
+		}
+
+		double t = dev.outercraft.universe.UniverseClock.time(minecraft.level) + minecraft.getDeltaTracker().getGameTimeDeltaPartialTick(true);
+		Vector3d fromStar = frame.plotToSpace(new Vector3d(camera.x, camera.y, camera.z), t, new Vector3d());
+
+		if (!frame.body().isStar()) {
+			Vector3d body = new Vector3d();
+			system.stateOf(frame.body(), t, body, null);
+			fromStar.add(body);
+		}
+
+		fromStar.div(Interstellar.perParsec());
+		return into.add(galaxy.toSpace().transformTranspose(fromStar));
+	}
+
+	/** Works out where the camera is. Client thread, each tick. */
+	public static void tick(Minecraft minecraft) {
+		Entity camera = minecraft.getCameraEntity() != null ? minecraft.getCameraEntity() : minecraft.player;
+
+		if (camera == null || minecraft.level == null) {
+			here = null;
+			between = false;
+			return;
+		}
+
+		between = UniverseDimension.is(minecraft.level) && Interstellar.isIn(camera.getX(), camera.getZ());
+		Universe home = Universe.layout();
+		Frame frame = home.frameAt(camera.getX(), camera.getZ());
+
+		if (frame != null) {
+			Universe in = home.systemFor(frame.body().system());
+
+			if (in != null) {
+				here = in;
+			}
+		}
+	}
+
+	/** Left the world. */
+	public static void forget() {
+		here = null;
+		between = false;
+	}
+}

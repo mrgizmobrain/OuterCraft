@@ -42,8 +42,21 @@ public final class PositionReadout {
 			return lines;
 		}
 
-		Universe universe = Universe.layout();
+		Universe universe = dev.outercraft.client.ClientSystem.current();
 		Frame frame = universe.frameAt(entity.getX(), entity.getZ());
+
+		if (frame == null && dev.outercraft.universe.Interstellar.isIn(entity.getX(), entity.getZ())) {
+			Vector3d place = dev.outercraft.client.ClientSystem.inGalaxy(entity.position(), new Vector3d());
+			lines.add(String.format(Locale.ROOT, "OuterCraft: between the stars, moving %.1f blocks a second", entity.getDeltaMovement().length() * 20));
+			lines.add(String.format(Locale.ROOT, "Galaxy: X %.2f  Y %.2f  Z %.2f  parsecs from its center, %,.0f out", place.x, place.y, place.z, Math.hypot(place.x, place.z)));
+			String readout = dev.outercraft.client.render.InterstellarStars.readout(entity.getEyePosition(), entity.getLookAngle(), entity.getDeltaMovement());
+
+			if (!readout.isEmpty()) {
+				lines.add(readout);
+			}
+
+			return lines;
+		}
 
 		if (frame == null) {
 			lines.add("OuterCraft: empty space between maps");

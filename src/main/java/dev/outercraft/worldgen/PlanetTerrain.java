@@ -210,7 +210,7 @@ public final class PlanetTerrain {
 		this.frequency = BASE_FREQUENCY / body.scale();
 		this.r = body.halfWidth();
 		this.landforms = body.kind() == BodySpec.Kind.PLANET;
-		this.home = landforms && body.index() == dev.outercraft.universe.SystemGenerator.HOME;
+		this.home = landforms && body.isCradle();
 		PlanetType type = landforms ? PlanetType.of(body) : null;
 		// An ocean world's little land is scattered in archipelagos over deep seas.
 		boolean ocean = type == PlanetType.OCEAN;

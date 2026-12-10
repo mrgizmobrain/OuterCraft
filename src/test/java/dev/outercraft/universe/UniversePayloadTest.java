@@ -22,6 +22,7 @@ class UniversePayloadTest {
 	void aClientIsToldEverythingIncludingTheBelt() {
 		Universe universe = Universe.forSeed(-987654321L, 1.5);
 		UniversePayload sent = new UniversePayload(universe);
+		assertEquals(0, sent.system());
 		assertFalse(sent.plots().isEmpty());
 		FriendlyByteBuf buf = new FriendlyByteBuf(Unpooled.buffer());
 		UniversePayload.CODEC.encode(buf, sent);
@@ -29,7 +30,7 @@ class UniversePayloadTest {
 
 		assertEquals(sent, received);
 		assertEquals(0, buf.readableBytes());
-		Universe rebuilt = Universe.of(received.bodies(), received.belts(), received.plots());
+		Universe rebuilt = received.universe();
 		assertEquals(universe.plots(), rebuilt.plots());
 		assertEquals(universe.plotsAround(universe.star()), rebuilt.plotsAround(rebuilt.star()));
 	}

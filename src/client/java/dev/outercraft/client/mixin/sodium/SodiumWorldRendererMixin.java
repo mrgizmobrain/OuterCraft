@@ -189,7 +189,7 @@ abstract class SodiumWorldRendererMixin {
 			return;
 		}
 
-		Frame view = Universe.layout().frameAt(camera.position().x, camera.position().z);
+		Frame view = dev.outercraft.client.ClientSystem.current().frameAt(camera.position().x, camera.position().z);
 		outercraft$view = view;
 		FoldedSodium.leaveShadowPass(renderSectionManager);
 		FoldedSodium.FaceTerrain terrain = outercraft$terrain(FoldedSodium.keyOf(view));

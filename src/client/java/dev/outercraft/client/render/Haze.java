@@ -228,7 +228,7 @@ public final class Haze {
 
 	/** Whether a desert world is a cold, rusty one (most are), whose dust is red. */
 	private static boolean cold(BodySpec body) {
-		return PlanetClimate.of(Universe.layout(), body).baseTemperature() < 0;
+		return PlanetClimate.of(dev.outercraft.client.ClientSystem.current(), body).baseTemperature() < 0;
 	}
 
 	/** The planet's face the camera is on, or null anywhere else. */
@@ -238,7 +238,7 @@ public final class Haze {
 		}
 
 		Vec3 at = camera.position();
-		Frame frame = Universe.layout().frameAt(at.x, at.z);
+		Frame frame = dev.outercraft.client.ClientSystem.current().frameAt(at.x, at.z);
 		return frame != null && frame.isFace() ? frame : null;
 	}
 

@@ -39,7 +39,7 @@ public final class LocalDay {
 		}
 
 		Vector3d p = frame.transform().plotToBody(new Vector3d(x, y, z), new Vector3d());
-		return onFace(universe, frame.body(), frame.face(), p.x, p.y, p.z, t);
+		return onFace(universe.own(frame.body()), frame.body(), frame.face(), p.x, p.y, p.z, t);
 	}
 
 	/** Time of day at {@code (bx, by, bz)} in a body's axes, by the up of {@code face}, at universe time {@code t}. */

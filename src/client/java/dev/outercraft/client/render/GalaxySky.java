@@ -4,6 +4,8 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ForkJoinPool;
+import java.util.function.IntPredicate;
 import java.util.stream.IntStream;
 
 import com.mojang.blaze3d.platform.NativeImage;
@@ -30,20 +32,28 @@ import dev.outercraft.universe.Universe;
  *
  * <ul>
  * <li>the stars, in a grid of cells on the six faces of a cube round the camera (a face's cells a block of
- * rows, each cell {@link #SLOTS} texels of a row): each cell holds up to that many of its brightest stars, each
- * a texel of where in the cell it is, how bright and how hot;</li>
+ * rows, each cell {@link #SLOTS} pairs of texels of a row): each cell holds up to that many of its brightest stars,
+ * each a texel of where in the cell it is, how bright and how hot, and one of how far it is;</li>
  * <li>the Milky Way, by galactic longitude across and the sine of the latitude up (finest along the band).</li>
  * </ul>
  *
- * <p>They are worked out again when the place the sky is seen from changes (home for now; in 7c, wherever
- * between the stars the camera is, so near stars shift as you travel).
+ * <p>Near stars shift as you travel ({@link #observer}: in a system as far from its star as the camera is, out between
+ * the stars wherever the camera is). Each frame the shader moves each star from where it was worked out by how far the
+ * camera has come since ({@link #shift}, Phase 7c.2), by its distance, so they glide smoothly; they are worked out
+ * again before any has moved far from its cell, on a background thread of low priority, at most a few times a second;
+ * the render thread only uploads what is ready.
+ *
+ * <p>A star near enough to be drawn as its system (see {@link DistantBodies}) is faded out of the sky as it is drawn
+ * in, so that from far off it is a point of the sky and close up its system, with nothing doubled or jumping (Phase 7c.1).
  */
 public final class GalaxySky {
 	private GalaxySky() {
 	}
 
 	/** Cells across each face of the stars' cube, and stars kept a cell (the faintest past that are left to the glow). */
-	static final int CELLS = 256, SLOTS = 6;
+	static final int CELLS = 128, SLOTS = 6;
+	/** The distances a star's is coded between (parsecs), by its logarithm in 16 bits. */
+	static final double NEAREST_CODED = 1e-3, FARTHEST_CODED = 1e6;
 	static final int GLOW_WIDTH = 512, GLOW_HEIGHT = 256;
 	/** Steps along each line of sight through the galaxy, for the glow. */
 	private static final int GLOW_STEPS = 96;
@@ -54,16 +64,35 @@ public final class GalaxySky {
 	/** How bright the faintest star is drawn, as a share of the brightest. */
 	private static final double FAINTEST = 0.12;
 
-	private record Baked(Galaxy galaxy, Vector3d from, int[] stars, int[] glow, int placed) {
+	/** The images worked out, filled off the render thread; the glow null if it is the same as before. */
+	private record Baked(Galaxy galaxy, Vector3d from, NativeImage stars, @Nullable NativeImage glow, int placed, double nearest) {
 	}
+
+	/** Where the sky is worked out: a few threads of low priority, so that the game (and in single player its server) comes first. */
+	private static final ForkJoinPool BAKER = new ForkJoinPool(Math.max(1, Runtime.getRuntime().availableProcessors() / 4), pool -> {
+		var thread = ForkJoinPool.defaultForkJoinWorkerThreadFactory.newThread(pool);
+		thread.setName("OuterCraft sky " + thread.getPoolIndex());
+		thread.setPriority(Thread.MIN_PRIORITY);
+		return thread;
+	}, null, false);
+	/** At most this often (nanoseconds) the sky is worked out again while moving. */
+	private static final long MIN_BAKE_NANOS = 100_000_000L;
+	private static long lastBakeNanos;
 
 	private static @Nullable DynamicTexture stars, glow;
 	private static @Nullable Galaxy shown;
 	private static @Nullable Vector3d shownFrom;
+	/** The nearest star shown, parsecs from where it was worked out. */
+	private static double shownNearest = Double.POSITIVE_INFINITY;
+	/** How far the camera has come (parsecs, the galaxy's axes) since the stars shown were worked out. Render thread. */
+	private static final Vector3d SHIFT = new Vector3d();
 	private static @Nullable CompletableFuture<Baked> baking;
 
 	/** For tests: how many stars the sky shows, and how many systems it was worked out from (0 before it is ready). */
 	public static volatile int starsPlaced, systemsSeen;
+	/** For tests: how many times the stars have been worked out, and the most any star shown has shifted since (radians, at most). */
+	public static volatile int bakes;
+	public static volatile double mostShift;
 
 	/** Keeps the textures up to date with the universe being played in. On the render thread, each frame the sky is drawn. */
 	static void update() {
@@ -84,30 +113,108 @@ public final class GalaxySky {
 			}
 		}
 
-		Galaxy galaxy = Galaxy.of(Universe.layout());
+		Galaxy galaxy = Galaxy.of(dev.outercraft.client.ClientSystem.current());
 
-		if (galaxy == null || baking != null) {
+		if (galaxy == null) {
+			SHIFT.zero();
 			return;
 		}
 
-		Vector3d from = observer(galaxy);
+		Vector3d from = observer(net.minecraft.client.Minecraft.getInstance().gameRenderer.mainCamera().position());
 
-		if (galaxy != shown || !from.equals(shownFrom)) {
-			baking = CompletableFuture.supplyAsync(() -> bake(galaxy, from)).exceptionally(e -> {
+		if (galaxy == shown && shownFrom != null) {
+			from.sub(shownFrom, SHIFT);
+		} else {
+			SHIFT.zero();
+		}
+
+		if (baking != null) {
+			return;
+		}
+
+		long now = System.nanoTime();
+		double moved = SHIFT.length();
+		mostShift = Math.max(mostShift, moved / shownNearest);
+
+		// Worked out again each little way travelled, before the nearest star has gone far from its cell (one at a time, in
+		// the background, a few times a second at most).
+		if (galaxy != shown || shownFrom == null || moved > Math.min(RESTARS, SHIFT_MOST * shownNearest) && now - lastBakeNanos >= MIN_BAKE_NANOS) {
+			IntPredicate drawn = drawnAsSystems(galaxy, from);
+			lastBakeNanos = now;
+			baking = CompletableFuture.supplyAsync(() -> bake(galaxy, from, drawn), BAKER).exceptionally(e -> {
 				OuterCraft.LOGGER.error("Could not work out the galaxy's sky", e);
 				return null;
 			});
 		}
 	}
 
-	/** Where in the galaxy the sky is seen from: home's system (7c moves it between the stars). */
-	static Vector3d observer(Galaxy galaxy) {
-		return galaxy.home().position(new Vector3d());
+	/**
+	 * Which systems near a place in the galaxy are drawn as systems, not points of the sky: those whose places are within
+	 * {@link DistantBodies#SYSTEMS_DRAWN} of it, out here, that the client knows; in a system, its own.
+	 */
+	private static IntPredicate drawnAsSystems(Galaxy galaxy, Vector3d from) {
+		Universe home = Universe.layout();
+		double reach = DistantBodies.systemsDrawn() / dev.outercraft.universe.Interstellar.perParsec();
+		it.unimi.dsi.fastutil.ints.IntOpenHashSet drawn = new it.unimi.dsi.fastutil.ints.IntOpenHashSet();
+
+		if (!dev.outercraft.client.ClientSystem.interstellar()) {
+			drawn.add(dev.outercraft.client.ClientSystem.current().system());
+		}
+
+		Vector3d p = new Vector3d();
+
+		for (Galaxy.StarSystem system : galaxy.systems()) {
+			if (system.position(p).distance(from) < reach && home.known(system.index()) != null) {
+				drawn.add(system.index());
+			}
+		}
+
+		return drawn::contains;
 	}
+
+	/**
+	 * How much of a star the sky shows, by how far it is (parsecs) and whether its system is drawn: none close up, where its
+	 * system is drawn instead, fading in from {@link DistantBodies#systemsFade} to {@link DistantBodies#systemsDrawn}
+	 * (blocks out here) as the system is faded out.
+	 */
+	static double skyShare(double parsecs, boolean drawn) {
+		if (!drawn) {
+			return 1;
+		}
+
+		double blocks = parsecs * dev.outercraft.universe.Interstellar.perParsec(), fade = DistantBodies.systemsFade();
+		double f = Math.clamp((blocks - fade) / (DistantBodies.systemsDrawn() - fade), 0, 1);
+		return f * f * (3 - 2 * f);
+	}
+
+	/**
+	 * Where in the galaxy the sky is seen from (see {@link dev.outercraft.client.ClientSystem#inGalaxy}): out between the
+	 * stars, the camera's place (Phase 7c); in a system, as far from its star as the camera is, as it is out there, so
+	 * that the sky moves on smoothly from one to the other (Phase 7c.1).
+	 */
+	static Vector3d observer(net.minecraft.world.phys.Vec3 camera) {
+		return dev.outercraft.client.ClientSystem.inGalaxy(camera, new Vector3d());
+	}
+
+	/** How far (parsecs) the camera goes before the stars are worked out again at most, and the Milky Way's glow. */
+	private static final double RESTARS = 0.25, REGLOW = 20;
+	/**
+	 * And before the nearest star shown has shifted this far (radians, a third of a cell at a face's edge): the shader
+	 * finds a star only within a cell of where it was worked out.
+	 */
+	private static final double SHIFT_MOST = 0.002;
+
+	/** How far the camera has come (parsecs, the galaxy's axes) since the stars shown were worked out ({@link #update} first). */
+	static Vector3d shift() {
+		return SHIFT;
+	}
+	/** Where the Milky Way's glow was last worked out from: it changes little over a few parsecs, and is costly. Baking thread only. */
+	private static @Nullable Vector3d lastGlowFrom;
+	private static @Nullable Galaxy lastGlowGalaxy;
 
 	/** Space's axes to the galaxy's, for the universe being played in (none if it has no galaxy). */
 	static Matrix3d spaceToGalaxy(Matrix3d into) {
-		Galaxy galaxy = Galaxy.of(Universe.layout());
+		Galaxy galaxy = Galaxy.of(dev.outercraft.client.ClientSystem.current());
 		return galaxy == null ? into.identity() : into.set(galaxy.toSpace()).transpose();
 	}
 
@@ -122,47 +229,73 @@ public final class GalaxySky {
 				RenderSystem.getSamplerCache().getSampler(AddressMode.REPEAT, AddressMode.CLAMP_TO_EDGE, FilterMode.LINEAR, FilterMode.LINEAR, false));
 	}
 
+	/** Puts what was worked out into the textures (made the first time at their size, then written over). */
 	private static void upload(Baked baked) {
-		DynamicTexture newStars = new DynamicTexture(() -> "OuterCraft galaxy stars", CELLS * SLOTS, 6 * CELLS, false);
-		fill(newStars.getPixels(), baked.stars());
-		newStars.upload();
-		DynamicTexture newGlow = new DynamicTexture(() -> "OuterCraft Milky Way", GLOW_WIDTH, GLOW_HEIGHT, false);
-		fill(newGlow.getPixels(), baked.glow());
-		newGlow.upload();
+		stars = into(stars, baked.stars(), "OuterCraft galaxy stars");
 
-		if (stars != null) {
-			stars.close();
+		if (baked.glow() != null) {
+			glow = into(glow, baked.glow(), "OuterCraft Milky Way");
 		}
 
-		if (glow != null) {
-			glow.close();
-		}
-
-		stars = newStars;
-		glow = newGlow;
 		shown = baked.galaxy();
 		shownFrom = baked.from();
+		shownNearest = baked.nearest();
+		bakes++;
 		starsPlaced = baked.placed();
 		systemsSeen = baked.galaxy().systems().size();
 	}
 
-	private static void fill(@Nullable NativeImage image, int[] abgr) {
-		if (image == null) {
-			return;
+	private static DynamicTexture into(@Nullable DynamicTexture texture, NativeImage image, String label) {
+		if (texture != null && texture.getPixels().getWidth() == image.getWidth() && texture.getPixels().getHeight() == image.getHeight()) {
+			texture.setPixels(image);
+			texture.upload();
+			return texture;
 		}
 
-		int width = image.getWidth();
+		if (texture != null) {
+			texture.close();
+		}
+
+		return new DynamicTexture(() -> label, image);
+	}
+
+	/** An image of texels (ABGR, rows one after another), filled here, off the render thread. */
+	private static NativeImage image(int width, int height, int[] abgr) {
+		NativeImage image = new NativeImage(width, height, false);
 
 		for (int i = 0; i < abgr.length; i++) {
 			image.setPixelABGR(i % width, i / width, abgr[i]);
 		}
+
+		return image;
 	}
 
-	private static Baked bake(Galaxy galaxy, Vector3d from) {
-		List<Galaxy.SkyStar> sky = galaxy.skyFrom(from);
-		int[] starTexels = new int[CELLS * SLOTS * 6 * CELLS];
-		int placed = placeStars(sky, starTexels);
-		return new Baked(galaxy, from, starTexels, bakeGlow(galaxy, from), placed);
+	private static Baked bake(Galaxy galaxy, Vector3d from, IntPredicate drawn) {
+		List<Galaxy.SkyStar> all = galaxy.skyFrom(from, 1e-6);
+		List<Galaxy.SkyStar> sky = new ArrayList<>(all.size());
+		List<Double> shares = new ArrayList<>(all.size());
+
+		for (Galaxy.SkyStar star : all) {
+			double share = skyShare(star.distance(), drawn.test(star.system().index()));
+
+			if (share > 1e-3) {
+				sky.add(star);
+				shares.add(share);
+			}
+		}
+
+		int[] starTexels = new int[2 * CELLS * SLOTS * 6 * CELLS];
+		int placed = placeStars(sky, shares.stream().mapToDouble(Double::doubleValue).toArray(), starTexels);
+		double nearest = sky.stream().mapToDouble(Galaxy.SkyStar::distance).min().orElse(Double.POSITIVE_INFINITY);
+		NativeImage glowImage = null;
+
+		if (lastGlowGalaxy != galaxy || lastGlowFrom == null || lastGlowFrom.distance(from) > REGLOW) {
+			glowImage = image(GLOW_WIDTH, GLOW_HEIGHT, bakeGlow(galaxy, from));
+			lastGlowFrom = new Vector3d(from);
+			lastGlowGalaxy = galaxy;
+		}
+
+		return new Baked(galaxy, from, image(2 * CELLS * SLOTS, 6 * CELLS, starTexels), glowImage, placed, nearest);
 	}
 
 	/** Which face of the cube round the camera a direction is on, and where on it (each -1 to 1): as the sky shader works it out. */
@@ -206,9 +339,16 @@ public final class GalaxySky {
 		return levels;
 	}
 
-	/** Puts each star in its cell (the brightest few a cell), as the sky shader reads them. How many were kept. */
-	private static int placeStars(List<Galaxy.SkyStar> sky, int[] texels) {
+	/**
+	 * Puts each star in its cell (the brightest few a cell), as the sky shader reads them, each as bright as its level
+	 * times its share of the sky ({@link #skyShare}). How many were kept.
+	 */
+	private static int placeStars(List<Galaxy.SkyStar> sky, double[] shares, int[] texels) {
 		double[] levels = levels(sky);
+
+		for (int i = 0; i < levels.length; i++) {
+			levels[i] *= shares[i];
+		}
 		List<List<Integer>> cells = new ArrayList<>(6 * CELLS * CELLS);
 
 		for (int i = 0; i < 6 * CELLS * CELLS; i++) {
@@ -253,12 +393,21 @@ public final class GalaxySky {
 				int b = Math.clamp((int) Math.round(levels[i] * 255), 1, 255);
 				double t = Math.clamp(sky.get(i).system().temperature(), COOLEST, HOTTEST);
 				int a = (int) Math.round((Math.log(t) - Math.log(COOLEST)) / (Math.log(HOTTEST) - Math.log(COOLEST)) * 255);
-				texels[(face * CELLS + cy) * (CELLS * SLOTS) + cx * SLOTS + k] = r | g << 8 | b << 16 | a << 24;
+				int at = (face * CELLS + cy) * (2 * CELLS * SLOTS) + 2 * (cx * SLOTS + k);
+				texels[at] = r | g << 8 | b << 16 | a << 24;
+				texels[at + 1] = depth(sky.get(i).distance());
 				placed++;
 			}
 		}
 
 		return placed;
+	}
+
+	/** A star's distance (parsecs) as a texel: its logarithm in red (high) and green (low). */
+	static int depth(double parsecs) {
+		double f = (Math.log(Math.clamp(parsecs, NEAREST_CODED, FARTHEST_CODED)) - Math.log(NEAREST_CODED)) / (Math.log(FARTHEST_CODED) - Math.log(NEAREST_CODED));
+		int q = (int) Math.round(f * 65535);
+		return q >> 8 | (q & 0xFF) << 8 | 0xFF << 24;
 	}
 
 	/** The Milky Way's light by galactic longitude (across) and the sine of latitude (up), as square roots, scaled so its brightest is 1. */

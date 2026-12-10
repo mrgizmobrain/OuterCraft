@@ -223,7 +223,7 @@ public final class EclipseWatchers {
 		ServerPlayer noticer = ring.noticedBy == null ? null : level.getServer().getPlayerList().getPlayer(ring.noticedBy);
 		BodySpec body = ring.frame.body();
 		Vector3d star = new Vector3d();
-		universe.relativeState(universe.star(), body, t, star, null);
+		universe.relativeState(universe.own(body).star(), body, t, star, null);
 		Vector3d eyes = new Vector3d(), look = new Vector3d(), atPlayer = new Vector3d();
 
 		for (int i = 0; i < ring.watchers.size(); i++) {

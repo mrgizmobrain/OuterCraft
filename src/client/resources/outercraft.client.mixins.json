@@ -23,6 +23,7 @@
 		"LevelExtractorMixin",
 		"LevelRendererMixin",
 		"LocalPlayerMixin",
+		"MinecraftAttackMixin",
 		"MinecraftProfilerMixin",
 		"ModelBlockRendererMixin",
 		"MultiPlayerGameModeMixin",

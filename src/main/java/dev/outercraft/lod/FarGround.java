@@ -30,6 +30,7 @@ import net.minecraft.world.level.saveddata.SavedDataType;
 
 import dev.outercraft.OuterCraft;
 import dev.outercraft.universe.BodySpec;
+import dev.outercraft.universe.PlotLayout;
 import dev.outercraft.universe.Frame;
 import dev.outercraft.universe.Universe;
 import dev.outercraft.universe.UniverseDimension;
@@ -64,7 +65,7 @@ public final class FarGround {
 
 	/** Chunks changed since they were last measured. */
 	private static final Set<Long> DIRTY = new HashSet<>();
-	/** For each body by its index, what has changed in each of its tiles (see {@link FarChanges#shown}). */
+	/** For each body by its {@link BodySpec#number() number}, what has changed in each of its tiles (see {@link FarChanges#shown}). */
 	private static final Map<Integer, Map<Integer, int[]>> TILES = new HashMap<>();
 	/** Bodies whose changes clients have not been told of yet. */
 	private static final Set<Integer> TELL = new HashSet<>();
@@ -79,8 +80,10 @@ public final class FarGround {
 
 	/**
 	 * What is saved with the world: for each changed chunk (by {@link ChunkPos#pack}), what it adds to
-	 * its tiles, six numbers a tile: its key ({@link FarChanges#tile(int, int, int, int)}), how many
-	 * columns changed, the sums of their red, green and blue, and of how far their ground moved.
+	 * its tiles, six numbers a tile: its key ({@link FarChanges#tile(int, int, int)}), how many
+	 * columns changed, the sums of their red, green and blue, and of how far their ground moved. The body is the
+	 * chunk's: worlds saved before other star systems came (Phase 7b) also kept home's bodies' numbers in the keys'
+	 * top bits, which are left alone.
 	 */
 	private static final class Saved extends SavedData {
 		private static final Codec<Saved> CODEC = Codec.unboundedMap(Codec.STRING, Codec.INT_STREAM.xmap(IntStream::toArray, Arrays::stream)).xmap(Saved::new, Saved::saved);
@@ -245,7 +248,7 @@ public final class FarGround {
 				continue;
 			}
 
-			int key = FarChanges.tile(body.index(), frame.face().ordinal(), (int) ((lx + r) / tile), (int) ((lz + r) / tile));
+			int key = FarChanges.tile(frame.face().ordinal(), (int) ((lx + r) / tile), (int) ((lz + r) / tile));
 			int color = colorOf(FarChanges.colorId(now[c]));
 			int[] add = adds.computeIfAbsent(key, k -> new int[5]);
 			add[0]++;
@@ -271,19 +274,27 @@ public final class FarGround {
 			return;
 		}
 
-		add(old, -1);
-		add(flat, 1);
+		add(pos, old, -1);
+		add(pos, flat, 1);
 		saved.setDirty();
 	}
 
-	/** Adds (or with {@code sign} -1, takes away) what a chunk adds to its tiles, noting the bodies whose clients are to be told. */
-	private static void add(int @Nullable [] flat, int sign) {
+	/**
+	 * Adds (or with {@code sign} -1, takes away) what a chunk adds to its tiles, noting the bodies whose clients are to
+	 * be told. The body is the one whose face the chunk is in.
+	 */
+	private static void add(long chunk, int @Nullable [] flat, int sign) {
 		if (flat == null) {
 			return;
 		}
 
+		int body = PlotLayout.bodyIndexAt(ChunkPos.getX(chunk) * 16 + 8, ChunkPos.getZ(chunk) * 16 + 8);
+
+		if (body < 0) {
+			return;
+		}
+
 		for (int k = 0; k + 5 < flat.length; k += 6) {
-			int body = FarChanges.bodyOf(flat[k]);
 			Map<Integer, int[]> tiles = TILES.computeIfAbsent(body, b -> new HashMap<>());
 			int[] sum = tiles.computeIfAbsent(FarChanges.tileOf(flat[k]), t -> new int[5]);
 
@@ -307,7 +318,8 @@ public final class FarGround {
 	/** What is to be shown of a body's changes (see {@link FarChanges#shown}). */
 	public static FarGroundPayload payload(int body) {
 		Map<Integer, int[]> tiles = TILES.getOrDefault(body, Map.of());
-		int[] shown = FarChanges.shown(Universe.layout().body(body).halfWidth(), tiles);
+		BodySpec spec = Universe.bodyByNumber(body);
+		int[] shown = spec == null ? new int[0] : FarChanges.shown(spec.halfWidth(), tiles);
 
 		if (shown.length > 3 * MOST_TILES) {
 			OuterCraft.LOGGER.warn("Far ground: {} tiles of body {} changed; telling clients of the first {}", shown.length / 3, body, MOST_TILES);
@@ -341,7 +353,7 @@ public final class FarGround {
 		}
 
 		saved = server.overworld().getDataStorage().computeIfAbsent(Saved.TYPE);
-		saved.chunks.values().forEach(flat -> add(flat, 1));
+		saved.chunks.forEach((chunk, flat) -> add(chunk, flat, 1));
 		TELL.clear();
 	}
 

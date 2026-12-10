@@ -71,7 +71,7 @@ public final class ClientHandoff {
 			return;
 		}
 
-		Universe universe = Universe.layout();
+		Universe universe = dev.outercraft.client.ClientSystem.current();
 		Frame from = universe.frameAt(player.getBlockX(), player.getBlockZ());
 
 		if (from == null) {
@@ -164,7 +164,7 @@ public final class ClientHandoff {
 		lastChunkReorganizeNanos = System.nanoTime() - reorganizeStart;
 
 		dev.outercraft.client.render.seam.SeamMeshing.onCrossing();
-		ClientPlayNetworking.send(new HandoffPayload(to.body().index(), to.id(), player.getX(), player.getY(), player.getZ(), r.vx(), r.vy(), r.vz(), yaw, pitch));
+		ClientPlayNetworking.send(new HandoffPayload(to.body().number(), to.id(), player.getX(), player.getY(), player.getZ(), r.vx(), r.vy(), r.vz(), yaw, pitch));
 		lastCrossingNanos = System.nanoTime() - began;
 
 		if (from.body() != to.body()) {
@@ -242,7 +242,7 @@ public final class ClientHandoff {
 			return;
 		}
 
-		Universe universe = Universe.layout();
+		Universe universe = dev.outercraft.client.ClientSystem.current();
 		Frame from = universe.frameAt(vehicle.getBlockX(), vehicle.getBlockZ());
 
 		if (from == null) {
@@ -299,7 +299,7 @@ public final class ClientHandoff {
 		lastCrossingMillis = System.currentTimeMillis();
 		level.getChunkSource().updateViewCenter(player.chunkPosition().x(), player.chunkPosition().z());
 		dev.outercraft.client.render.seam.SeamMeshing.onCrossing();
-		ClientPlayNetworking.send(new HandoffPayload(to.body().index(), to.id(), vehicle.getX(), vehicle.getY(), vehicle.getZ(), r.vx(), r.vy(), r.vz(), yaw, pitch, true, r.yaw()));
+		ClientPlayNetworking.send(new HandoffPayload(to.body().number(), to.id(), vehicle.getX(), vehicle.getY(), vehicle.getZ(), r.vx(), r.vy(), r.vz(), yaw, pitch, true, r.yaw()));
 	}
 
 	/** For tests: the last gravity notice shown (whose gravity, or entering or leaving a weightless cluster), as text. */

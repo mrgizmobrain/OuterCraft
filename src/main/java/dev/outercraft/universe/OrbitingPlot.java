@@ -15,14 +15,23 @@ import dev.outercraft.physics.GravityField;
  * the same axes as every body's space, centered on the middle of the dimension's height. Anything
  * within {@link #reach} of its middle belongs to it; blocks can only be within {@link #buildRadius}.
  *
- * @param index which one it is, which also places its plot
+ * @param index which one it is within its system; with the system, places its plot (see {@link #number()})
  * @param name what it is called, as it is typed in commands
  * @param orbit its path round the body it orbits ({@link Orbit#parent})
  * @param reach how far from its middle it holds things, in blocks
  * @param seed where its contents come from
  * @param scale the world's size
+ * @param system which star system it is in (see {@link BodySpec#system})
  */
-public record OrbitingPlot(int index, String name, Kind kind, Orbit orbit, int reach, long seed, double scale) {
+public record OrbitingPlot(int index, String name, Kind kind, Orbit orbit, int reach, long seed, double scale, int system) {
+	/** The most orbiting plots one system can have: each system has this many plot numbers ({@link #number()}). */
+	public static final int PER_SYSTEM = 64;
+
+	/** One of the home system's. */
+	public OrbitingPlot(int index, String name, Kind kind, Orbit orbit, int reach, long seed, double scale) {
+		this(index, name, kind, orbit, reach, seed, scale, 0);
+	}
+
 	public enum Kind {
 		/** One of an asteroid belt's clusters of rock. */
 		ASTEROIDS,
@@ -33,9 +42,19 @@ public record OrbitingPlot(int index, String name, Kind kind, Orbit orbit, int r
 	}
 
 	public OrbitingPlot {
-		if (index < 0 || reach < 16) {
-			throw new IllegalArgumentException("Not an orbiting plot: index " + index + ", reach " + reach);
+		if (index < 0 || index >= PER_SYSTEM || reach < 16 || system < 0) {
+			throw new IllegalArgumentException("Not an orbiting plot: index " + index + ", reach " + reach + ", system " + system);
 		}
+	}
+
+	/** The same plot in another star system. */
+	public OrbitingPlot inSystem(int number) {
+		return new OrbitingPlot(index, name, kind, orbit, reach, seed, scale, number);
+	}
+
+	/** Its number among every system's orbiting plots, home's first (see {@link BodySpec#number()}). */
+	public int number() {
+		return system * PER_SYSTEM + index;
 	}
 
 	/** How far from its middle a cluster reaches at a world size: 160 blocks at 1x, in proportion, kept inside the world's height. */
@@ -65,7 +84,7 @@ public record OrbitingPlot(int index, String name, Kind kind, Orbit orbit, int r
 
 	/** Between its plot's coordinates and offsets from its middle, in space's axes (it does not turn). */
 	public FaceTransform transform() {
-		return new FaceTransform(CubeFace.POS_Y, PlotLayout.orbitingOriginX(index), PlotLayout.orbitingOriginY(), PlotLayout.orbitingOriginZ(index));
+		return new FaceTransform(CubeFace.POS_Y, PlotLayout.orbitingOriginX(number()), PlotLayout.orbitingOriginY(), PlotLayout.orbitingOriginZ(number()));
 	}
 
 	/** Where its middle is relative to the body it orbits at time {@code t}. */

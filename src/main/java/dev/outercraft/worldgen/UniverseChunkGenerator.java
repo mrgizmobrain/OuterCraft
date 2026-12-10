@@ -1181,7 +1181,7 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 		int x = transform.originX() + lx, z = transform.originZ() + lz;
 		Column column = Column.at(universe, x, z);
 
-		if (column == null || column.body().index() != body.index() || column.face() != face || groundOffset == PlanetTerrain.NO_GROUND) {
+		if (column == null || !column.body().equals(body) || column.face() != face || groundOffset == PlanetTerrain.NO_GROUND) {
 			return null;
 		}
 

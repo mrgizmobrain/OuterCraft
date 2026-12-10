@@ -112,7 +112,7 @@ public final class SeamMeshing {
 		}
 
 		int sx = SectionPos.x(node), sy = SectionPos.y(node), sz = SectionPos.z(node);
-		BodySpec body = Universe.layout().bodyAt(sx << 4, sz << 4);
+		BodySpec body = dev.outercraft.client.ClientSystem.current().bodyAt(sx << 4, sz << 4);
 
 		if (body == null) {
 			return null;
@@ -216,7 +216,7 @@ public final class SeamMeshing {
 		}
 
 		int sx = SectionPos.x(node), sy = SectionPos.y(node), sz = SectionPos.z(node);
-		BodySpec body = Universe.layout().bodyAt(sx << 4, sz << 4);
+		BodySpec body = dev.outercraft.client.ClientSystem.current().bodyAt(sx << 4, sz << 4);
 
 		if (body == null) {
 			return false;
@@ -353,7 +353,7 @@ public final class SeamMeshing {
 	static boolean isOnEdge(BlockPos pos) {
 		int x = pos.getX(), z = pos.getZ();
 		int index = PlotLayout.bodyIndexAt(x, z);
-		BodySpec body = index < 0 ? null : Universe.layout().body(index);
+		BodySpec body = index < 0 ? null : dev.outercraft.client.ClientSystem.current().bodyOfNumber(index);
 
 		if (body == null || !body.hasSurface()) {
 			return false;
@@ -378,7 +378,7 @@ public final class SeamMeshing {
 	 * must be rebuilt too. Empty when it is not in a planet face's map.
 	 */
 	public static long[] viewsOf(int sx, int sy, int sz) {
-		BodySpec body = Universe.layout().bodyAt(sx << 4, sz << 4);
+		BodySpec body = dev.outercraft.client.ClientSystem.current().bodyAt(sx << 4, sz << 4);
 
 		if (body == null) {
 			return new long[0];
@@ -485,7 +485,7 @@ public final class SeamMeshing {
 			return null;
 		}
 
-		BodySpec body = Universe.layout().body(index);
+		BodySpec body = dev.outercraft.client.ClientSystem.current().bodyOfNumber(index);
 
 		if (body == null || !body.hasSurface()) {
 			return null;

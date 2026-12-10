@@ -63,9 +63,9 @@ public final class LocalAir {
 	public static Air airAt(double x, double z) {
 		Frame frame = Universe.layout().frameAt(x, z);
 
-		// The gaps between maps are never visited; give them the benefit of the doubt.
+		// The gaps between maps are never visited; give them the benefit of the doubt. Between the stars there is none.
 		if (frame == null) {
-			return Air.BREATHABLE;
+			return dev.outercraft.universe.Interstellar.isIn(x, z) ? Air.NONE : Air.BREATHABLE;
 		}
 
 		return frame.isFace() ? air(frame.body()) : Air.NONE;

@@ -206,6 +206,17 @@ public final class PlanetUnderground {
 		final double[] corners = new double[8];
 		@Nullable PlanetUnderground body;
 		int i = Integer.MIN_VALUE, j, k;
+		/** The body whose points were last kept: points are kept by a body number's low 16 bits, so another with the same ones starts afresh. */
+		int number = -1;
+
+		Long2DoubleOpenHashMap pointsOf(int bodyNumber) {
+			if (bodyNumber != number && (bodyNumber & 0xFFFF) == (number & 0xFFFF)) {
+				points.clear();
+			}
+
+			number = bodyNumber;
+			return points;
+		}
 	}
 
 	private static final ThreadLocal<Lattice> LATTICE_POINTS = ThreadLocal.withInitial(Lattice::new);
@@ -213,11 +224,11 @@ public final class PlanetUnderground {
 
 	/** The caverns' noise at a point of its lattice (see {@link #LATTICE}). */
 	private double cavernAt(int i, int j, int k) {
-		return cavernAt(LATTICE_POINTS.get().points, i, j, k);
+		return cavernAt(LATTICE_POINTS.get().pointsOf(body.number()), i, j, k);
 	}
 
 	private double cavernAt(Long2DoubleOpenHashMap points, int i, int j, int k) {
-		long key = (long) (body.index() & 0x7FFF) << 48 | (long) (i & 0xFFFF) << 32 | (long) (j & 0xFFFF) << 16 | k & 0xFFFF;
+		long key = (long) (body.number() & 0xFFFF) << 48 | (long) (i & 0xFFFF) << 32 | (long) (j & 0xFFFF) << 16 | k & 0xFFFF;
 		double n = points.getOrDefault(key, Double.NaN);
 
 		if (Double.isNaN(n)) {
@@ -241,7 +252,7 @@ public final class PlanetUnderground {
 		double[] c = lattice.corners;
 
 		if (lattice.body != this || lattice.i != i || lattice.j != j || lattice.k != k) {
-			Long2DoubleOpenHashMap points = lattice.points;
+			Long2DoubleOpenHashMap points = lattice.pointsOf(body.number());
 
 			for (int n = 0; n < 8; n++) {
 				c[n] = cavernAt(points, i + (n & 1), j + (n >> 1 & 1), k + (n >> 2));

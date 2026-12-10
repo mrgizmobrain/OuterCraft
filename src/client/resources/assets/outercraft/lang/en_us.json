@@ -3,6 +3,8 @@
   "item.outercraft.thruster": "Thruster",
   "item.outercraft.thruster.tiered": "Thruster %s",
   "item.outercraft.thruster.fuel": "Fuel: %s of %s seconds",
+  "item.outercraft.thruster.reverse_hint": "Use to push ahead; attack to push back",
+  "outercraft.thruster.reverse": "%s in reverse",
   "item.outercraft.rocket_pack": "Rocket Pack",
   "outercraft.rocket_pack.firing": "Rocket pack: %s s of fuel, %s blocks a tick",
   "outercraft.rocket_pack.empty": "Rocket pack: out of fuel",

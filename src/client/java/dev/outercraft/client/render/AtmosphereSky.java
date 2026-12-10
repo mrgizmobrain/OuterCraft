@@ -78,7 +78,7 @@ public final class AtmosphereSky {
 			.withUniform("StarCells", UniformType.COMBINED_IMAGE_SAMPLER)
 			.withUniform("MilkyWay", UniformType.COMBINED_IMAGE_SAMPLER)
 			.build();
-	private static final int SIZE = 3 * 64 + 4 * 16 + 3 * DAY_STEPS * 16;
+	private static final int SIZE = 3 * 64 + 5 * 16 + 3 * DAY_STEPS * 16;
 
 	private static final RenderPipeline SKY = RenderPipelines.register(RenderPipeline.builder()
 			.withBindGroupLayout(INFO)
@@ -173,7 +173,14 @@ public final class AtmosphereSky {
 			return 1;
 		}
 
-		double left = Math.clamp(1 - heightAbove(body, p) / top, 0, 1);
+		// On a gas giant the ground is its deck of cloud, standing up to its top over the cube.
+		double height = heightAbove(body, p);
+
+		if (dev.outercraft.universe.PlanetType.of(body) == dev.outercraft.universe.PlanetType.GAS_GIANT) {
+			height = Math.max(0, height - dev.outercraft.worldgen.GiantClouds.TOP);
+		}
+
+		double left = Math.clamp(1 - height / top, 0, 1);
 		return 1 - (1 - thin) * (1 - Math.exp(-BRIGHTENING * left * left * left));
 	}
 
@@ -185,8 +192,11 @@ public final class AtmosphereSky {
 			return null;
 		}
 
-		return Universe.layout().frameAt(at.x, at.z);
+		return dev.outercraft.client.ClientSystem.current().frameAt(at.x, at.z);
 	}
+
+	/** Out between the stars, where the sky is seen from, as if from far off a body too small to matter: nothing but the galaxy. */
+	private static final double FAR_FROM_ANY = 1e6;
 
 	/** Draws the whole sky into {@code target} (without a shader pack, at the end of the game's own sky, before the bodies). */
 	static void drawSky(RenderTarget target) {
@@ -229,24 +239,25 @@ public final class AtmosphereSky {
 		Minecraft minecraft = Minecraft.getInstance();
 		ClientLevel level = minecraft.level;
 		Frame frame = cameraFrame(state.pos);
+		// Out between the stars (Phase 7c): no body, no air, no star near; only the galaxy, in space's axes.
+		boolean between = frame == null && level != null && dev.outercraft.universe.Interstellar.isIn(state.pos.x, state.pos.z);
 
-		if (level == null || frame == null) {
+		if (level == null || frame == null && !between) {
 			return null;
 		}
 
-		BodySpec body = frame.body();
+		BodySpec body = between ? null : frame.body();
 		double t = UniverseClock.time(level) + minecraft.getDeltaTracker().getGameTimeDeltaPartialTick(true);
-		Matrix3d fromSpace = frame.fromSpace(t, new Matrix3d());
-		Matrix3d mapToSpace = new Matrix3d(fromSpace).transpose();
-		Matrix3d spaceToBody = body.spin().toSpace(t, new Matrix3d()).transpose();
+		Matrix3d mapToSpace = between ? new Matrix3d() : new Matrix3d(frame.fromSpace(t, new Matrix3d())).transpose();
+		Matrix3d spaceToBody = between ? new Matrix3d() : body.spin().toSpace(t, new Matrix3d()).transpose();
 		Matrix3d mapToBody = new Matrix3d(spaceToBody).mul(mapToSpace);
 		Matrix3d mapToGalaxy = GalaxySky.spaceToGalaxy(new Matrix3d()).mul(mapToSpace);
 		GalaxySky.update();
-		Vector3d eye = frame.plotToSpace(new Vector3d(state.pos.x, state.pos.y, state.pos.z), t, new Vector3d());
+		Vector3d eye = between ? new Vector3d(0, FAR_FROM_ANY, 0) : frame.plotToSpace(new Vector3d(state.pos.x, state.pos.y, state.pos.z), t, new Vector3d());
 		spaceToBody.transform(eye);
 		Matrix4f screenToMap = new Matrix4f(state.projectionMatrix).mul(state.viewRotationMatrix).invert();
-		Vector3d sun = body.isStar() ? new Vector3d() : SolarTime.sunInBody(Universe.layout(), body, t, new Vector3d());
-		double thin = body.isStar() || !LocalAir.hasAir(body) ? 1 : DistantBodies.thinSky(LocalAir.density(body));
+		Vector3d sun = between || body.isStar() ? new Vector3d() : SolarTime.sunInBody(dev.outercraft.client.ClientSystem.current(), body, t, new Vector3d());
+		double thin = between || body.isStar() || !LocalAir.hasAir(body) ? 1 : DistantBodies.thinSky(LocalAir.density(body));
 		readDay(minecraft, level, state.pos);
 		// This frame's colors against the game's own now: what shader packs, dust storms and the like did to them, done to the whole day's.
 		Vector3f skyBy = new Vector3f(by(ZENITH.x, SKY_NOW.x), by(ZENITH.y, SKY_NOW.y), by(ZENITH.z, SKY_NOW.z));
@@ -265,10 +276,11 @@ public final class AtmosphereSky {
 					.putMat4f(screenToMap)
 					.putMat4f(new Matrix4f().set(ClientSky.toFloat(mapToBody)))
 					.putMat4f(new Matrix4f().set(ClientSky.toFloat(mapToGalaxy)))
-					.putVec4((float) eye.x, (float) eye.y, (float) eye.z, body.halfWidth())
-					.putVec4((float) airTop(body), (float) BRIGHTENING, (float) (1 - thin), (float) spaceness(body, eye, thin))
+					.putVec4((float) eye.x, (float) eye.y, (float) eye.z, between ? 1 : body.halfWidth())
+					.putVec4(between ? 0 : (float) airTop(body), (float) BRIGHTENING, (float) (1 - thin), between ? 1 : (float) spaceness(body, eye, thin))
 					.putVec4((float) sun.x, (float) sun.y, (float) sun.z, overPack ? 1 : 0)
-					.putVec4((float) Spin.AXIS.x(), (float) Spin.AXIS.y(), (float) Spin.AXIS.z(), skyDepth);
+					.putVec4((float) Spin.AXIS.x(), (float) Spin.AXIS.y(), (float) Spin.AXIS.z(), skyDepth)
+					.putVec4((float) GalaxySky.shift().x, (float) GalaxySky.shift().y, (float) GalaxySky.shift().z, 0);
 
 			for (int i = 0; i < DAY_STEPS; i++) {
 				int at = 4 * i;

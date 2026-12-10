@@ -56,7 +56,7 @@ public final class FaceLightmaps {
 		}
 
 		Vec3 at = minecraft.gameRenderer.mainCamera().position();
-		Frame frame = Universe.layout().frameAt(at.x, at.z);
+		Frame frame = dev.outercraft.client.ClientSystem.current().frameAt(at.x, at.z);
 
 		if (frame == null || frame.face() == null || frame.plot() != null || !frame.body().hasSurface() || FaceBlend.at(at.x, at.y, at.z, camera) == null) {
 			return;

@@ -77,7 +77,7 @@ public final class Terraforming {
 		}
 	}
 
-	/** Trees' worth grown on each body, by its index: as last loaded or grown (server) or heard (client). */
+	/** Trees' worth grown on each body, by its number (home's as they always were): as last loaded or grown (server) or heard (client). */
 	private static final Map<Integer, Double> GROWN = new ConcurrentHashMap<>();
 	/** Bodies whose growth changed since clients were last told. */
 	private static final Set<Integer> CHANGED = ConcurrentHashMap.newKeySet();
@@ -88,7 +88,7 @@ public final class Terraforming {
 	}
 
 	/**
-	 * What is saved with the world: trees' worth grown on each body, by its index. A class of its own,
+	 * What is saved with the world: trees' worth grown on each body, by its number (home's as they always were). A class of its own,
 	 * loaded only on a server, so the rest stays loadable in unit tests.
 	 */
 	private static final class Saved extends SavedData {
@@ -133,12 +133,12 @@ public final class Terraforming {
 
 	/** Trees' worth grown on a body so far. */
 	public static double grown(BodySpec body) {
-		return GROWN.getOrDefault(body.index(), 0.0);
+		return GROWN.getOrDefault(body.number(), 0.0);
 	}
 
 	/** How far along a body is, 0 to 1: 0 for one that cannot be terraformed. */
 	public static double progress(BodySpec body) {
-		Double trees = GROWN.get(body.index());
+		Double trees = GROWN.get(body.number());
 		return trees == null ? 0 : Math.min(1, trees / treesNeeded(body));
 	}
 
@@ -257,10 +257,10 @@ public final class Terraforming {
 		}
 
 		Saved data = data(server);
-		data.grown.put(body.index(), trees);
+		data.grown.put(body.number(), trees);
 		data.setDirty();
-		GROWN.put(body.index(), trees);
-		CHANGED.add(body.index());
+		GROWN.put(body.number(), trees);
+		CHANGED.add(body.number());
 		String news = news(body.name(), type, before / need, trees / need);
 
 		if (news != null) {

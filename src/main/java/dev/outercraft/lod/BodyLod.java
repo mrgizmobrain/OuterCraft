@@ -50,6 +50,12 @@ public record BodyLod(BodySpec body, float[] positions, int[] colors, double bou
 		return colors.length / CubeFace.ALL.length;
 	}
 
+	/** A color times a tint. */
+	private static int tinted(int rgb, org.joml.Vector3f tint) {
+		int r = Math.round((rgb >> 16 & 0xFF) * tint.x), g = Math.round((rgb >> 8 & 0xFF) * tint.y), b = Math.round((rgb & 0xFF) * tint.z);
+		return r << 16 | g << 8 | b;
+	}
+
 	public static BodyLod build(BodySpec body) {
 		return build(body, DETAILED);
 	}
@@ -59,6 +65,7 @@ public record BodyLod(BodySpec body, float[] positions, int[] colors, double bou
 		PlanetTerrain terrain = PlanetTerrain.of(body);
 		PlanetClimate climate = body.isStar() ? null : PlanetClimate.of(Universe.layout(), body);
 		int r = body.halfWidth();
+		int starlight = body.isStar() ? tinted(STARLIGHT, dev.outercraft.galaxy.StarColor.tint(body)) : STARLIGHT;
 		int tile = tileSize(r, maxTilesPerSide);
 		int n = 2 * r / tile;
 		CubeFace[] faces = CubeFace.ALL;
@@ -91,7 +98,7 @@ public record BodyLod(BodySpec body, float[] positions, int[] colors, double bou
 			for (int i = 0; i < n; i++) {
 				for (int j = 0; j < n; j++) {
 					double cx = -r + (i + 0.5) * tile, cz = -r + (j + 0.5) * tile;
-					colors[c++] = climate == null ? 0xFF000000 | STARLIGHT
+					colors[c++] = climate == null ? 0xFF000000 | starlight
 							: colorOf(body, terrain, climate, toBody.applyX(cx, r, cz), toBody.applyY(cx, r, cz), toBody.applyZ(cx, r, cz));
 
 					// Counter-clockwise seen from outside the body.

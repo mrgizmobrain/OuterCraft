@@ -77,7 +77,7 @@ public record Frame(BodySpec body, @Nullable CubeFace face, @Nullable OrbitingPl
 			return byId(body, id);
 		}
 
-		OrbitingPlot plot = universe.plot(id - PLOT_ID_BASE);
+		OrbitingPlot plot = universe.own(body).plot(id - PLOT_ID_BASE);
 		return plot != null && plot.parent() == body.index() ? of(body, plot) : null;
 	}
 

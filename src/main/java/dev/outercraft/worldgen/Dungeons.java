@@ -39,6 +39,6 @@ public final class Dungeons {
 	static double creeperShare(int x, int z) {
 		Universe universe = Universe.layout();
 		BodySpec body = universe == null ? null : universe.bodyAt(x, z);
-		return body != null && body == universe.home() ? HOME_CREEPER_SHARE : CREEPER_SHARE;
+		return body != null && body.isCradle() ? HOME_CREEPER_SHARE : CREEPER_SHARE;
 	}
 }

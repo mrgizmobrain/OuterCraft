@@ -89,7 +89,7 @@ public final class SeamView {
 	 * @return false if the position is not in one of this body's face maps
 	 */
 	boolean resolve(int x, int y, int z) {
-		if (PlotLayout.bodyIndexAt(x, z) != body.index()) {
+		if (PlotLayout.bodyIndexAt(x, z) != body.number()) {
 			return false;
 		}
 

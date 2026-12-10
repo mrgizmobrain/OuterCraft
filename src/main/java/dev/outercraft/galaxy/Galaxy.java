@@ -1,6 +1,7 @@
 package dev.outercraft.galaxy;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
@@ -62,6 +63,17 @@ public final class Galaxy {
 	static final double NEIGHBOR_SHARE = 0.6;
 	/** How far home's neighborhood reaches across the disk (above and below it, as far as the disk's stars do). */
 	static final double NEIGHBORHOOD = 1.5 * THICKNESS;
+	/**
+	 * How near one another (parsecs) systems are at most in a world whose systems' edges are so many blocks from their
+	 * stars (Phase 7c.2): out between the stars each system is full size ({@code Interstellar.PER_PARSEC} blocks to a
+	 * parsec), and no two may meet. About 6 at 1x.
+	 */
+	public static double apartFor(double edge) {
+		return 2 * edge / dev.outercraft.universe.Interstellar.PER_PARSEC + 1;
+	}
+
+	/** {@link #apartFor} the smallest systems' edge, 1x's. */
+	public static final double APART = apartFor(120_000);
 
 	/** Kinds of star, each with its range of surface temperature (kelvin), brightness and mass (the sun's), and how common it is. */
 	public enum Kind {
@@ -86,6 +98,19 @@ public final class Galaxy {
 			this.heaviest = heaviest;
 			this.diskShare = diskShare;
 			this.bulgeShare = bulgeShare;
+		}
+
+		/** What a star of this kind is called, as in "a red dwarf". */
+		public String withArticle() {
+			return switch (this) {
+				case RED_DWARF -> "a red dwarf";
+				case ORANGE_DWARF -> "an orange dwarf";
+				case YELLOW_DWARF -> "a yellow dwarf";
+				case WHITE -> "a white star";
+				case BLUE_WHITE -> "a blue-white star";
+				case BLUE_GIANT -> "a blue giant";
+				case RED_GIANT -> "a red giant";
+			};
 		}
 
 		/** Whether stars of this kind are young: they keep to the arms, where stars form. */
@@ -114,7 +139,7 @@ public final class Galaxy {
 	public record SkyStar(StarSystem system, Vector3dc direction, double distance, double flux) {
 	}
 
-	private record Key(long seed, int count) {
+	private record Key(long seed, int count, double apart) {
 	}
 
 	private static final Map<Key, Galaxy> CACHE = new ConcurrentHashMap<>();
@@ -127,7 +152,11 @@ public final class Galaxy {
 	/** Dust's optical depth per parsec at a dust density of 1. */
 	private final double dustScale;
 
-	private Galaxy(long seed, int count) {
+	/** How near one another systems are at most, parsecs. */
+	private final double apart;
+
+	private Galaxy(long seed, int count, double apart) {
+		this.apart = apart;
 		this.seed = seed;
 		Random random = new Random(seed);
 		barAngle = random.nextDouble() * Math.PI;
@@ -142,8 +171,18 @@ public final class Galaxy {
 		double r = HOME_RADIUS * RADIUS, theta = armAngle(0, r) + 0.6 * ARM_WIDTH / r;
 		list.add(new StarSystem(0, r * Math.cos(theta), 0.0015 * RADIUS, r * Math.sin(theta), Kind.YELLOW_DWARF, 5772, 1, 1));
 
+		// No two nearer than apart: drawn again where one would be (but not forever, should there be no room).
+		Map<Long, List<StarSystem>> grid = new HashMap<>();
+		clear(grid, list.getFirst(), apart, true);
+		int tries = 0;
+
 		while (list.size() < count) {
-			list.add(random.nextDouble() < NEIGHBOR_SHARE ? neighbor(list.size(), list.getFirst(), random) : place(list.size(), random));
+			StarSystem next = random.nextDouble() < NEIGHBOR_SHARE ? neighbor(list.size(), list.getFirst(), random) : place(list.size(), random);
+
+			if (clear(grid, next, apart, ++tries > 1000)) {
+				list.add(next);
+				tries = 0;
+			}
 		}
 
 		systems = List.copyOf(list);
@@ -151,20 +190,60 @@ public final class Galaxy {
 		dustScale = CORE_DEPTH / dustAlong(home, new Vector3d(home).negate().normalize(), home.length());
 	}
 
-	/** The galaxy for a home star's seed and a number of systems. Cached; safe from any thread. */
-	public static Galaxy of(long seed, int count) {
-		return CACHE.computeIfAbsent(new Key(seed, count), k -> new Galaxy(k.seed(), k.count()));
-	}
+	/**
+	 * Whether a system is at least {@code apart} from every one in the grid (cells {@code apart} across), or is to be
+	 * added anyway; if so, it is added.
+	 */
+	private static boolean clear(Map<Long, List<StarSystem>> grid, StarSystem system, double apart, boolean anyway) {
+		long cx = (long) Math.floor(system.x() / apart), cy = (long) Math.floor(system.y() / apart), cz = (long) Math.floor(system.z() / apart);
 
-	/** The galaxy of a universe: from its home star (its first). */
-	public static @Nullable Galaxy of(Universe universe) {
-		for (BodySpec body : universe.bodies()) {
-			if (body.isStar()) {
-				return of(mix(body.seed()), systemCount(body.scale()));
+		for (long dx = -1; dx <= 1; dx++) {
+			for (long dy = -1; dy <= 1; dy++) {
+				for (long dz = -1; dz <= 1; dz++) {
+					for (StarSystem other : grid.getOrDefault(cell(cx + dx, cy + dy, cz + dz), List.of())) {
+						double ex = other.x() - system.x(), ey = other.y() - system.y(), ez = other.z() - system.z();
+
+						if (!anyway && ex * ex + ey * ey + ez * ez < apart * apart) {
+							return false;
+						}
+					}
+				}
 			}
 		}
 
-		return null;
+		grid.computeIfAbsent(cell(cx, cy, cz), k -> new ArrayList<>(1)).add(system);
+
+		return true;
+	}
+
+	private static long cell(long x, long y, long z) {
+		return (x & 0x1FFFFF) << 42 | (y & 0x1FFFFF) << 21 | (z & 0x1FFFFF);
+	}
+
+	/** The galaxy for a home star's seed and a number of systems, at 1x's spacing. Cached; safe from any thread. */
+	public static Galaxy of(long seed, int count) {
+		return of(seed, count, APART);
+	}
+
+	/** The galaxy for a home star's seed, a number of systems, and how near one another they are at most (parsecs). Cached; safe from any thread. */
+	public static Galaxy of(long seed, int count, double apart) {
+		return CACHE.computeIfAbsent(new Key(seed, count, apart), k -> new Galaxy(k.seed(), k.count(), k.apart()));
+	}
+
+	/** The galaxy a star system is in: the same for every system of a world (see {@link Universe#galaxySeed}). */
+	public static Galaxy of(Universe universe) {
+		return of(universe.galaxySeed(), systemCount(universe.scale(), universe.orbits()),
+				apartFor(dev.outercraft.universe.PlotLayout.Geometry.of(universe.scale(), universe.orbits()).spaceRadius()));
+	}
+
+	/** How near one another its systems are at most, parsecs. */
+	public double apart() {
+		return apart;
+	}
+
+	/** The galaxy's seed, from the home star's (so it is not the star's). */
+	public static long seedFor(long homeStarSeed) {
+		return mix(homeStarSeed);
 	}
 
 	/**
@@ -178,8 +257,54 @@ public final class Galaxy {
 		return (int) Math.max(250, Math.round(6000 * share));
 	}
 
+	/** {@link #systemCount(double)} for a world of this orbit size too: the same. */
+	public static int systemCount(double scale, double orbits) {
+		return systemCount(scale);
+	}
+
+	/**
+	 * How many of the systems a world of this size and orbit size has room for, home's included: every system needs
+	 * a cell of space of its own ({@link dev.outercraft.universe.PlotLayout.Cells}). All of them up to 2x, about 150 at
+	 * 10x, and 15 at 10x with the widest orbits; the stars past those show in the sky but cannot be gone to.
+	 */
+	public static int roomFor(double scale, double orbits) {
+		return Math.min(systemCount(scale, orbits), dev.outercraft.universe.PlotLayout.cells(dev.outercraft.universe.PlotLayout.Geometry.of(scale, orbits)).capacity());
+	}
+
 	public long seed() {
 		return seed;
+	}
+
+	private volatile @Nullable List<String> names;
+
+	/** Every system's star's name, by number: home's is Lantern (see {@link dev.outercraft.universe.SystemGenerator#starNames}). */
+	public List<String> names() {
+		List<String> known = names;
+
+		if (known == null) {
+			known = dev.outercraft.universe.SystemGenerator.starNames(seed, systems.size());
+			names = known;
+		}
+
+		return known;
+	}
+
+	/** The name of a system's star. */
+	public String name(int number) {
+		return names().get(number);
+	}
+
+	/** The number of the system whose star has this name (any case), or -1. */
+	public int byName(String name) {
+		List<String> all = names();
+
+		for (int i = 0; i < all.size(); i++) {
+			if (all.get(i).equalsIgnoreCase(name)) {
+				return i;
+			}
+		}
+
+		return -1;
 	}
 
 	/** Every system, home first. */
@@ -398,13 +523,18 @@ public final class Galaxy {
 
 	/** Every system other than one at the observer, as seen from there: dimmed by distance and by the dust in between. */
 	public List<SkyStar> skyFrom(Vector3dc observer) {
+		return skyFrom(observer, 1);
+	}
+
+	/** {@link #skyFrom(Vector3dc)}, leaving out stars nearer than {@code nearest} parsecs (in a system, its own star; out between the stars, next to none). */
+	public List<SkyStar> skyFrom(Vector3dc observer, double nearest) {
 		List<SkyStar> sky = new ArrayList<>(systems.size());
 
 		for (StarSystem system : systems) {
 			Vector3d dir = system.position(new Vector3d()).sub(observer);
 			double distance = dir.length();
 
-			if (distance < 1) {
+			if (distance < nearest) {
 				continue;
 			}
 

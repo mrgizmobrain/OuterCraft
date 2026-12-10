@@ -36,13 +36,14 @@ abstract class EntityMixin {
 	}
 
 	/**
-	 * Space plots lie far above the highest a block can be, so nothing is ever there to bump into; a
+	 * Space plots and interstellar space lie far above the highest a block can be, so nothing is ever there to bump into; a
 	 * long move through one skips looking for blocks along the way, which at the speeds space allows
 	 * would mean looking through millions of cells every tick.
 	 */
 	@WrapOperation(method = "move", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/Entity;collide(Lnet/minecraft/world/phys/Vec3;)Lnet/minecraft/world/phys/Vec3;"))
 	private Vec3 outercraft$nothingToHitInSpace(Entity self, Vec3 movement, Operation<Vec3> original) {
-		if (movement.lengthSqr() > LONG_MOVE * LONG_MOVE && UniverseDimension.is(self.level()) && Universe.layout().spaceBodyAt(self.getBlockX(), self.getBlockZ()) != null) {
+		if (movement.lengthSqr() > LONG_MOVE * LONG_MOVE && UniverseDimension.is(self.level())
+				&& (Universe.layout().spaceBodyAt(self.getBlockX(), self.getBlockZ()) != null || dev.outercraft.universe.Interstellar.isIn(self.getX(), self.getZ()))) {
 			return movement;
 		}
 

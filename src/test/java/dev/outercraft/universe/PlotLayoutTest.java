@@ -61,7 +61,7 @@ class PlotLayoutTest {
 	@Test
 	void theOriginalSizeKeepsTheLayoutWorldsAlwaysHad() {
 		PlotLayout.Geometry g = PlotLayout.Geometry.of(1);
-		assertEquals(new PlotLayout.Geometry(4096, -448, 384, 262144, 196608, 120000, 64), g);
+		assertEquals(new PlotLayout.Geometry(4096, -448, 384, 262144, 196608, 120000, 64, 1, 1), g);
 	}
 
 	@Test
@@ -124,13 +124,39 @@ class PlotLayoutTest {
 		atEverySize(scale -> {
 			int radius = PlotLayout.spaceRadius();
 
-			for (int index : new int[] {0, 1, 13, 14, 63, 64, 200}) {
-				int x = PlotLayout.spaceOriginX(index), z = PlotLayout.spaceOriginZ(index);
-				assertEquals(index, PlotLayout.spaceBodyIndexAt(x, z));
-				assertEquals(index, PlotLayout.spaceBodyIndexAt(x + radius, z - radius));
-				assertEquals(index, PlotLayout.spaceBodyIndexAt(x - radius, z + radius));
+			PlotLayout.Cells cells = PlotLayout.cells();
+			int last = dev.outercraft.galaxy.Galaxy.roomFor(scale, 1) - 1;
+
+			// Home's bodies, and other systems' stars: the whole of the star's space is theirs (for home's, the whole square).
+			for (int number : new int[] {0, 1, 13, 14, 31, 32, 64, 32 * Math.min(200, last), 32 * last}) {
+				int x = PlotLayout.spaceOriginX(number), z = PlotLayout.spaceOriginZ(number);
+				int d = number < BodySpec.PER_SYSTEM ? radius : (int) (radius / Math.sqrt(2));
+				assertEquals(number, PlotLayout.spaceBodyIndexAt(x, z));
+				assertEquals(number, PlotLayout.spaceBodyIndexAt(x + d, z - d));
+				assertEquals(number, PlotLayout.spaceBodyIndexAt(x - d, z + d));
+				assertEquals(number, PlotLayout.spaceBodyIndexAt(x + radius, z));
+				assertEquals(number, PlotLayout.spaceBodyIndexAt(x, z - radius));
 				assertEquals(-1, PlotLayout.bodyIndexAt(x, z), "a space plot must not also be a face plot");
-				assertTrue(x + radius < WORLD_LIMIT, "space plots must stay inside the world border at " + scale + "x");
+				assertTrue(x + radius < WORLD_LIMIT && z - radius > -WORLD_LIMIT, "space plots must stay inside the world border at " + scale + "x");
+			}
+
+			// Other systems' planets and moons, in the corners of their cells.
+			int half = cells.slot() / 2 - 1;
+
+			for (int system : new int[] {1, 2, 200 % last + 1, last}) {
+				for (int index = 1; index < BodySpec.PER_SYSTEM; index++) {
+					int number = system * BodySpec.PER_SYSTEM + index;
+					int x = PlotLayout.spaceOriginX(number), z = PlotLayout.spaceOriginZ(number);
+
+					for (int[] corner : new int[][] {{x, z}, {x - half, z - half}, {x + half, z + half}, {x - half, z + half}, {x + half, z - half}}) {
+						assertEquals(number, PlotLayout.spaceBodyIndexAt(corner[0], corner[1]), "corner plot " + index + " of system " + system + " at " + scale + "x");
+					}
+
+					// Clear of its star's space, past any render distance.
+					int sx = PlotLayout.spaceOriginX(system * BodySpec.PER_SYSTEM), sz = PlotLayout.spaceOriginZ(system * BodySpec.PER_SYSTEM);
+					double nx = Math.max(0, Math.abs(x - sx) - cells.slot() / 2.0), nz = Math.max(0, Math.abs(z - sz) - cells.slot() / 2.0);
+					assertTrue(Math.hypot(nx, nz) >= radius + 1024, "corner plot " + index + " clear of its star's space at " + scale + "x");
+				}
 			}
 
 			assertEquals(-1, PlotLayout.spaceBodyIndexAt(100, 100));

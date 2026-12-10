@@ -358,7 +358,7 @@ public final class Eclipses {
 
 	/** The share of the star (0 to 1) other bodies hide from a point {@code offset} from a body's center, in space's axes, at time t. */
 	public static double hidden(Universe universe, BodySpec body, Vector3dc offset, double t) {
-		return hidden(snapshot(universe, t), body, offset);
+		return hidden(snapshot(universe.own(body), t), body, offset);
 	}
 
 	/**
@@ -373,7 +373,7 @@ public final class Eclipses {
 			return 0;
 		}
 
-		Snapshot s = snapshot(universe, t);
+		Snapshot s = snapshot(universe.own(frame.body()), t);
 		int[] candidates = s.candidates()[frame.body().index()];
 
 		if (candidates == null || candidates.length == 0) {
@@ -389,7 +389,7 @@ public final class Eclipses {
 	 * dark and red; a moon's shadow is only a spot on its planet, so dims it a little.
 	 */
 	public static Shadow shadowOn(Universe universe, BodySpec body, double t) {
-		return shadowOn(snapshot(universe, t), body);
+		return shadowOn(snapshot(universe.own(body), t), body);
 	}
 
 	/**
@@ -436,10 +436,12 @@ public final class Eclipses {
 	 * @param inBody the place, in the body's own axes
 	 * @return the eclipse, or null if there is none that soon
 	 */
-	public static @Nullable Eclipse next(Universe universe, BodySpec body, CubeFace face, Vector3dc inBody, double t, double within) {
+	public static @Nullable Eclipse next(Universe in, BodySpec body, CubeFace face, Vector3dc inBody, double t, double within) {
 		if (body.isStar()) {
 			return null;
 		}
+
+		Universe universe = in.own(body);
 
 		BodySpec star = starOf(universe, body);
 		BodySpec planet = body.kind() == BodySpec.Kind.MOON && universe.parent(body) != null ? universe.parent(body) : body;

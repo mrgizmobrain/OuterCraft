@@ -112,7 +112,12 @@ public final class BodyGravity {
 	 * their eyes the bits drift off in straight lines.
 	 */
 	public static double looseFactorAt(Level level, double x, double y, double z) {
-		return UniverseDimension.is(level) ? looseFactorIn(Universe.layout().frameAt(x, z), x, y, z) : 1;
+		if (!UniverseDimension.is(level)) {
+			return 1;
+		}
+
+		// Between the stars, as in space.
+		return dev.outercraft.universe.Interstellar.isIn(x, z) ? 0 : looseFactorIn(Universe.layout().frameAt(x, z), x, y, z);
 	}
 
 	/** {@link #looseFactorAt} for a place in this frame's map (or in none, the gaps between maps). */

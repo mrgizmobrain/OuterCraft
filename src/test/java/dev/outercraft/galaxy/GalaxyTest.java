@@ -36,6 +36,14 @@ class GalaxyTest {
 		assertEquals(6000, Galaxy.systemCount(1.5));
 		assertTrue(Galaxy.systemCount(3) < 2000);
 		assertTrue(Galaxy.systemCount(10) >= 200 && Galaxy.systemCount(10) <= 400);
+		// Every one has room at the default size; the biggest worlds have room for fewer than they show.
+		assertEquals(6000, Galaxy.roomFor(1.5, 1.5));
+		assertEquals(Galaxy.systemCount(2), Galaxy.roomFor(2, 1));
+		for (double scale : dev.outercraft.universe.WorldScale.STEPS) {
+			System.out.printf("room at %.2fx: %d, %d, %d of %d%n", scale, Galaxy.roomFor(scale, 0.5), Galaxy.roomFor(scale, 1), Galaxy.roomFor(scale, 1.5), Galaxy.systemCount(scale));
+		}
+		assertTrue(Galaxy.roomFor(10, 1) >= 150, "at 10x: " + Galaxy.roomFor(10, 1));
+		assertTrue(Galaxy.roomFor(10, 1.5) >= 10, "at 10x with the widest orbits: " + Galaxy.roomFor(10, 1.5));
 		assertEquals(6000, Galaxy.of(Universe.forSeed(1, 1)).systems().size());
 	}
 

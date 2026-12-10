@@ -38,7 +38,7 @@ public final class ReentryGlow {
 			return;
 		}
 
-		Frame frame = Universe.layout().frameAt(player.getX(), player.getZ());
+		Frame frame = dev.outercraft.client.ClientSystem.current().frameAt(player.getX(), player.getZ());
 
 		if (frame == null || !frame.isFace() || !LocalAir.hasAir(frame.body()) || SpacePhysics.blendOf(player) <= 0) {
 			return;

@@ -44,14 +44,16 @@ public final class FlightReadout {
 		}
 
 		Frame frame = Universe.layout().frameAt(player.getX(), player.getZ());
+		// Between the stars, as in space, with nothing ahead to hit.
+		boolean between = frame == null && dev.outercraft.universe.Interstellar.isIn(player.getX(), player.getZ());
 
-		if (frame == null || frame.isFace()) {
+		if (!between && (frame == null || frame.isFace())) {
 			return null;
 		}
 
 		Vec3 v = player.getDeltaMovement();
 		double speed = v.length(), stop = stoppingDistance(speed, braking);
-		Handoff.Ahead ahead = Handoff.ahead(Universe.layout(), frame, player.getX(), player.getY(), player.getZ(), v.x, v.y, v.z, UniverseClock.time(player.level()));
+		Handoff.Ahead ahead = between ? null : Handoff.ahead(Universe.layout(), frame, player.getX(), player.getY(), player.getZ(), v.x, v.y, v.z, UniverseClock.time(player.level()));
 		boolean tooFast = ahead != null && stop > ahead.distance();
 		MutableComponent line = Component.translatable("outercraft.flight", what, String.format(Locale.ROOT, "%.1f", fuelSeconds), String.format(Locale.ROOT, "%.2f", speed),
 				String.format(Locale.ROOT, "%,.0f", stop));

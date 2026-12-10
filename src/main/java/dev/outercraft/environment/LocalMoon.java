@@ -31,6 +31,7 @@ public final class LocalMoon {
 		}
 
 		BodySpec body = frame.body();
+		universe = universe.own(body);
 		int slot = body.index();
 		Entry kept = slot < SLOTS ? CACHE.get(slot) : null;
 

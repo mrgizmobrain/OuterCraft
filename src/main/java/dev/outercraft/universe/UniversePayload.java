@@ -10,22 +10,33 @@ import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import dev.outercraft.OuterCraft;
 
 /**
- * Sent to each player as they join: the full description of every body, including the seed of its
- * terrain and its orbit, and of the asteroid belt and its clusters. With it the client can work out
- * what anything looks like and where it is at any moment without having its chunks, which is how
- * far-away things get drawn. (Only each one's own derived seed is sent, never the world seed.)
+ * The full description of one star system: every body, including the seed of its terrain and its orbit, and the
+ * asteroid belt and its clusters, with which system of the galaxy it is and the galaxy's seed. Sent to each player
+ * as they join (the home system, and the one they are in if another), and before they arrive in another system.
+ * With it the client can work out what anything there looks like and where it is at any moment without having its
+ * chunks, which is how far-away things get drawn. (Only each one's own derived seed is sent, never the world seed.)
+ *
+ * @param system its number: 0 for home
+ * @param galaxySeed the galaxy's (see {@link Universe#galaxySeed})
  */
-public record UniversePayload(List<BodySpec> bodies, List<Belt> belts, List<OrbitingPlot> plots) implements CustomPacketPayload {
+public record UniversePayload(int system, long galaxySeed, List<BodySpec> bodies, List<Belt> belts, List<OrbitingPlot> plots) implements CustomPacketPayload {
 	public static final Type<UniversePayload> TYPE = new Type<>(OuterCraft.id("universe"));
 
 	public static final StreamCodec<FriendlyByteBuf, UniversePayload> CODEC = StreamCodec.ofMember(UniversePayload::write, UniversePayload::read);
 
 	/** Everything a universe holds. */
 	public UniversePayload(Universe universe) {
-		this(universe.bodies(), universe.belts(), universe.plots());
+		this(universe.system(), universe.galaxySeed(), universe.bodies(), universe.belts(), universe.plots());
+	}
+
+	/** The system it describes, as the client keeps it. */
+	public Universe universe() {
+		return Universe.of(system, galaxySeed, bodies, belts, plots);
 	}
 
 	private static UniversePayload read(FriendlyByteBuf buf) {
+		int system = buf.readVarInt();
+		long galaxySeed = buf.readLong();
 		int count = buf.readVarInt();
 		List<BodySpec> bodies = new ArrayList<>(count);
 
@@ -39,7 +50,7 @@ public record UniversePayload(List<BodySpec> bodies, List<Belt> belts, List<Orbi
 			Orbit orbit = buf.readBoolean() ? readOrbit(buf) : null;
 			double scale = buf.readDouble(), influence = buf.readDouble(), mu = buf.readDouble();
 			Spin spin = new Spin(buf.readDouble(), buf.readDouble());
-			bodies.add(new BodySpec(index, name, halfWidth, seed, amplitude, kind, orbit, scale, influence, mu, spin, buf.readDouble()));
+			bodies.add(new BodySpec(index, name, halfWidth, seed, amplitude, kind, orbit, scale, influence, mu, spin, buf.readDouble(), system));
 		}
 
 		count = buf.readVarInt();
@@ -57,13 +68,15 @@ public record UniversePayload(List<BodySpec> bodies, List<Belt> belts, List<Orbi
 			String name = buf.readUtf(64);
 			OrbitingPlot.Kind kind = OrbitingPlot.Kind.values()[buf.readVarInt()];
 			Orbit orbit = readOrbit(buf);
-			plots.add(new OrbitingPlot(index, name, kind, orbit, buf.readVarInt(), buf.readLong(), buf.readDouble()));
+			plots.add(new OrbitingPlot(index, name, kind, orbit, buf.readVarInt(), buf.readLong(), buf.readDouble(), system));
 		}
 
-		return new UniversePayload(List.copyOf(bodies), List.copyOf(belts), List.copyOf(plots));
+		return new UniversePayload(system, galaxySeed, List.copyOf(bodies), List.copyOf(belts), List.copyOf(plots));
 	}
 
 	private void write(FriendlyByteBuf buf) {
+		buf.writeVarInt(system);
+		buf.writeLong(galaxySeed);
 		buf.writeVarInt(bodies.size());
 
 		for (BodySpec body : bodies) {

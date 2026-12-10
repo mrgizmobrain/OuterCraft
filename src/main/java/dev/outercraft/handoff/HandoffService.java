@@ -49,7 +49,7 @@ public final class HandoffService {
 
 		Universe universe = UniverseDimension.universe(level);
 		Frame from = universe.frameAt(player.getBlockX(), player.getBlockZ());
-		BodySpec toBody = universe.body(payload.toBody());
+		BodySpec toBody = universe.bodyOfNumber(payload.toBody());
 		Frame to = from == null || toBody == null ? null : Frame.byId(universe, toBody, payload.toFrame());
 
 		if (to != null && Handoff.plausible(universe, from, to)) {
@@ -91,7 +91,7 @@ public final class HandoffService {
 
 		Universe universe = UniverseDimension.universe(level);
 		Frame from = universe.frameAt(vehicle.getBlockX(), vehicle.getBlockZ());
-		BodySpec toBody = universe.body(payload.toBody());
+		BodySpec toBody = universe.bodyOfNumber(payload.toBody());
 		Frame to = from == null || toBody == null ? null : Frame.byId(universe, toBody, payload.toFrame());
 
 		if (to != null && Handoff.plausible(universe, from, to)) {

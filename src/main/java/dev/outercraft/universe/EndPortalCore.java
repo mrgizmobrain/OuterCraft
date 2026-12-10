@@ -30,7 +30,7 @@ public final class EndPortalCore {
 
 	/** Whether a body is the one with the frame in its core. */
 	public static boolean holdsIt(BodySpec body) {
-		return body.index() == SystemGenerator.HOME_MOON;
+		return body.isPebble();
 	}
 
 	/** How high above the core's middle (on the top face's side) the frame lies. */

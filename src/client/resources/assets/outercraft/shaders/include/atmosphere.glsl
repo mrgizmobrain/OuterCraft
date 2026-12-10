@@ -36,6 +36,8 @@ layout(std140) uniform AtmosphereInfo {
     // The axis the body turns about, in its axes (the time of day is the star's angle round it); w: the
     // depth of the sky in the pack's depth.
     vec4 Axis;
+    // How far the camera has come (parsecs, the galaxy's axes) since the stars were worked out: each is moved by it.
+    vec4 StarShift;
     // Through the day (step i at day tick 24000 i / DAY_STEPS): the sky's color overhead and how bright the
     // stars are; the horizon's (the fog's) color; the sunrise and sunset glow's color and strength.
     vec4 DaySky[DAY_STEPS];
@@ -44,12 +46,13 @@ layout(std140) uniform AtmosphereInfo {
 };
 
 // The galaxy's stars (GalaxySky.java): on a grid of cells on the faces of a cube round the camera (each face
-// a block of rows), up to six a cell, each a texel: where in the cell (r, g), how bright (b), how hot (a, by its logarithm).
+// a block of rows), up to six a cell, each two texels: where in the cell (r, g), how bright (b), how hot (a, by its
+// logarithm); and how far, in parsecs (its logarithm, in r and g).
 uniform sampler2D StarCells;
 // The Milky Way's light, by galactic longitude across and the sine of latitude up, as square roots.
 uniform sampler2D MilkyWay;
 
-const float CELLS = 256.0;
+const float CELLS = 128.0;
 const int SLOTS = 6;
 // How bright the Milky Way's brightest part is drawn.
 const float MILKY_WAY = 0.3;
@@ -179,6 +182,31 @@ vec3 starColor(float kelvin) {
     return mix(vec3(1.0), c, 0.65);
 }
 
+// The direction to a place on a face of the cube round the camera (each of uv -1 to 1), as GalaxySky.face has them.
+vec3 faceDirection(int face, vec2 uv) {
+    if (face < 2) {
+        return vec3(face == 0 ? 1.0 : -1.0, uv.x, uv.y);
+    } else if (face < 4) {
+        return vec3(uv.x, face == 2 ? 1.0 : -1.0, uv.y);
+    }
+
+    return vec3(uv.x, uv.y, face == 4 ? 1.0 : -1.0);
+}
+
+// Where on a face a direction is; along: how far it goes along the face's own way (not on it, if not above 0).
+vec2 onFace(int face, vec3 v, out float along) {
+    if (face < 2) {
+        along = face == 0 ? v.x : -v.x;
+        return v.yz / max(along, 1.0e-20);
+    } else if (face < 4) {
+        along = face == 2 ? v.y : -v.y;
+        return v.xz / max(along, 1.0e-20);
+    }
+
+    along = face == 4 ? v.z : -v.z;
+    return v.xy / max(along, 1.0e-20);
+}
+
 // The galaxy's stars along a direction in its axes; px is how wide a pixel is there, in radians.
 vec3 galaxyStars(vec3 dir, float px) {
     vec3 a = abs(dir);
@@ -211,13 +239,26 @@ vec3 galaxyStars(vec3 dir, float px) {
         }
 
         for (int k = 0; k < SLOTS; k++) {
-            vec4 star = texelFetch(StarCells, ivec2(int(c.x) * SLOTS + k, face * int(CELLS) + int(c.y)), 0);
+            ivec2 texel = ivec2((int(c.x) * SLOTS + k) * 2, face * int(CELLS) + int(c.y));
+            vec4 star = texelFetch(StarCells, texel, 0);
 
             if (star.b <= 0.0) {
                 break;
             }
 
             vec2 at = c + (floor(star.rg * 255.0 + 0.5) + 0.5) / 256.0;
+            // Moved by how far the camera has come since: the nearer, the more.
+            vec4 depth = texelFetch(StarCells, texel + ivec2(1, 0), 0);
+            float parsecs = exp(mix(log(1.0e-3), log(1.0e6), (floor(depth.r * 255.0 + 0.5) * 256.0 + floor(depth.g * 255.0 + 0.5)) / 65535.0));
+            vec3 now = normalize(faceDirection(face, at / CELLS * 2.0 - 1.0)) * parsecs - StarShift.xyz;
+            float along;
+            vec2 nowOnFace = onFace(face, now, along);
+
+            if (along <= 0.0) {
+                continue;
+            }
+
+            at = (nowOnFace * 0.5 + 0.5) * CELLS;
             // How far from the star, and its size, in pixels: the brighter, the bigger.
             float d = length(g - at) / pixel;
             float size = min(0.7 + 0.8 * star.b * star.b, 0.3 / pixel);

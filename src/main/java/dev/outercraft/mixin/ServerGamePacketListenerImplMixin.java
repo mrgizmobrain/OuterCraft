@@ -48,7 +48,7 @@ abstract class ServerGamePacketListenerImplMixin {
 		if (UniverseDimension.is(player.level())) {
 			Frame frame = Universe.layout().frameAt(player.getX(), player.getZ());
 
-			if (frame != null && !frame.isFace()) {
+			if (frame != null && !frame.isFace() || dev.outercraft.universe.Interstellar.isIn(player.getX(), player.getZ())) {
 				cir.setReturnValue(false);
 			}
 		}

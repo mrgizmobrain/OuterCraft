@@ -34,6 +34,7 @@ import dev.outercraft.environment.Terraforming;
 import dev.outercraft.math.CubeFace;
 import dev.outercraft.math.FaceTransform;
 import dev.outercraft.physics.GravityField;
+import dev.outercraft.galaxy.Galaxy;
 import dev.outercraft.universe.Belt;
 import dev.outercraft.universe.BodySpec;
 import dev.outercraft.universe.Eclipses;
@@ -42,6 +43,7 @@ import dev.outercraft.universe.OrbitingPlot;
 import dev.outercraft.universe.PlanetType;
 import dev.outercraft.universe.PlotLayout;
 import dev.outercraft.universe.SolarTime;
+import dev.outercraft.universe.SystemGenerator;
 import dev.outercraft.universe.Universe;
 import dev.outercraft.universe.UniverseDimension;
 import dev.outercraft.universe.WorldScale;
@@ -67,6 +69,7 @@ import dev.outercraft.worldgen.UniverseChunkGenerator;
  */
 public final class OuterCraftCommands {
 	private static final String SPACE = "space";
+	private static final String HOME = "home";
 
 	/** How far outside a cluster's reach {@code /oc tp <cluster> space} puts you, in blocks. */
 	private static final int SPACE_GAP = 16;
@@ -78,6 +81,14 @@ public final class OuterCraftCommands {
 			SharedSuggestionProvider.suggest(Stream.concat(universe(context.getSource()).bodies().stream().map(b -> b.name().toLowerCase(Locale.ROOT)),
 					universe(context.getSource()).plots().stream().map(p -> p.name().toLowerCase(Locale.ROOT))), builder);
 
+	/** The stars whose systems can be gone to ({@link Galaxy#roomFor}), and home. */
+	private static final SuggestionProvider<CommandSourceStack> STAR_NAMES = (context, builder) -> {
+		Universe home = home(context.getSource());
+		List<String> names = Galaxy.of(home).names();
+		int room = Math.min(names.size(), Galaxy.roomFor(home.scale(), home.orbits()));
+		return SharedSuggestionProvider.suggest(Stream.concat(Stream.of(HOME), names.subList(0, room).stream().map(n -> n.toLowerCase(Locale.ROOT))), builder);
+	};
+
 	private static final SuggestionProvider<CommandSourceStack> FACE_NAMES = (context, builder) ->
 			SharedSuggestionProvider.suggest(Stream.concat(Arrays.stream(CubeFace.ALL).map(CubeFace::friendlyName), Stream.of(SPACE)), builder);
 
@@ -88,6 +99,13 @@ public final class OuterCraftCommands {
 		dispatcher.register(Commands.literal("oc")
 				.then(Commands.literal("where").executes(context -> where(context.getSource())))
 				.then(Commands.literal("system").executes(context -> system(context.getSource())))
+				.then(Commands.literal("stars").executes(context -> stars(context.getSource())))
+				.then(Commands.literal("go")
+						.requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
+						.then(Commands.argument("star", StringArgumentType.word())
+								.suggests(STAR_NAMES)
+								.executes(context -> go(context.getSource(), StringArgumentType.getString(context, "star")))
+								.then(Commands.literal("outside").executes(context -> outside(context.getSource(), StringArgumentType.getString(context, "star"))))))
 				.then(Commands.literal("tp")
 						.requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
 						.then(Commands.argument("body", StringArgumentType.word())
@@ -382,8 +400,183 @@ public final class OuterCraftCommands {
 		return skip(source, (long) Math.ceil(wait) + 1);
 	}
 
+	/** The star system the command's source is in (home's if it is in none). */
 	private static Universe universe(CommandSourceStack source) {
+		Universe home = home(source);
+		Frame frame = home.frameAt(source.getPosition().x, source.getPosition().z);
+		return frame == null ? home : home.own(frame.body());
+	}
+
+	private static Universe home(CommandSourceStack source) {
 		return UniverseDimension.universe(source.getServer().overworld());
+	}
+
+	/** Takes the player to another star's system (by its star's name), or home: to the top of its most temperate planet. */
+	private static int go(CommandSourceStack source, String name) throws CommandSyntaxException {
+		ServerPlayer player = source.getPlayerOrException();
+		ServerLevel level = universeLevel(source);
+
+		if (level == null) {
+			return 0;
+		}
+
+		Universe home = home(source), system;
+
+		if (name.equalsIgnoreCase(HOME)) {
+			system = home;
+		} else {
+			Galaxy galaxy = Galaxy.of(home);
+			int number = galaxy.byName(name);
+
+			if (number < 0) {
+				source.sendFailure(Component.literal("No star is called '" + name + "'. /oc stars lists the nearest."));
+				return 0;
+			}
+
+			system = home.systemFor(number);
+
+			if (system == null) {
+				source.sendFailure(Component.literal(galaxy.name(number) + " is only in the sky: just the stars round home, those that can be flown to, are systems to go to."));
+				return 0;
+			}
+		}
+
+		// Its client is told what the system is before it gets there.
+		dev.outercraft.universe.SystemsSent.tell(player, system);
+		BodySpec arrival = system.body(SystemGenerator.arrival(system));
+		String star = system.star().name();
+
+		if (arrival.isStar()) {
+			spaceAbove(source, player, level, arrival);
+		} else {
+			int[] dry = dryLanding(arrival);
+			land(source, player, level, arrival, CubeFace.POS_Y, dry[0], dry[1]);
+		}
+
+		if (!system.isHome()) {
+			Galaxy.StarSystem catalog = system.starSystem();
+			source.sendSuccess(() -> Component.literal(String.format(Locale.ROOT, "%s: %s, %.0f light-years from home. Its edge is %s blocks out from it; /oc go home to come back.",
+					star, kindName(catalog.kind()), lightYears(Galaxy.of(home).home(), catalog), blocks(PlotLayout.geometry().spaceRadius()))), false);
+		}
+
+		return 1;
+	}
+
+	/**
+	 * Where on a body's top face to arrive: its middle if that is dry land, otherwise the nearest dry spot found
+	 * going outward from it (the middle if there is none).
+	 */
+	private static int[] dryLanding(BodySpec body) {
+		PlanetTerrain terrain = PlanetTerrain.of(body);
+		int r = body.halfWidth() - 8, step = Math.max(4, r / 64);
+
+		for (int ring = 0; ring * step < r; ring++) {
+			int d = ring * step;
+
+			for (int k = 0; k < Math.max(1, 8 * ring); k++) {
+				double angle = 2 * Math.PI * k / Math.max(1, 8 * ring);
+				int x = (int) Math.round(d * Math.cos(angle)), z = (int) Math.round(d * Math.sin(angle));
+				int ground = terrain.groundOffset(CubeFace.POS_Y, x, z);
+
+				if (ground != PlanetTerrain.NO_GROUND && (!terrain.hasSeas() || ground > PlanetTerrain.SEA_LEVEL_OFFSET)) {
+					return new int[] {x, z};
+				}
+			}
+		}
+
+		return new int[] {0, 0};
+	}
+
+	/**
+	 * Puts the player out between the stars (Phase 7c), just outside a star's sphere (the way into its system), at rest
+	 * and facing it: on the side toward home, or for home's own star, toward the galaxy's center.
+	 */
+	private static int outside(CommandSourceStack source, String name) throws CommandSyntaxException {
+		ServerPlayer player = source.getPlayerOrException();
+		ServerLevel level = universeLevel(source);
+
+		if (level == null) {
+			return 0;
+		}
+
+		Universe home = home(source);
+		dev.outercraft.universe.Interstellar map = dev.outercraft.universe.Interstellar.of(home);
+		int number = name.equalsIgnoreCase(HOME) ? 0 : map.galaxy().byName(name);
+
+		if (number < 0) {
+			source.sendFailure(Component.literal("No star is called '" + name + "'. /oc stars lists the nearest."));
+			return 0;
+		}
+
+		if (!map.reachable(number)) {
+			source.sendFailure(Component.literal(map.galaxy().name(number) + " is only in the sky: just the stars round home can be flown to."));
+			return 0;
+		}
+
+		Vector3d place = map.place(number, new Vector3d());
+		Vector3d toward = number == 0 ? map.toWorld(new Vector3d(), new Vector3d()) : map.place(0, new Vector3d());
+		Vector3d out = toward.sub(place).normalize();
+		Vector3d at = new Vector3d(place).fma(map.edge() + 64, out);
+		float yaw = (float) Math.toDegrees(Math.atan2(out.x, -out.z)), pitch = (float) Math.toDegrees(Math.asin(out.y));
+		player.teleportTo(level, at.x, at.y, at.z, Set.of(), yaw, pitch, true);
+		player.setDeltaMovement(Vec3.ZERO);
+		player.connection.send(new ClientboundSetEntityMotionPacket(player));
+		String star = map.galaxy().name(number);
+		source.sendSuccess(() -> Component.literal(String.format(Locale.ROOT, "Between the stars, %d blocks outside %s's sphere; fly into it to go into its system.", 64, star)),
+				true);
+		return 1;
+	}
+
+	/** Where the command's source is in the galaxy (parsecs, its axes): out between the stars, its place; in a system, its star's. */
+	private static Vector3d galaxyPlace(CommandSourceStack source) {
+		Vec3 at = source.getPosition();
+
+		if (dev.outercraft.universe.Interstellar.isIn(at.x, at.z)) {
+			return dev.outercraft.universe.Interstellar.of(home(source)).galaxyAt(at.x, at.y, at.z, new Vector3d());
+		}
+
+		return universe(source).starSystem().position(new Vector3d());
+	}
+
+	/** Lists the stars nearest the system the player is in: their kind, how far, and whether they can be gone to. */
+	private static int stars(CommandSourceStack source) {
+		if (universeLevel(source) == null) {
+			return 0;
+		}
+
+		Universe here = universe(source), home = home(source);
+		Galaxy galaxy = Galaxy.of(home);
+		boolean between = dev.outercraft.universe.Interstellar.isIn(source.getPosition().x, source.getPosition().z);
+		Vector3d at = galaxyPlace(source);
+		int own = between ? -1 : here.starSystem().index();
+		int room = Galaxy.roomFor(home.scale(), home.orbits());
+		dev.outercraft.universe.Interstellar map = dev.outercraft.universe.Interstellar.of(home);
+		List<Galaxy.StarSystem> nearest = galaxy.systems().stream().filter(s -> s.index() != own)
+				.sorted(java.util.Comparator.comparingDouble(s -> s.position(new Vector3d()).distance(at))).limit(12).toList();
+		String where = between ? "you" : here.star().name();
+		source.sendSuccess(() -> Component.literal(String.format(Locale.ROOT, "The stars nearest %s (of %,d; /oc go <star> to go):", where, galaxy.systems().size()))
+				.withStyle(ChatFormatting.GRAY), false);
+
+		for (Galaxy.StarSystem star : nearest) {
+			Universe system = star.index() < room ? home.systemFor(star.index()) : null;
+			String planets = system == null ? "only in the sky" : system.bodies().stream().filter(b -> b.kind() == BodySpec.Kind.PLANET).count() + " planets";
+			double parsecs = star.position(new Vector3d()).distance(at);
+			String reach = map.reachable(star.index()) ? String.format(Locale.ROOT, ", %,.0f blocks to its system", Math.max(0, parsecs * map.blocksPerParsec() - map.edge()))
+					: "";
+			String line = String.format(Locale.ROOT, "%s: %s, %.1f light-years, %s%s", galaxy.name(star.index()), kindName(star.kind()), 3.2616 * parsecs, planets,
+					reach);
+			source.sendSuccess(() -> Component.literal(line).withStyle(system == null ? ChatFormatting.DARK_GRAY : ChatFormatting.WHITE), false);
+		}
+
+		return nearest.size();
+	}
+
+	private static double lightYears(Galaxy.StarSystem a, Galaxy.StarSystem b) {
+		return 3.2616 * a.position(new Vector3d()).distance(b.position(new Vector3d()));
+	}
+
+	private static String kindName(Galaxy.Kind kind) {
+		return kind.withArticle();
 	}
 
 	/** The universe dimension, or {@code null} (after telling the player) if this world is not an OuterCraft one. */
@@ -449,13 +642,7 @@ public final class OuterCraftCommands {
 		}
 
 		if (faceName.equalsIgnoreCase(SPACE) || body.isStar()) {
-			// Straight above the middle of the top face, a little outside the ceiling (or, for the star,
-			// well clear of its heat). From here you fall back slowly.
-			FaceTransform space = body.spaceTransform();
-			double height = body.isStar() ? body.scorchRadius() * 2 : body.ceilingRadius() + 16;
-			player.teleportTo(level, space.originX() + 0.5, space.originY() + height, space.originZ() + 0.5, Set.of(), player.getYRot(), player.getXRot(), true);
-			source.sendSuccess(() -> Component.literal("Teleported to space above " + body.name() + "."), true);
-			return 1;
+			return spaceAbove(source, player, level, body);
 		}
 
 		CubeFace face = CubeFace.parse(faceName);
@@ -465,6 +652,25 @@ public final class OuterCraftCommands {
 			return 0;
 		}
 
+		return land(source, player, level, body, face, x, z);
+	}
+
+	/**
+	 * Straight above the middle of a body's top face, a little outside the ceiling (or, for a star, well clear of its
+	 * heat). From here you fall back slowly.
+	 */
+	private static int spaceAbove(CommandSourceStack source, ServerPlayer player, ServerLevel level, BodySpec body) {
+		FaceTransform space = body.spaceTransform();
+		double height = body.isStar() ? body.scorchRadius() * 2 : body.ceilingRadius() + 16;
+		player.teleportTo(level, space.originX() + 0.5, space.originY() + height, space.originZ() + 0.5, Set.of(), player.getYRot(), player.getXRot(), true);
+		player.setDeltaMovement(Vec3.ZERO);
+		player.connection.send(new ClientboundSetEntityMotionPacket(player));
+		source.sendSuccess(() -> Component.literal("Teleported to space above " + body.name() + "."), true);
+		return 1;
+	}
+
+	/** On a body's face, at face coordinates x, z (the middle is 0, 0). */
+	private static int land(CommandSourceStack source, ServerPlayer player, ServerLevel level, BodySpec body, CubeFace face, int x, int z) {
 		// Face coordinates: the middle of the face is (0, 0), the same as the F3 screen shows.
 		if (Math.abs(x) >= body.halfWidth() || Math.abs(z) >= body.halfWidth()) {
 			source.sendFailure(Component.literal(body.name() + "'s faces run from -" + body.halfWidth() + " to " + (body.halfWidth() - 1) + "."));
@@ -757,9 +963,27 @@ public final class OuterCraftCommands {
 		Vector3d plot = new Vector3d(source.getPosition().x, source.getPosition().y, source.getPosition().z);
 		Frame frame = universe(source).frameAt(plot.x, plot.z);
 
+		if (frame == null && dev.outercraft.universe.Interstellar.isIn(plot.x, plot.z)) {
+			dev.outercraft.universe.Interstellar map = dev.outercraft.universe.Interstellar.of(home(source));
+			Vector3d at = map.galaxyAt(plot.x, plot.y, plot.z, new Vector3d());
+			int near = map.nearest(plot.x, plot.y, plot.z);
+			String nearest = near < 0 ? "" : String.format(Locale.ROOT, " The nearest star you can go to is %s, %s, %,.0f blocks off.", map.galaxy().name(near),
+					map.galaxy().systems().get(near).kind().withArticle(), map.place(near, new Vector3d()).distance(plot) - map.edge());
+			String message = String.format(Locale.ROOT, "Between the stars, %,.0f parsecs from the galaxy's center (home is %,.0f).%s", Math.hypot(at.x, at.z),
+					Math.hypot(map.galaxy().home().x(), map.galaxy().home().z()), nearest);
+			source.sendSuccess(() -> Component.literal(message), false);
+			return 1;
+		}
+
 		if (frame == null) {
 			source.sendSuccess(() -> Component.literal("You are in empty space (no body's plot here)."), false);
 			return 1;
+		}
+
+		Universe system = universe(source);
+
+		if (!system.isHome()) {
+			source.sendSuccess(() -> Component.literal("In the system of " + system.star().name() + ", another star's (/oc go home to come back):").withStyle(ChatFormatting.GRAY), false);
 		}
 
 		if (frame.isPlot()) {

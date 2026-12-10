@@ -10,7 +10,8 @@ import net.minecraft.world.phys.Vec3;
  * around it, or on an orbiting plot (a space station's or asteroid's patch of blocks going round it).
  *
  * @param body the body's name, as the game shows it (the F3 screen, {@code /oc system})
- * @param bodyIndex the body's number in its universe, 0 being the star; stable for a world
+ * @param bodyIndex the body's number among every star system's bodies (home's are 0 to 31, Cradle 0 and its star 2; the system round
+ *     the galaxy's star number n has n × 32 to n × 32 + 31); stable for a world
  * @param bodyHalfWidth half the width of the body's cube, in blocks (its ground is about this far from its center)
  * @param kind on a face, in space, or on an orbiting plot
  * @param face for {@link Kind#SURFACE}, which face of the cube, named by which way it faces from the

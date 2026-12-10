@@ -12,7 +12,8 @@ import dev.outercraft.physics.GravityField;
  * <p>Deliberately free of Minecraft types so it can be unit-tested and sent to clients, which draw
  * far-away bodies from it without having their chunks.
  *
- * @param index stable number of this body; decides where its maps live (see {@link PlotLayout})
+ * @param index stable number of this body within its system (its place in the system's list); with the system, decides
+ *     where its maps live (see {@link PlotLayout} and {@link #number()})
  * @param name display name
  * @param halfWidth distance in blocks from the center to each face (the cube is twice this wide)
  * @param seed seed for this body's terrain
@@ -29,9 +30,20 @@ import dev.outercraft.physics.GravityField;
  * @param orbits how far apart the system's bodies are, as a share of the usual, chosen when the world was
  *     made (see {@link WorldScale#ORBITS_DEFAULT}): the star's planets and the home moon that much nearer
  *     or farther, years the same
+ * @param system which star system it is in: 0 for home, otherwise its star's number in the galaxy's catalog
+ *     ({@link dev.outercraft.galaxy.Galaxy})
  */
 public record BodySpec(int index, String name, int halfWidth, long seed, int terrainAmplitude, Kind kind, @Nullable Orbit orbit, double scale,
-		double influence, double mu, Spin spin, double orbits) {
+		double influence, double mu, Spin spin, double orbits, int system) {
+	/** The most bodies one system can have, star included: each system has this many body numbers ({@link #number()}). */
+	public static final int PER_SYSTEM = 32;
+
+	/** A body of the home system. */
+	public BodySpec(int index, String name, int halfWidth, long seed, int terrainAmplitude, Kind kind, @Nullable Orbit orbit, double scale,
+			double influence, double mu, Spin spin, double orbits) {
+		this(index, name, halfWidth, seed, terrainAmplitude, kind, orbit, scale, influence, mu, spin, orbits, 0);
+	}
+
 	public enum Kind {
 		/** Gives light, cannot be landed on (it burns), has no face maps, only space around it. */
 		STAR,
@@ -40,8 +52,12 @@ public record BodySpec(int index, String name, int halfWidth, long seed, int ter
 	}
 
 	public BodySpec {
-		if (index < 0) {
-			throw new IllegalArgumentException("Body index must not be negative");
+		if (index < 0 || index >= PER_SYSTEM) {
+			throw new IllegalArgumentException("Body index must be from 0 to " + (PER_SYSTEM - 1) + ", got " + index);
+		}
+
+		if (system < 0) {
+			throw new IllegalArgumentException("A system's number must not be negative");
 		}
 
 		// The star has no face maps, so the world's height does not limit it.
@@ -109,12 +125,50 @@ public record BodySpec(int index, String name, int halfWidth, long seed, int ter
 
 	/** The same body with a bigger region of influence. */
 	public BodySpec withInfluence(double radius) {
-		return new BodySpec(index, name, halfWidth, seed, terrainAmplitude, kind, orbit, scale, radius, mu, spin, orbits);
+		return new BodySpec(index, name, halfWidth, seed, terrainAmplitude, kind, orbit, scale, radius, mu, spin, orbits, system);
 	}
 
 	/** The same body, turning differently. */
 	public BodySpec withSpin(Spin turning) {
-		return new BodySpec(index, name, halfWidth, seed, terrainAmplitude, kind, orbit, scale, influence, mu, turning, orbits);
+		return new BodySpec(index, name, halfWidth, seed, terrainAmplitude, kind, orbit, scale, influence, mu, turning, orbits, system);
+	}
+
+	/** The same body in another star system. */
+	public BodySpec inSystem(int number) {
+		return new BodySpec(index, name, halfWidth, seed, terrainAmplitude, kind, orbit, scale, influence, mu, spin, orbits, number);
+	}
+
+	/**
+	 * Its number among every system's bodies: each system has a block of {@link #PER_SYSTEM} of them, home's first, so
+	 * home's bodies are numbered as they always were. Where its maps are, and what saved data and the network call it.
+	 */
+	public int number() {
+		return system * PER_SYSTEM + index;
+	}
+
+	/** The system of a body {@link #number()}. */
+	public static int systemOf(int number) {
+		return Math.floorDiv(number, PER_SYSTEM);
+	}
+
+	/** The place within its system of a body {@link #number()}. */
+	public static int indexOf(int number) {
+		return Math.floorMod(number, PER_SYSTEM);
+	}
+
+	/** Whether it is in the home system. */
+	public boolean isHomeSystem() {
+		return system == 0;
+	}
+
+	/** Whether it is Cradle, the home planet new players start on. */
+	public boolean isCradle() {
+		return system == 0 && index == SystemGenerator.HOME;
+	}
+
+	/** Whether it is Pebble, Cradle's moon. */
+	public boolean isPebble() {
+		return system == 0 && index == SystemGenerator.HOME_MOON;
 	}
 
 	/** A planet that does not move: for tests and tools that only care about one body's geometry. */
@@ -192,7 +246,7 @@ public record BodySpec(int index, String name, int halfWidth, long seed, int ter
 	}
 
 	public FaceTransform faceTransform(CubeFace face) {
-		return PlotLayout.faceTransform(index, face, halfWidth);
+		return PlotLayout.faceTransform(number(), face, halfWidth);
 	}
 
 	/**
@@ -202,7 +256,7 @@ public record BodySpec(int index, String name, int halfWidth, long seed, int ter
 	 * axes about the body's center, and its {@code face()} and {@code ownsPlotCell} are meaningless.
 	 */
 	public FaceTransform spaceTransform() {
-		return new FaceTransform(CubeFace.POS_Y, PlotLayout.spaceOriginX(index), PlotLayout.spaceOriginY(), PlotLayout.spaceOriginZ(index));
+		return new FaceTransform(CubeFace.POS_Y, PlotLayout.spaceOriginX(system, index), PlotLayout.spaceOriginY(), PlotLayout.spaceOriginZ(system, index));
 	}
 
 	public Frame frame(CubeFace face) {

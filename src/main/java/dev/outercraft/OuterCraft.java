@@ -72,6 +72,9 @@ public final class OuterCraft implements ModInitializer {
 		ServerPlayNetworking.registerGlobalReceiver(HandoffPayload.TYPE, (payload, context) ->
 				context.server().execute(() -> HandoffService.onPlayerHandoff(context.player(), payload)));
 		ServerTickEvents.END_LEVEL_TICK.register(HandoffService::tick);
+		PayloadTypeRegistry.serverboundPlay().register(dev.outercraft.handoff.InterstellarPayload.TYPE, dev.outercraft.handoff.InterstellarPayload.CODEC);
+		ServerPlayNetworking.registerGlobalReceiver(dev.outercraft.handoff.InterstellarPayload.TYPE, (payload, context) ->
+				context.server().execute(() -> dev.outercraft.handoff.InterstellarService.onCrossing(context.player(), payload)));
 
 		// Rocket packs: the client pushes, the server burns the fuel (and is told about the brake).
 		PayloadTypeRegistry.serverboundPlay().register(RocketPackPayload.TYPE, RocketPackPayload.CODEC);
@@ -79,6 +82,13 @@ public final class OuterCraft implements ModInitializer {
 				context.server().execute(() -> RocketPackService.onBrake(context.player(), payload)));
 		ServerTickEvents.END_LEVEL_TICK.register(RocketPackService::tick);
 		ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> RocketPackService.forget(handler.player));
+
+		// Thrusters fired in reverse (attack held): the client pushes, the server burns the fuel.
+		PayloadTypeRegistry.serverboundPlay().register(dev.outercraft.item.ReverseThrustPayload.TYPE, dev.outercraft.item.ReverseThrustPayload.CODEC);
+		ServerPlayNetworking.registerGlobalReceiver(dev.outercraft.item.ReverseThrustPayload.TYPE, (payload, context) ->
+				context.server().execute(() -> dev.outercraft.item.ReverseThrust.onPayload(context.player(), payload)));
+		ServerTickEvents.END_LEVEL_TICK.register(dev.outercraft.item.ReverseThrust::tick);
+		ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> dev.outercraft.item.ReverseThrust.forget(handler.player));
 
 		// Crashes: a player's own game knows when it hits something; the server does the harm.
 		PayloadTypeRegistry.serverboundPlay().register(dev.outercraft.physics.CrashPayload.TYPE, dev.outercraft.physics.CrashPayload.CODEC);
@@ -139,6 +149,8 @@ public final class OuterCraft implements ModInitializer {
 		ServerTickEvents.END_SERVER_TICK.register(dev.outercraft.lod.RealGround::tick);
 		ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> dev.outercraft.lod.RealGround.left(handler.player));
 		ServerTickEvents.END_SERVER_TICK.register(dev.outercraft.universe.SharedCells::tick);
+		ServerTickEvents.START_SERVER_TICK.register(dev.outercraft.universe.SystemsSent::tick);
+		ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> dev.outercraft.universe.SystemsSent.left(handler.player));
 		ServerTickEvents.END_LEVEL_TICK.register(dev.outercraft.environment.Herds::tick);
 
 		// Tell each arriving client what the bodies are, so it can draw the ones it has no chunks for,
@@ -148,6 +160,7 @@ public final class OuterCraft implements ModInitializer {
 		ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> {
 			if (server.overworld().getChunkSource().getGenerator() instanceof UniverseChunkGenerator) {
 				sender.sendPacket(new UniversePayload(UniverseDimension.universe(server.overworld())));
+				dev.outercraft.universe.SystemsSent.joined(handler.player);
 				sender.sendPacket(new UniverseClockPayload(UniverseClock.skipped()));
 				sender.sendPacket(dev.outercraft.environment.Terraforming.everything());
 				dev.outercraft.lod.FarGround.everything().forEach(sender::sendPacket);

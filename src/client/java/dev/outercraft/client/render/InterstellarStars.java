@@ -1,0 +1,87 @@
+package dev.outercraft.client.render;
+
+import java.util.Locale;
+
+import org.joml.Vector3d;
+
+import net.minecraft.client.DeltaTracker;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.world.phys.Vec3;
+
+import dev.outercraft.client.ClientSystem;
+import dev.outercraft.galaxy.Galaxy;
+import dev.outercraft.universe.Interstellar;
+import dev.outercraft.universe.Universe;
+
+/**
+ * Out between the stars (Phase 7c; see {@link Interstellar}): a line at the top of the screen naming the star in one's
+ * sights (or the nearest), its kind, and how far to its system's edge and to it. (The near systems themselves are drawn
+ * as from inside them: see {@link DistantBodies}.)
+ */
+public final class InterstellarStars {
+	/** How far either side of straight ahead a star is in one's sights. */
+	private static final double SIGHTS = Math.toRadians(15);
+	private static final double LIGHT_YEARS_PER_PARSEC = 3.2616;
+
+	/** For tests: what the readout says (empty when not shown). */
+	public static volatile String readout = "";
+
+	private InterstellarStars() {
+	}
+
+	/**
+	 * What the readout says from a place, looking a way and going at a speed (blocks a tick): the star in one's sights, or
+	 * else the nearest; and when heading its way, how long it takes to reach its system at that speed.
+	 */
+	public static String readout(Vec3 at, Vec3 look, Vec3 velocity) {
+		Interstellar map = Interstellar.of(Universe.layout());
+		Vector3d from = new Vector3d(at.x, at.y, at.z);
+		int target = map.inSights(from, new Vector3d(look.x, look.y, look.z), SIGHTS);
+		boolean ahead = target >= 0;
+
+		if (!ahead) {
+			target = map.nearest(at.x, at.y, at.z);
+		}
+
+		if (target < 0) {
+			return "";
+		}
+
+		Galaxy.StarSystem star = map.galaxy().systems().get(target);
+		Vector3d toward = map.place(target, new Vector3d()).sub(from);
+		double d = toward.length(), left = Math.max(0, d - map.edge());
+		double closing = d > 0 ? (velocity.x * toward.x + velocity.y * toward.y + velocity.z * toward.z) / d : 0;
+		String when = closing > 0.05 && left > 0 ? ", " + duration(left / closing / 20) + " away" : "";
+		return String.format(Locale.ROOT, "%s%s, %s: %,.0f blocks to its system (%,.1f ly)%s", ahead ? "" : "Nearest: ", map.galaxy().name(target),
+				star.kind().withArticle(), left, d / map.blocksPerParsec() * LIGHT_YEARS_PER_PARSEC, when);
+	}
+
+	/** A time in seconds, as hours, minutes and seconds: "1h 05m", "4m 10s", "35s". */
+	static String duration(double seconds) {
+		long s = Math.round(seconds);
+
+		if (s >= 3600) {
+			return String.format(Locale.ROOT, "%dh %02dm", s / 3600, s / 60 % 60);
+		}
+
+		return s >= 60 ? String.format(Locale.ROOT, "%dm %02ds", s / 60, s % 60) : s + "s";
+	}
+
+	/** The readout on screen, out between the stars. */
+	public static void hud(GuiGraphicsExtractor graphics, DeltaTracker delta) {
+		Minecraft minecraft = Minecraft.getInstance();
+
+		if (minecraft.player == null || !ClientSystem.interstellar()) {
+			readout = "";
+			return;
+		}
+
+		String line = readout(minecraft.player.getEyePosition(), minecraft.player.getLookAngle(), minecraft.player.getDeltaMovement());
+		readout = line;
+
+		if (!line.isEmpty()) {
+			graphics.centeredText(minecraft.font, line, graphics.guiWidth() / 2, 6, 0xFFDDEEFF);
+		}
+	}
+}

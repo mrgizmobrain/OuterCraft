@@ -31,7 +31,7 @@ import dev.outercraft.physics.ThrusterPush;
  * on top of two rockets in iron (II), two blaze rods in iron blocks (III), or two TNT in netherite
  * (IV). Each tier holds a minute more fuel than the one below (tier I one minute, IV four). Refueled
  * by crafting it with one to eight gunpowder, 5 seconds each. How hard each tier pushes, and why, is
- * in {@link ThrusterPush}.
+ * in {@link ThrusterPush}. Holding attack instead fires it in reverse ({@link ReverseThrust}).
  *
  * <p>Players move themselves, so the thrust is applied on the player's own client (with the view's
  * tilt in space); the server burns the fuel and makes the noise.
@@ -183,5 +183,6 @@ public final class ThrusterItem extends Item implements FuelTank {
 	public void appendHoverText(ItemStack stack, TooltipContext context, TooltipDisplay display, Consumer<Component> builder, TooltipFlag flag) {
 		builder.accept(Component.translatable("item.outercraft.thruster.fuel", String.format(Locale.ROOT, "%.1f", fuel(stack) / 20.0), capacity(stack) / 20)
 				.withStyle(ChatFormatting.GRAY));
+		builder.accept(Component.translatable("item.outercraft.thruster.reverse_hint").withStyle(ChatFormatting.DARK_GRAY));
 	}
 }

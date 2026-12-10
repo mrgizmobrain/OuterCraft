@@ -52,7 +52,7 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 	 * {@code gradlew runClientGameTest -Ptests=survival,fixes}. With no {@code -Ptests}, all of them.
 	 * Starting the game and making the world (about a minute) happens either way.
 	 */
-	private static final String[] SECTIONS = {"faces", "edges", "climb", "terrain", "space", "speed", "system", "belt", "pack", "day", "eclipses", "fixes", "survival", "planets", "performance", "moon", "impacts", "clouds", "types", "frozen", "giants", "moons", "terraform", "structures", "rooms", "aliens", "core", "far", "seaedges", "stations", "reach", "server", "caverns", "hot", "oceans", "sizes", "memory", "bigworld", "mods", "orbit", "lod", "galaxy"};
+	private static final String[] SECTIONS = {"faces", "edges", "climb", "terrain", "space", "speed", "system", "belt", "pack", "day", "eclipses", "fixes", "survival", "planets", "performance", "moon", "impacts", "clouds", "types", "frozen", "giants", "moons", "terraform", "structures", "rooms", "aliens", "core", "far", "seaedges", "stations", "reach", "server", "caverns", "hot", "oceans", "sizes", "memory", "bigworld", "mods", "orbit", "lod", "galaxy", "systems", "interstellar"};
 
 	/** Sections too slow for every run: only when asked for by name. */
 	private static final java.util.Set<String> ONLY_WHEN_ASKED = java.util.Set.of("bigworld");
@@ -290,6 +290,14 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 
 			if (wanted("galaxy")) {
 				checkGalaxySky(context, server, connection, universe);
+			}
+
+			if (wanted("systems")) {
+				checkOtherSystems(context, server, connection, universe);
+			}
+
+			if (wanted("interstellar")) {
+				checkInterstellar(context, server, connection, universe);
 			}
 		}
 
@@ -4985,6 +4993,376 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 		}
 	}
 
+	/**
+	 * Phase 7b: other stars' systems. Goes to a red dwarf's and to a hot star's ({@code /oc go}): the client is told
+	 * the system and draws it (only it), its star in its color; ground is made on the planet arrived at, and it has
+	 * gravity, day and night; past the system's edge nothing goes farther; a pig left there is still there after a
+	 * trip home; and back home, everything is as it was.
+	 */
+	private static void checkOtherSystems(ClientGameTestContext context, TestServerContext server, TestServerConnection connection, Universe universe) {
+		dev.outercraft.galaxy.Galaxy galaxy = dev.outercraft.galaxy.Galaxy.of(universe);
+		int room = dev.outercraft.galaxy.Galaxy.roomFor(universe.scale(), universe.orbits());
+		org.joml.Vector3d home = galaxy.home().position(new org.joml.Vector3d());
+		dev.outercraft.universe.Interstellar map = server.computeOnServer(s -> dev.outercraft.universe.Interstellar.of(universe));
+		java.util.List<dev.outercraft.galaxy.Galaxy.StarSystem> near = galaxy.systems().subList(1, Math.min(room, galaxy.systems().size())).stream()
+				.filter(s -> map.reachable(s.index())).sorted(java.util.Comparator.comparingDouble(s -> s.position(new org.joml.Vector3d()).distance(home))).toList();
+		dev.outercraft.galaxy.Galaxy.StarSystem red = near.stream().filter(s -> s.kind() == dev.outercraft.galaxy.Galaxy.Kind.RED_DWARF).findFirst().orElseThrow();
+		dev.outercraft.galaxy.Galaxy.StarSystem hot = near.stream().filter(s -> s.temperature() > 9000).findFirst().orElseThrow();
+		server.runCommand("execute as @p run oc stars");
+
+		for (dev.outercraft.galaxy.Galaxy.StarSystem star : java.util.List.of(red, hot)) {
+			String name = galaxy.name(star.index());
+			String shot = "phase7b-" + (star == red ? "red-dwarf" : "hot-star") + "-" + name.toLowerCase(java.util.Locale.ROOT);
+			server.runCommand("execute as @p run oc go " + name);
+			Universe system = server.computeOnServer(s -> universe.systemFor(star.index()));
+			BodySpec arrival = system.body(dev.outercraft.universe.SystemGenerator.arrival(system));
+			context.waitFor(mc -> dev.outercraft.client.ClientSystem.current().system() == star.index(), 200);
+			settle(context, connection);
+			waitToLand(context, server, 400);
+			Frame frame = context.computeOnClient(mc -> Universe.layout().frameAt(mc.player.getX(), mc.player.getZ()));
+			check(frame != null && frame.isFace() && frame.body().equals(arrival), "the player should be on " + arrival.name() + " in " + name + "'s system, not " + frame);
+			check(context.computeOnClient(mc -> dev.outercraft.client.ClientSystem.current().bodies().stream().allMatch(b -> b.system() == star.index())),
+					"the client should draw only " + name + "'s bodies");
+			org.joml.Vector3f tint = dev.outercraft.galaxy.StarColor.tint(system);
+			check(star == red ? tint.x == 1 && tint.z < 0.7 : tint.z == 1 && tint.x < 0.9, name + "'s light should be " + (star == red ? "red" : "blue") + ": " + tint);
+			OuterCraft.LOGGER.info("{} ({}, {} K, light {}): arrived on {} ({}, {} across), {} bodies, {} drawn", name, star.kind(), Math.round(star.temperature()), tint,
+					arrival.name(), system.type(arrival), 2 * arrival.halfWidth(), system.bodies().size(), context.computeOnClient(mc -> dev.outercraft.client.render.DistantBodies.bodiesDrawn));
+
+			// Gravity: dropped from a few blocks up, back on the ground.
+			server.runCommand("execute as @p at @s run tp @s ~ ~6 ~");
+			context.waitTicks(5);
+			waitToLand(context, server, 200);
+
+			// Day and night: the star up at noon and down at midnight, and drawn in its color from the ground at sunset.
+			server.runCommand("execute as @p at @s run oc time until noon");
+			context.waitTicks(20);
+			org.joml.Vector3f noon = context.computeOnClient(mc -> dev.outercraft.client.render.ClientSky.starDirection());
+			server.runCommand("execute as @p at @s run oc time until midnight");
+			context.waitTicks(20);
+			org.joml.Vector3f midnight = context.computeOnClient(mc -> dev.outercraft.client.render.ClientSky.starDirection());
+			check(noon != null && midnight != null && noon.y > 0.3 && midnight.y < -0.3, "the star should be up at noon and down at midnight on " + arrival.name() + ": " + noon + ", " + midnight);
+			context.runOnClient(mc -> {
+				mc.player.setXRot(-70);
+				mc.gui.hud.getChat().clearMessages(false);
+			});
+			context.waitTicks(10);
+			context.takeScreenshot(shot + "-night-sky");
+			server.runCommand("execute as @p at @s run oc time until sunset");
+			context.waitTicks(20);
+			context.runOnClient(mc -> {
+				org.joml.Vector3f sun = dev.outercraft.client.render.ClientSky.starDirection();
+
+				if (sun != null) {
+					aim(mc, new net.minecraft.world.phys.Vec3(sun.x, Math.max(sun.y, 0.05), sun.z));
+				}
+
+				mc.gui.hud.getChat().clearMessages(false);
+			});
+			context.waitTicks(10);
+			context.takeScreenshot(shot + "-sunset");
+
+			// From space, the star and the planet arrived at.
+			BodySpec sun = system.star();
+			double t = clientTime(context);
+			org.joml.Vector3d planet = new org.joml.Vector3d();
+			system.relativeState(arrival, sun, t, planet, null);
+			org.joml.Vector3d out = new org.joml.Vector3d(planet).normalize();
+			org.joml.Vector3d place = sun.spaceFrame().spaceToPlot(new org.joml.Vector3d(planet).fma(-arrival.ceilingRadius() * 4.0, out), t, new org.joml.Vector3d());
+			launch(server, place.x, place.y, place.z, 0, 0, 0);
+			server.runOnServer(OuterCraftClientGameTest::letPlayerHover);
+			context.waitTicks(40);
+			galaxyLook(context, sun.spaceFrame(), new org.joml.Vector3d(out).negate(), shot + "-star-from-space");
+			galaxyLook(context, sun.spaceFrame(), out, shot + "-planet-from-space");
+		}
+
+		// The edge: anything but a player on their own (who goes on out, see the interstellar section) is held in.
+		Universe system = server.computeOnServer(s -> universe.systemFor(hot.index()));
+		checkEdgeHolds(context, server, system.star());
+
+		// A pig left on the red dwarf's planet is still there after a trip home.
+		server.runCommand("execute as @p run oc go " + galaxy.name(red.index()));
+		settle(context, connection);
+		waitToLand(context, server, 400);
+		server.runCommand("execute as @p at @s run summon pig ~2 ~ ~ {Tags:[\"oc_systems_pig\"],PersistenceRequired:1b}");
+		context.waitTicks(5);
+		server.runCommand("execute as @p run oc go home");
+		context.waitFor(mc -> dev.outercraft.client.ClientSystem.current().isHome(), 200);
+		settle(context, connection);
+		waitToLand(context, server, 400);
+		BodySpec cradle = universe.home();
+		Frame back = context.computeOnClient(mc -> Universe.layout().frameAt(mc.player.getX(), mc.player.getZ()));
+		check(back != null && back.isFace() && back.body().equals(cradle), "/oc go home should land on Cradle, not " + back);
+		check(context.computeOnClient(mc -> dev.outercraft.client.ClientSystem.current().bodies().equals(universe.bodies())), "back home, the client should draw home's bodies");
+		context.runOnClient(mc -> {
+			mc.player.setXRot(-20);
+			mc.gui.hud.getChat().clearMessages(false);
+		});
+		context.waitTicks(40);
+		context.takeScreenshot("phase7b-back-home-on-cradle");
+		server.runCommand("execute as @p run oc go " + galaxy.name(red.index()));
+		settle(context, connection);
+		waitToLand(context, server, 400);
+		context.waitTicks(40);
+		int pigs = server.computeOnServer(s -> s.overworld().getEntities(net.minecraft.world.level.entity.EntityTypeTest.forClass(net.minecraft.world.entity.animal.pig.Pig.class),
+				p -> p.entityTags().contains("oc_systems_pig")).size());
+		check(pigs == 1, "the pig left on " + galaxy.name(red.index()) + "'s planet should still be there: " + pigs);
+		server.runCommand("kill @e[tag=oc_systems_pig]");
+		server.runCommand("execute as @p run oc go home");
+		context.waitFor(mc -> dev.outercraft.client.ClientSystem.current().isHome(), 200);
+		settle(context, connection);
+	}
+
+	/**
+	 * Phases 7c to 7c.2: between the stars, one full-size space with the systems in it. Just inside home's edge and just
+	 * outside it, Lantern looks the same; out past the edge one comes out just where one was, the way one left, at the
+	 * same speed, and coasts on with nothing slowing one down; the stars in the sky glide as one goes, never far from
+	 * where they were worked out; a Thruster pushes ahead and, fired in reverse with attack, back, burning fuel both ways;
+	 * the readout names the star in one's sights; a fast flight to a neighbor keeps the server and the frames up with no
+	 * chunks made, and coming in keeps one's speed and the star's look; and anything but a player is still held at an edge.
+	 */
+	private static void checkInterstellar(ClientGameTestContext context, TestServerContext server, TestServerConnection connection, Universe universe) {
+		dev.outercraft.universe.Interstellar map = server.computeOnServer(s -> dev.outercraft.universe.Interstellar.of(universe));
+		BodySpec lantern = universe.star();
+		double edge = dev.outercraft.universe.PlotLayout.geometry().spaceRadius();
+		org.joml.Vector3d outward = new org.joml.Vector3d(0.6, 0.2, -0.77).normalize();
+		net.minecraft.world.phys.Vec3 back = new net.minecraft.world.phys.Vec3(-outward.x, -outward.y, -outward.z);
+		net.minecraft.world.phys.Vec3 ahead = new net.minecraft.world.phys.Vec3(outward.x, outward.y, outward.z);
+		org.joml.Vector3d place = map.place(0, new org.joml.Vector3d());
+
+		// Just inside the edge, at rest, looking back at Lantern.
+		org.joml.Vector3d inside = lantern.spaceTransform().bodyToPlot(new org.joml.Vector3d(outward).mul(edge - 12), new org.joml.Vector3d());
+		launch(server, inside.x, inside.y, inside.z, 0, 0, 0);
+		context.waitTicks(3);
+		context.runOnClient(mc -> {
+			aim(mc, back);
+			mc.gui.hud.getChat().clearMessages(false);
+		});
+		context.waitFor(mc -> dev.outercraft.client.render.GalaxySky.starsPlaced > 0, 600);
+		context.waitTicks(20);
+		context.runOnClient(mc -> aim(mc, back));
+		context.waitTicks(3);
+		double insideAngle = context.computeOnClient(mc -> dev.outercraft.client.render.DistantBodies.starAngularRadius);
+		context.takeScreenshot("phase7c-lantern-just-inside");
+
+		// Drifting outward at 3 blocks a tick, still looking back: out, just past the edge, as fast and the same way.
+		launch(server, inside.x, inside.y, inside.z, outward.x * 3, outward.y * 3, outward.z * 3);
+		context.waitTick();
+		context.runOnClient(mc -> aim(mc, back));
+		context.waitFor(mc -> dev.outercraft.client.ClientSystem.interstellar(), 100);
+		context.waitTicks(2);
+		double outsideAngle = context.computeOnClient(mc -> dev.outercraft.client.render.DistantBodies.starAngularRadius);
+		int systems = context.computeOnClient(mc -> dev.outercraft.client.render.DistantBodies.systemsDrawn);
+		context.takeScreenshot("phase7c-lantern-just-outside");
+		org.joml.Vector3d at = context.computeOnClient(mc -> new org.joml.Vector3d(mc.player.getX(), mc.player.getY(), mc.player.getZ()));
+		net.minecraft.world.phys.Vec3 velocity = context.computeOnClient(mc -> mc.player.getDeltaMovement());
+		org.joml.Vector3d away = new org.joml.Vector3d(at).sub(place);
+		String readout = context.computeOnClient(mc -> dev.outercraft.client.render.InterstellarStars.readout);
+		OuterCraft.LOGGER.info("Out of home's system: {} blocks from Lantern's place ({} degrees off the way out), {} blocks a tick; Lantern {} radians across inside, {} outside; {} systems drawn; \"{}\"",
+				Math.round(away.length() * 100) / 100.0, Math.round(Math.toDegrees(away.angle(outward)) * 100) / 100.0, velocity.length(), insideAngle, outsideAngle, systems, readout);
+		check(away.length() > edge && away.length() < edge + 30 && away.angle(outward) < Math.toRadians(0.1),
+				"leaving home's system should come out just past Lantern's edge, the way one left: " + away.length() + " blocks, " + Math.toDegrees(away.angle(outward)) + " degrees off");
+		check(Math.abs(velocity.length() - 3) < 0.01 && velocity.normalize().dot(ahead) > 0.9999, "leaving should keep one's speed and heading: " + velocity);
+		check(insideAngle > 0 && Math.abs(outsideAngle / insideAngle - 1) < 0.03, "Lantern should look the same just inside and just outside: " + insideAngle + " and " + outsideAngle);
+		check(systems >= 1, "out there, Lantern's system should be drawn");
+		check(readout.startsWith(map.galaxy().name(0) + ","), "the readout should name Lantern, in one's sights: " + readout);
+		check(server.computeOnServer(s -> {
+			ServerPlayer player = s.getPlayerList().getPlayers().get(0);
+			return dev.outercraft.universe.Interstellar.isIn(player.getX(), player.getZ());
+		}), "the server should have the player out between the stars too");
+
+		// Coasting: nothing out there speeds one up or slows one down.
+		context.waitTicks(40);
+		double coasting = context.computeOnClient(mc -> mc.player.getDeltaMovement().length());
+		check(Math.abs(coasting - 3) < 1e-3, "out there one should coast on at the same speed: " + coasting);
+
+		// The stars glide as one goes: at 500 blocks a tick, none shifts far from where it was worked out, and they are worked out again as one goes.
+		org.joml.Vector3d coastFrom = context.computeOnClient(mc -> new org.joml.Vector3d(mc.player.getX(), mc.player.getY(), mc.player.getZ()));
+		launch(server, coastFrom.x, coastFrom.y, coastFrom.z, outward.x * 500, outward.y * 500, outward.z * 500);
+		context.waitTicks(5);
+		context.runOnClient(mc -> mc.gui.hud.getChat().clearMessages(false));
+		context.runOnClient(mc -> {
+			dev.outercraft.client.render.GalaxySky.mostShift = 0;
+			dev.outercraft.client.render.GalaxySky.bakes = 0;
+			aim(mc, ahead);
+		});
+		context.waitTicks(60);
+		double mostShift = context.computeOnClient(mc -> dev.outercraft.client.render.GalaxySky.mostShift);
+		int bakes = context.computeOnClient(mc -> dev.outercraft.client.render.GalaxySky.bakes);
+		OuterCraft.LOGGER.info("  at 500 blocks a tick for 3 seconds: the stars worked out {} times, none shifted more than {} radians between", bakes, mostShift);
+		check(bakes >= 3 && mostShift > 0 && mostShift < 0.006, "the stars should glide, worked out again before any is a cell off: " + bakes + " times, " + mostShift + " radians");
+
+		// A Thruster pushes ahead, and with attack held, back; both burn fuel.
+		org.joml.Vector3d stopAt = context.computeOnClient(mc -> new org.joml.Vector3d(mc.player.getX(), mc.player.getY(), mc.player.getZ()));
+		launch(server, stopAt.x, stopAt.y, stopAt.z, 0, 0, 0);
+		server.runCommand("gamemode survival @p");
+		server.runOnServer(s -> s.getPlayerList().getPlayers().get(0).setItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND, dev.outercraft.item.ThrusterItem.full(4)));
+		context.waitTicks(10);
+		context.runOnClient(mc -> aim(mc, ahead));
+		context.getInput().holdKey(options -> options.keyUse);
+		context.waitTicks(40);
+		context.getInput().releaseKey(options -> options.keyUse);
+		context.waitTicks(2);
+		double pushed = context.computeOnClient(mc -> mc.player.getDeltaMovement().dot(ahead));
+		context.getInput().holdKey(options -> options.keyAttack);
+		context.waitTicks(20);
+		boolean reversed = context.computeOnClient(mc -> dev.outercraft.client.pack.ReverseThrustControl.firing);
+		context.getInput().releaseKey(options -> options.keyAttack);
+		context.waitTicks(5);
+		double slowed = context.computeOnClient(mc -> mc.player.getDeltaMovement().dot(ahead));
+		int fuelLeft = server.computeOnServer(s -> dev.outercraft.item.ThrusterItem.fuel(s.getPlayerList().getPlayers().get(0).getMainHandItem()));
+		int burned = dev.outercraft.item.ThrusterItem.capacity(4) - fuelLeft;
+		server.runCommand("gamemode creative @p");
+		OuterCraft.LOGGER.info("  a tier IV Thruster: {} blocks a tick after 2 seconds ahead, {} after 1 second in reverse; {} ticks of fuel burned", pushed, slowed, burned);
+		check(Math.abs(pushed - 0.2 * 40) < 0.8, "two seconds of a tier IV Thruster should make 8 blocks a tick: " + pushed);
+		check(reversed && Math.abs(pushed - slowed - 0.2 * 20) < 0.6, "a second in reverse should take 4 blocks a tick off: " + pushed + " then " + slowed);
+		check(burned >= 55 && burned <= 66, "both ways should burn fuel, a tick a tick: " + burned);
+
+		// The galaxy's core from between the stars.
+		org.joml.Vector3d core = map.galaxy().toSpace().transform(map.galaxy().home().position(new org.joml.Vector3d()).negate().normalize(), new org.joml.Vector3d());
+		context.runOnClient(mc -> aim(mc, new net.minecraft.world.phys.Vec3(core.x, core.y, core.z)));
+		context.waitTicks(3);
+		context.takeScreenshot("phase7c-galaxy-core-from-between-the-stars");
+
+		// To the nearest neighbor, fast: some 25 seconds' flight at a steady speed, aimed at it.
+		int neighbor = -1;
+		double nearest = Double.POSITIVE_INFINITY;
+
+		for (int i = 1; i < map.room(); i++) {
+			double d = map.place(i, new org.joml.Vector3d()).distance(place);
+
+			if (map.reachable(i) && d < nearest) {
+				nearest = d;
+				neighbor = i;
+			}
+		}
+
+		int n = neighbor;
+		String name = map.galaxy().name(n);
+		org.joml.Vector3d there = map.place(n, new org.joml.Vector3d());
+		org.joml.Vector3d start = context.computeOnClient(mc -> new org.joml.Vector3d(mc.player.getX(), mc.player.getY(), mc.player.getZ()));
+		org.joml.Vector3d toThere = new org.joml.Vector3d(there).sub(start);
+		double speed = (toThere.length() - edge) / 500;
+		toThere.normalize();
+		launch(server, start.x, start.y, start.z, toThere.x * speed, toThere.y * speed, toThere.z * speed);
+		context.waitTick();
+		context.runOnClient(mc -> aim(mc, new net.minecraft.world.phys.Vec3(toThere.x, toThere.y, toThere.z)));
+		int chunksBefore = server.computeOnServer(s -> s.overworld().getChunkSource().getLoadedChunksCount());
+		long started = System.nanoTime();
+		int ticks = 0;
+		boolean approached = false;
+		double lastOutAngle = 0, lastOutDistance = 0;
+
+		while (ticks < 800 && !context.computeOnClient(mc -> !dev.outercraft.client.ClientSystem.interstellar() && dev.outercraft.client.ClientSystem.current().system() == n)) {
+			double[] state = context.computeOnClient(mc -> new double[] {there.distance(mc.player.getX(), mc.player.getY(), mc.player.getZ()),
+					dev.outercraft.client.render.DistantBodies.starAngularRadius});
+
+			if (!approached && state[0] < 2 * edge) {
+				approached = true;
+				context.takeScreenshot("phase7c-" + name.toLowerCase(java.util.Locale.ROOT) + "-approaching");
+			}
+
+			lastOutDistance = state[0];
+			lastOutAngle = state[1];
+			context.waitTick();
+			ticks++;
+		}
+
+		double millisPerTick = (System.nanoTime() - started) / 1e6 / Math.max(ticks, 1);
+		double serverTick = server.computeOnServer(s -> s.getAverageTickTimeNanos() / 1e6);
+		int chunksAfter = server.computeOnServer(s -> s.overworld().getChunkSource().getLoadedChunksCount());
+		double inAngle = context.computeOnClient(mc -> dev.outercraft.client.render.DistantBodies.starAngularRadius);
+		double inSpeed = context.computeOnClient(mc -> mc.player.getDeltaMovement().length());
+		Universe system = server.computeOnServer(s -> universe.systemFor(n));
+		BodySpec star = system.star();
+		double inAt = context.computeOnClient(mc -> star.spaceTransform().plotToBody(new org.joml.Vector3d(mc.player.getX(), mc.player.getY(), mc.player.getZ()), new org.joml.Vector3d())
+				.length());
+		// Stopped there, to look about.
+		org.joml.Vector3d arrived = context.computeOnClient(mc -> new org.joml.Vector3d(mc.player.getX(), mc.player.getY(), mc.player.getZ()));
+		launch(server, arrived.x, arrived.y, arrived.z, 0, 0, 0);
+		boolean serverAgrees = false;
+
+		for (int i = 0; i < 20 && !serverAgrees; i++) {
+			context.waitTick();
+			serverAgrees = server.computeOnServer(s -> {
+				ServerPlayer player = s.getPlayerList().getPlayers().get(0);
+				return !dev.outercraft.universe.Interstellar.isIn(player.getX(), player.getZ())
+						&& star.spaceTransform().plotToBody(new org.joml.Vector3d(player.getX(), player.getY(), player.getZ()), new org.joml.Vector3d()).length() < edge;
+			});
+		}
+
+		check(serverAgrees, "the server should have the player in " + name + "'s system too");
+		// The star's size goes as one over the distance: out at lastOutDistance, in at inAt.
+		double expected = lastOutAngle * lastOutDistance / inAt;
+		OuterCraft.LOGGER.info("Flew to {} ({} blocks off) at {} blocks a tick in {} ticks, {} ms a tick (the server {} ms), chunks loaded {} then {}; in {} blocks from {} (edge {}) at {} blocks a tick, drawn {} radians across, expected {}",
+				name, Math.round(nearest), Math.round(speed), ticks, Math.round(millisPerTick), Math.round(serverTick * 10) / 10.0, chunksBefore, chunksAfter, Math.round(inAt),
+				star.name(), Math.round(edge), Math.round(inSpeed * 100) / 100.0, inAngle, expected);
+		check(ticks < 600, "flying to " + name + " should take some 25 seconds: " + ticks + " ticks");
+		check(inAt < edge && inAt > edge - speed - 10, "coming in should be just inside " + name + "'s edge: " + inAt);
+		check(Math.abs(inSpeed / speed - 1) < 0.01, "coming in should keep one's speed: " + inSpeed + " against " + speed);
+		check(Math.abs(inAngle / expected - 1) < 0.05, name + "'s star should look the same coming in as just before: " + inAngle + " against " + expected);
+		check(millisPerTick < 80, "the frames should keep up flying between the stars: " + millisPerTick + " ms a tick");
+		check(serverTick < 50, "the server should keep up flying between the stars: " + serverTick + " ms a tick");
+		check(chunksAfter <= chunksBefore + 64, "flying between the stars should not make chunks on the way: " + chunksBefore + " then " + chunksAfter);
+		server.runOnServer(OuterCraftClientGameTest::letPlayerHover);
+		context.runOnClient(mc -> {
+			org.joml.Vector3d toStar = star.spaceTransform().bodyToPlot(new org.joml.Vector3d(), new org.joml.Vector3d()).sub(mc.player.getX(), mc.player.getY(), mc.player.getZ());
+			aim(mc, new net.minecraft.world.phys.Vec3(toStar.x, toStar.y, toStar.z).normalize());
+			mc.gui.hud.getChat().clearMessages(false);
+		});
+		context.waitTicks(20);
+		context.takeScreenshot("phase7c-into-" + name.toLowerCase(java.util.Locale.ROOT));
+
+		// Anything but a player is still held at the edge.
+		checkEdgeHolds(context, server, star);
+		server.runCommand("execute as @p run oc go home");
+		context.waitFor(mc -> dev.outercraft.client.ClientSystem.current().isHome() && !dev.outercraft.client.ClientSystem.interstellar(), 300);
+		settle(context, connection);
+	}
+
+	/** Something thrown outward past a system's edge, at 30 blocks a second, is held at it (Phase 7b; players go on out from 7c). */
+	private static void checkEdgeHolds(ClientGameTestContext context, TestServerContext server, BodySpec sun) {
+		double edge = dev.outercraft.universe.PlotLayout.geometry().spaceRadius();
+		org.joml.Vector3d near = sun.spaceTransform().bodyToPlot(new org.joml.Vector3d(edge - 60, 0, 0), new org.joml.Vector3d());
+		org.joml.Vector3d beyond = sun.spaceTransform().bodyToPlot(new org.joml.Vector3d(edge + 20, 0, 0), new org.joml.Vector3d());
+		launch(server, near.x, near.y, near.z, 0, 0, 0);
+		server.runOnServer(OuterCraftClientGameTest::letPlayerHover);
+		context.waitTicks(20);
+		server.runCommand(String.format(java.util.Locale.ROOT, "summon item %.1f %.1f %.1f {Item:{id:\"minecraft:cobblestone\",count:1},Motion:[1.5d,0d,0d],PickupDelay:32767,Tags:[\"oc_edge_test\"]}",
+				beyond.x, beyond.y, beyond.z));
+		context.waitTicks(60);
+		double outAfter = server.computeOnServer(s -> s.overworld().getEntities(net.minecraft.world.entity.EntityTypes.ITEM, e -> e.entityTags().contains("oc_edge_test")).stream()
+				.mapToDouble(e -> sun.spaceTransform().plotToBody(new org.joml.Vector3d(e.getX(), e.getY(), e.getZ()), new org.joml.Vector3d()).length()).max().orElse(-1));
+		server.runCommand("kill @e[tag=oc_edge_test]");
+		OuterCraft.LOGGER.info("  the edge of {}'s system, {} blocks out: a block thrown outward at 30 blocks a second, after three seconds {} out", sun.name(), Math.round(edge),
+				Math.round(outAfter));
+		check(outAfter > 0 && outAfter < edge + 40, "a thrown block should be held at the system's edge: " + outAfter + " out, the edge at " + edge);
+	}
+
+	/** Lets the player fall (not flying) and waits until they stand on the ground, saying where they are if they do not. */
+	private static void waitToLand(ClientGameTestContext context, TestServerContext server, int ticks) {
+		server.runOnServer(s -> {
+			ServerPlayer player = s.getPlayerList().getPlayers().get(0);
+			player.getAbilities().flying = false;
+			player.onUpdateAbilities();
+		});
+
+		try {
+			// (Or on a sea, on a world with no dry land.)
+			context.waitFor(mc -> mc.player.onGround() || mc.player.isInWater(), ticks);
+		} catch (AssertionError e) {
+			String onServer = server.computeOnServer(s -> {
+				ServerPlayer player = s.getPlayerList().getPlayers().get(0);
+				net.minecraft.core.BlockPos at = player.blockPosition();
+				boolean loaded = s.overworld().getChunkSource().getChunkNow(at.getX() >> 4, at.getZ() >> 4) != null;
+				return describe(player.getX(), player.getY(), player.getZ(), player.onGround()) + ", chunk " + (loaded ? "loaded, ground at y "
+						+ s.overworld().getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING, at.getX(), at.getZ()) : "not loaded");
+			});
+			String onClient = context.computeOnClient(mc -> describe(mc.player.getX(), mc.player.getY(), mc.player.getZ(), mc.player.onGround())
+					+ ", chunk " + (mc.level.getChunkSource().hasChunk(mc.player.getBlockX() >> 4, mc.player.getBlockZ() >> 4) ? "loaded" : "not loaded"));
+			throw new AssertionError("the player should have landed: on the client " + onClient + "; on the server " + onServer, e);
+		}
+	}
+
 	/** Looks along a direction in space's axes from a space frame, and how bright the middle of the screen is then (see {@link #middleBrightness}). */
 	private static double[] galaxyView(ClientGameTestContext context, dev.outercraft.universe.Frame frame, org.joml.Vector3d spaceDirection, String screenshot) {
 		return middleBrightness(galaxyLook(context, frame, spaceDirection, screenshot));
@@ -8161,7 +8539,7 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 			double t = dev.outercraft.universe.UniverseClock.time(mc.level);
 			org.joml.Vector3d toStar = here.plotToSpace(new org.joml.Vector3d(mc.player.getX(), mc.player.getY(), mc.player.getZ()), t, new org.joml.Vector3d()).negate().normalize();
 			here.fromSpace(t, new org.joml.Matrix3d()).transform(toStar);
-			aim(mc, new net.minecraft.world.phys.Vec3(toStar.x, toStar.y, toStar.z));
+			aim(mc, new net.minecraft.world.phys.Vec3(toStar.x, toStar.y, toStar.z).normalize());
 			mc.gui.hud.getChat().clearMessages(false);
 		});
 		context.waitTicks(5);
@@ -9679,7 +10057,7 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 
 	private static boolean isIn(double x, double z, Frame frame) {
 		Frame here = Universe.layout().frameAt(x, z);
-		return here != null && here.body().index() == frame.body().index() && here.id() == frame.id();
+		return here != null && here.body().equals(frame.body()) && here.id() == frame.id();
 	}
 
 	/** The server must have the player in the same frame as the client and within a few blocks of the same spot. */

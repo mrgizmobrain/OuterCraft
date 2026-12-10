@@ -58,7 +58,7 @@ public final class SpacePhysics {
 		if (UniverseDimension.is(entity.level())) {
 			Frame frame = Universe.layout().frameAt(entity.getX(), entity.getZ());
 
-			if (frame != null && !frame.isFace()) {
+			if (frame != null && !frame.isFace() || dev.outercraft.universe.Interstellar.isIn(entity.getX(), entity.getZ())) {
 				return Double.POSITIVE_INFINITY;
 			}
 		}
@@ -155,6 +155,11 @@ public final class SpacePhysics {
 			return null;
 		}
 
+		// Out between the stars (Phase 7c): free flight with nothing pulling.
+		if (dev.outercraft.universe.Interstellar.isIn(entity.getX(), entity.getZ())) {
+			return new Pull(1, Vec3.ZERO);
+		}
+
 		Frame frame = Universe.layout().frameAt(entity.getBlockX(), entity.getBlockZ());
 
 		// Weightless: free flight with nothing pulling, touching rock or not.
@@ -227,7 +232,7 @@ public final class SpacePhysics {
 			return;
 		}
 
-		Vec3 freeFlight = entity.getDeltaMovement().add(pull.gravity());
+		Vec3 freeFlight = holdIn(entity, entity.getDeltaMovement().add(pull.gravity()));
 
 		if (pull.blend() >= 1) {
 			entity.setDeltaMovement(freeFlight);
@@ -241,6 +246,48 @@ public final class SpacePhysics {
 		checkCrash(entity, before);
 	}
 
+	/**
+	 * A star system's edge (Phase 7b) for anything but a player on their own: past its star's space ({@link dev.outercraft.universe.PlotLayout.Geometry#spaceRadius}),
+	 * whatever speed takes anything farther out is taken away, and a player is told. (Phase 7c makes it the way out
+	 * to the other stars.) Elsewhere the speed is as it was.
+	 */
+	static Vec3 holdIn(Entity entity, Vec3 speed) {
+		// A player on their own goes on out, into interstellar space (Phase 7c; see InterstellarService).
+		if (entity instanceof Player && !entity.isPassenger()) {
+			return speed;
+		}
+
+		Frame frame = Universe.layout().frameAt(entity.getBlockX(), entity.getBlockZ());
+
+		if (frame == null || !frame.isSpace() || !frame.body().isStar()) {
+			return speed;
+		}
+
+		Vector3d p = frame.transform().plotToBody(new Vector3d(entity.getX(), entity.getY(), entity.getZ()), new Vector3d());
+		double edge = dev.outercraft.universe.PlotLayout.geometry().spaceRadius(), out = p.length();
+
+		if (out < edge) {
+			return speed;
+		}
+
+		Vector3d v = frame.transform().directionToBody(new Vector3d(speed.x, speed.y, speed.z), new Vector3d());
+		p.div(out);
+		double outward = v.dot(p);
+
+		if (outward <= 0) {
+			return speed;
+		}
+
+		v.fma(-outward, p);
+		frame.transform().directionToPlot(v, v);
+
+		if (entity instanceof net.minecraft.server.level.ServerPlayer player && player.tickCount % 40 == 0) {
+			player.sendOverlayMessage(net.minecraft.network.chat.Component.literal("The edge of " + frame.body().name() + "'s system: no farther, for now."));
+		}
+
+		return new Vec3(v.x, v.y, v.z);
+	}
+
 	/** The gravity step of items, arrows and other non-living things; {@code vanilla} is the game's own version. */
 	public static void applyGravity(Entity entity, Runnable vanilla) {
 		Pull pull = entity.getGravity() == 0 ? null : pullOn(entity);
@@ -250,7 +297,7 @@ public final class SpacePhysics {
 			return;
 		}
 
-		Vec3 freeFlight = entity.getDeltaMovement().add(pull.gravity());
+		Vec3 freeFlight = holdIn(entity, entity.getDeltaMovement().add(pull.gravity()));
 		vanilla.run();
 		entity.setDeltaMovement(entity.getDeltaMovement().lerp(freeFlight, pull.blend()));
 	}

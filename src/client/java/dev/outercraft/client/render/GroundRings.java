@@ -149,9 +149,9 @@ final class GroundRings {
 	 * @param changes what has changed on the body's ground, as the server last said (null: nothing)
 	 */
 	static @Nullable List<Piece> pieces(BodySpec spec, Vector3d eye, float leftOutWithin, int @Nullable [] changes) {
-		if (spec.index() != body) {
+		if (spec.number() != body) {
 			reset();
-			body = spec.index();
+			body = spec.number();
 		}
 
 		if (changes != changesHeard) {
@@ -243,7 +243,7 @@ final class GroundRings {
 
 	/** Makes again the patches (made or being made) over the chunks heard of; the old ones are drawn until the new are ready. */
 	private static void remake(BodySpec spec) {
-		Universe universe = Universe.layout();
+		Universe universe = dev.outercraft.client.ClientSystem.current();
 		// Each chunk heard of on this body, as the face it is on and where on that face's map.
 		List<int[]> areas = new ArrayList<>();
 
@@ -251,7 +251,7 @@ final class GroundRings {
 			int x = net.minecraft.world.level.ChunkPos.getX(chunk) * 16, z = net.minecraft.world.level.ChunkPos.getZ(chunk) * 16;
 			dev.outercraft.universe.Frame frame = universe.frameAt(x + 8, z + 8);
 
-			if (frame != null && frame.isFace() && frame.body().index() == spec.index()) {
+			if (frame != null && frame.isFace() && frame.body().equals(spec)) {
 				areas.add(new int[] {frame.face().ordinal(), x - frame.transform().originX(), z - frame.transform().originZ()});
 			}
 		}
@@ -284,7 +284,7 @@ final class GroundRings {
 		PlanetClimate climateNow = climate;
 		GroundPatch.Edits editsNow = edits;
 		BlockTones palette = tones;
-		Universe universe = Universe.layout();
+		Universe universe = dev.outercraft.client.ClientSystem.current();
 		CubeFace face = CubeFace.ALL[face(key)];
 		int level = level(key), i = i(key), j = j(key);
 		BUILDING.put(key, CompletableFuture.supplyAsync(() -> {
@@ -340,7 +340,7 @@ final class GroundRings {
 		wanted = now;
 		BUILDING.keySet().removeIf(key -> !now.contains(key));
 		found.sort(Comparator.comparingLong(entry -> entry[1]));
-		climate = spec.isStar() ? null : PlanetClimate.of(Universe.layout(), spec);
+		climate = spec.isStar() ? null : PlanetClimate.of(dev.outercraft.client.ClientSystem.current(), spec);
 		net.minecraft.client.Minecraft minecraft = net.minecraft.client.Minecraft.getInstance();
 
 		if (tones == null && minecraft.level != null) {

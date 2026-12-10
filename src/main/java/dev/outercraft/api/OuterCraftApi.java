@@ -107,7 +107,7 @@ public final class OuterCraftApi {
 
 		Vector3d p = frame.transform().plotToBody(new Vector3d(position.x, position.y, position.z), new Vector3d());
 		Place.Kind kind = frame.isPlot() ? Place.Kind.ORBITING_PLOT : frame.isFace() ? Place.Kind.SURFACE : Place.Kind.SPACE;
-		return Optional.of(new Place(frame.body().name(), frame.body().index(), frame.body().halfWidth(), kind, frame.isFace() ? direction(frame.face()) : null,
+		return Optional.of(new Place(frame.body().name(), frame.body().number(), frame.body().halfWidth(), kind, frame.isFace() ? direction(frame.face()) : null,
 				frame.isPlot() ? frame.plot().name() : null, new Vec3(p.x, p.y, p.z)));
 	}
 

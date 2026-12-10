@@ -30,7 +30,11 @@ public final class OuterCraftClient implements ClientModInitializer {
 
 	@Override
 	public void onInitializeClient() {
+		ClientTickEvents.START_CLIENT_TICK.register(ClientSystem::tick);
 		ClientTickEvents.END_CLIENT_TICK.register(ClientHandoff::tick);
+		ClientTickEvents.END_CLIENT_TICK.register(dev.outercraft.client.handoff.ClientInterstellar::tick);
+		net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry.attachElementBefore(net.fabricmc.fabric.api.client.rendering.v1.hud.VanillaHudElements.CHAT,
+				dev.outercraft.OuterCraft.id("interstellar_readout"), dev.outercraft.client.render.InterstellarStars::hud);
 		dev.outercraft.physics.SpacePhysics.crashReporter = damage -> {
 			if (ClientPlayNetworking.canSend(dev.outercraft.physics.CrashPayload.TYPE)) {
 				ClientPlayNetworking.send(new dev.outercraft.physics.CrashPayload(damage));
@@ -38,6 +42,7 @@ public final class OuterCraftClient implements ClientModInitializer {
 		};
 		ClientTickEvents.END_CLIENT_TICK.register(dev.outercraft.client.pack.ReentryGlow::tick);
 		RocketPackControl.init();
+		ClientTickEvents.END_CLIENT_TICK.register(dev.outercraft.client.pack.ReverseThrustControl::tick);
 		ClientTickEvents.END_CLIENT_TICK.register(PlayerOrientation::tick);
 		ClientTickEvents.END_CLIENT_TICK.register(dev.outercraft.client.view.PlayerTilts::tick);
 		ClientTickEvents.END_CLIENT_TICK.register(dev.outercraft.client.render.ShootingStars::tick);
@@ -92,6 +97,7 @@ public final class OuterCraftClient implements ClientModInitializer {
 				(payload, context) -> context.client().execute(() -> dev.outercraft.client.render.KnownGround.heard(payload)));
 		ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> client.execute(() -> {
 			DistantBodies.reset();
+			ClientSystem.forget();
 			dev.outercraft.client.render.KnownGround.forget();
 			dev.outercraft.client.view.PlayerTilts.reset();
 			UniverseClock.setSkipped(0);

@@ -172,17 +172,24 @@ public enum PlanetType {
 	 * @param parent a moon's planet (unused for planets)
 	 */
 	public static @Nullable PlanetType of(BodySpec body, @Nullable BodySpec parent) {
+		return of(body, parent, starLight(body));
+	}
+
+	/**
+	 * {@link #of(BodySpec, BodySpec)} round a star this bright (the sun's, Lantern's, is 1): see {@link #warmth(BodySpec, double)}.
+	 */
+	public static @Nullable PlanetType of(BodySpec body, @Nullable BodySpec parent, double luminosity) {
 		if (body.isStar()) {
 			return null;
 		}
 
 		if (body.kind() == BodySpec.Kind.MOON) {
-			if (body.index() == SystemGenerator.HOME_MOON || parent == null || body.orbit() == null) {
+			if (body.isPebble() || parent == null || body.orbit() == null) {
 				return ROCKY_MOON;
 			}
 
 			boolean close = body.orbit().semiMajorAxis() <= TIDAL * parent.ceilingRadius();
-			PlanetType planet = of(parent, null);
+			PlanetType planet = of(parent, null, luminosity);
 
 			if (planet == GAS_GIANT) {
 				return close ? VOLCANIC_MOON : ICY_MOON;
@@ -191,11 +198,11 @@ public enum PlanetType {
 			return close && size(parent) >= BIG ? VOLCANIC_MOON : ROCKY_MOON;
 		}
 
-		if (body.index() == SystemGenerator.HOME || body.orbit() == null) {
+		if (body.isCradle() || body.orbit() == null) {
 			return TEMPERATE;
 		}
 
-		double warmth = warmth(body);
+		double warmth = warmth(body, luminosity);
 		int size = size(body);
 		boolean small = size <= SMALL, big = size >= BIG;
 
@@ -225,7 +232,26 @@ public enum PlanetType {
 	 * ({@link WorldScale#ORBITS_DEFAULT}) has the same kinds of planets.
 	 */
 	public static double warmth(BodySpec planet) {
-		return Math.sqrt(GravityField.HOME_ORBIT_RADIUS * planet.scale() * planet.orbits() / planet.orbit().semiMajorAxis());
+		return warmth(planet, starLight(planet));
+	}
+
+	/**
+	 * {@link #warmth(BodySpec)} round a star this bright (the sun's, Lantern's, is 1): its light falls on the planet
+	 * that many times stronger, so it is warmer by the fourth root of that, as a real planet's temperature goes. A dim
+	 * red dwarf's planets are cold unless close in; a blue giant's are all scorched.
+	 */
+	public static double warmth(BodySpec planet, double luminosity) {
+		return Math.pow(luminosity, 0.25) * Math.sqrt(GravityField.HOME_ORBIT_RADIUS * planet.scale() * planet.orbits() / planet.orbit().semiMajorAxis());
+	}
+
+	/** How bright a body's star is, the sun's (Lantern's) being 1: home's is, other systems' from the galaxy's catalog. */
+	public static double starLight(BodySpec body) {
+		if (body.isHomeSystem()) {
+			return 1;
+		}
+
+		Universe system = Universe.system(body.system());
+		return system == null ? 1 : system.starSystem().luminosity();
 	}
 
 	/** A body's half-width at 1x. */

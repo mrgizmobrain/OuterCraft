@@ -71,7 +71,7 @@ abstract class ChunkMapMixin {
 		// and anyone moving at orbital speed crosses chunks too fast to be sent a full view of nothing;
 		// going fast, nothing at all. (An orbiting plot or ground they are coming up to is sent as far as
 		// they can see, and ahead along their path; see ForeignViews.)
-		if (universe.spaceBodyAt(player.getBlockX(), player.getBlockZ()) != null) {
+		if (outercraft$inEmptySpace(universe, player)) {
 			viewDistance = Math.min(viewDistance, outercraft$fastInSpace(player) ? 0 : SPACE_VIEW_DISTANCE);
 		}
 
@@ -132,10 +132,27 @@ abstract class ChunkMapMixin {
 		return skip || outercraft$fastInSpace(player);
 	}
 
+	/**
+	 * Whether a player has no chunks loaded round them: going fast through a space plot, or anywhere out between the stars
+	 * (Phase 7c), where there is never a block, and cruising goes from a crawl to hundreds of blocks a tick.
+	 */
 	@org.spongepowered.asm.mixin.Unique
 	private boolean outercraft$fastInSpace(ServerPlayer player) {
-		return UniverseDimension.is(level) && player.getKnownMovement().lengthSqr() > FAST_IN_SPACE * FAST_IN_SPACE
-				&& UniverseDimension.universe(level).spaceBodyAt(player.getBlockX(), player.getBlockZ()) != null;
+		if (!UniverseDimension.is(level)) {
+			return false;
+		}
+
+		if (dev.outercraft.universe.Interstellar.isIn(player.getX(), player.getZ())) {
+			return true;
+		}
+
+		return player.getKnownMovement().lengthSqr() > FAST_IN_SPACE * FAST_IN_SPACE && outercraft$inEmptySpace(UniverseDimension.universe(level), player);
+	}
+
+	/** Whether a player is somewhere with no blocks at all: a space plot, or out between the stars (Phase 7c). */
+	@org.spongepowered.asm.mixin.Unique
+	private static boolean outercraft$inEmptySpace(Universe universe, ServerPlayer player) {
+		return universe.spaceBodyAt(player.getBlockX(), player.getBlockZ()) != null || dev.outercraft.universe.Interstellar.isIn(player.getX(), player.getZ());
 	}
 
 	/** Chunks sent ahead of each fast player along their path, and until when (game time) they are kept. */

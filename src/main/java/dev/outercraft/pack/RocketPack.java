@@ -138,8 +138,9 @@ public final class RocketPack {
 
 		Frame frame = Universe.layout().frameAt(entity.getX(), entity.getZ());
 
+		// Between the stars, as in space.
 		if (frame == null) {
-			return false;
+			return dev.outercraft.universe.Interstellar.isIn(entity.getX(), entity.getZ()) && !entity.onGround();
 		}
 
 		if (frame.isWeightless()) {
