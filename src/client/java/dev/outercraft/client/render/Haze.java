@@ -238,7 +238,7 @@ public final class Haze {
 		}
 
 		Vec3 at = camera.position();
-		Frame frame = dev.outercraft.client.ClientSystem.current().frameAt(at.x, at.z);
+		Frame frame = dev.outercraft.client.ClientSystem.current().frameAt(at.x, at.y, at.z);
 		return frame != null && frame.isFace() ? frame : null;
 	}
 

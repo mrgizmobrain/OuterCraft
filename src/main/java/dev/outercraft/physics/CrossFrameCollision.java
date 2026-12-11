@@ -39,7 +39,7 @@ public final class CrossFrameCollision {
 			return;
 		}
 
-		CubeFace hereFace = PlotLayout.faceAt(blockX);
+		CubeFace hereFace = body.geometry().faceAt(blockX);
 		FaceTransform here = body.faceTransform(hereFace);
 		Vector3d center = here.plotToBody(new Vector3d((box.minX + box.maxX) / 2, (box.minY + box.maxY) / 2, (box.minZ + box.maxZ) / 2), new Vector3d());
 

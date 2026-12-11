@@ -31,20 +31,21 @@ class GalaxyTest {
 	}
 
 	@Test
-	void fewerSystemsInBiggerWorlds() {
-		assertEquals(6000, Galaxy.systemCount(0.25));
-		assertEquals(6000, Galaxy.systemCount(1.5));
-		assertTrue(Galaxy.systemCount(3) < 2000);
-		assertTrue(Galaxy.systemCount(10) >= 200 && Galaxy.systemCount(10) <= 400);
-		// Every one has room at the default size; the biggest worlds have room for fewer than they show.
-		assertEquals(6000, Galaxy.roomFor(1.5, 1.5));
-		assertEquals(Galaxy.systemCount(2), Galaxy.roomFor(2, 1));
+	void everyWorldSizeHasTheWholeGalaxyAndThousandsOfSystemsToGoTo() {
 		for (double scale : dev.outercraft.universe.WorldScale.STEPS) {
-			System.out.printf("room at %.2fx: %d, %d, %d of %d%n", scale, Galaxy.roomFor(scale, 0.5), Galaxy.roomFor(scale, 1), Galaxy.roomFor(scale, 1.5), Galaxy.systemCount(scale));
+			assertEquals(Galaxy.COUNT, Galaxy.systemCount(scale));
 		}
-		assertTrue(Galaxy.roomFor(10, 1) >= 150, "at 10x: " + Galaxy.roomFor(10, 1));
-		assertTrue(Galaxy.roomFor(10, 1.5) >= 10, "at 10x with the widest orbits: " + Galaxy.roomFor(10, 1.5));
-		assertEquals(6000, Galaxy.of(Universe.forSeed(1, 1)).systems().size());
+
+		long seed = Galaxy.seedFor(1);
+
+		for (double[] size : new double[][] {{1, 1}, {2, 1}, {3, 1}, {5, 1}, {10, 0.5}, {10, 1}, {10, 1.5}}) {
+			Galaxy galaxy = Galaxy.of(seed, size[0], size[1]);
+			System.out.printf("%.0fx, orbits %.1f: %d of %d can be gone to%n", size[0], size[1], galaxy.reachable(), galaxy.systems().size());
+			assertEquals(Galaxy.COUNT, galaxy.systems().size());
+			assertTrue(galaxy.reachable() >= (size[0] >= 10 && size[1] > 1 ? 500 : 1500), "at " + size[0] + "x, orbits " + size[1]);
+		}
+
+		assertEquals(Galaxy.COUNT, Galaxy.of(Universe.forSeed(1, 1)).systems().size());
 	}
 
 	@Test

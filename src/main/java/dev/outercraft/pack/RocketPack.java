@@ -136,7 +136,7 @@ public final class RocketPack {
 			return false;
 		}
 
-		Frame frame = Universe.layout().frameAt(entity.getX(), entity.getZ());
+		Frame frame = Universe.layout().frameAt(entity.getX(), entity.getY(), entity.getZ());
 
 		// Between the stars, as in space.
 		if (frame == null) {
@@ -160,7 +160,7 @@ public final class RocketPack {
 			return false;
 		}
 
-		Frame frame = Universe.layout().frameAt(entity.getX(), entity.getZ());
+		Frame frame = Universe.layout().frameAt(entity.getX(), entity.getY(), entity.getZ());
 		return frame != null && frame.isFace() && SpacePhysics.blendOf(entity) < FROM_BLEND;
 	}
 

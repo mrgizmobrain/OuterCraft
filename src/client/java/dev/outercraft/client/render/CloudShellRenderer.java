@@ -227,7 +227,7 @@ public final class CloudShellRenderer {
 			return;
 		}
 
-		Frame frame = dev.outercraft.client.ClientSystem.current().frameAt(camera.x, camera.z);
+		Frame frame = dev.outercraft.client.ClientSystem.current().frameAt(camera.x, camera.y, camera.z);
 		BodySpec above = spaceBody;
 		Vector3d center = spaceCenter;
 		org.joml.Matrix3d bodyToMap = spaceBodyToMap;

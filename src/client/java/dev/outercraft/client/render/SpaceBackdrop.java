@@ -85,7 +85,7 @@ public final class SpaceBackdrop {
 		}
 
 		Vec3 camera = minecraft.gameRenderer.mainCamera().position();
-		return dev.outercraft.client.ClientSystem.current().frameAt(camera.x, camera.z) != null || dev.outercraft.universe.Interstellar.isIn(camera.x, camera.z);
+		return dev.outercraft.client.ClientSystem.current().frameAt(camera.x, camera.y, camera.z) != null || dev.outercraft.universe.Interstellar.isIn(camera.x, camera.z);
 	}
 
 	/** Whether the bodies go into a picture of their own this frame: out of the air some way, in space, or on a body without air. */

@@ -10,6 +10,7 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 import net.minecraft.world.entity.Entity;
@@ -43,11 +44,24 @@ abstract class EntityMixin {
 	@WrapOperation(method = "move", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/Entity;collide(Lnet/minecraft/world/phys/Vec3;)Lnet/minecraft/world/phys/Vec3;"))
 	private Vec3 outercraft$nothingToHitInSpace(Entity self, Vec3 movement, Operation<Vec3> original) {
 		if (movement.lengthSqr() > LONG_MOVE * LONG_MOVE && UniverseDimension.is(self.level())
-				&& (Universe.layout().spaceBodyAt(self.getBlockX(), self.getBlockZ()) != null || dev.outercraft.universe.Interstellar.isIn(self.getX(), self.getZ()))) {
+				&& (Universe.layout().spaceBodyAt(self.getBlockX(), self.getBlockY(), self.getBlockZ()) != null || dev.outercraft.universe.Interstellar.isIn(self.getX(), self.getZ()))) {
 			return movement;
 		}
 
 		return original.call(self, movement);
+	}
+
+	/**
+	 * Between the stars the world's whole height is space, below the lowest block too (Phase 7c.3): nothing there has
+	 * fallen out of the world.
+	 */
+	@Inject(method = "checkBelowWorld", at = @At("HEAD"), cancellable = true)
+	private void outercraft$noVoidBetweenTheStars(CallbackInfo ci) {
+		Entity self = (Entity) (Object) this;
+
+		if (dev.outercraft.universe.Interstellar.isIn(self.getX(), self.getZ()) && UniverseDimension.is(self.level())) {
+			ci.cancel();
+		}
 	}
 
 	/** Moves longer than this, in blocks, are long. */

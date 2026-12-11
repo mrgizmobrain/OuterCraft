@@ -33,7 +33,7 @@ public final class NightSkip {
 			}
 
 			Vec3 at = player.getSleepingPos().map(Vec3::atCenterOf).orElse(player.position());
-			Frame frame = universe.frameAt(at.x, at.z);
+			Frame frame = universe.frameAt(at.x, at.y, at.z);
 
 			if (frame == null || !frame.isFace() || !frame.body().hasSurface()) {
 				continue;
@@ -62,7 +62,7 @@ public final class NightSkip {
 			return true;
 		}
 
-		Frame frame = Universe.layout().frameAt(player.getX(), player.getZ());
+		Frame frame = Universe.layout().frameAt(player.getX(), player.getY(), player.getZ());
 		return frame != null && frame.isFace() && frame.body().hasSurface() && LocalSky.darkenAt(level, player.position()) >= DARK;
 	}
 

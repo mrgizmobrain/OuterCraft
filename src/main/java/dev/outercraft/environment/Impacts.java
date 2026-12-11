@@ -161,7 +161,7 @@ public final class Impacts {
 				continue;
 			}
 
-			Frame frame = universe.frameAt(player.getX(), player.getZ());
+			Frame frame = universe.frameAt(player.getX(), player.getY(), player.getZ());
 
 			if (frame == null || !frame.isFace() || !frame.body().hasSurface()) {
 				continue;
@@ -182,7 +182,7 @@ public final class Impacts {
 
 	/** A place for a meteor to come down round a player, or null when none of a few tried will do. */
 	public static @Nullable BlockPos pickSite(ServerLevel level, ServerPlayer player, RandomSource random) {
-		Frame frame = Universe.layout().frameAt(player.getX(), player.getZ());
+		Frame frame = Universe.layout().frameAt(player.getX(), player.getY(), player.getZ());
 
 		if (frame == null || !frame.isFace()) {
 			return null;
@@ -285,7 +285,7 @@ public final class Impacts {
 	 * where there is no body's face.
 	 */
 	public static boolean start(ServerLevel level, BlockPos ground, RandomSource random) {
-		Frame frame = Universe.layout().frameAt(ground.getX(), ground.getZ());
+		Frame frame = Universe.layout().frameAt(ground.getX(), ground.getY(), ground.getZ());
 
 		if (frame == null || !frame.isFace()) {
 			return false;

@@ -39,9 +39,15 @@ abstract class TrackedEntityMixin {
 			return playerPosition;
 		}
 
-		Vec3 mapped = Seams.mapInto(entity.level(), playerPosition, entity.getX(), entity.getZ());
+		Vec3 mapped = Seams.mapInto(entity.level(), playerPosition, entity.getX(), entity.getY(), entity.getZ());
 
 		if (mapped == playerPosition) {
+			// In spaces (negative z), which stack one above another (Phase 7c.3), height counts too: an entity in the
+			// space below is as far as it is, not next to the player.
+			if (playerPosition.z < 0 && entity.getZ() < 0 && Math.abs(playerPosition.y - entity.getY()) > 64) {
+				return entity.position().add(playerPosition.distanceTo(entity.position()), 0, 0);
+			}
+
 			return playerPosition;
 		}
 
@@ -59,12 +65,12 @@ abstract class TrackedEntityMixin {
 	@WrapOperation(method = "updatePlayer", at = @At(value = "INVOKE", target = "Ljava/lang/Math;min(II)I"))
 	private int outercraft$fartherAcrossFrames(int entityRange, int viewRange, Operation<Integer> original, ServerPlayer player) {
 		int range = original.call(entityRange, viewRange);
-		return UniverseDimension.is(entity.level()) && Seams.between(player.getBlockX(), player.getBlockZ(), entity.getBlockX(), entity.getBlockZ()) != null ? entityRange : range;
+		return UniverseDimension.is(entity.level()) && Seams.between(player.getX(), player.getY(), player.getZ(), entity.getX(), entity.getY(), entity.getZ()) != null ? entityRange : range;
 	}
 
 	@WrapOperation(method = "updatePlayer", at = @At(value = "INVOKE", target = "Lnet/minecraft/server/level/ChunkMap;isChunkTracked(Lnet/minecraft/server/level/ServerPlayer;II)Z"))
 	private boolean outercraft$seenFromOtherFrames(ChunkMap map, ServerPlayer player, int chunkX, int chunkZ, Operation<Boolean> original) {
 		return original.call(map, player, chunkX, chunkZ)
-				|| UniverseDimension.is(entity.level()) && Seams.between(player.getBlockX(), player.getBlockZ(), entity.getBlockX(), entity.getBlockZ()) != null;
+				|| UniverseDimension.is(entity.level()) && Seams.between(player.getX(), player.getY(), player.getZ(), entity.getX(), entity.getY(), entity.getZ()) != null;
 	}
 }

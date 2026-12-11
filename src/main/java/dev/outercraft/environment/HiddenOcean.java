@@ -38,7 +38,7 @@ public final class HiddenOcean {
 			return false;
 		}
 
-		Frame frame = Universe.layout().frameAt(x, z);
+		Frame frame = Universe.layout().frameAt(x, y, z);
 
 		if (frame == null || !frame.isFace() || PlanetType.of(frame.body()) != PlanetType.ICY_MOON) {
 			return false;

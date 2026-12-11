@@ -41,7 +41,7 @@ abstract class PlayerListMixin {
 			}
 
 			Vec3 here = player.position();
-			Vec3 mapped = Seams.mapInto(player.level(), here, x, z);
+			Vec3 mapped = Seams.mapInto(player.level(), here, x, y, z);
 
 			// Players on the same face were handled by the game itself.
 			if (mapped != here && mapped.distanceToSqr(x, y, z) < range * range) {

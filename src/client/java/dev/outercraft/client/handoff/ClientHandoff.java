@@ -72,7 +72,7 @@ public final class ClientHandoff {
 		}
 
 		Universe universe = dev.outercraft.client.ClientSystem.current();
-		Frame from = universe.frameAt(player.getBlockX(), player.getBlockZ());
+		Frame from = universe.frameAt(player.getBlockX(), player.getBlockY(), player.getBlockZ());
 
 		if (from == null) {
 			return;
@@ -243,7 +243,7 @@ public final class ClientHandoff {
 		}
 
 		Universe universe = dev.outercraft.client.ClientSystem.current();
-		Frame from = universe.frameAt(vehicle.getBlockX(), vehicle.getBlockZ());
+		Frame from = universe.frameAt(vehicle.getBlockX(), vehicle.getBlockY(), vehicle.getBlockZ());
 
 		if (from == null) {
 			return;

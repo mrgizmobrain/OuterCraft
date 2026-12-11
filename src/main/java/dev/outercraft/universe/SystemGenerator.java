@@ -170,7 +170,9 @@ public final class SystemGenerator {
 			}
 		}
 
-		return List.copyOf(bodies);
+		// Every body knows its galaxy, from its star's seed (Phase 7c.3): where its star's space is between the stars.
+		long galaxy = dev.outercraft.galaxy.Galaxy.seedFor(star.seed());
+		return bodies.stream().map(b -> b.inGalaxy(galaxy)).toList();
 	}
 
 	/** A whole system: its bodies, and its asteroid belt with the clusters of rock it is made of. */
@@ -234,7 +236,7 @@ public final class SystemGenerator {
 		double regions = Math.min(1, Math.max(orbits, 0.5));
 		Random random = new Random(seed ^ 0x5DEECE66DL);
 		List<BodySpec> bodies = new ArrayList<>();
-		String starName = dev.outercraft.galaxy.Galaxy.of(galaxySeed, dev.outercraft.galaxy.Galaxy.systemCount(scale, orbits)).name(number);
+		String starName = dev.outercraft.galaxy.Galaxy.of(galaxySeed, scale, orbits).name(number);
 		Set<String> names = new HashSet<>(Set.of("cradle", "pebble", "lantern", starName.toLowerCase(Locale.ROOT)));
 		int base = (int) Math.clamp(16 * Math.round(SUN_HALF_WIDTH / 16.0 * catalog.radius()), SMALLEST_STAR, BIGGEST_STAR);
 		BodySpec star = new BodySpec(PlotLayout.OTHER_STAR, starName, WorldScale.halfWidth(base, scale), bodySeed(seed, PlotLayout.OTHER_STAR), 0,
@@ -250,7 +252,7 @@ public final class SystemGenerator {
 
 		List<BodySpec> placed = List.copyOf(bodies);
 		Generated system = withBelt(placed, star, seed, scale, orbits, INNERMOST * spread, arrivalIndex(placed, catalog.luminosity()));
-		return new Generated(system.bodies().stream().map(b -> b.inSystem(number)).toList(), system.belts(),
+		return new Generated(system.bodies().stream().map(b -> b.inSystem(number).inGalaxy(galaxySeed)).toList(), system.belts(),
 				system.plots().stream().map(p -> p.inSystem(number)).toList());
 	}
 

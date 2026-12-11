@@ -367,7 +367,7 @@ public final class Eclipses {
 	 * needs daylight.
 	 */
 	public static double hiddenAt(Universe universe, double x, double y, double z, double t) {
-		Frame frame = universe.frameAt(x, z);
+		Frame frame = universe.frameAt(x, y, z);
 
 		if (frame == null || !frame.isFace() || !frame.body().hasSurface()) {
 			return 0;

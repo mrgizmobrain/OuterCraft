@@ -72,9 +72,6 @@ public final class OuterCraft implements ModInitializer {
 		ServerPlayNetworking.registerGlobalReceiver(HandoffPayload.TYPE, (payload, context) ->
 				context.server().execute(() -> HandoffService.onPlayerHandoff(context.player(), payload)));
 		ServerTickEvents.END_LEVEL_TICK.register(HandoffService::tick);
-		PayloadTypeRegistry.serverboundPlay().register(dev.outercraft.handoff.InterstellarPayload.TYPE, dev.outercraft.handoff.InterstellarPayload.CODEC);
-		ServerPlayNetworking.registerGlobalReceiver(dev.outercraft.handoff.InterstellarPayload.TYPE, (payload, context) ->
-				context.server().execute(() -> dev.outercraft.handoff.InterstellarService.onCrossing(context.player(), payload)));
 
 		// Rocket packs: the client pushes, the server burns the fuel (and is told about the brake).
 		PayloadTypeRegistry.serverboundPlay().register(RocketPackPayload.TYPE, RocketPackPayload.CODEC);
@@ -160,6 +157,7 @@ public final class OuterCraft implements ModInitializer {
 		ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> {
 			if (server.overworld().getChunkSource().getGenerator() instanceof UniverseChunkGenerator) {
 				sender.sendPacket(new UniversePayload(UniverseDimension.universe(server.overworld())));
+				dev.outercraft.universe.OldWorlds.joined(handler.player);
 				dev.outercraft.universe.SystemsSent.joined(handler.player);
 				sender.sendPacket(new UniverseClockPayload(UniverseClock.skipped()));
 				sender.sendPacket(dev.outercraft.environment.Terraforming.everything());

@@ -50,7 +50,7 @@ public final class Geysers {
 		long time = level.getGameTime();
 
 		for (ServerPlayer player : level.players()) {
-			Frame frame = Universe.layout().frameAt(player.getX(), player.getZ());
+			Frame frame = Universe.layout().frameAt(player.getX(), player.getY(), player.getZ());
 
 			if (frame == null || !frame.isFace()) {
 				continue;

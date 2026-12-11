@@ -21,6 +21,7 @@ public final class ClientSeams {
 			return null;
 		}
 
-		return Seams.between((int) Math.floor(x), (int) Math.floor(z), player.getBlockX(), player.getBlockZ());
+		// Faces are found by column alone, so any height does.
+		return Seams.between(x, player.getY(), z, player.getX(), player.getY(), player.getZ());
 	}
 }

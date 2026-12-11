@@ -192,7 +192,7 @@ public final class AtmosphereSky {
 			return null;
 		}
 
-		return dev.outercraft.client.ClientSystem.current().frameAt(at.x, at.z);
+		return dev.outercraft.client.ClientSystem.current().frameAt(at.x, at.y, at.z);
 	}
 
 	/** Out between the stars, where the sky is seen from, as if from far off a body too small to matter: nothing but the galaxy. */

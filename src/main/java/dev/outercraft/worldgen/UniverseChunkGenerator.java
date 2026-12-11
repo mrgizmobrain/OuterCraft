@@ -201,7 +201,7 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 				return null;
 			}
 
-			CubeFace face = PlotLayout.faceAt(blockX);
+			CubeFace face = body.geometry().faceAt(blockX);
 			PlanetType type = body.kind() == BodySpec.Kind.PLANET ? PlanetType.of(universe, body) : null;
 			return new Column(body, face, body.faceTransform(face), PlanetTerrain.of(body), PlanetClimate.of(universe, body), PlanetUnderground.of(body),
 					body.kind() == BodySpec.Kind.MOON || type != null && type.cratered() ? MoonGround.of(body) : null, type,
@@ -1398,7 +1398,7 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 	 */
 	@Override
 	public ChunkPos getOrigin(RandomState randomState) {
-		return new ChunkPos(PlotLayout.originX(0, CubeFace.POS_Y) >> 4, PlotLayout.originZ(0) >> 4);
+		return new ChunkPos(universe().geometry().originX(0, CubeFace.POS_Y) >> 4, universe().geometry().originZ(0) >> 4);
 	}
 
 	@Override
@@ -1782,7 +1782,7 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 				return;
 			}
 
-			BodySpec orbited = universe(randomState).spaceBodyAt(feetPos.getX(), feetPos.getZ());
+			BodySpec orbited = universe(randomState).spaceBodyAt(feetPos.getX(), feetPos.getY(), feetPos.getZ());
 
 			if (orbited == null) {
 				result.add("OuterCraft: empty space");

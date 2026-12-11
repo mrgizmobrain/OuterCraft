@@ -185,7 +185,7 @@ public final class Terraforming {
 	 * orange sky, fog and clouds turn Cradle's colors. 0 anywhere else.
 	 */
 	public static double cleared(double x, double z) {
-		Frame frame = Universe.layout().frameAt(x, z);
+		Frame frame = Universe.layout().groundFrameAt(x, z);
 
 		if (frame == null || !frame.isFace() || PlanetType.of(frame.body()) != PlanetType.HOTHOUSE) {
 			return 0;
@@ -215,7 +215,7 @@ public final class Terraforming {
 			return;
 		}
 
-		Frame frame = Universe.layout().frameAt(pos.getX() + 0.5, pos.getZ() + 0.5);
+		Frame frame = Universe.layout().frameAt(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5);
 
 		if (frame != null && frame.isFace()) {
 			add(level.getServer(), frame.body(), growth.trees());

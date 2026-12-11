@@ -81,12 +81,11 @@ public final class OuterCraftCommands {
 			SharedSuggestionProvider.suggest(Stream.concat(universe(context.getSource()).bodies().stream().map(b -> b.name().toLowerCase(Locale.ROOT)),
 					universe(context.getSource()).plots().stream().map(p -> p.name().toLowerCase(Locale.ROOT))), builder);
 
-	/** The stars whose systems can be gone to ({@link Galaxy#roomFor}), and home. */
+	/** The stars whose systems can be gone to ({@link Galaxy#reachable}), and home. */
 	private static final SuggestionProvider<CommandSourceStack> STAR_NAMES = (context, builder) -> {
-		Universe home = home(context.getSource());
-		List<String> names = Galaxy.of(home).names();
-		int room = Math.min(names.size(), Galaxy.roomFor(home.scale(), home.orbits()));
-		return SharedSuggestionProvider.suggest(Stream.concat(Stream.of(HOME), names.subList(0, room).stream().map(n -> n.toLowerCase(Locale.ROOT))), builder);
+		Galaxy galaxy = Galaxy.of(home(context.getSource()));
+		return SharedSuggestionProvider.suggest(Stream.concat(Stream.of(HOME), galaxy.names().subList(0, galaxy.reachable()).stream().map(n -> n.toLowerCase(Locale.ROOT))),
+				builder);
 	};
 
 	private static final SuggestionProvider<CommandSourceStack> FACE_NAMES = (context, builder) ->
@@ -269,7 +268,7 @@ public final class OuterCraftCommands {
 
 		Universe universe = universe(source);
 		Vec3 at = source.getPosition();
-		Frame frame = universe.frameAt(at.x, at.z);
+		Frame frame = universe.frameAt(at.x, at.y, at.z);
 
 		if (frame == null || !frame.isFace() || !frame.body().hasSurface()) {
 			source.sendFailure(Component.literal("Eclipses are looked for from the ground of a body; in space it is always day."));
@@ -340,7 +339,7 @@ public final class OuterCraftCommands {
 		Universe universe = universe(source);
 		long t = UniverseClock.time(level);
 		Vec3 at = source.getPosition();
-		Frame frame = universe.frameAt(at.x, at.z);
+		Frame frame = universe.frameAt(at.x, at.y, at.z);
 		String clock = String.format(Locale.ROOT, " Universe time %d (%d of it skipped by sleeping or commands).", t, UniverseClock.skipped());
 
 		if (frame == null || !frame.isFace() || !frame.body().hasSurface()) {
@@ -388,7 +387,7 @@ public final class OuterCraftCommands {
 
 		Universe universe = universe(source);
 		Vec3 at = source.getPosition();
-		Frame frame = universe.frameAt(at.x, at.z);
+		Frame frame = universe.frameAt(at.x, at.y, at.z);
 
 		if (frame == null || !frame.isFace() || !frame.body().hasSurface()) {
 			source.sendFailure(Component.literal("The time of day only changes on the ground; in space it is always day."));
@@ -403,7 +402,7 @@ public final class OuterCraftCommands {
 	/** The star system the command's source is in (home's if it is in none). */
 	private static Universe universe(CommandSourceStack source) {
 		Universe home = home(source);
-		Frame frame = home.frameAt(source.getPosition().x, source.getPosition().z);
+		Frame frame = home.frameAt(source.getPosition().x, source.getPosition().y, source.getPosition().z);
 		return frame == null ? home : home.own(frame.body());
 	}
 
@@ -456,7 +455,7 @@ public final class OuterCraftCommands {
 		if (!system.isHome()) {
 			Galaxy.StarSystem catalog = system.starSystem();
 			source.sendSuccess(() -> Component.literal(String.format(Locale.ROOT, "%s: %s, %.0f light-years from home. Its edge is %s blocks out from it; /oc go home to come back.",
-					star, kindName(catalog.kind()), lightYears(Galaxy.of(home).home(), catalog), blocks(PlotLayout.geometry().spaceRadius()))), false);
+					star, kindName(catalog.kind()), lightYears(Galaxy.of(home).home(), catalog), blocks(home.geometry().spaceRadius()))), false);
 		}
 
 		return 1;
@@ -546,11 +545,11 @@ public final class OuterCraftCommands {
 
 		Universe here = universe(source), home = home(source);
 		Galaxy galaxy = Galaxy.of(home);
-		boolean between = dev.outercraft.universe.Interstellar.isIn(source.getPosition().x, source.getPosition().z);
+		dev.outercraft.universe.Interstellar map = dev.outercraft.universe.Interstellar.of(home);
+		Vec3 position = source.getPosition();
+		boolean between = dev.outercraft.universe.Interstellar.isIn(position.x, position.z) && map.within(position.x, position.y, position.z) < 0;
 		Vector3d at = galaxyPlace(source);
 		int own = between ? -1 : here.starSystem().index();
-		int room = Galaxy.roomFor(home.scale(), home.orbits());
-		dev.outercraft.universe.Interstellar map = dev.outercraft.universe.Interstellar.of(home);
 		List<Galaxy.StarSystem> nearest = galaxy.systems().stream().filter(s -> s.index() != own)
 				.sorted(java.util.Comparator.comparingDouble(s -> s.position(new Vector3d()).distance(at))).limit(12).toList();
 		String where = between ? "you" : here.star().name();
@@ -558,7 +557,7 @@ public final class OuterCraftCommands {
 				.withStyle(ChatFormatting.GRAY), false);
 
 		for (Galaxy.StarSystem star : nearest) {
-			Universe system = star.index() < room ? home.systemFor(star.index()) : null;
+			Universe system = map.reachable(star.index()) ? home.systemFor(star.index()) : null;
 			String planets = system == null ? "only in the sky" : system.bodies().stream().filter(b -> b.kind() == BodySpec.Kind.PLANET).count() + " planets";
 			double parsecs = star.position(new Vector3d()).distance(at);
 			String reach = map.reachable(star.index()) ? String.format(Locale.ROOT, ", %,.0f blocks to its system", Math.max(0, parsecs * map.blocksPerParsec() - map.edge()))
@@ -750,7 +749,7 @@ public final class OuterCraftCommands {
 
 		Universe universe = universe(source);
 		double t = UniverseClock.time(level);
-		Frame here = universe.frameAt(source.getPosition().x, source.getPosition().z);
+		Frame here = universe.frameAt(source.getPosition().x, source.getPosition().y, source.getPosition().z);
 		Vector3d you = new Vector3d();
 
 		if (here != null) {
@@ -961,7 +960,7 @@ public final class OuterCraftCommands {
 		}
 
 		Vector3d plot = new Vector3d(source.getPosition().x, source.getPosition().y, source.getPosition().z);
-		Frame frame = universe(source).frameAt(plot.x, plot.z);
+		Frame frame = universe(source).frameAt(plot.x, plot.y, plot.z);
 
 		if (frame == null && dev.outercraft.universe.Interstellar.isIn(plot.x, plot.z)) {
 			dev.outercraft.universe.Interstellar map = dev.outercraft.universe.Interstellar.of(home(source));

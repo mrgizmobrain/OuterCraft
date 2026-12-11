@@ -41,7 +41,7 @@ public final class Weightless {
 			return false;
 		}
 
-		Frame frame = Universe.layout().frameAt(x, z);
+		Frame frame = Universe.layout().groundFrameAt(x, z);
 		return frame != null && frame.isWeightless();
 	}
 

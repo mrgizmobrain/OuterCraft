@@ -34,7 +34,7 @@ public record CrashPayload(float damage) implements CustomPacketPayload {
 			return;
 		}
 
-		Frame frame = Universe.layout().frameAt(player.getX(), player.getZ());
+		Frame frame = Universe.layout().frameAt(player.getX(), player.getY(), player.getZ());
 
 		if (frame != null && !frame.isSpace()) {
 			player.hurtServer(player.level(), player.damageSources().flyIntoWall(), Math.min(payload.damage(), MOST));

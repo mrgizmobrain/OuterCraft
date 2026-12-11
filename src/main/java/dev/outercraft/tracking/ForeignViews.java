@@ -87,7 +87,7 @@ public final class ForeignViews {
 		BodySpec body = universe.bodyAt(blockX, blockZ);
 
 		if (body == null) {
-			BodySpec around = universe.spaceBodyAt(blockX, blockZ);
+			BodySpec around = universe.spaceBodyAt(x, y, z);
 
 			if (around != null) {
 				Vector3d velocity = new Vector3d(vx, vy, vz);
@@ -105,7 +105,7 @@ public final class ForeignViews {
 		int across = (radiusChunks + 1) * 16, upDown = (radiusChunks + 1) * 16;
 		int r = body.halfWidth(), overhang = overhang(body);
 		PlanetTerrain terrain = PlanetTerrain.of(body);
-		CubeFace here = PlotLayout.faceAt(blockX);
+		CubeFace here = body.geometry().faceAt(blockX);
 		FaceTransform from = body.faceTransform(here);
 		Vector3d inBody = from.plotToBody(new Vector3d(x, y, z), new Vector3d());
 		Vector3d mapped = new Vector3d();

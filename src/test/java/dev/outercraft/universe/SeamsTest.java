@@ -50,15 +50,15 @@ class SeamsTest {
 
 	@Test
 	void sameFaceNeedsNoConversion() {
-		assertNull(Seams.between(TOP.originX(), TOP.originZ(), TOP.originX() + 5, TOP.originZ() - 5));
+		assertNull(Seams.between(TOP.originX(), 70, TOP.originZ(), TOP.originX() + 5, 70, TOP.originZ() - 5));
 		Vec3 p = new Vec3(TOP.originX() + 1.5, 70, TOP.originZ() + 2.5);
-		assertSame(p, Seams.mapInto(p, TOP.originX() + 9, TOP.originZ()));
+		assertSame(p, Seams.mapInto(p, TOP.originX() + 9, 70, TOP.originZ()));
 	}
 
 	@Test
 	void differentPlanetsNeedNoConversion() {
 		FaceTransform moon = Universe.layout().body(1).faceTransform(CubeFace.POS_X);
-		assertNull(Seams.between(TOP.originX(), TOP.originZ(), moon.originX(), moon.originZ()));
+		assertNull(Seams.between(TOP.originX(), 70, TOP.originZ(), moon.originX(), 70, moon.originZ()));
 	}
 
 	@Test
@@ -72,7 +72,7 @@ class SeamsTest {
 		assertEquals(PlotLayout.SURFACE_Y + 0.5, inEast.y, 1e-9);
 		assertEquals(R - 1, Math.abs(inEast.x - EAST.originX()), 1e-9);
 		// And converting back returns to the start.
-		Vec3 back = Seams.mapInto(inEast, inTop.x, inTop.z);
+		Vec3 back = Seams.mapInto(inEast, inTop.x, inTop.y, inTop.z);
 		assertEquals(0, back.distanceTo(inTop), 1e-9);
 		// "Down" on the top face points sideways on the east face.
 		assertEquals(0, pair.rotate(new Vec3(0, -1, 0)).y, 1e-9);

@@ -61,11 +61,11 @@ public final class LocalAir {
 
 	/** The air at a place in the universe dimension. */
 	public static Air airAt(double x, double z) {
-		Frame frame = Universe.layout().frameAt(x, z);
+		Frame frame = Universe.layout().groundFrameAt(x, z);
 
-		// The gaps between maps are never visited; give them the benefit of the doubt. Between the stars there is none.
+		// The gaps between maps are never visited; give them the benefit of the doubt. Spaces (negative z) have none.
 		if (frame == null) {
-			return dev.outercraft.universe.Interstellar.isIn(x, z) ? Air.NONE : Air.BREATHABLE;
+			return z < 0 ? Air.NONE : Air.BREATHABLE;
 		}
 
 		return frame.isFace() ? air(frame.body()) : Air.NONE;

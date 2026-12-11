@@ -41,7 +41,7 @@ abstract class PlayerMixin {
 			method = "isWithinBlockInteractionRange",
 			at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/player/Player;getEyePosition()Lnet/minecraft/world/phys/Vec3;"))
 	private Vec3 outercraft$reachAcrossFaces(Vec3 eye, BlockPos pos, double buffer) {
-		return UniverseDimension.is(((Player) (Object) this).level()) ? Seams.mapInto(eye, pos.getX(), pos.getZ()) : eye;
+		return UniverseDimension.is(((Player) (Object) this).level()) ? Seams.mapInto(eye, pos.getX(), pos.getY(), pos.getZ()) : eye;
 	}
 
 	/** "Is this entity within reach?" for one on a neighboring planet face: its box as seen from the player's face. Covers hitting and using it. */

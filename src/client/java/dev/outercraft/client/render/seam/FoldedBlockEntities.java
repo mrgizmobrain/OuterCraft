@@ -44,7 +44,7 @@ public final class FoldedBlockEntities {
 
 	/** The face of the camera's body that {@code camera} is on, or null. */
 	public static @Nullable Frame viewOf(Vec3 camera) {
-		Frame frame = dev.outercraft.client.ClientSystem.current().frameAt(camera.x, camera.z);
+		Frame frame = dev.outercraft.client.ClientSystem.current().frameAt(camera.x, camera.y, camera.z);
 		return frame != null && frame.face() != null && frame.plot() == null ? frame : null;
 	}
 

@@ -69,7 +69,7 @@ public final class ServerCheck implements DedicatedServerModInitializer {
 		}
 
 		// Another star's system too (Phase 7b), made on the server the first time it is asked for: the last one there is room for.
-		int last = dev.outercraft.galaxy.Galaxy.roomFor(universe.scale(), universe.orbits()) - 1;
+		int last = dev.outercraft.galaxy.Galaxy.of(universe).reachable() - 1;
 		Universe other = universe.systemFor(last);
 
 		if (other == null) {

@@ -25,7 +25,7 @@ public final class LocalWeather {
 	}
 
 	public static boolean hasWeather(double x, double z) {
-		Frame frame = Universe.layout().frameAt(x, z);
+		Frame frame = Universe.layout().groundFrameAt(x, z);
 		return frame != null && hasWeather(frame);
 	}
 
@@ -39,7 +39,7 @@ public final class LocalWeather {
 	 * is terraformed far enough for rain.
 	 */
 	public static boolean precipitates(double x, double z) {
-		Frame frame = Universe.layout().frameAt(x, z);
+		Frame frame = Universe.layout().groundFrameAt(x, z);
 
 		if (frame == null || !hasWeather(frame)) {
 			return false;
@@ -54,7 +54,7 @@ public final class LocalWeather {
 	 * has any: on a world terraformed far enough for rain.
 	 */
 	public static boolean rainsAnyway(double x, double z) {
-		Frame frame = Universe.layout().frameAt(x, z);
+		Frame frame = Universe.layout().groundFrameAt(x, z);
 		return frame != null && hasWeather(frame) && Terraforming.wet(PlanetType.of(frame.body()), Terraforming.progress(frame.body()));
 	}
 

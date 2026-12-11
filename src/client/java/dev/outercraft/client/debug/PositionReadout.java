@@ -43,7 +43,7 @@ public final class PositionReadout {
 		}
 
 		Universe universe = dev.outercraft.client.ClientSystem.current();
-		Frame frame = universe.frameAt(entity.getX(), entity.getZ());
+		Frame frame = universe.frameAt(entity.getX(), entity.getY(), entity.getZ());
 
 		if (frame == null && dev.outercraft.universe.Interstellar.isIn(entity.getX(), entity.getZ())) {
 			Vector3d place = dev.outercraft.client.ClientSystem.inGalaxy(entity.position(), new Vector3d());

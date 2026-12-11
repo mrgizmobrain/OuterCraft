@@ -103,7 +103,7 @@ class OuterCraftApiTest {
 
 	@Test
 	void spaceAroundABody() {
-		Vec3 above = new Vec3(PlotLayout.spaceOriginX(HOME.index()), PlotLayout.spaceOriginY() + 300, PlotLayout.spaceOriginZ(HOME.index()));
+		Vec3 above = new Vec3(PlotLayout.Geometry.of(1).spaceOrigin(0, HOME.index())[0], PlotLayout.Geometry.of(1).spaceOriginY() + 300, PlotLayout.Geometry.of(1).spaceOrigin(0, HOME.index())[2]);
 		Place place = OuterCraftApi.placeAt(UNIVERSE, above).orElseThrow();
 		assertEquals(Place.Kind.SPACE, place.kind());
 		assertEquals(null, place.face());

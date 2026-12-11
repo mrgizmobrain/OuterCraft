@@ -39,7 +39,7 @@ public final class EdgeClimbing {
 			return null;
 		}
 
-		Frame frame = Universe.layout().frameAt(feet.getX(), feet.getZ());
+		Frame frame = Universe.layout().frameAt(feet.getX(), feet.getY(), feet.getZ());
 
 		if (frame == null || !frame.isFace()) {
 			return null;

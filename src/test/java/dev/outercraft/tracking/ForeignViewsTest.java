@@ -80,8 +80,8 @@ class ForeignViewsTest {
 
 		for (long packed : chunks) {
 			int blockX = (int) packed * 16;
-			assertEquals(CubeFace.POS_X, PlotLayout.faceAt(blockX), "only the east face is near");
-			assertEquals(HOME.index(), PlotLayout.bodyIndexAt(blockX, (int) (packed >> 32) * 16));
+			assertEquals(CubeFace.POS_X, PlotLayout.Geometry.of(1).faceAt(blockX), "only the east face is near");
+			assertEquals(HOME.index(), PlotLayout.Geometry.of(1).bodyIndexAt(blockX, (int) (packed >> 32) * 16));
 		}
 	}
 
@@ -113,7 +113,7 @@ class ForeignViewsTest {
 		boolean east = false, south = false;
 
 		for (long packed : chunks) {
-			CubeFace face = PlotLayout.faceAt((int) packed * 16);
+			CubeFace face = PlotLayout.Geometry.of(1).faceAt((int) packed * 16);
 			east |= face == CubeFace.POS_X;
 			south |= face == CubeFace.POS_Z;
 		}
@@ -130,7 +130,7 @@ class ForeignViewsTest {
 		boolean east = false;
 
 		for (long packed : chunks) {
-			east |= PlotLayout.faceAt((int) packed * 16) == CubeFace.POS_X;
+			east |= PlotLayout.Geometry.of(1).faceAt((int) packed * 16) == CubeFace.POS_X;
 		}
 
 		assertTrue(east, "the east face is five blocks away, however far its own ground is");
@@ -143,7 +143,7 @@ class ForeignViewsTest {
 		java.util.EnumSet<CubeFace> seen = java.util.EnumSet.noneOf(CubeFace.class);
 
 		for (long packed : chunks) {
-			seen.add(PlotLayout.faceAt((int) packed * 16));
+			seen.add(PlotLayout.Geometry.of(1).faceAt((int) packed * 16));
 		}
 
 		assertEquals(java.util.EnumSet.complementOf(java.util.EnumSet.of(CubeFace.POS_Y)), seen);

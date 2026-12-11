@@ -18,8 +18,9 @@ import dev.outercraft.universe.UniverseDimension;
  * seen from there) is this system's. Kept apart from {@link Universe#layout()}, which is always the home system, so
  * that in single player the server, which shares it, is not moved along with the client.
  *
- * <p>Out between the stars (Phase 7c, {@link Interstellar}) it is no system's: {@link #interstellar()}, and
- * {@link #current()} stays the last one's, of which nothing is drawn there.
+ * <p>Out between the stars (Phase 7c, {@link Interstellar}), past every star's sphere, it is no system's:
+ * {@link #interstellar()}, and {@link #current()} stays the last one's, of which nothing is drawn there. In a star's
+ * sphere it is that star's system (Phase 7c.3).
  *
  * <p>Worked out on the client's thread each tick; read from anywhere.
  */
@@ -43,13 +44,17 @@ public final class ClientSystem {
 		return between;
 	}
 
-	/** Whether a place is out between the stars, in the universe (a camera's, this frame). */
+	/** Whether a place is out between the stars, past every star's sphere, in the universe (a camera's, this frame). */
 	public static boolean interstellarAt(Vec3 at) {
 		Minecraft minecraft = Minecraft.getInstance();
-		return minecraft.level != null && UniverseDimension.is(minecraft.level) && Interstellar.isIn(at.x, at.z);
+		return minecraft.level != null && UniverseDimension.is(minecraft.level) && Interstellar.isIn(at.x, at.z)
+				&& Interstellar.of(Universe.layout()).within(at.x, at.y, at.z) < 0;
 	}
 
-	/** Where a camera is in the galaxy (parsecs, the galaxy's axes): out between the stars, its place; in a system, its star's. */
+	/**
+	 * Where a camera is in the galaxy (parsecs, the galaxy's axes): in the quarter between the stars (in a star's sphere
+	 * or not), its place; in a planet's or moon's space or on its ground, as far from its star as it is.
+	 */
 	public static Vector3d inGalaxy(Vec3 camera, Vector3d into) {
 		if (Interstellar.isIn(camera.x, camera.z)) {
 			return Interstellar.of(Universe.layout()).galaxyAt(camera.x, camera.y, camera.z, into);
@@ -61,7 +66,7 @@ public final class ClientSystem {
 		system.starSystem().position(into);
 		Minecraft minecraft = Minecraft.getInstance();
 		dev.outercraft.galaxy.Galaxy galaxy = dev.outercraft.galaxy.Galaxy.of(system);
-		Frame frame = system.frameAt(camera.x, camera.z);
+		Frame frame = system.frameAt(camera.x, camera.y, camera.z);
 
 		if (frame == null || galaxy == null || minecraft.level == null) {
 			return into;
@@ -80,6 +85,37 @@ public final class ClientSystem {
 		return into.add(galaxy.toSpace().transformTranspose(fromStar));
 	}
 
+	/**
+	 * Where a camera is between the stars, in the world (Phase 7c.3): in the quarter between the stars, there; in a
+	 * planet's or moon's space or on its ground, as far from its system's star's place there as it is from the star.
+	 * Null where that is not known.
+	 */
+	public static @Nullable Vector3d betweenStars(Vec3 camera, Vector3d into) {
+		if (Interstellar.isIn(camera.x, camera.z)) {
+			return into.set(camera.x, camera.y, camera.z);
+		}
+
+		Universe system = current();
+		Minecraft minecraft = Minecraft.getInstance();
+		Frame frame = system.frameAt(camera.x, camera.y, camera.z);
+		Interstellar map = Interstellar.of(Universe.layout());
+
+		if (frame == null || minecraft.level == null || !map.reachable(system.system())) {
+			return null;
+		}
+
+		double t = dev.outercraft.universe.UniverseClock.time(minecraft.level) + minecraft.getDeltaTracker().getGameTimeDeltaPartialTick(true);
+		frame.plotToSpace(new Vector3d(camera.x, camera.y, camera.z), t, into);
+
+		if (!frame.body().isStar()) {
+			Vector3d body = new Vector3d();
+			system.stateOf(frame.body(), t, body, null);
+			into.add(body);
+		}
+
+		return into.add(map.place(system.system()));
+	}
+
 	/** Works out where the camera is. Client thread, each tick. */
 	public static void tick(Minecraft minecraft) {
 		Entity camera = minecraft.getCameraEntity() != null ? minecraft.getCameraEntity() : minecraft.player;
@@ -90,9 +126,9 @@ public final class ClientSystem {
 			return;
 		}
 
-		between = UniverseDimension.is(minecraft.level) && Interstellar.isIn(camera.getX(), camera.getZ());
 		Universe home = Universe.layout();
-		Frame frame = home.frameAt(camera.getX(), camera.getZ());
+		Frame frame = home.frameAt(camera.getX(), camera.getY(), camera.getZ());
+		between = UniverseDimension.is(minecraft.level) && Interstellar.isIn(camera.getX(), camera.getZ()) && frame == null;
 
 		if (frame != null) {
 			Universe in = home.systemFor(frame.body().system());

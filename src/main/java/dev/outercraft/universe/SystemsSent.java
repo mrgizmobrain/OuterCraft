@@ -45,25 +45,34 @@ public final class SystemsSent {
 
 		Universe home = UniverseDimension.universe(server.overworld());
 
-		for (ServerPlayer player : server.overworld().players()) {
-			// Out between the stars, nearing one: told of its system, to be ready to go into it.
-			if (Interstellar.isIn(player.getX(), player.getZ())) {
-				Interstellar map = Interstellar.of(home);
-				int near = map.nearest(player.getX(), player.getY(), player.getZ());
+		Interstellar map = Interstellar.of(home);
+		org.joml.Vector3d at = new org.joml.Vector3d();
 
-				if (near >= 0 && map.place(near, new org.joml.Vector3d()).distance(player.getX(), player.getY(), player.getZ()) < Interstellar.TOLD_SPHERES * map.edge()) {
-					Set<Integer> sent = SENT.get(player.getUUID());
-					Universe system = sent != null && sent.contains(near) ? null : home.systemFor(near);
+		for (ServerPlayer player : server.overworld().players()) {
+			Frame frame = home.frameAt(player.getX(), player.getY(), player.getZ());
+
+			// Every system near enough to be drawn from where the player is between the stars (Phase 7c.3: from inside a
+			// system too, its neighbors): there, or in a system, its star's place.
+			if (Interstellar.isIn(player.getX(), player.getZ())) {
+				at.set(player.getX(), player.getY(), player.getZ());
+			} else if (frame != null && map.reachable(frame.body().system())) {
+				map.place(frame.body().system(), at);
+			} else {
+				continue;
+			}
+
+			double reach = Interstellar.TOLD_SPHERES * map.edge();
+			map.near(at.x, at.y, at.z, reach, i -> {
+				Set<Integer> sent = SENT.get(player.getUUID());
+
+				if (i != 0 && (sent == null || !sent.contains(i)) && map.place(i).distance(at) < reach) {
+					Universe system = home.systemFor(i);
 
 					if (system != null) {
 						tell(player, system);
 					}
 				}
-
-				continue;
-			}
-
-			Frame frame = home.frameAt(player.getX(), player.getZ());
+			});
 
 			if (frame != null && frame.body().system() != 0) {
 				Set<Integer> sent = SENT.get(player.getUUID());

@@ -123,7 +123,7 @@ public final class EclipseWatchers {
 				continue;
 			}
 
-			Frame frame = universe.frameAt(player.getX(), player.getZ());
+			Frame frame = universe.frameAt(player.getX(), player.getY(), player.getZ());
 
 			if (frame == null || !frame.isFace() || !frame.body().hasSurface()) {
 				continue;
@@ -235,7 +235,7 @@ public final class EclipseWatchers {
 			ring.frame.plotToSpace(eyes.set(watcher.getX(), watcher.getEyeY(), watcher.getZ()), t, eyes);
 			ring.frame.directionFromSpace(look.set(star).sub(eyes), t, look).normalize();
 
-			if (noticer != null && universe.frameAt(noticer.getX(), noticer.getZ()) != null && ring.frame.equals(universe.frameAt(noticer.getX(), noticer.getZ()))) {
+			if (noticer != null && universe.frameAt(noticer.getX(), noticer.getY(), noticer.getZ()) != null && ring.frame.equals(universe.frameAt(noticer.getX(), noticer.getY(), noticer.getZ()))) {
 				double turned = smoothstep((level.getGameTime() - ring.noticedAt - ring.delays.get(i)) / (double) TURN_TICKS);
 
 				if (turned > 0) {

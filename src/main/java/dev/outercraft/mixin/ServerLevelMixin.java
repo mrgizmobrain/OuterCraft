@@ -53,7 +53,7 @@ abstract class ServerLevelMixin {
 			method = "sendParticles(Lnet/minecraft/server/level/ServerPlayer;ZDDDLnet/minecraft/network/protocol/Packet;)Z",
 			at = @At(value = "INVOKE", target = "Lnet/minecraft/server/level/ServerPlayer;blockPosition()Lnet/minecraft/core/BlockPos;"))
 	private BlockPos outercraft$particlesAcrossFaces(BlockPos playerPos, ServerPlayer player, boolean overrideLimiter, double x, double y, double z, Packet<?> packet) {
-		return UniverseDimension.is((ServerLevel) (Object) this) ? BlockPos.containing(Seams.mapInto((ServerLevel) (Object) this, player.position(), x, z)) : playerPos;
+		return UniverseDimension.is((ServerLevel) (Object) this) ? BlockPos.containing(Seams.mapInto((ServerLevel) (Object) this, player.position(), x, y, z)) : playerPos;
 	}
 
 	@Inject(method = "tickNonPassenger", at = @At("HEAD"))

@@ -48,7 +48,7 @@ public final class IrisSky {
 	public static Vector3f up() {
 		Minecraft minecraft = Minecraft.getInstance();
 		Vec3 camera = minecraft.gameRenderer.mainCamera().position();
-		Frame frame = minecraft.level != null && UniverseDimension.is(minecraft.level) ? dev.outercraft.client.ClientSystem.current().frameAt(camera.x, camera.z) : null;
+		Frame frame = minecraft.level != null && UniverseDimension.is(minecraft.level) ? dev.outercraft.client.ClientSystem.current().frameAt(camera.x, camera.y, camera.z) : null;
 
 		if (frame == null || !frame.isSpace() || frame.body().isStar()) {
 			return new Vector3f(0, 1, 0);
@@ -75,7 +75,7 @@ public final class IrisSky {
 	static Vector3f axis() {
 		Minecraft minecraft = Minecraft.getInstance();
 		Vec3 camera = minecraft.gameRenderer.mainCamera().position();
-		Frame frame = minecraft.level != null && UniverseDimension.is(minecraft.level) ? dev.outercraft.client.ClientSystem.current().frameAt(camera.x, camera.z) : null;
+		Frame frame = minecraft.level != null && UniverseDimension.is(minecraft.level) ? dev.outercraft.client.ClientSystem.current().frameAt(camera.x, camera.y, camera.z) : null;
 
 		if (frame == null) {
 			return new Vector3f(0, 0, 1);

@@ -177,7 +177,7 @@ public final class EndPortalCore {
 	 */
 	public static @Nullable BlockPos eyeTarget(Level level, double x, double y, double z) {
 		Universe universe = Universe.layout();
-		Frame frame = universe.frameAt(x, z);
+		Frame frame = universe.frameAt(x, y, z);
 		BodySpec moon = universe.bodies().stream().filter(EndPortalCore::holdsIt).findFirst().orElse(null);
 
 		if (frame == null || moon == null) {

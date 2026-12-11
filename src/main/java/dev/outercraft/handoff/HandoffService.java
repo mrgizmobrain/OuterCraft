@@ -48,7 +48,7 @@ public final class HandoffService {
 		}
 
 		Universe universe = UniverseDimension.universe(level);
-		Frame from = universe.frameAt(player.getBlockX(), player.getBlockZ());
+		Frame from = universe.frameAt(player.getBlockX(), player.getBlockY(), player.getBlockZ());
 		BodySpec toBody = universe.bodyOfNumber(payload.toBody());
 		Frame to = from == null || toBody == null ? null : Frame.byId(universe, toBody, payload.toFrame());
 
@@ -90,7 +90,7 @@ public final class HandoffService {
 		}
 
 		Universe universe = UniverseDimension.universe(level);
-		Frame from = universe.frameAt(vehicle.getBlockX(), vehicle.getBlockZ());
+		Frame from = universe.frameAt(vehicle.getBlockX(), vehicle.getBlockY(), vehicle.getBlockZ());
 		BodySpec toBody = universe.bodyOfNumber(payload.toBody());
 		Frame to = from == null || toBody == null ? null : Frame.byId(universe, toBody, payload.toFrame());
 
@@ -145,7 +145,7 @@ public final class HandoffService {
 		List<Runnable> moves = null;
 
 		for (Entity entity : level.getAllEntities()) {
-			Frame from = universe.frameAt(entity.getBlockX(), entity.getBlockZ());
+			Frame from = universe.frameAt(entity.getBlockX(), entity.getBlockY(), entity.getBlockZ());
 
 			if (from == null) {
 				continue;

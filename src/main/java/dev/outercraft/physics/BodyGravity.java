@@ -63,7 +63,7 @@ public final class BodyGravity {
 			return factor;
 		}
 
-		Frame frame = Universe.layout().frameAt(x, z);
+		Frame frame = Universe.layout().frameAt(x, y, z);
 		return frame != null && frame.isFace() && frame.body().hasSurface() ? factor * coreFade(frame.body(), y - frame.transform().originY()) : factor;
 	}
 
@@ -86,7 +86,7 @@ public final class BodyGravity {
 			return false;
 		}
 
-		Frame frame = Universe.layout().frameAt(x, z);
+		Frame frame = Universe.layout().frameAt(x, y, z);
 		return frame != null && frame.isFace() && frame.body().hasSurface() && y - frame.transform().originY() < weightlessTop(frame.body());
 	}
 
@@ -96,7 +96,7 @@ public final class BodyGravity {
 			return 1;
 		}
 
-		Frame frame = Universe.layout().frameAt(x, z);
+		Frame frame = Universe.layout().groundFrameAt(x, z);
 		if (frame != null && frame.isWeightless()) {
 			return 0;
 		}
@@ -117,7 +117,7 @@ public final class BodyGravity {
 		}
 
 		// Between the stars, as in space.
-		return dev.outercraft.universe.Interstellar.isIn(x, z) ? 0 : looseFactorIn(Universe.layout().frameAt(x, z), x, y, z);
+		return dev.outercraft.universe.Interstellar.isIn(x, z) ? 0 : looseFactorIn(Universe.layout().frameAt(x, y, z), x, y, z);
 	}
 
 	/** {@link #looseFactorAt} for a place in this frame's map (or in none, the gaps between maps). */

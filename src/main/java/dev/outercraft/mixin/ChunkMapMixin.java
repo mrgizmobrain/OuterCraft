@@ -133,8 +133,9 @@ abstract class ChunkMapMixin {
 	}
 
 	/**
-	 * Whether a player has no chunks loaded round them: going fast through a space plot, or anywhere out between the stars
-	 * (Phase 7c), where there is never a block, and cruising goes from a crawl to hundreds of blocks a tick.
+	 * Whether a player has no chunks loaded round them: going fast through a space, or anywhere out between the stars past
+	 * every star's sphere (Phase 7c), where there is never anything, and flights go from a crawl to hundreds of blocks a
+	 * tick. In a star's sphere, its space (Phase 7c.3), as in any space.
 	 */
 	@org.spongepowered.asm.mixin.Unique
 	private boolean outercraft$fastInSpace(ServerPlayer player) {
@@ -142,17 +143,20 @@ abstract class ChunkMapMixin {
 			return false;
 		}
 
-		if (dev.outercraft.universe.Interstellar.isIn(player.getX(), player.getZ())) {
+		Universe universe = UniverseDimension.universe(level);
+
+		if (dev.outercraft.universe.Interstellar.isIn(player.getX(), player.getZ())
+				&& dev.outercraft.universe.Interstellar.of(universe).within(player.getX(), player.getY(), player.getZ()) < 0) {
 			return true;
 		}
 
-		return player.getKnownMovement().lengthSqr() > FAST_IN_SPACE * FAST_IN_SPACE && outercraft$inEmptySpace(UniverseDimension.universe(level), player);
+		return player.getKnownMovement().lengthSqr() > FAST_IN_SPACE * FAST_IN_SPACE && outercraft$inEmptySpace(universe, player);
 	}
 
 	/** Whether a player is somewhere with no blocks at all: a space plot, or out between the stars (Phase 7c). */
 	@org.spongepowered.asm.mixin.Unique
 	private static boolean outercraft$inEmptySpace(Universe universe, ServerPlayer player) {
-		return universe.spaceBodyAt(player.getBlockX(), player.getBlockZ()) != null || dev.outercraft.universe.Interstellar.isIn(player.getX(), player.getZ());
+		return universe.spaceBodyAt(player.getBlockX(), player.getBlockY(), player.getBlockZ()) != null || dev.outercraft.universe.Interstellar.isIn(player.getX(), player.getZ());
 	}
 
 	/** Chunks sent ahead of each fast player along their path, and until when (game time) they are kept. */

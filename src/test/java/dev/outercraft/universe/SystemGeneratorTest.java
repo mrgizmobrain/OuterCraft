@@ -153,10 +153,10 @@ class SystemGeneratorTest {
 					continue;
 				}
 
-				assertTrue(Universe.influenceRadius(body) < PlotLayout.spaceRadius());
+				assertTrue(Universe.influenceRadius(body) < PlotLayout.Geometry.of(1).spaceRadius());
 
 				if (u.parent(body).isStar()) {
-					assertTrue(body.orbit().apoapsis() + Universe.influenceRadius(body) < PlotLayout.spaceRadius(), body.name() + " goes outside the star's space plot");
+					assertTrue(body.orbit().apoapsis() + Universe.influenceRadius(body) < PlotLayout.Geometry.of(1).spaceRadius(), body.name() + " goes outside the star's space plot");
 				}
 			}
 		}

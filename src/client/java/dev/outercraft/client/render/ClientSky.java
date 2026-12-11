@@ -35,7 +35,7 @@ public final class ClientSky {
 		}
 
 		Vec3 camera = minecraft.gameRenderer.mainCamera().position();
-		return dev.outercraft.client.ClientSystem.current().frameAt(camera.x, camera.z);
+		return dev.outercraft.client.ClientSystem.current().frameAt(camera.x, camera.y, camera.z);
 	}
 
 	/** The universe's time this frame, between ticks. */

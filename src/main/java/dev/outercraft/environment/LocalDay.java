@@ -32,7 +32,7 @@ public final class LocalDay {
 	/** Time of day (game day ticks, 0 to 24000) at a place at universe time {@code t}; noon in space and outside any body. */
 	public static double at(double x, double y, double z, long t) {
 		Universe universe = Universe.layout();
-		Frame frame = universe.frameAt(x, z);
+		Frame frame = universe.frameAt(x, y, z);
 
 		if (frame == null || !frame.isFace() || !frame.body().hasSurface()) {
 			return SolarTime.NOON;

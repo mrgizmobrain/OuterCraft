@@ -169,7 +169,7 @@ public final class SharedCells {
 			return;
 		}
 
-		FaceTransform map = body.faceTransform(PlotLayout.faceAt(chunk.getMinBlockX()));
+		FaceTransform map = body.faceTransform(body.geometry().faceAt(chunk.getMinBlockX()));
 		COPYING.set(true);
 
 		try {

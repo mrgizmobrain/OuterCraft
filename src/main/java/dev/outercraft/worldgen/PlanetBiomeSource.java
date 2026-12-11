@@ -76,7 +76,7 @@ public final class PlanetBiomeSource extends BiomeSource {
 	/** Which planet biome is at a block, or null in empty space. */
 	public @Nullable PlanetBiome planetBiomeAt(double x, double y, double z) {
 		Universe u = universe();
-		Frame frame = u.frameAt(x, z);
+		Frame frame = u.frameAt(x, y, z);
 
 		if (frame == null || !frame.isFace() || !frame.body().hasSurface()) {
 			return null;
@@ -100,7 +100,7 @@ public final class PlanetBiomeSource extends BiomeSource {
 	/** The biome at a block: the planet's own, or on a living world's land with a biome mod, the mod's for its climate (see {@link ModdedBiomes}). */
 	private Holder<Biome> holderAt(double x, double y, double z, @Nullable ModdedBiomes modded) {
 		Universe u = universe();
-		Frame frame = u.frameAt(x, z);
+		Frame frame = u.frameAt(x, y, z);
 
 		if (frame == null || !frame.isFace() || !frame.body().hasSurface()) {
 			return empty;
@@ -130,7 +130,7 @@ public final class PlanetBiomeSource extends BiomeSource {
 	 * one for all of it saves memory in tall worlds, most of whose sub-chunks are sky.
 	 */
 	boolean highInTheSky(double x, double y, double z) {
-		Frame frame = universe().frameAt(x, z);
+		Frame frame = universe().frameAt(x, y, z);
 
 		if (frame == null || !frame.isFace() || !frame.body().hasSurface()) {
 			return false;

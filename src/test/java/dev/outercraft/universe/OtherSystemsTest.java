@@ -142,13 +142,13 @@ class OtherSystemsTest {
 		for (double scale : new double[] {0.25, 1.5, 10}) {
 			for (double orbits : new double[] {WorldScale.ORBITS_MIN, WorldScale.ORBITS_MAX}) {
 				Universe home = home(scale, orbits);
-				int count = Galaxy.roomFor(scale, orbits);
 				Interstellar map = Interstellar.of(home);
-				// Only the systems that can be flown to are systems at all; the rest are only in the sky.
-				int[] real = java.util.stream.IntStream.range(1, count).filter(map::reachable).toArray();
-				System.out.printf("%.2fx, orbits %.2f: %d of %d systems with room can be flown to%n", scale, orbits, real.length, count - 1);
-				assertTrue(real.length >= Math.min(10, count - 1) / 2, scale + "x, orbits " + orbits + ": only " + real.length);
-				java.util.stream.IntStream.range(1, count).filter(i -> !map.reachable(i)).limit(3).forEach(i -> assertEquals(null, Universe.system(i), "far off: " + i));
+				int count = map.count();
+				// Only the systems that can be flown to are systems at all, numbered first; the rest are only in the sky.
+				int[] real = java.util.stream.IntStream.range(1, count).toArray();
+				System.out.printf("%.2fx, orbits %.2f: %d systems can be flown to%n", scale, orbits, real.length);
+				assertTrue(real.length >= 500, scale + "x, orbits " + orbits + ": only " + real.length);
+				java.util.stream.IntStream.range(count, count + 3).forEach(i -> assertEquals(null, Universe.system(i), "far off: " + i));
 
 				for (int number : new int[] {real[0], real[Math.min(1, real.length - 1)], real[real.length / 2], real[real.length - 1]}) {
 					Universe system = Universe.system(number);
@@ -158,18 +158,18 @@ class OtherSystemsTest {
 							for (CubeFace face : CubeFace.ALL) {
 								FaceTransform t = body.faceTransform(face);
 								assertEquals(body, home.bodyAt(t.originX(), t.originZ()), body.name() + " at " + scale + "x");
-								assertEquals(new Frame(body, face), home.frameAt(t.originX(), t.originZ()));
+								assertEquals(new Frame(body, face), home.frameAt(t.originX(), t.originY(), t.originZ()));
 							}
 						}
 
 						FaceTransform space = body.spaceTransform();
-						assertEquals(body, home.spaceBodyAt(space.originX(), space.originZ()), body.name() + "'s space at " + scale + "x, orbits " + orbits);
+						assertEquals(body, home.spaceBodyAt(space.originX(), space.originY(), space.originZ()), body.name() + "'s space at " + scale + "x, orbits " + orbits);
 					}
 
 					for (OrbitingPlot plot : system.plots()) {
 						FaceTransform t = plot.transform();
 						assertEquals(plot, home.plotAt(t.originX(), t.originZ()));
-						assertEquals(system.body(plot.parent()), home.frameAt(t.originX(), t.originZ()).body());
+						assertEquals(system.body(plot.parent()), home.frameAt(t.originX(), t.originY(), t.originZ()).body());
 					}
 
 					// Asked about one of its bodies, any system answers as that system would.

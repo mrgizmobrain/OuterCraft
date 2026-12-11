@@ -62,7 +62,7 @@ public final class ShootingStars {
 		long now = level.getGameTime();
 		STREAKS.removeIf(s -> now > s.start + s.ticks || now < s.start);
 		Vec3 camera = minecraft.gameRenderer.mainCamera().position();
-		Frame frame = dev.outercraft.client.ClientSystem.current().frameAt(camera.x, camera.z);
+		Frame frame = dev.outercraft.client.ClientSystem.current().frameAt(camera.x, camera.y, camera.z);
 
 		// None seen in the depths, where the sky is dark (see Haze#depths).
 		if (frame == null || !frame.isFace() || !LocalAir.hasAir(frame.body()) || Haze.depths(level, minecraft.gameRenderer.mainCamera()) > 0) {

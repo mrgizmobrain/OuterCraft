@@ -342,7 +342,7 @@ public final class FoldedFaces {
 		}
 
 		ClientLevel level = Minecraft.getInstance().level;
-		Frame frame = level == null || !UniverseDimension.is(level) ? null : dev.outercraft.client.ClientSystem.current().frameAt(camera.x, camera.z);
+		Frame frame = level == null || !UniverseDimension.is(level) ? null : dev.outercraft.client.ClientSystem.current().frameAt(camera.x, camera.y, camera.z);
 		Frame before = cameraFrame;
 		cameraFrame = frame != null && frame.face() != null && frame.plot() == null ? frame : null;
 
@@ -468,7 +468,7 @@ public final class FoldedFaces {
 		while (iterator.hasNext()) {
 			long key = iterator.nextLong();
 			int chunkX = ChunkPos.getX(key), chunkZ = ChunkPos.getZ(key);
-			Frame frame = dev.outercraft.client.ClientSystem.current().frameAt(chunkX << 4, chunkZ << 4);
+			Frame frame = dev.outercraft.client.ClientSystem.current().groundFrameAt(chunkX << 4, chunkZ << 4);
 
 			// The camera's own face is the game's to draw; kept for when the camera leaves it.
 			if (frame == null || frame.face() == null || frame.body() == view.body() && frame.face() == view.face()) {
@@ -653,7 +653,7 @@ public final class FoldedFaces {
 	}
 
 	private static @Nullable Frame frameOf(long node) {
-		return dev.outercraft.client.ClientSystem.current().frameAt(SectionPos.x(node) << 4, SectionPos.z(node) << 4);
+		return dev.outercraft.client.ClientSystem.current().groundFrameAt(SectionPos.x(node) << 4, SectionPos.z(node) << 4);
 	}
 
 	@FunctionalInterface

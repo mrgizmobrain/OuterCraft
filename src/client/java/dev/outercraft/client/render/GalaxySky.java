@@ -63,6 +63,12 @@ public final class GalaxySky {
 	private static final double FAINT_QUANTILE = 0.02, BRIGHT_QUANTILE = 0.997;
 	/** How bright the faintest star is drawn, as a share of the brightest. */
 	private static final double FAINTEST = 0.12;
+	/**
+	 * About how many stars the sky shows as plainly as it did with 6,000 (Phase 7c.3: with 48,000, all of them at that
+	 * would fill the sky); the fainter ones fade out from {@link #FAINTEST} over {@link #FADE_DECADES} tenfold drops in light.
+	 */
+	private static final int SHOWN = 6000;
+	private static final double FADE_DECADES = 1;
 
 	/** The images worked out, filled off the render thread; the glow null if it is the same as before. */
 	private record Baked(Galaxy galaxy, Vector3d from, NativeImage stars, @Nullable NativeImage glow, int placed, double nearest) {
@@ -327,13 +333,17 @@ public final class GalaxySky {
 			return sorted;
 		}
 
-		double lo = sorted[(int) (FAINT_QUANTILE * (sorted.length - 1))], hi = sorted[(int) (BRIGHT_QUANTILE * (sorted.length - 1))];
+		// The quantiles as they were among the SHOWN brightest.
+		double share = Math.min(1, (double) SHOWN / sorted.length);
+		double lo = sorted[(int) ((1 - (1 - FAINT_QUANTILE) * share) * (sorted.length - 1))];
+		double hi = sorted[(int) ((1 - (1 - BRIGHT_QUANTILE) * share) * (sorted.length - 1))];
 		double[] levels = new double[logs.length];
 
 		for (int i = 0; i < logs.length; i++) {
 			double f = hi > lo ? Math.clamp((logs[i] - lo) / (hi - lo), 0, 1) : 1;
-			// Most stars faint and a few bright, as in a real sky.
-			levels[i] = FAINTEST + (1 - FAINTEST) * f * f;
+			// Most stars faint and a few bright, as in a real sky; past the faintest shown, fading out.
+			double fade = Math.clamp(1 + (logs[i] - lo) / (FADE_DECADES * Math.log(10)), 0, 1);
+			levels[i] = (FAINTEST + (1 - FAINTEST) * f * f) * fade;
 		}
 
 		return levels;

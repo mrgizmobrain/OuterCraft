@@ -302,16 +302,20 @@ public final class DistantBodies {
 	 * out from {@link #systemsFade} to here, where the galaxy's sky has faded its star in as a point (see {@link GalaxySky}).
 	 */
 	public static double systemsDrawn() {
-		return dev.outercraft.universe.Interstellar.DRAWN_SPHERES * dev.outercraft.universe.Interstellar.sphere();
+		return dev.outercraft.universe.Interstellar.DRAWN_SPHERES * Universe.layout().geometry().spaceRadius();
 	}
 
 	public static double systemsFade() {
-		return dev.outercraft.universe.Interstellar.FADE_SPHERES * dev.outercraft.universe.Interstellar.sphere();
+		return dev.outercraft.universe.Interstellar.FADE_SPHERES * Universe.layout().geometry().spaceRadius();
 	}
 
 	/** For tests: how big the nearest star was drawn last frame (its radius, radians), and how many systems were drawn. */
 	public static volatile double starAngularRadius;
 	public static volatile int systemsDrawn;
+	/** For tests: which way each other system's star was drawn last (from the camera, in its map's axes), by system. */
+	public static final java.util.Map<Integer, Vector3d> REMOTE_STARS = new java.util.concurrent.ConcurrentHashMap<>();
+	/** For tests: how big (radius, radians) each system's star was drawn last, by system, the camera's own included. */
+	public static final java.util.Map<Integer, Double> STAR_SIZES = new java.util.concurrent.ConcurrentHashMap<>();
 	/** The nearest star's size this frame so far. */
 	private static double frameStarRadius;
 	/** How strong the glows (and the belt) of the system being drawn are: less past its edge, and as it fades into the sky. */
@@ -337,15 +341,16 @@ public final class DistantBodies {
 		}
 
 		Vec3 camera = minecraft.gameRenderer.mainCamera().position();
-		// Out between the stars (Phase 7c), the systems near enough to see, each as from inside it; otherwise the system the camera is in.
-		boolean between = dev.outercraft.universe.Interstellar.isIn(camera.x, camera.z);
+		// Out between the stars (Phase 7c), past every star's sphere, the systems near enough to see, each as from inside
+		// it; in a system, the system the camera is in, and its neighbors near enough to see (Phase 7c.3).
+		boolean between = ClientSystem.interstellarAt(camera);
 		Universe universe = ClientSystem.current();
 
 		if (universe != drawing) {
 			arrive(universe);
 		}
 
-		Frame frame = between ? null : universe.frameAt(camera.x, camera.z);
+		Frame frame = between ? null : universe.frameAt(camera.x, camera.y, camera.z);
 
 		if (!between && frame == null) {
 			return;
@@ -359,10 +364,16 @@ public final class DistantBodies {
 		double t = UniverseClock.time(level) + minecraft.getDeltaTracker().getGameTimeDeltaPartialTick(true);
 		int systems = 1;
 
+		// Where the camera is between the stars: there, or as far from its system's star as it is.
+		Vector3d eye = between ? new Vector3d(camera.x, camera.y, camera.z) : ClientSystem.betweenStars(camera, new Vector3d());
+
 		if (between) {
-			systems = renderNear(target, level, camera, t);
+			systems = renderNear(target, level, camera, t, -1, null);
 		} else {
-			renderSystem(target, level, universe, frame, camera, t, 1, false);
+			// The neighbors first, being farther.
+			// Seen through the camera's own map, which is turned from space's axes (a face's, and its body's spin).
+			systems = 1 + (eye == null ? 0 : renderNear(target, level, new Vec3(eye.x, eye.y, eye.z), t, universe.system(), frame.fromSpace(t, new Matrix3d())));
+			renderSystem(target, level, universe, frame, camera, t, 1, false, null);
 		}
 
 		haloFade = 1;
@@ -371,7 +382,7 @@ public final class DistantBodies {
 
 		if (++sinceRetired >= 40) {
 			sinceRetired = 0;
-			retireOtherSystems(between, camera, universe);
+			retireOtherSystems(eye != null, eye == null ? camera : new Vec3(eye.x, eye.y, eye.z), universe);
 		}
 
 		GroundDraw rings = ringsToDraw;
@@ -394,27 +405,24 @@ public final class DistantBodies {
 	}
 
 	/**
-	 * Out between the stars: each system near enough, that the client knows, drawn as from inside it (the camera's place
-	 * from its star's), its star tinted as its own; farthest first. How many were drawn.
+	 * From a place between the stars: each system near enough but {@code own}, that the client knows, drawn as from
+	 * inside it (the camera's place from its star's), its star tinted as its own; farthest first. How many were drawn.
+	 * {@code turn} is from space's axes to the camera's map's, if they are not the same (from inside a system).
 	 */
-	private static int renderNear(RenderTarget target, ClientLevel level, Vec3 camera, double t) {
+	private static int renderNear(RenderTarget target, ClientLevel level, Vec3 camera, double t, int own, @Nullable Matrix3d turn) {
 		Universe home = Universe.layout();
 		dev.outercraft.universe.Interstellar map = dev.outercraft.universe.Interstellar.of(home);
 		List<double[]> near = new ArrayList<>();
 		Vector3d place = new Vector3d();
 		double drawn = systemsDrawn();
 
-		for (int i = 0; i < map.room(); i++) {
-			if (!map.reachable(i)) {
-				continue;
-			}
-
+		map.near(camera.x, camera.y, camera.z, drawn, i -> {
 			double d = map.place(i, place).distance(camera.x, camera.y, camera.z);
 
-			if (d < drawn && home.known(i) != null) {
+			if (i != own && d < drawn && home.known(i) != null) {
 				near.add(new double[] {i, d});
 			}
-		}
+		});
 
 		near.sort(Comparator.comparingDouble((double[] n) -> n[1]).reversed());
 		Vector3f ownTint = starTint;
@@ -430,7 +438,7 @@ public final class DistantBodies {
 			Vector3d eye = new Vector3d(camera.x, camera.y, camera.z).sub(map.place((int) n[0], place));
 			Vector3d virtual = star.spaceTransform().bodyToPlot(eye, new Vector3d());
 			Vector3d middle = star.spaceTransform().bodyToPlot(new Vector3d(), new Vector3d());
-			Frame frame = system.frameAt(middle.x, middle.z);
+			Frame frame = system.frameAt(middle.x, middle.y, middle.z);
 
 			if (frame == null) {
 				continue;
@@ -438,7 +446,7 @@ public final class DistantBodies {
 
 			starTint = dev.outercraft.galaxy.StarColor.tint(system);
 			float fade = (float) (1 - GalaxySky.skyShare(n[1] / map.blocksPerParsec(), true));
-			renderSystem(target, level, system, frame, new Vec3(virtual.x, virtual.y, virtual.z), t, fade, true);
+			renderSystem(target, level, system, frame, new Vec3(virtual.x, virtual.y, virtual.z), t, fade, true, turn);
 		}
 
 		starTint = ownTint;
@@ -457,11 +465,11 @@ public final class DistantBodies {
 			dev.outercraft.universe.Interstellar map = dev.outercraft.universe.Interstellar.of(Universe.layout());
 			Vector3d place = new Vector3d();
 
-			for (int i = 0; i < map.room(); i++) {
-				if (map.reachable(i) && map.place(i, place).distance(camera.x, camera.y, camera.z) < 1.5 * systemsDrawn()) {
+			map.near(camera.x, camera.y, camera.z, 1.5 * systemsDrawn(), i -> {
+				if (map.place(i, place).distance(camera.x, camera.y, camera.z) < 1.5 * systemsDrawn()) {
 					keep.add(i);
 				}
-			}
+			});
 		}
 
 		for (Long key : List.copyOf(MESHES.keySet())) {
@@ -483,11 +491,16 @@ public final class DistantBodies {
 	 * from out between the stars ({@code remote}: a camera's place in its star's space, as far out as it is, with no
 	 * clusters), each glow as strong as {@code fade} times its light there.
 	 */
-	private static void renderSystem(RenderTarget target, ClientLevel level, Universe universe, Frame frame, Vec3 camera, double t, float fade, boolean remote) {
+	private static void renderSystem(RenderTarget target, ClientLevel level, Universe universe, Frame frame, Vec3 camera, double t, float fade, boolean remote,
+			@Nullable Matrix3d turn) {
 		Minecraft minecraft = Minecraft.getInstance();
 		FaceTransform map = frame.transform();
-		// Where things are is worked out in space's fixed axes; the camera's map turns with its body.
-		Matrix3d spaceToMap = frame.fromSpace(t, new Matrix3d());
+		// Where things are is worked out in space's fixed axes; the camera's map turns with its body. (Another system seen
+		// from inside one: its star's space has space's axes, the camera's map those of where the camera really is.)
+		Matrix3d spaceToMap = turn != null ? new Matrix3d(turn) : frame.fromSpace(t, new Matrix3d());
+		// The camera as placed for that: the frame's middle seen from it turned too.
+		Vector3d seen = turn == null ? null : turn.transform(new Vector3d(map.originX() - camera.x, map.originY() - camera.y, map.originZ() - camera.z));
+		Vec3 placing = seen == null ? camera : new Vec3(map.originX() - seen.x, map.originY() - seen.y, map.originZ() - seen.z);
 		// Where the camera's map has its middle, from its body: an orbiting plot's place on its orbit, otherwise the body's center.
 		Vector3d mapMiddle = frame.originInSpace(t, new Vector3d());
 		double pixelsPerRadian = pixelsPerRadian(minecraft);
@@ -496,7 +509,7 @@ public final class DistantBodies {
 		for (BodySpec body : universe.bodies()) {
 			Vector3d offset = new Vector3d();
 			universe.relativeState(body, frame.body(), t, offset, null);
-			Vector3d center = fromCamera(offset.sub(mapMiddle), spaceToMap, map, camera);
+			Vector3d center = fromCamera(offset.sub(mapMiddle), spaceToMap, map, placing);
 			draws.add(new Draw(body, null, center, center.length()));
 		}
 
@@ -507,7 +520,7 @@ public final class DistantBodies {
 		for (OrbitingPlot plot : remote ? List.<OrbitingPlot>of() : universe.plots()) {
 			Vector3d offset = new Vector3d();
 			universe.stateOf(plot, t, offset, null);
-			Vector3d center = fromCamera(offset.sub(framePlace).sub(mapMiddle), spaceToMap, map, camera);
+			Vector3d center = fromCamera(offset.sub(framePlace).sub(mapMiddle), spaceToMap, map, placing);
 			double distance = center.length();
 
 			if (plot.equals(frame.plot()) || plot.buildRadius() / Math.max(distance, 1e-9) * pixelsPerRadian >= SMALLEST_CLUSTER_PIXELS) {
@@ -523,13 +536,21 @@ public final class DistantBodies {
 		double hiddenHere = Eclipses.hidden(universe, frame.body(), frame.plotToSpace(new Vector3d(camera.x, camera.y, camera.z), t, new Vector3d()), t);
 		Draw star = draws.stream().filter(d -> d.body() != null && d.body().isStar()).findFirst().orElse(null);
 
+		if (remote && star != null) {
+			REMOTE_STARS.put(universe.system(), new Vector3d(star.center()).normalize());
+		}
+
+		if (star != null) {
+			STAR_SIZES.put(universe.system(), Eclipses.radius(star.body()) / Math.max(star.distance(), 1e-9));
+		}
+
 		if (star != null) {
 			frameStarRadius = Math.max(frameStarRadius, Eclipses.radius(star.body()) / Math.max(star.distance(), 1e-9));
 		}
 
 		// Past the system's edge (seen from out between the stars), its light falls off as the square of the distance, from
 		// as it is at the edge; nearer, as it always was.
-		double edge = dev.outercraft.universe.PlotLayout.geometry().spaceRadius();
+		double edge = universe.geometry().spaceRadius();
 		haloFade = fade * (star == null ? 1 : (float) Math.min(1, edge * edge / (star.distance() * star.distance())));
 		// How dark the sky behind the bodies is (0 by day, 1 at night), and how far out of the air we are.
 		float night = 1 - Math.clamp(Math.max(SKY.x, Math.max(SKY.y, SKY.z)) / 0.6f, 0, 1);
@@ -1662,7 +1683,7 @@ public final class DistantBodies {
 			return false;
 		}
 
-		Frame frame = ClientSystem.current().frameAt(camera.position().x, camera.position().z);
+		Frame frame = ClientSystem.current().frameAt(camera.position().x, camera.position().y, camera.position().z);
 		return frame != null && (frame.isPlot() || MESHES.containsKey(key(frame.body(), false)));
 	}
 
@@ -1678,7 +1699,7 @@ public final class DistantBodies {
 		}
 
 		Vec3 at = camera.position();
-		Frame frame = ClientSystem.current().frameAt(at.x, at.z);
+		Frame frame = ClientSystem.current().frameAt(at.x, at.y, at.z);
 
 		// Out between the stars, space (Phase 7c).
 		if (frame == null) {

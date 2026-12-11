@@ -139,7 +139,7 @@ public final class FaceBlend {
 			return forced;
 		}
 
-		Frame frame = Universe.layout().frameAt(x, z);
+		Frame frame = Universe.layout().frameAt(x, y, z);
 
 		if (frame == null || !frame.isFace() || !frame.body().hasSurface()) {
 			return null;

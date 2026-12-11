@@ -64,7 +64,7 @@ abstract class PlayerChunkSenderMixin {
 	@Unique
 	private static int outercraft$distance(Level level, Vec3 at, long pos, java.util.function.IntSupplier game) {
 		Vec3 middle = new Vec3(ChunkPos.getX(pos) * 16 + 8, at.y, ChunkPos.getZ(pos) * 16 + 8);
-		Vec3 seen = Seams.mapInto(level, middle, at.x, at.z);
+		Vec3 seen = Seams.mapInto(level, middle, at.x, at.y, at.z);
 
 		if (seen == middle) {
 			return game.getAsInt();

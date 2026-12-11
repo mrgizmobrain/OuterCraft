@@ -43,7 +43,7 @@ public final class FlightReadout {
 			return null;
 		}
 
-		Frame frame = Universe.layout().frameAt(player.getX(), player.getZ());
+		Frame frame = Universe.layout().frameAt(player.getX(), player.getY(), player.getZ());
 		// Between the stars, as in space, with nothing ahead to hit.
 		boolean between = frame == null && dev.outercraft.universe.Interstellar.isIn(player.getX(), player.getZ());
 

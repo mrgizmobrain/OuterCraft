@@ -72,8 +72,15 @@ public final class Galaxy {
 		return 2 * edge / dev.outercraft.universe.Interstellar.PER_PARSEC + 1;
 	}
 
-	/** {@link #apartFor} the smallest systems' edge, 1x's. */
-	public static final double APART = apartFor(120_000);
+	/** The smallest systems' edge, 1x's: what a galaxy is laid out for when no world's size is given. */
+	public static final double EDGE = 120_000;
+
+	/**
+	 * How many systems every world's galaxy has (chosen on 2026-12-10, "go all out"): with the spaces of other systems'
+	 * bodies stacked by height (Phase 7c.3), room in the world no longer limits them, only how many whole systems fit
+	 * between the stars ({@link dev.outercraft.universe.Interstellar}): some 25,000 at the default size.
+	 */
+	public static final int COUNT = 48_000;
 
 	/** Kinds of star, each with its range of surface temperature (kelvin), brightness and mass (the sun's), and how common it is. */
 	public enum Kind {
@@ -139,7 +146,7 @@ public final class Galaxy {
 	public record SkyStar(StarSystem system, Vector3dc direction, double distance, double flux) {
 	}
 
-	private record Key(long seed, int count, double apart) {
+	private record Key(long seed, int count, double edge, int room) {
 	}
 
 	private static final Map<Key, Galaxy> CACHE = new ConcurrentHashMap<>();
@@ -154,9 +161,15 @@ public final class Galaxy {
 
 	/** How near one another systems are at most, parsecs. */
 	private final double apart;
+	/** How far its systems' edges are from their stars, in blocks (their spheres between the stars). */
+	private final double edge;
+	/** How many systems can be flown to: the first ones, after home (see {@link dev.outercraft.universe.Interstellar}). */
+	private final int reachable;
 
-	private Galaxy(long seed, int count, double apart) {
+	private Galaxy(long seed, int count, double edge, int room) {
+		double apart = apartFor(edge);
 		this.apart = apart;
+		this.edge = edge;
 		this.seed = seed;
 		Random random = new Random(seed);
 		barAngle = random.nextDouble() * Math.PI;
@@ -185,7 +198,18 @@ public final class Galaxy {
 			}
 		}
 
-		systems = List.copyOf(list);
+		// Numbered outward from home, the systems that can be flown to first (Phase 7c.3), so that what is laid out by
+		// number (planet faces, belts, spaces) stays packed however many of the stars are only in the sky.
+		int[] order = dev.outercraft.universe.Interstellar.order(list, toSpace, edge, room);
+		reachable = order[0];
+		List<StarSystem> numbered = new ArrayList<>(list.size());
+
+		for (int k = 1; k < order.length; k++) {
+			StarSystem s = list.get(order[k]);
+			numbered.add(new StarSystem(k - 1, s.x(), s.y(), s.z(), s.kind(), s.temperature(), s.luminosity(), s.mass()));
+		}
+
+		systems = List.copyOf(numbered);
 		Vector3d home = systems.getFirst().position(new Vector3d());
 		dustScale = CORE_DEPTH / dustAlong(home, new Vector3d(home).negate().normalize(), home.length());
 	}
@@ -220,20 +244,46 @@ public final class Galaxy {
 		return (x & 0x1FFFFF) << 42 | (y & 0x1FFFFF) << 21 | (z & 0x1FFFFF);
 	}
 
-	/** The galaxy for a home star's seed and a number of systems, at 1x's spacing. Cached; safe from any thread. */
+	/** The galaxy for a home star's seed and a number of systems, laid out for 1x's systems ({@link #EDGE}). Cached; safe from any thread. */
 	public static Galaxy of(long seed, int count) {
-		return of(seed, count, APART);
+		return of(seed, count, EDGE);
 	}
 
-	/** The galaxy for a home star's seed, a number of systems, and how near one another they are at most (parsecs). Cached; safe from any thread. */
-	public static Galaxy of(long seed, int count, double apart) {
-		return CACHE.computeIfAbsent(new Key(seed, count, apart), k -> new Galaxy(k.seed(), k.count(), k.apart()));
+	/**
+	 * The galaxy for a home star's seed and a number of systems, laid out for systems whose edges are so far from their
+	 * stars (blocks): no two nearer than {@link #apartFor} that, numbered outward from home. Cached; safe from any thread.
+	 */
+	public static Galaxy of(long seed, int count, double edge) {
+		return of(seed, count, edge, Integer.MAX_VALUE);
+	}
+
+	/** As {@link #of(long, int, double)}, with at most {@code room} systems that can be flown to, home's counted. */
+	public static Galaxy of(long seed, int count, double edge, int room) {
+		return CACHE.computeIfAbsent(new Key(seed, count, edge, room), k -> new Galaxy(k.seed(), k.count(), k.edge(), k.room()));
+	}
+
+	/**
+	 * The galaxy with this seed in a world of this size and orbit size: as many systems can be flown to as fit between
+	 * the stars and have room for their planets' and moons' spaces.
+	 */
+	public static Galaxy of(long seed, double scale, double orbits) {
+		dev.outercraft.universe.PlotLayout.Geometry geometry = dev.outercraft.universe.PlotLayout.Geometry.of(scale, orbits);
+		return of(seed, COUNT, geometry.spaceRadius(), (int) Math.min(Integer.MAX_VALUE, geometry.cubeSystems() + 1));
 	}
 
 	/** The galaxy a star system is in: the same for every system of a world (see {@link Universe#galaxySeed}). */
 	public static Galaxy of(Universe universe) {
-		return of(universe.galaxySeed(), systemCount(universe.scale(), universe.orbits()),
-				apartFor(dev.outercraft.universe.PlotLayout.Geometry.of(universe.scale(), universe.orbits()).spaceRadius()));
+		return of(universe.galaxySeed(), universe.scale(), universe.orbits());
+	}
+
+	/** How far its systems' edges are from their stars, blocks. */
+	public double edge() {
+		return edge;
+	}
+
+	/** How many of its systems can be flown to: numbers 0 (home) up to this. */
+	public int reachable() {
+		return reachable;
 	}
 
 	/** How near one another its systems are at most, parsecs. */
@@ -247,28 +297,16 @@ public final class Galaxy {
 	}
 
 	/**
-	 * How many systems a world of this size has: 6,000 at the default size and smaller, so that every star
-	 * the sky shows is a real one and the sky is full of them (the plan's re-layout has room for about 7,000
-	 * there); fewer in bigger worlds, whose systems take more room (by the square of the size past the
-	 * default), down to 250.
+	 * How many systems a world of this size has: {@link #COUNT} at every size (Phase 7c.3); how many of them can be flown
+	 * to depends on the size ({@link #reachable}).
 	 */
 	public static int systemCount(double scale) {
-		double share = Math.min(1, (1.5 / scale) * (1.5 / scale));
-		return (int) Math.max(250, Math.round(6000 * share));
+		return COUNT;
 	}
 
 	/** {@link #systemCount(double)} for a world of this orbit size too: the same. */
 	public static int systemCount(double scale, double orbits) {
-		return systemCount(scale);
-	}
-
-	/**
-	 * How many of the systems a world of this size and orbit size has room for, home's included: every system needs
-	 * a cell of space of its own ({@link dev.outercraft.universe.PlotLayout.Cells}). All of them up to 2x, about 150 at
-	 * 10x, and 15 at 10x with the widest orbits; the stars past those show in the sky but cannot be gone to.
-	 */
-	public static int roomFor(double scale, double orbits) {
-		return Math.min(systemCount(scale, orbits), dev.outercraft.universe.PlotLayout.cells(dev.outercraft.universe.PlotLayout.Geometry.of(scale, orbits)).capacity());
+		return COUNT;
 	}
 
 	public long seed() {
@@ -521,6 +559,63 @@ public final class Galaxy {
 		return sum;
 	}
 
+	/**
+	 * How far the observer goes (parsecs) before the dust in front of every star is worked out again; in between, it is
+	 * worked out fresh for stars nearer than {@code DEPTHS_FRESH_WITHIN}, or {@code DEPTHS_FRESH_PER_MOVED} times as far
+	 * as the observer has come, where a move changes the line of sight more than next to nothing.
+	 */
+	private static final double DEPTHS_KEPT = 0.5, DEPTHS_FRESH_WITHIN = 20, DEPTHS_FRESH_PER_MOVED = 100;
+	private @Nullable Vector3d depthsFrom;
+	private double @Nullable [] depths;
+	/** Whether the dust in front of every star is being worked out again, in the background. */
+	private boolean depthsComing;
+	/** Where every star's dust is worked out again: one thread of low priority, so as not to hold up the game. */
+	private static final java.util.concurrent.ExecutorService DEPTHS = java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
+		Thread thread = new Thread(r, "OuterCraft galaxy dust");
+		thread.setDaemon(true);
+		thread.setPriority(Thread.MIN_PRIORITY);
+		return thread;
+	});
+
+	/**
+	 * The dust's optical depth in front of each star from about here (Phase 7c.3: with 48,000 stars, working it out every
+	 * time the sky is took most of a second, and the sky fell behind at speed). The first time, here and now; after that,
+	 * once the observer has gone {@link #DEPTHS_KEPT}, again from there in the background, these kept meanwhile (and the
+	 * nearer stars worked out fresh, see {@link #skyFrom(Vector3dc, double)}). Called holding this galaxy's lock.
+	 */
+	private double[] depthsFrom(Vector3dc observer) {
+		if (depths == null || depthsFrom == null) {
+			depths = depthsAt(observer);
+			depthsFrom = new Vector3d(observer);
+		} else if (!depthsComing && depthsFrom.distance(observer) > DEPTHS_KEPT) {
+			depthsComing = true;
+			Vector3d at = new Vector3d(observer);
+			DEPTHS.execute(() -> {
+				double[] made = depthsAt(at);
+
+				synchronized (this) {
+					depths = made;
+					depthsFrom = at;
+					depthsComing = false;
+				}
+			});
+		}
+
+		return depths;
+	}
+
+	private double[] depthsAt(Vector3dc observer) {
+		double[] made = new double[systems.size()];
+
+		for (StarSystem system : systems) {
+			Vector3d dir = system.position(new Vector3d()).sub(observer);
+			double distance = dir.length();
+			made[system.index()] = distance < DEPTHS_FRESH_WITHIN ? 0 : dustScale * dustAlong(observer, dir.div(distance), distance);
+		}
+
+		return made;
+	}
+
 	/** Every system other than one at the observer, as seen from there: dimmed by distance and by the dust in between. */
 	public List<SkyStar> skyFrom(Vector3dc observer) {
 		return skyFrom(observer, 1);
@@ -529,6 +624,13 @@ public final class Galaxy {
 	/** {@link #skyFrom(Vector3dc)}, leaving out stars nearer than {@code nearest} parsecs (in a system, its own star; out between the stars, next to none). */
 	public List<SkyStar> skyFrom(Vector3dc observer, double nearest) {
 		List<SkyStar> sky = new ArrayList<>(systems.size());
+		double[] depths;
+		double fresh;
+
+		synchronized (this) {
+			depths = depthsFrom(observer);
+			fresh = Math.max(DEPTHS_FRESH_WITHIN, DEPTHS_FRESH_PER_MOVED * depthsFrom.distance(observer));
+		}
 
 		for (StarSystem system : systems) {
 			Vector3d dir = system.position(new Vector3d()).sub(observer);
@@ -539,7 +641,7 @@ public final class Galaxy {
 			}
 
 			dir.div(distance);
-			double depth = dustScale * dustAlong(observer, dir, distance);
+			double depth = distance < fresh ? dustScale * dustAlong(observer, dir, distance) : depths[system.index()];
 			sky.add(new SkyStar(system, dir, distance, system.luminosity() / (distance * distance) * Math.exp(-depth)));
 		}
 

@@ -32,16 +32,18 @@ import dev.outercraft.physics.GravityField;
  *     or farther, years the same
  * @param system which star system it is in: 0 for home, otherwise its star's number in the galaxy's catalog
  *     ({@link dev.outercraft.galaxy.Galaxy})
+ * @param galaxy the seed of the galaxy its system is in ({@link dev.outercraft.galaxy.Galaxy#seedFor}): with the
+ *     system, where its star's space is between the stars ({@link Interstellar})
  */
 public record BodySpec(int index, String name, int halfWidth, long seed, int terrainAmplitude, Kind kind, @Nullable Orbit orbit, double scale,
-		double influence, double mu, Spin spin, double orbits, int system) {
+		double influence, double mu, Spin spin, double orbits, int system, long galaxy) {
 	/** The most bodies one system can have, star included: each system has this many body numbers ({@link #number()}). */
 	public static final int PER_SYSTEM = 32;
 
 	/** A body of the home system. */
 	public BodySpec(int index, String name, int halfWidth, long seed, int terrainAmplitude, Kind kind, @Nullable Orbit orbit, double scale,
 			double influence, double mu, Spin spin, double orbits) {
-		this(index, name, halfWidth, seed, terrainAmplitude, kind, orbit, scale, influence, mu, spin, orbits, 0);
+		this(index, name, halfWidth, seed, terrainAmplitude, kind, orbit, scale, influence, mu, spin, orbits, 0, 0);
 	}
 
 	public enum Kind {
@@ -125,17 +127,27 @@ public record BodySpec(int index, String name, int halfWidth, long seed, int ter
 
 	/** The same body with a bigger region of influence. */
 	public BodySpec withInfluence(double radius) {
-		return new BodySpec(index, name, halfWidth, seed, terrainAmplitude, kind, orbit, scale, radius, mu, spin, orbits, system);
+		return new BodySpec(index, name, halfWidth, seed, terrainAmplitude, kind, orbit, scale, radius, mu, spin, orbits, system, galaxy);
 	}
 
 	/** The same body, turning differently. */
 	public BodySpec withSpin(Spin turning) {
-		return new BodySpec(index, name, halfWidth, seed, terrainAmplitude, kind, orbit, scale, influence, mu, turning, orbits, system);
+		return new BodySpec(index, name, halfWidth, seed, terrainAmplitude, kind, orbit, scale, influence, mu, turning, orbits, system, galaxy);
 	}
 
 	/** The same body in another star system. */
 	public BodySpec inSystem(int number) {
-		return new BodySpec(index, name, halfWidth, seed, terrainAmplitude, kind, orbit, scale, influence, mu, spin, orbits, number);
+		return new BodySpec(index, name, halfWidth, seed, terrainAmplitude, kind, orbit, scale, influence, mu, spin, orbits, number, galaxy);
+	}
+
+	/** The same body in a galaxy with this seed. */
+	public BodySpec inGalaxy(long seed) {
+		return new BodySpec(index, name, halfWidth, this.seed, terrainAmplitude, kind, orbit, scale, influence, mu, spin, orbits, system, seed);
+	}
+
+	/** The layout of the world it is in, which its size and orbit size decide. */
+	public PlotLayout.Geometry geometry() {
+		return PlotLayout.Geometry.of(scale, orbits);
 	}
 
 	/**
@@ -246,17 +258,24 @@ public record BodySpec(int index, String name, int halfWidth, long seed, int ter
 	}
 
 	public FaceTransform faceTransform(CubeFace face) {
-		return PlotLayout.faceTransform(number(), face, halfWidth);
+		return geometry().faceTransform(number(), face, halfWidth);
 	}
 
 	/**
 	 * Transform for the space frame. Space has fixed axes, shared by every body's space (the body's own
 	 * axes turn within them, see {@link Spin} and {@link Frame#plotToSpace}), laid out like the top face's
 	 * map, so this is a top-face transform with a different origin; its "body" coordinates are space's
-	 * axes about the body's center, and its {@code face()} and {@code ownsPlotCell} are meaningless.
+	 * axes about the body's center, and its {@code face()} and {@code ownsPlotCell} are meaningless. A star's is its
+	 * place between the stars, a planet's or moon's its space plot ({@link PlotLayout}).
 	 */
 	public FaceTransform spaceTransform() {
-		return new FaceTransform(CubeFace.POS_Y, PlotLayout.spaceOriginX(system, index), PlotLayout.spaceOriginY(), PlotLayout.spaceOriginZ(system, index));
+		if (isStar()) {
+			org.joml.Vector3dc place = Interstellar.of(galaxy, scale, orbits).place(system);
+			return new FaceTransform(CubeFace.POS_Y, (int) place.x(), (int) place.y(), (int) place.z());
+		}
+
+		int[] origin = geometry().spaceOrigin(system, index);
+		return new FaceTransform(CubeFace.POS_Y, origin[0], origin[1], origin[2]);
 	}
 
 	public Frame frame(CubeFace face) {

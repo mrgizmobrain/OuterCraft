@@ -52,7 +52,7 @@ public final class Herds {
 		}
 
 		for (ServerPlayer player : level.players()) {
-			Frame frame = player.isSpectator() ? null : Universe.layout().frameAt(player.getX(), player.getZ());
+			Frame frame = player.isSpectator() ? null : Universe.layout().frameAt(player.getX(), player.getY(), player.getZ());
 
 			if (frame == null || !frame.isFace() || !Terraforming.welcomesAnimals(PlanetType.of(frame.body()), Terraforming.progress(frame.body()))
 					|| level.getEntitiesOfClass(Animal.class, player.getBoundingBox().inflate(COUNTED)).size() >= MOST) {
@@ -92,7 +92,7 @@ public final class Herds {
 	/** The place over the ground at a column, if it is loaded, on the same face, grass and open to the sky; else null. */
 	private static BlockPos grassAt(ServerLevel level, Frame frame, double x, double z) {
 		BlockPos column = BlockPos.containing(x, 0, z);
-		Frame there = Universe.layout().frameAt(x, z);
+		Frame there = Universe.layout().groundFrameAt(x, z);
 
 		if (!level.isLoaded(column) || there == null || !there.body().equals(frame.body()) || there.face() != frame.face()) {
 			return null;

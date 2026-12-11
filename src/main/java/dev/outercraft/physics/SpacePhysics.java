@@ -56,7 +56,7 @@ public final class SpacePhysics {
 	 */
 	public static double speedLimit(Entity entity) {
 		if (UniverseDimension.is(entity.level())) {
-			Frame frame = Universe.layout().frameAt(entity.getX(), entity.getZ());
+			Frame frame = Universe.layout().frameAt(entity.getX(), entity.getY(), entity.getZ());
 
 			if (frame != null && !frame.isFace() || dev.outercraft.universe.Interstellar.isIn(entity.getX(), entity.getZ())) {
 				return Double.POSITIVE_INFINITY;
@@ -101,7 +101,7 @@ public final class SpacePhysics {
 			return;
 		}
 
-		Frame frame = Universe.layout().frameAt(entity.getX(), entity.getZ());
+		Frame frame = Universe.layout().frameAt(entity.getX(), entity.getY(), entity.getZ());
 
 		if (frame == null || frame.isSpace()) {
 			return;
@@ -155,12 +155,13 @@ public final class SpacePhysics {
 			return null;
 		}
 
-		// Out between the stars (Phase 7c): free flight with nothing pulling.
-		if (dev.outercraft.universe.Interstellar.isIn(entity.getX(), entity.getZ())) {
+		Universe universe = UniverseDimension.of(entity.level());
+		Frame frame = universe == null ? null : universe.frameAt(entity.getX(), entity.getY(), entity.getZ());
+
+		// Out between the stars (Phase 7c), past every star's sphere: free flight with nothing pulling.
+		if (frame == null && dev.outercraft.universe.Interstellar.isIn(entity.getX(), entity.getZ())) {
 			return new Pull(1, Vec3.ZERO);
 		}
-
-		Frame frame = Universe.layout().frameAt(entity.getBlockX(), entity.getBlockZ());
 
 		// Weightless: free flight with nothing pulling, touching rock or not.
 		if (frame != null && frame.isWeightless()) {
@@ -247,30 +248,39 @@ public final class SpacePhysics {
 	}
 
 	/**
-	 * A star system's edge (Phase 7b) for anything but a player on their own: past its star's space ({@link dev.outercraft.universe.PlotLayout.Geometry#spaceRadius}),
-	 * whatever speed takes anything farther out is taken away, and a player is told. (Phase 7c makes it the way out
-	 * to the other stars.) Elsewhere the speed is as it was.
+	 * A star system's edge (Phase 7b) for anything but a player on their own: past its star's space, its sphere between
+	 * the stars ({@link dev.outercraft.universe.PlotLayout.Geometry#spaceRadius}), whatever speed would take anything
+	 * farther out is taken away, and a player riding something is told. A player on their own goes on out between the
+	 * stars (Phase 7c). Elsewhere the speed is as it was.
 	 */
 	static Vec3 holdIn(Entity entity, Vec3 speed) {
-		// A player on their own goes on out, into interstellar space (Phase 7c; see InterstellarService).
-		if (entity instanceof Player && !entity.isPassenger()) {
+		if (entity instanceof Player && !entity.isPassenger() || !dev.outercraft.universe.Interstellar.isIn(entity.getX(), entity.getZ())) {
 			return speed;
 		}
 
-		Frame frame = Universe.layout().frameAt(entity.getBlockX(), entity.getBlockZ());
+		Universe universe = UniverseDimension.of(entity.level());
 
-		if (frame == null || !frame.isSpace() || !frame.body().isStar()) {
+		if (universe == null) {
 			return speed;
 		}
 
-		Vector3d p = frame.transform().plotToBody(new Vector3d(entity.getX(), entity.getY(), entity.getZ()), new Vector3d());
-		double edge = dev.outercraft.universe.PlotLayout.geometry().spaceRadius(), out = p.length();
+		dev.outercraft.universe.Interstellar map = dev.outercraft.universe.Interstellar.of(universe);
+		int near = map.nearest(entity.getX(), entity.getY(), entity.getZ());
 
-		if (out < edge) {
+		if (near < 0) {
 			return speed;
 		}
 
-		Vector3d v = frame.transform().directionToBody(new Vector3d(speed.x, speed.y, speed.z), new Vector3d());
+		// Held from the edge out, as far as anything could have got past it in a tick.
+		Vector3d p = new Vector3d(entity.getX(), entity.getY(), entity.getZ()).sub(map.place(near));
+		double edge = map.edge(), out = p.length();
+
+		if (out < edge || out > edge + 64 + speed.length()) {
+			return speed;
+		}
+
+		// A star's space has space's axes, the world's.
+		Vector3d v = new Vector3d(speed.x, speed.y, speed.z);
 		p.div(out);
 		double outward = v.dot(p);
 
@@ -279,10 +289,11 @@ public final class SpacePhysics {
 		}
 
 		v.fma(-outward, p);
-		frame.transform().directionToPlot(v, v);
 
-		if (entity instanceof net.minecraft.server.level.ServerPlayer player && player.tickCount % 40 == 0) {
-			player.sendOverlayMessage(net.minecraft.network.chat.Component.literal("The edge of " + frame.body().name() + "'s system: no farther, for now."));
+		if (entity.getFirstPassenger() instanceof net.minecraft.server.level.ServerPlayer player && player.tickCount % 40 == 0) {
+			Universe there = universe.systemFor(near);
+			player.sendOverlayMessage(net.minecraft.network.chat.Component.literal("The edge of " + (there == null ? "this" : there.star().name() + "'s")
+					+ " system: no farther, for now."));
 		}
 
 		return new Vec3(v.x, v.y, v.z);

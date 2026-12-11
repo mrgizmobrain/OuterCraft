@@ -84,7 +84,8 @@ public record OrbitingPlot(int index, String name, Kind kind, Orbit orbit, int r
 
 	/** Between its plot's coordinates and offsets from its middle, in space's axes (it does not turn). */
 	public FaceTransform transform() {
-		return new FaceTransform(CubeFace.POS_Y, PlotLayout.orbitingOriginX(number()), PlotLayout.orbitingOriginY(), PlotLayout.orbitingOriginZ(number()));
+		PlotLayout.Geometry g = PlotLayout.Geometry.of(scale);
+		return new FaceTransform(CubeFace.POS_Y, g.orbitingOriginX(number()), g.orbitingCenterY(), g.orbitingOriginZ(number()));
 	}
 
 	/** Where its middle is relative to the body it orbits at time {@code t}. */

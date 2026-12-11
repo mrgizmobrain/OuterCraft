@@ -58,7 +58,7 @@ public final class SeamInteraction {
 			return nearest;
 		}
 
-		CubeFace hereFace = PlotLayout.faceAt(x);
+		CubeFace hereFace = body.geometry().faceAt(x);
 		FaceTransform here = body.faceTransform(hereFace);
 		Vec3 to = from.add(direction.scale(range));
 		Vector3d a = new Vector3d(), b = new Vector3d();
@@ -131,7 +131,7 @@ public final class SeamInteraction {
 			return hit;
 		}
 
-		Seams.Pair pair = Seams.between(pos.getX(), pos.getZ(), copies.getFirst().pos().getX(), copies.getFirst().pos().getZ());
+		Seams.Pair pair = Seams.between(pos.getX(), pos.getY(), pos.getZ(), copies.getFirst().pos().getX(), copies.getFirst().pos().getY(), copies.getFirst().pos().getZ());
 
 		if (pair == null) {
 			return hit;
@@ -194,7 +194,7 @@ public final class SeamInteraction {
 		}
 
 		BodySpec body = Universe.layout().bodyAt(target.getX(), target.getZ());
-		FaceTransform here = body.faceTransform(PlotLayout.faceAt(target.getX()));
+		FaceTransform here = body.faceTransform(body.geometry().faceAt(target.getX()));
 		Vector3i cell = here.plotCellToBody(target.getX(), target.getY(), target.getZ(), new Vector3i());
 		FaceTransform there = body.faceTransform(CubeFace.ownerOfCell(cell.x, cell.y, cell.z));
 		there.bodyCellToPlot(cell.x, cell.y, cell.z, cell);
@@ -213,7 +213,7 @@ public final class SeamInteraction {
 
 	/** Runs {@code action} with the player's view direction expressed in the map that holds {@code pos} (so a hit there knocks the way they look as seen there). */
 	public static <T> T seenFrom(Player player, BlockPos pos, Supplier<T> action) {
-		Seams.Pair pair = Seams.between(player.getBlockX(), player.getBlockZ(), pos.getX(), pos.getZ());
+		Seams.Pair pair = Seams.between(player.getBlockX(), player.getBlockY(), player.getBlockZ(), pos.getX(), pos.getY(), pos.getZ());
 
 		if (pair == null) {
 			return action.get();

@@ -89,11 +89,11 @@ public final class SeamView {
 	 * @return false if the position is not in one of this body's face maps
 	 */
 	boolean resolve(int x, int y, int z) {
-		if (PlotLayout.bodyIndexAt(x, z) != body.number()) {
+		if (dev.outercraft.universe.Universe.layout().geometry().bodyIndexAt(x, z) != body.number()) {
 			return false;
 		}
 
-		CubeFace face = PlotLayout.faceAt(x);
+		CubeFace face = dev.outercraft.universe.Universe.layout().geometry().faceAt(x);
 		askedIn = face;
 		FaceTransform here = maps[face.ordinal()];
 		face.localToBody().applyCell(x - here.originX(), y - here.originY(), z - here.originZ(), cell);
@@ -144,7 +144,7 @@ public final class SeamView {
 	private BlockState guess(BlockPos pos) {
 		PlanetTerrain terrain = PlanetTerrain.of(body);
 
-		if (!terrain.hasSeas() || pos.getY() - maps[PlotLayout.faceAt(pos.getX()).ordinal()].originY() >= body.halfWidth() + PlanetTerrain.SEA_LEVEL_OFFSET) {
+		if (!terrain.hasSeas() || pos.getY() - maps[dev.outercraft.universe.Universe.layout().geometry().faceAt(pos.getX()).ordinal()].originY() >= body.halfWidth() + PlanetTerrain.SEA_LEVEL_OFFSET) {
 			return AIR;
 		}
 

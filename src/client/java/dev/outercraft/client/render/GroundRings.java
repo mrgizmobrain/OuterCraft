@@ -249,7 +249,7 @@ final class GroundRings {
 
 		for (long chunk : HEARD) {
 			int x = net.minecraft.world.level.ChunkPos.getX(chunk) * 16, z = net.minecraft.world.level.ChunkPos.getZ(chunk) * 16;
-			dev.outercraft.universe.Frame frame = universe.frameAt(x + 8, z + 8);
+			dev.outercraft.universe.Frame frame = universe.groundFrameAt(x + 8, z + 8);
 
 			if (frame != null && frame.isFace() && frame.body().equals(spec)) {
 				areas.add(new int[] {frame.face().ordinal(), x - frame.transform().originX(), z - frame.transform().originZ()});

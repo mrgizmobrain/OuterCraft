@@ -32,7 +32,6 @@ public final class OuterCraftClient implements ClientModInitializer {
 	public void onInitializeClient() {
 		ClientTickEvents.START_CLIENT_TICK.register(ClientSystem::tick);
 		ClientTickEvents.END_CLIENT_TICK.register(ClientHandoff::tick);
-		ClientTickEvents.END_CLIENT_TICK.register(dev.outercraft.client.handoff.ClientInterstellar::tick);
 		net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry.attachElementBefore(net.fabricmc.fabric.api.client.rendering.v1.hud.VanillaHudElements.CHAT,
 				dev.outercraft.OuterCraft.id("interstellar_readout"), dev.outercraft.client.render.InterstellarStars::hud);
 		dev.outercraft.physics.SpacePhysics.crashReporter = damage -> {

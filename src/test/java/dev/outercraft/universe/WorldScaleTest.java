@@ -175,13 +175,8 @@ class WorldScaleTest {
 				}
 
 				// Its space plots inside the world, for every body there could be.
-				try {
-					PlotLayout.use(geometry);
-					int last = 4 * SystemGenerator.MAX_PLANETS * 4;
-					assertTrue(PlotLayout.spaceOriginX(last) + PlotLayout.spaceRadius() < 29_999_984, "space plots inside the world at " + scale + "x, orbits " + orbits);
-				} finally {
-					PlotLayout.use(PlotLayout.Geometry.of(1));
-				}
+				int last = BodySpec.PER_SYSTEM - 1;
+				assertTrue(geometry.spaceOrigin(0, last)[0] + geometry.spaceRadius() < 29_999_984, "space plots inside the world at " + scale + "x, orbits " + orbits);
 			}
 		}
 	}

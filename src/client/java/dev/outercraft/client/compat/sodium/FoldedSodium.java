@@ -158,7 +158,7 @@ public final class FoldedSodium {
 	}
 
 	public static Key keyOf(int chunkX, int chunkZ) {
-		Frame frame = dev.outercraft.client.ClientSystem.current().frameAt(chunkX << 4, chunkZ << 4);
+		Frame frame = dev.outercraft.client.ClientSystem.current().groundFrameAt(chunkX << 4, chunkZ << 4);
 		return frame == null || frame.face() == null ? Key.OTHER : new Key(frame.body(), frame.face());
 	}
 

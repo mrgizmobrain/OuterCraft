@@ -118,7 +118,7 @@ public final class SeamMeshing {
 			return null;
 		}
 
-		CubeFace viewer = PlotLayout.faceAt(sx << 4);
+		CubeFace viewer = dev.outercraft.universe.Universe.layout().geometry().faceAt(sx << 4);
 		FaceTransform here = body.faceTransform(viewer);
 
 		// The body-space range of the game's snapshot: the section and one section all round it.
@@ -222,7 +222,7 @@ public final class SeamMeshing {
 			return false;
 		}
 
-		CubeFace viewer = PlotLayout.faceAt(sx << 4);
+		CubeFace viewer = dev.outercraft.universe.Universe.layout().geometry().faceAt(sx << 4);
 		FaceTransform here = body.faceTransform(viewer);
 		Vector3i a = here.plotCellToBody(sx << 4, sy << 4, sz << 4, new Vector3i());
 		Vector3i b = here.plotCellToBody((sx << 4) + 15, (sy << 4) + 15, (sz << 4) + 15, new Vector3i());
@@ -352,16 +352,16 @@ public final class SeamMeshing {
 	/** Whether a cell of a face's map lies exactly on an edge with a neighboring face. */
 	static boolean isOnEdge(BlockPos pos) {
 		int x = pos.getX(), z = pos.getZ();
-		int index = PlotLayout.bodyIndexAt(x, z);
+		int index = dev.outercraft.universe.Universe.layout().geometry().bodyIndexAt(x, z);
 		BodySpec body = index < 0 ? null : dev.outercraft.client.ClientSystem.current().bodyOfNumber(index);
 
 		if (body == null || !body.hasSurface()) {
 			return false;
 		}
 
-		CubeFace here = PlotLayout.faceAt(x);
-		Vector3i cell = here.localToBody().applyCell(x - PlotLayout.originX(index, here), pos.getY() - PlotLayout.originY(body.halfWidth()),
-				z - PlotLayout.originZ(index), SCRATCH.get());
+		CubeFace here = dev.outercraft.universe.Universe.layout().geometry().faceAt(x);
+		Vector3i cell = here.localToBody().applyCell(x - dev.outercraft.universe.Universe.layout().geometry().originX(index, here), pos.getY() - PlotLayout.originY(body.halfWidth()),
+				z - dev.outercraft.universe.Universe.layout().geometry().originZ(index), SCRATCH.get());
 		int height = here.sign() * (2 * cell.get(here.axis()) + 1);
 
 		for (int axis = 0; axis < 3; axis++) {
@@ -384,7 +384,7 @@ public final class SeamMeshing {
 			return new long[0];
 		}
 
-		CubeFace face = PlotLayout.faceAt(sx << 4);
+		CubeFace face = dev.outercraft.universe.Universe.layout().geometry().faceAt(sx << 4);
 		Vector3i cell = body.faceTransform(face).plotCellToBody((sx << 4) + 8, (sy << 4) + 8, (sz << 4) + 8, new Vector3i());
 		long[] out = new long[5];
 		int n = 0;
@@ -479,7 +479,7 @@ public final class SeamMeshing {
 	/** If the cell at {@code pos} lies exactly on a cube edge and {@code direction} points into the neighboring face's sky, the turn that brings that face's "up" onto it. */
 	private static @Nullable Rot90 edgeSkyTurn(BlockPos pos, Direction direction) {
 		int x = pos.getX(), z = pos.getZ();
-		int index = PlotLayout.bodyIndexAt(x, z);
+		int index = dev.outercraft.universe.Universe.layout().geometry().bodyIndexAt(x, z);
 
 		if (index < 0) {
 			return null;
@@ -491,9 +491,9 @@ public final class SeamMeshing {
 			return null;
 		}
 
-		CubeFace here = PlotLayout.faceAt(x);
-		Vector3i cell = here.localToBody().applyCell(x - PlotLayout.originX(index, here), pos.getY() - PlotLayout.originY(body.halfWidth()),
-				z - PlotLayout.originZ(index), SCRATCH.get());
+		CubeFace here = dev.outercraft.universe.Universe.layout().geometry().faceAt(x);
+		Vector3i cell = here.localToBody().applyCell(x - dev.outercraft.universe.Universe.layout().geometry().originX(index, here), pos.getY() - PlotLayout.originY(body.halfWidth()),
+				z - dev.outercraft.universe.Universe.layout().geometry().originZ(index), SCRATCH.get());
 
 		// Which way the side points, in the body's axes, and so which face's sky it looks into.
 		Rot90 toBody = here.localToBody();

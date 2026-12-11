@@ -34,7 +34,7 @@ public final class OpenSkyFreeze {
 			return null;
 		}
 
-		Frame frame = Universe.layout().frameAt(pos.getX(), pos.getZ());
+		Frame frame = Universe.layout().frameAt(pos.getX(), pos.getY(), pos.getZ());
 
 		// Once a frozen world is terraformed all the way, it is warm enough for water to stay water.
 		if (frame == null || !frame.isFace() || PlanetType.of(frame.body()) != PlanetType.FROZEN || Terraforming.cold(Terraforming.progress(frame.body())) <= 0

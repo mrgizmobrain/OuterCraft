@@ -133,7 +133,7 @@ public final class FarGround {
 		}
 
 		if (!chunk.hasAttached(BEFORE)) {
-			Frame frame = Universe.layout().frameAt(pos.getX(), pos.getZ());
+			Frame frame = Universe.layout().frameAt(pos.getX(), pos.getY(), pos.getZ());
 
 			if (frame == null || !frame.isFace() || !frame.body().hasSurface()) {
 				return;
@@ -233,7 +233,7 @@ public final class FarGround {
 			}
 
 			int x = minX + (c & 15), z = minZ + (c >> 4);
-			Frame frame = universe.frameAt(x, z);
+			Frame frame = universe.groundFrameAt(x, z);
 
 			if (frame == null || !frame.isFace() || !frame.body().hasSurface()) {
 				continue;
@@ -288,7 +288,7 @@ public final class FarGround {
 			return;
 		}
 
-		int body = PlotLayout.bodyIndexAt(ChunkPos.getX(chunk) * 16 + 8, ChunkPos.getZ(chunk) * 16 + 8);
+		int body = dev.outercraft.universe.Universe.layout().geometry().bodyIndexAt(ChunkPos.getX(chunk) * 16 + 8, ChunkPos.getZ(chunk) * 16 + 8);
 
 		if (body < 0) {
 			return;

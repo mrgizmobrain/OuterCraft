@@ -12,6 +12,8 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.dimension.DimensionType;
 import net.minecraft.world.level.levelgen.WorldDimensions;
 
+import org.jspecify.annotations.Nullable;
+
 import dev.outercraft.OuterCraft;
 import dev.outercraft.worldgen.UniverseChunkGenerator;
 
@@ -55,6 +57,20 @@ public final class UniverseDimension {
 		Holder<DimensionType> type = registries.lookupOrThrow(Registries.DIMENSION_TYPE).getOrThrow(type(WorldScale.band(scale)));
 		UniverseChunkGenerator generator = new UniverseChunkGenerator(registries.lookupOrThrow(Registries.BIOME), scale, orbits, rules);
 		return new WorldDimensions(WorldDimensions.withOverworld(dimensions.dimensions(), type, generator));
+	}
+
+	/**
+	 * The universe a level is made of, or null for a level that is not a universe dimension: on a server the one its
+	 * generator builds, on a client the one it was told of. Each universe dimension has its own (Phase 7c.3), so that
+	 * other galaxies can be dimensions of their own.
+	 */
+	public static @Nullable Universe of(@Nullable Level level) {
+		if (level == null || !is(level)) {
+			return null;
+		}
+
+		return level instanceof ServerLevel server && server.getChunkSource().getGenerator() instanceof UniverseChunkGenerator generator ? generator.universe()
+				: Universe.layout();
 	}
 
 	/** The universe a server's world is made of: the one its generator builds (seed and size). */

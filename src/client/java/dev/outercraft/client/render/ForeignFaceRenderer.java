@@ -60,7 +60,7 @@ public final class ForeignFaceRenderer {
 		}
 
 		Vec3 camera = minecraft.gameRenderer.mainCamera().position();
-		Frame here = dev.outercraft.client.ClientSystem.current().frameAt(camera.x, camera.z);
+		Frame here = dev.outercraft.client.ClientSystem.current().frameAt(camera.x, camera.y, camera.z);
 
 		if (here == null) {
 			foreignEntitiesDrawn = foreignPlayersDrawn = foreignBlockEntitiesDrawn = 0;
@@ -85,7 +85,7 @@ public final class ForeignFaceRenderer {
 				continue;
 			}
 
-			Frame there = dev.outercraft.client.ClientSystem.current().frameAt(entity.getX(), entity.getZ());
+			Frame there = dev.outercraft.client.ClientSystem.current().frameAt(entity.getX(), entity.getY(), entity.getZ());
 
 			if (there == null || there.body() != here.body() || there.id() == here.id()) {
 				continue;

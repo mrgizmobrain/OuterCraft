@@ -40,7 +40,7 @@ public final class Seams {
 			return dx * dx + dy * dy + dz * dz < (double) plot.buildRadius() * plot.buildRadius();
 		}
 
-		FaceTransform map = body.faceTransform(PlotLayout.faceAt(x));
+		FaceTransform map = body.faceTransform(body.geometry().faceAt(x));
 
 		if (!map.ownsPlotCell(x, y, z)) {
 			return false;
@@ -61,7 +61,7 @@ public final class Seams {
 			return ownsCell(x, y, z);
 		}
 
-		FaceTransform map = body.faceTransform(PlotLayout.faceAt(x));
+		FaceTransform map = body.faceTransform(body.geometry().faceAt(x));
 
 		if (!map.holdsPlotCell(x, y, z)) {
 			return false;
@@ -83,7 +83,7 @@ public final class Seams {
 			return java.util.List.of();
 		}
 
-		CubeFace here = PlotLayout.faceAt(x);
+		CubeFace here = body.geometry().faceAt(x);
 		FaceTransform map = body.faceTransform(here);
 		org.joml.Vector3i cell = map.plotCellToBody(x, y, z, new org.joml.Vector3i());
 		double bx = cell.x + 0.5, by = cell.y + 0.5, bz = cell.z + 0.5;
@@ -123,7 +123,7 @@ public final class Seams {
 			return false;
 		}
 
-		CubeFace here = PlotLayout.faceAt(x);
+		CubeFace here = body.geometry().faceAt(x);
 		org.joml.Vector3i cell = body.faceTransform(here).plotCellToBody(x, y, z, new org.joml.Vector3i());
 		double bx = cell.x + 0.5, by = cell.y + 0.5, bz = cell.z + 0.5;
 		return CubeFace.holds(here, bx, by, bz) && CubeFace.owner(bx, by, bz) != here;
@@ -137,7 +137,7 @@ public final class Seams {
 			return false;
 		}
 
-		CubeFace here = PlotLayout.faceAt(x);
+		CubeFace here = body.geometry().faceAt(x);
 		org.joml.Vector3i cell = body.faceTransform(here).plotCellToBody(x, y, z, new org.joml.Vector3i());
 		double bx = cell.x + 0.5, by = cell.y + 0.5, bz = cell.z + 0.5;
 
@@ -176,18 +176,17 @@ public final class Seams {
 	}
 
 	/**
-	 * The pair of maps for two block columns, or null unless they are in <em>different</em> frames
-	 * (two faces, or a face and space) of the <em>same</em> body. In every other case nothing needs
-	 * converting.
+	 * The pair of maps for two places, or null unless they are in <em>different</em> frames (two faces, or a face and
+	 * space) of the <em>same</em> body. In every other case nothing needs converting.
 	 */
-	public static @Nullable Pair between(int fromX, int fromZ, int toX, int toZ) {
-		Frame from = Universe.layout().frameAt(fromX, fromZ);
+	public static @Nullable Pair between(double fromX, double fromY, double fromZ, double toX, double toY, double toZ) {
+		Frame from = Universe.layout().frameAt(fromX, fromY, fromZ);
 
 		if (from == null) {
 			return null;
 		}
 
-		Frame to = Universe.layout().frameAt(toX, toZ);
+		Frame to = Universe.layout().frameAt(toX, toY, toZ);
 
 		if (to == null || to.body() != from.body() || to.id() == from.id()) {
 			return null;
@@ -197,7 +196,7 @@ public final class Seams {
 	}
 
 	public static @Nullable Pair between(Vec3 from, Vec3 to) {
-		return between((int) Math.floor(from.x), (int) Math.floor(from.z), (int) Math.floor(to.x), (int) Math.floor(to.z));
+		return between(from.x, from.y, from.z, to.x, to.y, to.z);
 	}
 
 	/**
@@ -206,8 +205,8 @@ public final class Seams {
 	 * and the space above it (which does not), or an orbiting plot (which moves), through space at that
 	 * time. Unchanged if they share a frame, or are of different bodies.
 	 */
-	public static Vec3 mapInto(net.minecraft.world.level.Level level, Vec3 position, double targetX, double targetZ) {
-		Frame from = Universe.layout().frameAt(position.x, position.z), to = Universe.layout().frameAt(targetX, targetZ);
+	public static Vec3 mapInto(net.minecraft.world.level.Level level, Vec3 position, double targetX, double targetY, double targetZ) {
+		Frame from = Universe.layout().frameAt(position.x, position.y, position.z), to = Universe.layout().frameAt(targetX, targetY, targetZ);
 
 		if (from == null || to == null || to.body() != from.body() || to.id() == from.id()) {
 			return position;
@@ -227,18 +226,18 @@ public final class Seams {
 	 * {@code position} as seen from the map that holds {@code target}, by the maps' layout alone (right
 	 * between faces; between a face and space only as if the body had not turned: see the other).
 	 */
-	public static Vec3 mapInto(Vec3 position, double targetX, double targetZ) {
-		Pair pair = between((int) Math.floor(position.x), (int) Math.floor(position.z), (int) Math.floor(targetX), (int) Math.floor(targetZ));
+	public static Vec3 mapInto(Vec3 position, double targetX, double targetY, double targetZ) {
+		Pair pair = between(position.x, position.y, position.z, targetX, targetY, targetZ);
 		return pair == null ? position : pair.map(position);
 	}
 
 	/**
 	 * A box (an entity's) as seen from the map that holds {@code viewer}, by the maps' layout alone, as
-	 * {@link #mapInto(Vec3, double, double)}: a quarter turn takes a box's corners to a box's corners.
+	 * {@link #mapInto(Vec3, double, double, double)}: a quarter turn takes a box's corners to a box's corners.
 	 */
 	public static net.minecraft.world.phys.AABB mapBoxInto(net.minecraft.world.phys.AABB box, Vec3 viewer) {
 		Vec3 middle = box.getCenter();
-		Pair pair = between((int) Math.floor(middle.x), (int) Math.floor(middle.z), (int) Math.floor(viewer.x), (int) Math.floor(viewer.z));
+		Pair pair = between(middle.x, middle.y, middle.z, viewer.x, viewer.y, viewer.z);
 		return pair == null ? box : new net.minecraft.world.phys.AABB(pair.map(box.getMinPosition()), pair.map(box.getMaxPosition()));
 	}
 }

@@ -52,7 +52,7 @@ public final class Eruptions {
 		Set<VolcanoField.Volcano> done = new HashSet<>();
 
 		for (ServerPlayer player : level.players()) {
-			Frame frame = Universe.layout().frameAt(player.getX(), player.getZ());
+			Frame frame = Universe.layout().frameAt(player.getX(), player.getY(), player.getZ());
 
 			if (frame == null || !frame.isFace()) {
 				continue;

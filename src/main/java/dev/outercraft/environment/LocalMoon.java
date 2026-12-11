@@ -24,7 +24,7 @@ public final class LocalMoon {
 	/** The game's phase number over the body at this place at universe time {@code t}, or -1 where there is none. */
 	public static int phaseAt(double x, double z, long t) {
 		Universe universe = Universe.layout();
-		Frame frame = universe.frameAt(x, z);
+		Frame frame = universe.groundFrameAt(x, z);
 
 		if (frame == null) {
 			return -1;

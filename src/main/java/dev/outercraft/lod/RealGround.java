@@ -192,7 +192,7 @@ public final class RealGround {
 
 	private static void sumUp(ServerLevel level, LevelChunk chunk) {
 		ChunkPos pos = chunk.getPos();
-		Frame frame = UniverseDimension.universe(level).frameAt(pos.getMinBlockX() + 8, pos.getMinBlockZ() + 8);
+		Frame frame = UniverseDimension.universe(level).groundFrameAt(pos.getMinBlockX() + 8, pos.getMinBlockZ() + 8);
 
 		if (frame == null || !frame.isFace()) {
 			return;
@@ -369,7 +369,7 @@ public final class RealGround {
 	 */
 	private static void send(ServerLevel level, ServerPlayer player) {
 		Universe universe = UniverseDimension.universe(level);
-		Frame frame = universe.frameAt(player.getX(), player.getZ());
+		Frame frame = universe.frameAt(player.getX(), player.getY(), player.getZ());
 
 		if (frame == null || !frame.isFace()) {
 			return;

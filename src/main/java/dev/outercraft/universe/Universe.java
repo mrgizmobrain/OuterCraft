@@ -198,7 +198,7 @@ public final class Universe {
 		}
 
 		double scale = bodies.isEmpty() ? 1 : bodies.getFirst().scale(), orbits = bodies.isEmpty() ? WorldScale.ORBITS_DEFAULT : bodies.getFirst().orbits();
-		dev.outercraft.galaxy.Galaxy galaxy = dev.outercraft.galaxy.Galaxy.of(galaxySeed, dev.outercraft.galaxy.Galaxy.systemCount(scale, orbits));
+		dev.outercraft.galaxy.Galaxy galaxy = dev.outercraft.galaxy.Galaxy.of(galaxySeed, scale, orbits);
 		return new Universe(0, system, galaxySeed, -1, galaxy.systems().get(system), bodies, belts, plots);
 	}
 
@@ -213,8 +213,7 @@ public final class Universe {
 	}
 
 	/**
-	 * Makes this the home system that {@link #layout()} returns, and its world size the one {@link PlotLayout} lays
-	 * out. A client's copy of the home system the server here (in single player) already holds leaves the server's in
+	 * Makes this the home system that {@link #layout()} returns. A client's copy of the home system the server here (in single player) already holds leaves the server's in
 	 * place, as that one can make the other systems. Other systems made or sent before are forgotten when it is
 	 * another world's.
 	 */
@@ -227,7 +226,6 @@ public final class Universe {
 		}
 
 		current = universe;
-		PlotLayout.use(universe == null ? PlotLayout.Geometry.of(1) : PlotLayout.Geometry.of(universe.scale(), universe.orbits()));
 	}
 
 	/**
@@ -284,8 +282,7 @@ public final class Universe {
 		Universe known = home.others.get(number);
 
 		// Only the systems round home that can be flown to are real; the galaxy's other stars are only in the sky (Phase 7c.2).
-		if (known != null || !home.canMakeOthers() || number < 0 || number >= dev.outercraft.galaxy.Galaxy.roomFor(home.scale(), home.orbits())
-				|| !Interstellar.of(home).reachable(number)) {
+		if (known != null || !home.canMakeOthers() || !Interstellar.of(home).reachable(number)) {
 			return known;
 		}
 
@@ -439,27 +436,61 @@ public final class Universe {
 	 * ground). In any system of the world, not only this one.
 	 */
 	public BodySpec bodyAt(int blockX, int blockZ) {
-		BodySpec body = bodyOfNumber(PlotLayout.bodyIndexAt(blockX, blockZ));
+		BodySpec body = bodyOfNumber(geometry().bodyIndexAt(blockX, blockZ));
 		return body != null && body.hasSurface() ? body : null;
 	}
 
-	/** The body whose space plot contains this block column, or {@code null}. In any system of the world. */
-	public BodySpec spaceBodyAt(int blockX, int blockZ) {
-		return bodyOfNumber(PlotLayout.spaceBodyIndexAt(blockX, blockZ));
+	/**
+	 * The body whose space contains this block, or {@code null}: a planet's or moon's space plot, or a star's sphere
+	 * between the stars (Phase 7c.3). In any system of the world.
+	 */
+	public BodySpec spaceBodyAt(double x, double y, double z) {
+		if (Interstellar.isIn(x, z)) {
+			int number = Interstellar.of(this).within(x, y, z);
+			Universe there = number < 0 ? null : systemFor(number);
+			return there == null ? null : there.star();
+		}
+
+		return bodyOfNumber(geometry().spaceBodyIndexAt((int) Math.floor(x), (int) Math.floor(y), (int) Math.floor(z)));
 	}
 
-	/** The frame (a face map or a body's space) that this block column belongs to, or {@code null}. */
-	public Frame frameAt(int blockX, int blockZ) {
+	/** The layout of this one's world ({@link PlotLayout}), which its size and orbit size decide. */
+	public PlotLayout.Geometry geometry() {
+		return PlotLayout.Geometry.of(scale, orbits());
+	}
+
+	/**
+	 * The frame (a face map, a body's space, or an orbiting plot) that this place belongs to, or {@code null} (between
+	 * the stars, or nowhere). Face maps and orbiting plots are found by column, spaces in three dimensions.
+	 */
+	public @Nullable Frame frameAt(double x, double y, double z) {
+		int blockX = (int) Math.floor(x), blockZ = (int) Math.floor(z);
 		BodySpec body = bodyAt(blockX, blockZ);
 
 		if (body != null) {
-			return new Frame(body, PlotLayout.faceAt(blockX));
+			return new Frame(body, geometry().faceAt(blockX));
 		}
 
-		body = spaceBodyAt(blockX, blockZ);
+		body = spaceBodyAt(x, y, z);
 
 		if (body != null) {
 			return new Frame(body, null);
+		}
+
+		OrbitingPlot plot = plotAt(blockX, blockZ);
+		return plot == null ? null : Frame.of(own(plot).bodies.get(plot.parent()), plot);
+	}
+
+	/**
+	 * The frame with blocks that this column belongs to: a face map or an orbiting plot, found by column alone; null
+	 * elsewhere (spaces, between the stars, the gaps between plots). For what only happens on the ground.
+	 */
+	public @Nullable Frame groundFrameAt(double x, double z) {
+		int blockX = (int) Math.floor(x), blockZ = (int) Math.floor(z);
+		BodySpec body = bodyAt(blockX, blockZ);
+
+		if (body != null) {
+			return new Frame(body, geometry().faceAt(blockX));
 		}
 
 		OrbitingPlot plot = plotAt(blockX, blockZ);
@@ -489,7 +520,7 @@ public final class Universe {
 
 	/** The orbiting plot whose part of the world contains this block column, or null. In any system of the world. */
 	public @Nullable OrbitingPlot plotAt(int blockX, int blockZ) {
-		return plotOfNumber(PlotLayout.orbitingIndexAt(blockX, blockZ));
+		return plotOfNumber(geometry().orbitingIndexAt(blockX, blockZ));
 	}
 
 	public Optional<OrbitingPlot> plotByName(String name) {
@@ -510,9 +541,6 @@ public final class Universe {
 		}
 	}
 
-	public Frame frameAt(double x, double z) {
-		return frameAt((int) Math.floor(x), (int) Math.floor(z));
-	}
 
 	public Optional<BodySpec> byName(String name) {
 		String wanted = name.toLowerCase(Locale.ROOT);

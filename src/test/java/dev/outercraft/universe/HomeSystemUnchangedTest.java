@@ -50,12 +50,10 @@ class HomeSystemUnchangedTest {
 
 	private static String describe(long seed, double scale, double orbits, int rules) {
 		Universe universe = Universe.forSeed(seed, scale, orbits, rules);
-		PlotLayout.Geometry before = PlotLayout.geometry();
-		PlotLayout.use(PlotLayout.Geometry.of(scale, orbits));
 		StringBuilder out = new StringBuilder();
 
-		try {
-			PlotLayout.Geometry g = PlotLayout.geometry();
+		{
+			PlotLayout.Geometry g = PlotLayout.Geometry.of(scale, orbits);
 			out.append(g.plotSize()).append(' ').append(g.minY()).append(' ').append(g.maxY()).append(' ').append(g.spacePlotSize()).append(' ')
 					.append(g.spaceOriginY()).append(' ').append(g.spaceRadius()).append('\n');
 
@@ -71,8 +69,11 @@ class HomeSystemUnchangedTest {
 					}
 				}
 
-				FaceTransform space = b.spaceTransform();
-				out.append(" space ").append(space.originX()).append(',').append(space.originY()).append(',').append(space.originZ()).append('\n');
+				// The star's space alone has moved, to its sphere between the stars (Phase 7c.3: see InterstellarTest); here,
+				// where it was, so that all else is checked to be as it was.
+				int[] space = b.isStar() ? g.spaceOrigin(0, b.index())
+						: new int[] {b.spaceTransform().originX(), b.spaceTransform().originY(), b.spaceTransform().originZ()};
+				out.append(" space ").append(space[0]).append(',').append(space[1]).append(',').append(space[2]).append('\n');
 			}
 
 			for (Belt belt : universe.belts()) {
@@ -85,8 +86,6 @@ class HomeSystemUnchangedTest {
 						.append(' ').append(p.seed()).append(' ').append(p.scale()).append(" at ").append(t.originX()).append(',').append(t.originY()).append(',')
 						.append(t.originZ()).append('\n');
 			}
-		} finally {
-			PlotLayout.use(before);
 		}
 
 		return out.toString();

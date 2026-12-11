@@ -191,12 +191,12 @@ public final class FacedStructures {
 			return false;
 		}
 
-		CubeFace face = PlotLayout.faceAt(minX);
+		CubeFace face = body.geometry().faceAt(minX);
 		FaceTransform map = body.faceTransform(face);
 
 		for (int x : new int[] {minX, maxX}) {
 			for (int z : new int[] {minZ, maxZ}) {
-				if (universe.bodyAt(x, z) != body || PlotLayout.faceAt(x) != face) {
+				if (universe.bodyAt(x, z) != body || body.geometry().faceAt(x) != face) {
 					return false;
 				}
 

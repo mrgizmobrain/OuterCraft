@@ -45,7 +45,7 @@ public final class GiantGas {
 			return null;
 		}
 
-		Frame frame = Universe.layout().frameAt(x, z);
+		Frame frame = Universe.layout().frameAt(x, y, z);
 
 		if (frame == null || !frame.isFace() || PlanetType.of(frame.body()) != PlanetType.GAS_GIANT) {
 			return null;
@@ -70,7 +70,7 @@ public final class GiantGas {
 			return false;
 		}
 
-		Frame frame = Universe.layout().frameAt(x, z);
+		Frame frame = Universe.layout().groundFrameAt(x, z);
 		return frame != null && frame.isFace() && PlanetType.of(frame.body()) == PlanetType.GAS_GIANT;
 	}
 

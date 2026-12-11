@@ -99,7 +99,7 @@ public final class OuterCraftApi {
 	// ---- The same, for a given universe (also what the tests use) ----
 
 	static Optional<Place> placeAt(Universe universe, Vec3 position) {
-		Frame frame = universe.frameAt(position.x, position.z);
+		Frame frame = universe.frameAt(position.x, position.y, position.z);
 
 		if (frame == null) {
 			return Optional.empty();
@@ -112,7 +112,7 @@ public final class OuterCraftApi {
 	}
 
 	static Vec3 up(Universe universe, Vec3 position) {
-		Frame frame = universe.frameAt(position.x, position.z);
+		Frame frame = universe.frameAt(position.x, position.y, position.z);
 
 		if (frame == null) {
 			return UP;
@@ -123,7 +123,7 @@ public final class OuterCraftApi {
 	}
 
 	static Optional<Crossing> across(Universe universe, Vec3 position) {
-		Frame frame = universe.frameAt(position.x, position.z);
+		Frame frame = universe.frameAt(position.x, position.y, position.z);
 
 		if (frame == null || !frame.isFace()) {
 			return Optional.empty();
@@ -145,7 +145,7 @@ public final class OuterCraftApi {
 	}
 
 	static Optional<Vec3> starDirection(Universe universe, long t, Vec3 position) {
-		Frame frame = universe.frameAt(position.x, position.z);
+		Frame frame = universe.frameAt(position.x, position.y, position.z);
 
 		if (frame == null || frame.body().isStar()) {
 			return Optional.empty();

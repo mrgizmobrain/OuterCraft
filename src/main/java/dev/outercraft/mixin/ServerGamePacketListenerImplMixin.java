@@ -46,7 +46,7 @@ abstract class ServerGamePacketListenerImplMixin {
 	@Inject(method = "shouldCheckPlayerMovement", at = @At("HEAD"), cancellable = true)
 	private void outercraft$noSpeedLimitInSpace(boolean isFallFlying, CallbackInfoReturnable<Boolean> cir) {
 		if (UniverseDimension.is(player.level())) {
-			Frame frame = Universe.layout().frameAt(player.getX(), player.getZ());
+			Frame frame = Universe.layout().frameAt(player.getX(), player.getY(), player.getZ());
 
 			if (frame != null && !frame.isFace() || dev.outercraft.universe.Interstellar.isIn(player.getX(), player.getZ())) {
 				cir.setReturnValue(false);

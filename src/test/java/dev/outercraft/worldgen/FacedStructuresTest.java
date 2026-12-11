@@ -108,7 +108,7 @@ class FacedStructuresTest {
 		// Space plots are at negative z.
 		assertFalse(FacedStructures.fits(UNIVERSE, new BoundingBox(0, 64, -5000, 20, 80, -4980)));
 		// Nor out past the body's own plot.
-		int plot = PlotLayout.plotSize();
+		int plot = PlotLayout.Geometry.of(1).plotSize();
 		assertFalse(FacedStructures.fits(UNIVERSE, around(plot / 2 - 5, GROUND, 0, 10, 10)));
 	}
 }

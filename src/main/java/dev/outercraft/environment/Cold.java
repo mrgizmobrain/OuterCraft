@@ -108,7 +108,7 @@ public final class Cold {
 			return 0;
 		}
 
-		Frame frame = Universe.layout().frameAt(player.getX(), player.getZ());
+		Frame frame = Universe.layout().frameAt(player.getX(), player.getY(), player.getZ());
 
 		if (frame == null || !frame.isFace() || PlanetType.of(frame.body()) != PlanetType.FROZEN) {
 			return 0;

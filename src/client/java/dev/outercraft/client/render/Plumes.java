@@ -65,7 +65,7 @@ public final class Plumes {
 		}
 
 		Vec3 camera = minecraft.gameRenderer.mainCamera().position();
-		Frame frame = dev.outercraft.client.ClientSystem.current().frameAt(camera.x, camera.z);
+		Frame frame = dev.outercraft.client.ClientSystem.current().frameAt(camera.x, camera.y, camera.z);
 
 		if (frame == null || !frame.isFace()) {
 			return;

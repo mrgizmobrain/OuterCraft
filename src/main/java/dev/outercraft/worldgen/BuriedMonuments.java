@@ -275,7 +275,7 @@ public final class BuriedMonuments {
 	 * (one above its water's top cell), else null.
 	 */
 	public static @Nullable Integer seaLevel(int blockX, int blockZ) {
-		Frame frame = Universe.layout().frameAt(blockX + 0.5, blockZ + 0.5);
+		Frame frame = Universe.layout().groundFrameAt(blockX + 0.5, blockZ + 0.5);
 
 		if (frame == null || !frame.isFace() || PlanetType.of(frame.body()) != PlanetType.FROZEN) {
 			return null;
