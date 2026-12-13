@@ -49,6 +49,12 @@ public final class OpenSkyFreeze {
 		return fluidState.is(FluidTags.LAVA) ? Blocks.OBSIDIAN.defaultBlockState() : null;
 	}
 
+	/** Whether a place is on a frozen world terraformed all the way: warm enough for water to stay water anywhere. */
+	public static boolean warmed(BlockPos pos) {
+		Frame frame = Universe.layout().groundFrameAt(pos.getX(), pos.getZ());
+		return frame != null && frame.isFace() && PlanetType.of(frame.body()) == PlanetType.FROZEN && Terraforming.cold(Terraforming.progress(frame.body())) <= 0;
+	}
+
 	/** Whether nothing is over a block: it is the highest block of its column that is not air. */
 	public static boolean underOpenSky(Level level, BlockPos pos) {
 		return level.getHeight(Heightmap.Types.WORLD_SURFACE, pos.getX(), pos.getZ()) <= pos.getY() + 1;

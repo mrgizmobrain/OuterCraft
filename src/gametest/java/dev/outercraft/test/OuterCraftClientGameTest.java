@@ -3848,6 +3848,12 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 		teleport(server, frozenTop.originX() + 0.5, ground, frozenTop.originZ() + 0.5, 0, 0);
 		server.runCommand("gamemode survival @p");
 		context.waitTicks(100);
+		// The game's own freezing of water in a cold biome comes on a random tick now and then: here, made to come 50 times.
+		server.runOnServer(s -> {
+			for (int i = 0; i < 50; i++) {
+				s.overworld().tickPrecipitation(new BlockPos(frozenTop.originX() + 3, ground, frozenTop.originZ() + 3));
+			}
+		});
 		int[] warm = server.computeOnServer(s -> new int[] {s.getPlayerList().getPlayers().get(0).getTicksFrozen(),
 				s.overworld().getBlockState(new BlockPos(frozenTop.originX() + 3, ground, frozenTop.originZ() + 3)).is(Blocks.WATER) ? 1 : 0});
 		server.runCommand("gamemode creative @p");

@@ -84,6 +84,18 @@ abstract class ServerLevelMixin {
 		return original.call(level) && (!UniverseDimension.is(level) || LocalWeather.precipitates(pos.getX() + 0.5, pos.getZ() + 0.5));
 	}
 
+	/**
+	 * The game's own freezing, of water under the sky in a cold biome: not on a frozen world terraformed all the way, which
+	 * is warm enough for water to stay water (see {@link dev.outercraft.environment.OpenSkyFreeze#warmed}).
+	 */
+	@WrapOperation(method = "tickPrecipitation", at = @At(value = "INVOKE",
+			target = "Lnet/minecraft/world/level/biome/Biome;shouldFreeze(Lnet/minecraft/world/level/LevelReader;Lnet/minecraft/core/BlockPos;)Z"))
+	private boolean outercraft$noFreezingOnWarmedWorlds(net.minecraft.world.level.biome.Biome biome, net.minecraft.world.level.LevelReader reader, BlockPos at,
+			Operation<Boolean> original) {
+		ServerLevel level = (ServerLevel) (Object) this;
+		return original.call(biome, reader, at) && !(UniverseDimension.is(level) && dev.outercraft.environment.OpenSkyFreeze.warmed(at));
+	}
+
 	/** Copies of cells on a boundary only mirror their owner's (see {@link dev.outercraft.universe.SharedCells}): nothing ticks in them. */
 	@org.spongepowered.asm.mixin.injection.Inject(method = "tickBlock", at = @At("HEAD"), cancellable = true)
 	private void outercraft$copiesStill(BlockPos pos, net.minecraft.world.level.block.Block type, CallbackInfo ci) {
