@@ -32,8 +32,12 @@ public final class OuterCraftClient implements ClientModInitializer {
 	public void onInitializeClient() {
 		ClientTickEvents.START_CLIENT_TICK.register(ClientSystem::tick);
 		ClientTickEvents.END_CLIENT_TICK.register(ClientHandoff::tick);
+		ClientTickEvents.END_CLIENT_TICK.register(dev.outercraft.client.nether.ClientNetherCrossing::tick);
+		ClientTickEvents.END_CLIENT_TICK.register(dev.outercraft.client.nether.NetherRumble::tick);
 		net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry.attachElementBefore(net.fabricmc.fabric.api.client.rendering.v1.hud.VanillaHudElements.CHAT,
 				dev.outercraft.OuterCraft.id("interstellar_readout"), dev.outercraft.client.render.InterstellarStars::hud);
+		net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry.attachElementBefore(net.fabricmc.fabric.api.client.rendering.v1.hud.VanillaHudElements.MISC_OVERLAYS,
+				dev.outercraft.OuterCraft.id("star_glare"), dev.outercraft.client.render.StarGlare::hud);
 		dev.outercraft.physics.SpacePhysics.crashReporter = damage -> {
 			if (ClientPlayNetworking.canSend(dev.outercraft.physics.CrashPayload.TYPE)) {
 				ClientPlayNetworking.send(new dev.outercraft.physics.CrashPayload(damage));
@@ -48,6 +52,7 @@ public final class OuterCraftClient implements ClientModInitializer {
 		ClientTickEvents.END_CLIENT_TICK.register(dev.outercraft.client.render.WindStorm::tick);
 		ClientTickEvents.END_CLIENT_TICK.register(dev.outercraft.client.render.Plumes::tick);
 		LevelRenderEvents.COLLECT_SUBMITS.register(FOREIGN_FACES::submit);
+		LevelRenderEvents.COLLECT_SUBMITS.register(dev.outercraft.client.nether.GatewayRenderer::submit);
 		// Planets' cloud shells overhead, in place of the game's flat clouds.
 		LevelRenderEvents.END_MAIN.register(dev.outercraft.client.render.CloudShellRenderer::renderNear);
 		LevelRenderEvents.COLLECT_SUBMITS.register(context -> FrameProbe.frame(System.nanoTime()));

@@ -46,8 +46,29 @@ public final class Handoff {
 		double height = b.length();
 
 		// Nothing crosses out of an orbiting plot here (only between its parent's space and it, by region).
-		if (body.isStar() || here.isPlot()) {
+		if (here.isPlot()) {
 			return here;
+		}
+
+		// A star's ground is a thin shell over its cube, out to {@link StarGround#SHELL} above it (Phase 7d).
+		if (body.isStar()) {
+			if (!dev.outercraft.worldgen.StarGround.fits(body)) {
+				return here;
+			}
+
+			double top = body.halfWidth() + dev.outercraft.worldgen.StarGround.SHELL;
+
+			if (here.isSpace()) {
+				body.spin().toBody(b, t, b);
+				return CubeFace.height(b.x, b.y, b.z) < top - CEILING_HYSTERESIS ? body.frame(CubeFace.owner(b.x, b.y, b.z)) : here;
+			}
+
+			if (CubeFace.height(b.x, b.y, b.z) > top + CEILING_HYSTERESIS) {
+				return body.spaceFrame();
+			}
+
+			CubeFace face = targetFace(here.face(), b);
+			return face == here.face() ? here : body.frame(face);
 		}
 
 		if (here.isSpace()) {
@@ -189,6 +210,17 @@ public final class Handoff {
 				body.spin().toBody(at, t, at);
 				into = body.frame(CubeFace.owner(at.x, at.y, at.z));
 			}
+		} else if (dev.outercraft.worldgen.StarGround.fits(body)) {
+			// Into the star's shell, a cube turned as the star has.
+			Vector3d spunFrom = body.spin().toBody(new Vector3d(from), t, new Vector3d());
+			Vector3d spunTo = body.spin().toBody(new Vector3d(from).add(step), t, new Vector3d());
+			double along = boxEntry(spunFrom, spunTo.sub(spunFrom), body.halfWidth() + dev.outercraft.worldgen.StarGround.SHELL - CEILING_HYSTERESIS - 0.01);
+
+			if (along < first) {
+				first = along;
+				Vector3d at = spunFrom.fma(along, spunTo, new Vector3d());
+				into = body.frame(CubeFace.owner(at.x, at.y, at.z));
+			}
 		}
 
 		for (OrbitingPlot plot : universe.plotsAround(body)) {
@@ -233,6 +265,39 @@ public final class Handoff {
 
 		double along = (-b - Math.sqrt(discriminant)) / (2 * a);
 		return along >= 0 && along <= 1 ? along : Double.POSITIVE_INFINITY;
+	}
+
+	/**
+	 * How far along the path {@code from + along * step} (0 to 1) it first goes into the cube of this
+	 * half-width round the origin, or infinity if it does not (or starts inside it already).
+	 */
+	public static double boxEntry(Vector3d from, Vector3d step, double half) {
+		if (Math.abs(from.x) < half && Math.abs(from.y) < half && Math.abs(from.z) < half) {
+			return Double.POSITIVE_INFINITY;
+		}
+
+		double near = 0, far = 1;
+		double[] o = {from.x, from.y, from.z}, d = {step.x, step.y, step.z};
+
+		for (int axis = 0; axis < 3; axis++) {
+			if (Math.abs(d[axis]) < 1e-12) {
+				if (Math.abs(o[axis]) >= half) {
+					return Double.POSITIVE_INFINITY;
+				}
+
+				continue;
+			}
+
+			double a = (-half - o[axis]) / d[axis], b = (half - o[axis]) / d[axis];
+			near = Math.max(near, Math.min(a, b));
+			far = Math.min(far, Math.max(a, b));
+
+			if (near > far) {
+				return Double.POSITIVE_INFINITY;
+			}
+		}
+
+		return near;
 	}
 
 	/** What lies ahead on a straight line, and how far. */
@@ -316,7 +381,7 @@ public final class Handoff {
 			return from.isSpace() && to.isSpace() && (universe.parent(from.body()) == to.body() || universe.parent(to.body()) == from.body());
 		}
 
-		if (from.id() == to.id() || from.body().isStar()) {
+		if (from.id() == to.id()) {
 			return false;
 		}
 

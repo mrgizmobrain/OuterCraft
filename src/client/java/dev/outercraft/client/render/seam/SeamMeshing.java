@@ -355,7 +355,7 @@ public final class SeamMeshing {
 		int index = dev.outercraft.universe.Universe.layout().geometry().bodyIndexAt(x, z);
 		BodySpec body = index < 0 ? null : dev.outercraft.client.ClientSystem.current().bodyOfNumber(index);
 
-		if (body == null || !body.hasSurface()) {
+		if (body == null || !body.hasGround()) {
 			return false;
 		}
 
@@ -487,7 +487,7 @@ public final class SeamMeshing {
 
 		BodySpec body = dev.outercraft.client.ClientSystem.current().bodyOfNumber(index);
 
-		if (body == null || !body.hasSurface()) {
+		if (body == null || !body.hasGround()) {
 			return null;
 		}
 

@@ -36,6 +36,9 @@ public final class IrisTargets {
 		// clouds' program, which makes its cells from the game's cloud buffers and fails without them.
 		net.irisshaders.iris.pipeline.IrisPipelines.assignPipeline(dev.outercraft.client.render.CloudShellRenderer.nearPipeline(),
 				net.irisshaders.iris.pipeline.programs.ShaderKey.CLOUDS_SODIUM);
+		// The Nether's gateways' glow, as the lightning it is drawn like (without that, Iris skips it).
+		net.irisshaders.iris.pipeline.IrisPipelines.assignPipeline(dev.outercraft.client.nether.GatewayRenderer.glowPipeline(),
+				net.irisshaders.iris.pipeline.programs.ShaderKey.LIGHTNING);
 		// The far ground is drawn by the pack's terrain programs (its water by the pack's water program), which
 		// light, shadow and fog it as the pack's own terrain, and keep its depths for the pack's later passes.
 		net.irisshaders.iris.pipeline.IrisPipelines.assignPipeline(dev.outercraft.client.render.DistantBodies.groundPipeline(),

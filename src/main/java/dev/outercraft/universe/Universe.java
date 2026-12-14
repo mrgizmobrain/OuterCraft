@@ -432,12 +432,22 @@ public final class Universe {
 	}
 
 	/**
-	 * The body whose face plot contains this block column, or {@code null} (empty space, or the star, which has no
-	 * ground). In any system of the world, not only this one.
+	 * The body whose face plot contains this block column, or {@code null} (empty space, or a star too big for its
+	 * ground): a planet or moon, or a star with its lava sea ({@link BodySpec#hasGround}). In any system of the world,
+	 * not only this one.
 	 */
 	public BodySpec bodyAt(int blockX, int blockZ) {
 		BodySpec body = bodyOfNumber(geometry().bodyIndexAt(blockX, blockZ));
-		return body != null && body.hasSurface() ? body : null;
+		return body != null && body.hasGround() ? body : null;
+	}
+
+	/**
+	 * The star whose face plot contains this block column, or {@code null}: its ground is a sea of lava, a thin
+	 * shell of it (Phase 7d, {@link dev.outercraft.worldgen.StarGround}). In any system of the world.
+	 */
+	public @Nullable BodySpec starAt(int blockX, int blockZ) {
+		BodySpec body = bodyOfNumber(geometry().bodyIndexAt(blockX, blockZ));
+		return body != null && body.isStar() && dev.outercraft.worldgen.StarGround.fits(body) ? body : null;
 	}
 
 	/**
@@ -467,7 +477,7 @@ public final class Universe {
 		int blockX = (int) Math.floor(x), blockZ = (int) Math.floor(z);
 		BodySpec body = bodyAt(blockX, blockZ);
 
-		if (body != null) {
+		if (body != null || (body = starAt(blockX, blockZ)) != null) {
 			return new Frame(body, geometry().faceAt(blockX));
 		}
 
@@ -489,7 +499,7 @@ public final class Universe {
 		int blockX = (int) Math.floor(x), blockZ = (int) Math.floor(z);
 		BodySpec body = bodyAt(blockX, blockZ);
 
-		if (body != null) {
+		if (body != null || (body = starAt(blockX, blockZ)) != null) {
 			return new Frame(body, geometry().faceAt(blockX));
 		}
 

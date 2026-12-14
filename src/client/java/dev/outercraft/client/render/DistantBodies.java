@@ -293,7 +293,7 @@ public final class DistantBodies {
 	}
 
 	private static void request(BodySpec body, boolean coarse) {
-		MODELS.computeIfAbsent(key(body, coarse), k -> CompletableFuture.supplyAsync(() -> BodyLod.build(body, coarse || body.isStar() ? BodyLod.COARSE : BodyLod.DETAILED)));
+		MODELS.computeIfAbsent(key(body, coarse), k -> CompletableFuture.supplyAsync(() -> BodyLod.build(body, coarse || !body.hasGround() ? BodyLod.COARSE : BodyLod.DETAILED)));
 	}
 
 	/**
@@ -575,7 +575,8 @@ public final class DistantBodies {
 			}
 
 			BodySpec body = draw.body();
-			boolean coarse = body.isStar() || (body != frame.body() && body.halfWidth() * Math.sqrt(3) < COARSE_BELOW * draw.distance());
+			// (A star with ground shows it, as a planet does: Phase 7d.)
+			boolean coarse = !body.hasGround() || (body != frame.body() && body.halfWidth() * Math.sqrt(3) < COARSE_BELOW * draw.distance());
 			Mesh mesh = meshFor(body, coarse);
 
 			if (mesh == null && !coarse) {
@@ -602,6 +603,12 @@ public final class DistantBodies {
 			if (!ground) {
 				drawHalo(target, draw.center(), mesh.boundingRadius(), body.isStar(), lightFrom == null ? null : spaceToMap.transform(new Vector3d(lightFrom)), Math.max(night, space),
 						body.isStar() ? hiddenHere : shadow.hidden());
+
+				// Its flares, rising off its edge (Phase 7d).
+				if (body.isStar()) {
+					StarFlares.draw(target, draw.center(), body.halfWidth() * 1.25, body.seed(), t, (float) (1 - 0.8 * hiddenHere) * haloFade,
+							new Vector3f(1.0f, 0.62f, 0.3f).mul(starTint));
+				}
 			}
 
 			// The model is in the body's own axes, turned as the body has turned by now (for the ground
@@ -650,8 +657,10 @@ public final class DistantBodies {
 					FACE_LIGHT[face.ordinal()] = (float) Math.min(1, lit(face, lightInBody) / cameraLight);
 				}
 			} else {
-				drawBody(target, mesh, draw.center(), bodyToMap, lightInBody, sunlight(shadow), (float) (NIGHT_SIDE * (1 - 0.9 * inFront)),
-						ground ? new Vector3f(HORIZON).mul(hazed) : haze(draw), ground ? 1 - hazed : body.isStar() ? 1 : exposure, null, realGround);
+				// A star's far ground, from its own: its lava sea's glow, as far as it goes (Phase 7d).
+				boolean lavaSea = onFace && body.isStar();
+				drawBody(target, mesh, draw.center(), bodyToMap, lightInBody, lavaSea ? new Vector3f(LAVA_SEA) : sunlight(shadow), (float) (NIGHT_SIDE * (1 - 0.9 * inFront)),
+						ground ? new Vector3f(HORIZON).mul(hazed) : haze(draw), ground ? 1 - hazed : body.isStar() ? 1 : exposure, null, realGround, lavaSea);
 			}
 
 			// Its clouds over it, lit as it is; standing on it (or above it, in its space), they are drawn at their true size instead.
@@ -1336,7 +1345,7 @@ public final class DistantBodies {
 		sun.negate().normalize();
 		boolean[] left = inside ? rocksInLoadedChunks(level, plot) : null;
 		boolean ground = frame.isFace();
-		drawBody(target, mesh, draw.center(), spaceToMap, sun, new Vector3f(1), NIGHT_SIDE, haze(draw), ground ? exposure : 1, left, 0);
+		drawBody(target, mesh, draw.center(), spaceToMap, sun, new Vector3f(1), NIGHT_SIDE, haze(draw), ground ? exposure : 1, left, 0, false);
 		return true;
 	}
 
@@ -1424,6 +1433,9 @@ public final class DistantBodies {
 	 * where it is hidden by a planet, whose air bends some reddened light round it into the shadow (as
 	 * our Moon looks in a lunar eclipse).
 	 */
+	/** A star's far ground from its own: in its own colors (its model has its lava's and outcrops'), at full light. */
+	private static final Vector3f LAVA_SEA = new Vector3f(1, 1, 1);
+
 	private static Vector3f sunlight(Eclipses.Shadow shadow) {
 		float clear = (float) (1 - shadow.hidden()), red = (float) shadow.red();
 		return new Vector3f(starTint).mul(clear).fma(red, SHADOW_RED);
@@ -1480,9 +1492,9 @@ public final class DistantBodies {
 	}
 
 	/** The star's wide, warm glare, fading gently. */
-	private static final GlowLayer GLARE = new GlowLayer(8, 0.15, 0.5, 0.9f, 2);
+	private static final GlowLayer GLARE = new GlowLayer(11, 0.15, 0.7, 1.25f, 2);
 	/** The star's bloom: bright enough to wash out to white round its disk, hiding whatever is just behind (the asteroid belt, the stars). */
-	private static final GlowLayer BLOOM = new GlowLayer(2.5, 0.05, 0.25, 3.0f, 3);
+	private static final GlowLayer BLOOM = new GlowLayer(3, 0.05, 0.3, 3.8f, 3);
 
 	private static double glowRadius(double distance, double boundingRadius, GlowLayer layer) {
 		double radius = Math.min(layer.size() * boundingRadius, Math.max(layer.most() * distance, 1.5 * boundingRadius));
@@ -1542,7 +1554,7 @@ public final class DistantBodies {
 	 * @param leftOutWithin none of it is drawn closer to the camera than this, in blocks (0: all of it)
 	 */
 	private static void drawBody(RenderTarget target, Mesh mesh, Vector3d center, Matrix3d bodyToMap, @Nullable Vector3d sun, Vector3f sunlight, float nightSide,
-			Vector3f haze, float exposure, boolean @Nullable [] leftOut, float leftOutWithin) {
+			Vector3f haze, float exposure, boolean @Nullable [] leftOut, float leftOutWithin, boolean tinted) {
 		float shrink = (float) Math.min(1, DRAW_DISTANCE / (center.length() + mesh.boundingRadius()));
 		Matrix4f modelView = RenderSystem.getModelViewMatrixCopy()
 				.translate((float) center.x * shrink, (float) center.y * shrink, (float) center.z * shrink)
@@ -1562,7 +1574,8 @@ public final class DistantBodies {
 
 			// One draw per face, each lit by how squarely that face looks at the star.
 			for (int f = 0; f < faces.length; f++) {
-				Vector3f light = new Vector3f(1);
+				// Unlit (a star's), it is as bright as it is, or tinted so.
+				Vector3f light = tinted ? new Vector3f(sunlight).mul(exposure) : new Vector3f(1);
 
 				if (sun != null) {
 					double facing = faces[f].normalX() * sun.x + faces[f].normalY() * sun.y + faces[f].normalZ() * sun.z;

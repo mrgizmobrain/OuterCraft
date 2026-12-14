@@ -54,7 +54,7 @@ abstract class ClientChunkCacheMixin implements dev.outercraft.client.render.Far
 			at = @At(value = "INVOKE", target = "Lorg/slf4j/Logger;warn(Ljava/lang/String;Ljava/lang/Object;Ljava/lang/Object;)V", remap = false),
 			cancellable = true)
 	private void outercraft$keepFarChunk(int chunkX, int chunkZ, ClientboundLevelChunkPacketData chunkData, CallbackInfoReturnable<LevelChunk> cir) {
-		if (!UniverseDimension.is(level)) {
+		if (!UniverseDimension.is(level) && !dev.outercraft.nether.NetherLayers.is(level)) {
 			return;
 		}
 
@@ -168,7 +168,7 @@ abstract class ClientChunkCacheMixin implements dev.outercraft.client.render.Far
 	 */
 	@Inject(method = "updateViewCenter", at = @At("HEAD"))
 	private void outercraft$keepChunksLeavingTheSquare(int x, int z, CallbackInfo ci) {
-		if (!UniverseDimension.is(level)) {
+		if (!UniverseDimension.is(level) && !dev.outercraft.nether.NetherLayers.is(level)) {
 			return;
 		}
 

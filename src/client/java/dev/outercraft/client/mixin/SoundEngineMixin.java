@@ -58,13 +58,15 @@ abstract class SoundEngineMixin {
 	/** Lower in a vacuum; after the game's own limits, which would not let it go this low. */
 	@ModifyReturnValue(method = "calculatePitch", at = @At("RETURN"))
 	private float outercraft$lowerInAVacuum(float pitch, SoundInstance instance) {
-		return VacuumSound.applies(instance) ? pitch * VacuumHearing.PITCH : pitch;
+		// (The Nether's rumble too, far below where the game lets anything go.)
+		return instance instanceof dev.outercraft.client.nether.NetherRumble ? pitch * dev.outercraft.client.nether.NetherRumble.PITCH
+				: VacuumSound.applies(instance) ? pitch * VacuumHearing.PITCH : pitch;
 	}
 
 	/** While the new sound's source is set up, its high notes are cut in a vacuum, and left alone otherwise (sources are reused). */
 	@WrapOperation(method = PLAY, at = @At(value = "INVOKE", target = "Lnet/minecraft/client/sounds/ChannelAccess$ChannelHandle;execute(Ljava/util/function/Consumer;)V"))
 	private void outercraft$dullerInAVacuum(ChannelAccess.ChannelHandle handle, Consumer<Channel> action, Operation<Void> original, SoundInstance instance) {
-		boolean muffled = VacuumSound.applies(instance);
+		boolean muffled = VacuumSound.applies(instance) || instance instanceof dev.outercraft.client.nether.NetherRumble;
 		original.call(handle, action.andThen(channel -> VacuumSound.filter(((ChannelAccessor) channel).outercraft$source(), muffled)));
 	}
 }

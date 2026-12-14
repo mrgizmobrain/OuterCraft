@@ -31,7 +31,8 @@ abstract class FogRendererMixin {
 		dest.set(fog.x, fog.y, fog.z, dest.w);
 		// The sky's horizon, before the air thins (see AtmosphereSky).
 		dev.outercraft.client.render.AtmosphereSky.horizon(fog.x, fog.y, fog.z);
-		float s = DistantBodies.spaceness(level, camera);
+		// Under lava, water or powder snow, its own fog is seen however thin the air is (a star's lava sea, Phase 7d).
+		float s = camera.getFluidInCamera() == net.minecraft.world.level.material.FogType.NONE ? DistantBodies.spaceness(level, camera) : 0;
 
 		if (s > 0) {
 			dest.mul(1 - s, 1 - s, 1 - s, 1);

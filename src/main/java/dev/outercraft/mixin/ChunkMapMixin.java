@@ -53,7 +53,9 @@ abstract class ChunkMapMixin {
 
 	@Inject(method = "updateChunkTracking", at = @At("HEAD"), cancellable = true)
 	private void outercraft$trackNeighboringFaces(ServerPlayer player, CallbackInfo ci) {
-		if (!UniverseDimension.is(level)) {
+		boolean nether = dev.outercraft.nether.NetherLayers.is(level);
+
+		if (!UniverseDimension.is(level) && !nether) {
 			return;
 		}
 
@@ -64,8 +66,25 @@ abstract class ChunkMapMixin {
 		}
 
 		ChunkPos center = player.chunkPosition();
-		Universe universe = UniverseDimension.universe(level);
 		int fullViewDistance = getPlayerViewDistance(player), viewDistance = fullViewDistance;
+		LongSet extra;
+
+		if (nether) {
+			// The Nether's other two layers round where the player is in each (Phase 7d).
+			extra = dev.outercraft.nether.NetherService.otherLayersChunks(player, fullViewDistance);
+		} else {
+			extra = outercraft$foreignChunks(player, fullViewDistance);
+			viewDistance = outercraft$viewDistanceThere(player, fullViewDistance);
+		}
+
+		outercraft$track(player, center, viewDistance, extra);
+	}
+
+	/** In the universe dimension: a player in empty space is sent few chunks or none (see below). */
+	@org.spongepowered.asm.mixin.Unique
+	private int outercraft$viewDistanceThere(ServerPlayer player, int fullViewDistance) {
+		Universe universe = UniverseDimension.universe(level);
+		int viewDistance = fullViewDistance;
 
 		// Space plots hold no blocks. A few chunks around the player are enough to keep them ticking,
 		// and anyone moving at orbital speed crosses chunks too fast to be sent a full view of nothing;
@@ -75,9 +94,21 @@ abstract class ChunkMapMixin {
 			viewDistance = Math.min(viewDistance, outercraft$fastInSpace(player) ? 0 : SPACE_VIEW_DISTANCE);
 		}
 
+		return viewDistance;
+	}
+
+	/** In the universe dimension: neighboring faces' chunks and what lies ahead (see ForeignViews). */
+	@org.spongepowered.asm.mixin.Unique
+	private LongSet outercraft$foreignChunks(ServerPlayer player, int fullViewDistance) {
+		Universe universe = UniverseDimension.universe(level);
 		double t = dev.outercraft.universe.UniverseClock.time(level);
 		LongSet extra = ForeignViews.compute(universe, player.getX(), player.getY(), player.getZ(), fullViewDistance, t);
 		outercraft$keepAhead(player, universe, extra, t);
+		return extra;
+	}
+
+	@org.spongepowered.asm.mixin.Unique
+	private void outercraft$track(ServerPlayer player, ChunkPos center, int viewDistance, LongSet extra) {
 		CompositeTrackingView next = new CompositeTrackingView((ChunkTrackingView.Positioned) ChunkTrackingView.of(center, viewDistance), extra);
 		ChunkTrackingView previous = player.getChunkTrackingView();
 

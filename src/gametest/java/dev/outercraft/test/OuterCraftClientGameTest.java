@@ -52,7 +52,7 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 	 * {@code gradlew runClientGameTest -Ptests=survival,fixes}. With no {@code -Ptests}, all of them.
 	 * Starting the game and making the world (about a minute) happens either way.
 	 */
-	private static final String[] SECTIONS = {"faces", "edges", "climb", "terrain", "space", "speed", "system", "belt", "pack", "day", "eclipses", "fixes", "survival", "planets", "performance", "moon", "impacts", "clouds", "types", "frozen", "giants", "moons", "terraform", "structures", "rooms", "aliens", "core", "far", "seaedges", "stations", "reach", "server", "caverns", "hot", "oceans", "sizes", "memory", "bigworld", "mods", "orbit", "lod", "galaxy", "systems", "interstellar"};
+	private static final String[] SECTIONS = {"faces", "edges", "climb", "terrain", "space", "speed", "system", "belt", "pack", "day", "eclipses", "fixes", "survival", "planets", "performance", "moon", "impacts", "clouds", "types", "frozen", "giants", "moons", "terraform", "structures", "rooms", "aliens", "core", "far", "seaedges", "stations", "reach", "server", "caverns", "hot", "oceans", "sizes", "memory", "bigworld", "mods", "orbit", "lod", "galaxy", "systems", "interstellar", "nether"};
 
 	/** Sections too slow for every run: only when asked for by name. */
 	private static final java.util.Set<String> ONLY_WHEN_ASKED = java.util.Set.of("bigworld");
@@ -298,6 +298,10 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 
 			if (wanted("interstellar")) {
 				checkInterstellar(context, server, connection, universe);
+			}
+
+			if (wanted("nether")) {
+				checkNetherLayers(context, server);
 			}
 		}
 
@@ -5129,6 +5133,386 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 	 * the readout names the star in one's sights; a fast flight to a neighbor keeps the server and the frames up with no
 	 * chunks made, and coming in keeps one's speed and the star's look; and anything but a player is still held at an edge.
 	 */
+	/**
+	 * Phase 7d: the Nether's three layers. From the floor, the roof is drawn upside down overhead and the
+	 * band between; flying up, one is handed into the band (no gravity) and then into the roof, whose gravity
+	 * pulls the other way, the view rolling over; and back down again; and an item drifting down out of the
+	 * band is handed to the floor. The server agrees on each move. Screenshots up from the floor and down
+	 * (up) from the roof.
+	 */
+	private static void checkNetherLayers(ClientGameTestContext context, TestServerContext server) {
+		net.minecraft.world.phys.Vec3 home = server.computeOnServer(s -> s.getPlayerList().getPlayers().get(0).position());
+		int renderDistance = context.computeOnClient(mc -> mc.options.renderDistance().get());
+		context.runOnClient(mc -> mc.options.renderDistance().set(12));
+		// A column of the band clear of islands, all the way up, to fly through.
+		double[] clear = server.computeOnServer(s -> {
+			net.minecraft.server.level.ServerLevel nether = s.getLevel(net.minecraft.world.level.Level.NETHER);
+
+			dev.outercraft.nether.NetherGateways near = dev.outercraft.nether.NetherGateways.of(dev.outercraft.universe.UniverseDimension.universe(s.overworld()));
+
+			for (int i = 0; i < 400; i++) {
+				int x = i * 23, z = (i * 7) % 61;
+				// Clear of the gateways too, which would take the player off to their stars.
+				boolean[] gate = {false};
+				near.near(x, z, dev.outercraft.nether.NetherGateways.BIGGEST + 4, system -> gate[0] = true);
+				boolean open = !gate[0];
+
+				for (int y = dev.outercraft.nether.NetherLayers.FLOOR_TOP; y < dev.outercraft.nether.NetherLayers.ROOF_BOTTOM && open; y++) {
+					for (int dx = -1; dx <= 1 && open; dx++) {
+						for (int dz = -1; dz <= 1 && open; dz++) {
+							open = nether.getBlockState(new net.minecraft.core.BlockPos(x + dx, y, z + dz)).isAir();
+						}
+					}
+				}
+
+				if (open) {
+					return new double[] {x + 0.5, z + 0.5};
+				}
+			}
+
+			return new double[] {0.5, 0.5};
+		});
+		double islands = server.computeOnServer(s -> {
+			net.minecraft.server.level.ServerLevel nether = s.getLevel(net.minecraft.world.level.Level.NETHER);
+			int solid = 0;
+
+			for (int x = -32; x < 32; x++) {
+				for (int z = -32; z < 32; z++) {
+					for (int y = dev.outercraft.nether.NetherLayers.FLOOR_TOP; y < dev.outercraft.nether.NetherLayers.ROOF_BOTTOM; y += 2) {
+						solid += nether.getBlockState(new net.minecraft.core.BlockPos(x * 2, y, z * 2)).isAir() ? 0 : 1;
+					}
+				}
+			}
+
+			return solid / (64.0 * 64 * 80);
+		});
+		OuterCraft.LOGGER.info("The Nether's band: {} of it solid (islands); flying up through it at {} {}", islands, clear[0], clear[1]);
+		check(islands > 0.002 && islands < 0.2, "the band should have islands, scattered: " + islands + " of it solid");
+		double ticks = server.computeOnServer(s -> (double) s.getLevel(net.minecraft.world.level.Level.NETHER).getGameTime());
+		org.joml.Vector3d floor = dev.outercraft.nether.NetherLayers.toMap(dev.outercraft.nether.NetherLayers.Layer.FLOOR, clear[0], dev.outercraft.nether.NetherLayers.FLOOR_TOP - 4, clear[1], ticks, new org.joml.Vector3d());
+		netherLaunch(server, floor.x, floor.y, floor.z, 0, 0, 0, -70);
+		context.waitFor(mc -> dev.outercraft.client.compat.sodium.FoldedSodium.netherLayersFolded == 2
+				&& dev.outercraft.client.compat.sodium.FoldedSodium.foldedSectionsLastFrame > 50, 1200);
+		context.waitTicks(40);
+		int drawn = context.computeOnClient(mc -> dev.outercraft.client.compat.sodium.FoldedSodium.foldedSectionsLastFrame);
+		String described = context.computeOnClient(mc -> dev.outercraft.client.compat.sodium.FoldedSodium.describe());
+		context.takeScreenshot("phase7d-roof-from-the-floor");
+		OuterCraft.LOGGER.info("The Nether's layers from the floor: {} sections of the other layers drawn; {}", drawn, described);
+		String column = server.computeOnServer(s -> {
+			net.minecraft.server.level.ServerLevel nether = s.getLevel(net.minecraft.world.level.Level.NETHER);
+			StringBuilder out = new StringBuilder("height " + nether.getHeight() + ":");
+			net.minecraft.world.level.block.Block last = null;
+
+			for (int y = nether.getMinY(); y < nether.getMaxY(); y++) {
+				net.minecraft.world.level.block.Block block = nether.getBlockState(net.minecraft.core.BlockPos.containing(floor.x, y, floor.z)).getBlock();
+
+				if (block != last) {
+					out.append(" ").append(y).append(" ").append(net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(block).getPath());
+					last = block;
+				}
+			}
+
+			return out.toString();
+		});
+		OuterCraft.LOGGER.info("  the floor's column there: {}", column);
+		check(drawn > 50, "from the Nether's floor the band and roof should be drawn: " + drawn + " sections");
+
+		// Floating in the band, nearer the roof: it overhead, the floor below.
+		netherLaunch(server, clear[0], dev.outercraft.nether.NetherLayers.ROOF_BOTTOM - 40, clear[1], 0, 0, 0, -60);
+		context.waitTicks(60);
+		String fromBand = context.computeOnClient(mc -> dev.outercraft.client.compat.sodium.FoldedSodium.foldedSectionsLastFrame + " sections drawn, render distance "
+				+ mc.options.renderDistance().get() + ", gravity " + mc.player.getGravity() + ", moving " + mc.player.getDeltaMovement());
+		context.takeScreenshot("phase7d-roof-from-the-band");
+		context.runOnClient(mc -> mc.player.setXRot(60));
+		context.waitTicks(10);
+		context.takeScreenshot("phase7d-floor-from-the-band");
+		context.runOnClient(mc -> mc.player.setXRot(0));
+		context.waitTicks(10);
+		context.takeScreenshot("phase7d-the-band");
+		OuterCraft.LOGGER.info("  in the band, 40 blocks under the roof: {}", fromBand);
+
+		// Up out of the floor, through the band, into the roof.
+		int before = context.computeOnClient(mc -> dev.outercraft.client.nether.ClientNetherCrossing.crossings);
+		// (The floor has slid on since: under the clear column now.)
+		double ticksNow = server.computeOnServer(s -> (double) s.getLevel(net.minecraft.world.level.Level.NETHER).getGameTime());
+		org.joml.Vector3d up = dev.outercraft.nether.NetherLayers.toMap(dev.outercraft.nether.NetherLayers.Layer.FLOOR, clear[0], dev.outercraft.nether.NetherLayers.FLOOR_TOP - 4, clear[1], ticksNow, new org.joml.Vector3d());
+		netherLaunch(server, up.x, up.y, up.z, 0, 4, 0, -70);
+		context.waitFor(mc -> dev.outercraft.nether.NetherLayers.layerAt(mc.player.getZ()) == dev.outercraft.nether.NetherLayers.Layer.ROOF, 300);
+		String crossed = context.computeOnClient(mc -> dev.outercraft.client.nether.ClientNetherCrossing.crossings - before + " crossings, the last " + dev.outercraft.client.nether.ClientNetherCrossing.last);
+		context.waitTicks(10);
+		boolean serverInRoof = server.computeOnServer(s -> dev.outercraft.nether.NetherLayers.layerAt(s.getPlayerList().getPlayers().get(0).getZ()) == dev.outercraft.nether.NetherLayers.Layer.ROOF);
+		OuterCraft.LOGGER.info("  flown up out of the floor: {}; the server has the player in the roof: {}", crossed, serverInRoof);
+		check(crossed.startsWith("2 crossings, the last BAND to ROOF"), "flying up from the floor should go through the band into the roof: " + crossed);
+		check(serverInRoof, "the server should have the player in the roof too");
+
+		// The roof's gravity pulls toward it: once out of the band, one falls onto it.
+		context.waitFor(mc -> mc.player.onGround(), 600);
+		double[] landed = context.computeOnClient(mc -> new double[] {mc.player.getY(), mc.player.getDeltaMovement().y});
+		context.runOnClient(mc -> mc.player.setXRot(-70));
+		context.waitTicks(20);
+		context.takeScreenshot("phase7d-floor-from-the-roof");
+		OuterCraft.LOGGER.info("  landed on the roof at its map's y {}", landed[0]);
+		check(landed[0] < dev.outercraft.nether.NetherLayers.FLOOR_TOP, "one should land on the roof's ground: y " + landed[0]);
+
+		// And back down (up, in the roof's map) into the floor.
+		double ticksBack = server.computeOnServer(s -> (double) s.getLevel(net.minecraft.world.level.Level.NETHER).getGameTime());
+		org.joml.Vector3d roof = dev.outercraft.nether.NetherLayers.toMap(dev.outercraft.nether.NetherLayers.Layer.ROOF, clear[0], dev.outercraft.nether.NetherLayers.ROOF_BOTTOM + 4, clear[1],
+				ticksBack, new org.joml.Vector3d());
+		netherLaunch(server, roof.x, roof.y, roof.z, 0, 4, 0, 0);
+		context.waitFor(mc -> dev.outercraft.nether.NetherLayers.layerAt(mc.player.getZ()) == dev.outercraft.nether.NetherLayers.Layer.FLOOR, 300);
+		check(context.computeOnClient(mc -> dev.outercraft.client.nether.ClientNetherCrossing.last).equals("BAND to FLOOR"), "flying out of the roof should come back down to the floor");
+
+		// Home's gateway, floating in the band: drawn, with the islands kept clear round it.
+		dev.outercraft.nether.NetherGateways gateways = dev.outercraft.nether.NetherGateways.of(dev.outercraft.universe.Universe.layout());
+		org.joml.Vector3d gate = gateways.place(0, new org.joml.Vector3d());
+		double gateRadius = gateways.radius(0);
+		netherLaunch(server, gate.x, gate.y, gate.z - 24, 0, 0, 0, 0);
+		context.waitTicks(60);
+		context.runOnClient(mc -> {
+			mc.player.setYRot(0);
+			mc.player.setXRot(0);
+		});
+		context.waitTicks(5);
+		String seen = context.computeOnClient(mc -> dev.outercraft.client.nether.GatewayRenderer.drawnLastFrame + " gateways drawn, the nearest system "
+				+ dev.outercraft.client.nether.GatewayRenderer.nearest + " at " + Math.round(dev.outercraft.client.nether.GatewayRenderer.nearestDistance));
+		context.takeScreenshot("phase7d-home-gateway");
+		// Off to one side of the view, its corona still lines up with it.
+		context.runOnClient(mc -> mc.player.setXRot(32));
+		context.waitTicks(3);
+		context.takeScreenshot("phase7d-gateway-off-to-one-side");
+		context.runOnClient(mc -> mc.player.setXRot(0));
+		int inClearing = server.computeOnServer(s -> {
+			net.minecraft.server.level.ServerLevel nether = s.getLevel(net.minecraft.world.level.Level.NETHER);
+			int blocks = 0;
+			int r = (int) (gateRadius + dev.outercraft.nether.NetherGateways.CLEARING - 2);
+
+			for (int x = -r; x <= r; x++) {
+				for (int y = -r; y <= r; y++) {
+					for (int z = -r; z <= r; z++) {
+						if (x * x + y * y + z * z <= r * r && !nether.getBlockState(net.minecraft.core.BlockPos.containing(gate.x + x, gate.y + y, gate.z + z)).isAir()) {
+							blocks++;
+						}
+					}
+				}
+			}
+
+			return blocks;
+		});
+		OuterCraft.LOGGER.info("  home's gateway at {} {} {} (radius {}): {}; {} blocks in its clearing", Math.round(gate.x), Math.round(gate.y), Math.round(gate.z), gateRadius, seen, inClearing);
+		check(seen.contains("nearest system 0 at 24") || seen.contains("nearest system 0 at 23") || seen.contains("nearest system 0 at 25"), "home's gateway should be drawn, the nearest: " + seen);
+		check(inClearing == 0, "islands should keep clear round a gateway: " + inClearing + " blocks");
+
+		// Close below it, looking up: its flares about its edge, soft, with no dark wedges cut in its corona.
+		netherLaunch(server, gate.x + 2, gate.y - 3 * gateRadius, gate.z - 1, 0, 0, 0, 0);
+		context.waitTicks(20);
+		context.runOnClient(mc -> {
+			mc.player.setYRot(0);
+			mc.player.setXRot(-75);
+		});
+		context.waitTicks(5);
+		context.takeScreenshot("phase7d-gateway-from-below");
+		context.runOnClient(mc -> mc.player.setXRot(0));
+
+		// An item drifting down out of the band is handed to the floor.
+		int handed = server.computeOnServer(s -> {
+			net.minecraft.server.level.ServerLevel nether = s.getLevel(net.minecraft.world.level.Level.NETHER);
+			net.minecraft.world.entity.item.ItemEntity item = new net.minecraft.world.entity.item.ItemEntity(nether, clear[0], dev.outercraft.nether.NetherLayers.FLOOR_TOP + 3, clear[1],
+					new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.GOLD_INGOT));
+			item.setDeltaMovement(0, -0.5, 0);
+			item.addTag("outercraft_nether_test");
+			nether.addFreshEntity(item);
+			return 0;
+		});
+		context.waitTicks(40);
+		String item = server.computeOnServer(s -> {
+			for (net.minecraft.world.entity.Entity e : s.getLevel(net.minecraft.world.level.Level.NETHER).getAllEntities()) {
+				if (e.entityTags().contains("outercraft_nether_test")) {
+					String where = dev.outercraft.nether.NetherLayers.layerAt(e.getZ()) + " at y " + Math.round(e.getY());
+					e.discard();
+					return where;
+				}
+			}
+
+			return "gone";
+		});
+		OuterCraft.LOGGER.info("  an item let go in the band, drifting down: {}", item + handed);
+		check(item.startsWith("FLOOR"), "an item drifting down out of the band should be handed to the floor: " + item);
+
+		// Into home's gateway: out standing on an outcrop of Lantern's lava sea (Fire Resistance, as the star burns).
+		server.runOnServer(s -> s.getPlayerList().getPlayers().get(0).addEffect(new net.minecraft.world.effect.MobEffectInstance(
+				net.minecraft.world.effect.MobEffects.FIRE_RESISTANCE, 20 * 120, 0, false, false)));
+		netherLaunch(server, gate.x, gate.y - gateRadius - 3, gate.z, 0, 0.3, 0, 0);
+		context.waitTicks(60);
+		String onStar = server.computeOnServer(s -> {
+			ServerPlayer player = s.getPlayerList().getPlayers().get(0);
+			dev.outercraft.universe.Frame frame = dev.outercraft.universe.Universe.layout().frameAt(player.getX(), player.getY(), player.getZ());
+			net.minecraft.core.BlockPos under = player.blockPosition().below();
+			return player.level().dimension().identifier().getPath() + " " + (frame == null ? "nowhere" : frame.body().name() + " " + frame.friendlyName()) + ", standing " + player.onGround() + " on "
+					+ net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(player.level().getBlockState(under).getBlock()).getPath() + " at y " + player.getBlockY();
+		});
+		context.runOnClient(mc -> mc.player.setXRot(20));
+		context.waitTicks(20);
+		context.takeScreenshot("phase7d-on-the-star");
+		OuterCraft.LOGGER.info("  into home's gateway: {}", onStar);
+		check(onStar.startsWith("overworld Lantern") && onStar.contains("standing true") && !onStar.contains(" on lava") && !onStar.contains(" on air"),
+				"home's gateway should put the player standing on an outcrop of Lantern: " + onStar);
+		double[] stoodAt = server.computeOnServer(s -> {
+			ServerPlayer player = s.getPlayerList().getPlayers().get(0);
+			return new double[] {player.getX(), player.getY(), player.getZ()};
+		});
+
+		// On it, its glare: little else can be made out.
+		float glare = context.computeOnClient(mc -> dev.outercraft.client.render.StarGlare.lastShown);
+		OuterCraft.LOGGER.info("  Lantern's glare on its ground: {}", glare);
+		check(glare > 0.5f, "on a star its glare should cover most of the view: " + glare);
+		// Under the glare: its far ground is its lava sea and outcrops (not plain gray), and its edge runs on round onto the next face.
+		context.runOnClient(mc -> {
+			dev.outercraft.client.render.StarGlare.hiddenForTests = true;
+			mc.player.setYRot(-90);
+			mc.player.setXRot(4);
+		});
+		context.waitTicks(10);
+		context.takeScreenshot("phase7d-star-far-ground");
+		dev.outercraft.universe.BodySpec lantern = dev.outercraft.universe.Universe.layout().star();
+		dev.outercraft.math.FaceTransform lanternTop = lantern.faceTransform(dev.outercraft.math.CubeFace.POS_Y);
+		// (Held there, a spectator.)
+		net.minecraft.world.level.GameType wasMode = server.computeOnServer(s -> s.getPlayerList().getPlayers().get(0).gameMode());
+		server.runOnServer(s -> {
+			ServerPlayer player = s.getPlayerList().getPlayers().get(0);
+			player.setGameMode(net.minecraft.world.level.GameType.SPECTATOR);
+			player.teleportTo(player.level(), lanternTop.originX() + lantern.halfWidth() - 12.5, dev.outercraft.worldgen.StarGround.SEA + 9, lanternTop.originZ() + 0.5, java.util.Set.of(), -90, 35, true);
+		});
+		context.waitTicks(100);
+		context.runOnClient(mc -> {
+			mc.player.setDeltaMovement(net.minecraft.world.phys.Vec3.ZERO);
+			mc.player.setYRot(-90);
+			mc.player.setXRot(35);
+		});
+		context.waitTicks(5);
+		String atEdge = context.computeOnClient(mc -> {
+			dev.outercraft.universe.Frame frame = dev.outercraft.client.ClientSystem.current().frameAt(mc.player.getX(), mc.player.getY(), mc.player.getZ());
+			return mc.level.dimension().identifier().getPath() + " " + (frame == null ? "nowhere" : frame.body().name() + " " + frame.friendlyName()) + " at "
+					+ Math.round(mc.player.getX() - lanternTop.originX()) + " " + Math.round(mc.player.getY()) + " " + Math.round(mc.player.getZ() - lanternTop.originZ());
+		});
+		OuterCraft.LOGGER.info("  at Lantern's edge: {}", atEdge);
+		context.takeScreenshot("phase7d-star-edge");
+		// Things burning to death in the star's heat leave the level, and drop things into it, as its entities are gone
+		// through (this crashed the game once).
+		int burning = server.computeOnServer(s -> {
+			ServerPlayer player = s.getPlayerList().getPlayers().get(0);
+			net.minecraft.server.level.ServerLevel level = (net.minecraft.server.level.ServerLevel) player.level();
+			int spawned = 0;
+
+			for (int i = 0; i < 12; i++) {
+				net.minecraft.world.entity.animal.chicken.Chicken chicken = net.minecraft.world.entity.EntityTypes.CHICKEN.create(level, net.minecraft.world.entity.EntitySpawnReason.COMMAND);
+
+				if (chicken != null) {
+					chicken.setPos(player.getX() - 3 - i % 4, player.getY() - 2, player.getZ() - 2 + i / 4 * 2);
+					chicken.setHealth(1);
+					chicken.addTag("outercraft_burning_test");
+					level.addFreshEntity(chicken);
+					spawned++;
+				}
+			}
+
+			return spawned;
+		});
+		context.waitTicks(80);
+		int stillBurning = server.computeOnServer(s -> {
+			int left = 0;
+
+			for (net.minecraft.world.entity.Entity e : s.getPlayerList().getPlayers().get(0).level().getAllEntities()) {
+				if (e.entityTags().contains("outercraft_burning_test")) {
+					left++;
+					e.discard();
+				}
+			}
+
+			return left;
+		});
+		OuterCraft.LOGGER.info("  {} chickens on Lantern's edge, {} left after its heat", burning, stillBurning);
+		check(burning > 0 && stillBurning < burning, "the star's heat should burn things up without trouble: " + stillBurning + " of " + burning + " left");
+		// From its space: its surface, its corona and its flares.
+		server.runOnServer(s -> {
+			ServerPlayer player = s.getPlayerList().getPlayers().get(0);
+			org.joml.Vector3d above = lantern.spaceTransform().bodyToPlot(new org.joml.Vector3d(0, 6 * lantern.halfWidth(), 0), new org.joml.Vector3d());
+			player.teleportTo(player.level(), above.x, above.y, above.z, java.util.Set.of(), 0, 90, true);
+			player.setDeltaMovement(net.minecraft.world.phys.Vec3.ZERO);
+		});
+		context.waitTicks(30);
+		context.runOnClient(mc -> mc.player.setXRot(90));
+		context.waitTicks(5);
+		context.takeScreenshot("phase7d-star-from-space");
+		context.runOnClient(mc -> dev.outercraft.client.render.StarGlare.hiddenForTests = false);
+		server.runOnServer(s -> {
+			ServerPlayer player = s.getPlayerList().getPlayers().get(0);
+			player.setGameMode(wasMode);
+			player.teleportTo(player.level(), stoodAt[0], stoodAt[1], stoodAt[2], java.util.Set.of(), 0, 0, true);
+		});
+		context.waitTicks(40);
+
+		// Down through the lava: out of the gateway's underside.
+		server.runOnServer(s -> {
+			ServerPlayer player = s.getPlayerList().getPlayers().get(0);
+			player.teleportTo(player.level(), player.getX() + 0.0, dev.outercraft.worldgen.StarGround.SEA - dev.outercraft.worldgen.StarGround.DIVE - 0.5, player.getZ(),
+					java.util.Set.of(), 0, 0, true);
+		});
+		context.waitTicks(30);
+		String dove = server.computeOnServer(s -> {
+			ServerPlayer player = s.getPlayerList().getPlayers().get(0);
+			return player.level().dimension().identifier().getPath() + " " + Math.round(player.position().distanceTo(new net.minecraft.world.phys.Vec3(gate.x, gate.y, gate.z)))
+					+ " from home's gateway";
+		});
+		OuterCraft.LOGGER.info("  down through Lantern's sea: {}", dove);
+		check(dove.startsWith("the_nether") && Integer.parseInt(dove.split(" ")[1]) < gateRadius + 12, "diving through a star should come out of its gateway: " + dove);
+
+		server.runOnServer(s -> {
+			ServerPlayer player = s.getPlayerList().getPlayers().get(0);
+			player.teleportTo(s.overworld(), home.x, home.y, home.z, java.util.Set.of(), 0, 0, true);
+		});
+		context.runOnClient(mc -> mc.options.renderDistance().set(renderDistance));
+		context.waitTicks(40);
+
+		// No Nether portals: a frame of obsidian, set alight, stays a frame with fire in it.
+		String lit = server.computeOnServer(s -> {
+			net.minecraft.server.level.ServerLevel level = s.overworld();
+			net.minecraft.core.BlockPos base = net.minecraft.core.BlockPos.containing(home.x + 3, home.y + 1, home.z + 3);
+
+			for (int x = 0; x < 4; x++) {
+				for (int y = 0; y < 5; y++) {
+					boolean frame = x == 0 || x == 3 || y == 0 || y == 4;
+					level.setBlockAndUpdate(base.offset(x, y, 0), frame ? net.minecraft.world.level.block.Blocks.OBSIDIAN.defaultBlockState()
+							: net.minecraft.world.level.block.Blocks.AIR.defaultBlockState());
+				}
+			}
+
+			level.setBlockAndUpdate(base.offset(1, 1, 0), net.minecraft.world.level.block.Blocks.FIRE.defaultBlockState());
+			String inside = net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(level.getBlockState(base.offset(1, 2, 0)).getBlock()).getPath();
+
+			for (int x = 0; x < 4; x++) {
+				for (int y = 0; y < 5; y++) {
+					level.setBlockAndUpdate(base.offset(x, y, 0), net.minecraft.world.level.block.Blocks.AIR.defaultBlockState());
+				}
+			}
+
+			return inside;
+		});
+		OuterCraft.LOGGER.info("  an obsidian frame set alight holds: {}", lit);
+		check(!lit.equals("nether_portal"), "an obsidian frame should not light into a Nether portal");
+	}
+
+	/** Puts the player in the Nether at a place in its map, moving so, looking at a pitch. */
+	private static void netherLaunch(TestServerContext server, double x, double y, double z, double vx, double vy, double vz, float pitch) {
+		server.runOnServer(s -> {
+			ServerPlayer player = s.getPlayerList().getPlayers().get(0);
+			player.getAbilities().flying = false;
+			player.onUpdateAbilities();
+			player.teleportTo(s.getLevel(net.minecraft.world.level.Level.NETHER), x, y, z, java.util.Set.of(), 0, pitch, true);
+			player.setDeltaMovement(vx, vy, vz);
+			player.connection.send(new net.minecraft.network.protocol.game.ClientboundSetEntityMotionPacket(player));
+		});
+	}
+
 	private static void checkInterstellar(ClientGameTestContext context, TestServerContext server, TestServerConnection connection, Universe universe) {
 		dev.outercraft.universe.Interstellar map = server.computeOnServer(s -> dev.outercraft.universe.Interstellar.of(universe));
 		BodySpec lantern = universe.star();

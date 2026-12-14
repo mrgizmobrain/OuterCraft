@@ -440,7 +440,8 @@ public record GroundPatch(CubeFace face, int level, int i, int j, float[] positi
 
 				// The ground's (or trunk's) top, unless a crown sits right on it; under water, lit as deep as it is.
 				if (!bare[at] && (!crown || crownLow[at] > y || crownSprite >= 0)) {
-					quads.light = (sea[at] != 0 ? under(sea[at] - y) : 15) | glow[at] << 4;
+					// (A star's ground is all lit by its lava.)
+					quads.light = (sea[at] != 0 ? under(sea[at] - y) : 15) | (body.isStar() ? 15 : glow[at]) << 4;
 					quads.sprite = topSprite;
 					quads.add(x, y, z, 0, 0, c, c, 0, 0, topColor, 1);
 					quads.light = 15;
@@ -589,6 +590,17 @@ public record GroundPatch(CubeFace face, int level, int i, int j, float[] positi
 	private static int[] groundColors(Universe universe, PlanetTerrain terrain, @Nullable PlanetClimate climate, @Nullable Palette palette, CubeFace face, int lx, int lz,
 			int ground, @Nullable PlanetBiome biome, boolean steep, boolean floor, Vector3d point) {
 		BodySpec body = terrain.body();
+
+		// A star's: its lava sea, and its outcrops' netherrack (Phase 7d).
+		if (body.isStar()) {
+			if (ground <= PlanetTerrain.SEA_LEVEL_OFFSET) {
+				return new int[] {BodyLod.STAR_LAVA, BodyLod.STAR_LAVA, -1, -1};
+			}
+
+			BlockState rock = net.minecraft.world.level.block.Blocks.NETHERRACK.defaultBlockState();
+			return palette != null ? new int[] {palette.top(rock, PlanetBiome.values()[0]), palette.side(rock, PlanetBiome.values()[0]), palette.sprite(rock, true), palette.sprite(rock, false)}
+					: new int[] {BodyLod.STAR_ROCK, BodyLod.STAR_ROCK, -1, -1};
+		}
 
 		if (palette != null && biome != null) {
 			BlockState state = UniverseChunkGenerator.topState(universe, body, face, lx, lz, ground, steep, floor);

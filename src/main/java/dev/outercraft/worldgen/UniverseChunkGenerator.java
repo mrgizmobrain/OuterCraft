@@ -197,7 +197,8 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 		static @Nullable Column at(Universe universe, int blockX, int blockZ) {
 			BodySpec body = universe.bodyAt(blockX, blockZ);
 
-			if (body == null) {
+			// (A star's ground is its own: StarGround.)
+			if (body == null || body.isStar()) {
 				return null;
 			}
 
@@ -941,6 +942,13 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 		Column column = Column.at(universe(randomState), x0, z0);
 
 		if (column == null) {
+			BodySpec star = universe(randomState).starAt(x0, z0);
+
+			if (star != null) {
+				StarGround.fill(chunk, star, star.geometry().faceAt(x0));
+				return CompletableFuture.completedFuture(chunk);
+			}
+
 			OrbitingPlot plot = universe(randomState).plotAt(x0, z0);
 
 			if (plot != null && plot.kind() == OrbitingPlot.Kind.ASTEROIDS) {
@@ -1348,6 +1356,14 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 		Column column = Column.at(universe(randomState), x, z);
 
 		if (column == null) {
+			BodySpec star = universe(randomState).starAt(x, z);
+
+			if (star != null) {
+				CubeFace face = star.geometry().faceAt(x);
+				FaceTransform transform = star.faceTransform(face);
+				return StarGround.SEA + 1 + StarGround.outcrop(star, face, x + 0.5 - transform.originX(), z + 0.5 - transform.originZ());
+			}
+
 			return heightAccessor.getMinY();
 		}
 

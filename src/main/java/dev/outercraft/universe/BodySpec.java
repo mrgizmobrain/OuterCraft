@@ -198,6 +198,14 @@ public record BodySpec(int index, String name, int halfWidth, long seed, int ter
 	}
 
 	/**
+	 * Whether it has face maps with blocks in them, joined at their edges as a planet's are: a planet's or moon's, or
+	 * a star's thin shell of lava sea (Phase 7d, {@link dev.outercraft.worldgen.StarGround}), where it fits.
+	 */
+	public boolean hasGround() {
+		return kind != Kind.STAR || dev.outercraft.worldgen.StarGround.fits(this);
+	}
+
+	/**
 	 * Half-width of the hollow core: a weightless chamber where the six faces' pyramids meet, about an
 	 * eighth of the body's width across and never less than 12 blocks, so that a body can be dug
 	 * straight through (see {@link dev.outercraft.physics.BodyGravity#coreFade}).

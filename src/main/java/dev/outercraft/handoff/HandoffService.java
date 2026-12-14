@@ -144,16 +144,37 @@ public final class HandoffService {
 		double t = UniverseClock.time(level);
 		List<Runnable> moves = null;
 
-		for (Entity entity : level.getAllEntities()) {
+		// A copy: the star's heat can kill what it burns, and what dies leaves the list (and its drops join it) as it
+		// is gone through.
+		List<Entity> all = new ArrayList<>();
+		level.getAllEntities().forEach(all::add);
+
+		for (Entity entity : all) {
+			if (entity == null || entity.isRemoved()) {
+				continue;
+			}
+
 			Frame from = universe.frameAt(entity.getBlockX(), entity.getBlockY(), entity.getBlockZ());
 
 			if (from == null) {
 				continue;
 			}
 
-			// In the star's own space (its orbiting plots are well clear of its heat).
-			if (from.body().isStar() && from.isSpace()) {
-				StarHeat.tick(level, from.body(), entity);
+			// In the star's own space or on its ground (its orbiting plots are well clear of its heat).
+			if (from.body().isStar() && !from.isPlot()) {
+				StarHeat.tick(level, from, entity);
+
+				// Down through its sea: out of its gateway in the Nether (Phase 7d). Only players: its striders and magma cubes
+				// swim in it, and would end up in the Nether.
+				if (entity instanceof Player && from.isFace() && entity.getY() < dev.outercraft.worldgen.StarGround.SEA - dev.outercraft.worldgen.StarGround.DIVE && !entity.isPassenger()) {
+					if (moves == null) {
+						moves = new ArrayList<>();
+					}
+
+					BodySpec star = from.body();
+					moves.add(() -> dev.outercraft.nether.StarCrossings.toNether(entity, star));
+					continue;
+				}
 			}
 
 			// Players move themselves (see onPlayerHandoff); riders follow whatever they ride.

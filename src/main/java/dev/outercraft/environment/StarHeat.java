@@ -69,10 +69,15 @@ public final class StarHeat {
 		return tolerance;
 	}
 
-	/** Once a tick for everything in the star's space. */
-	public static void tick(ServerLevel level, BodySpec star, Entity entity) {
-		double distance = star.spaceTransform().plotToBody(new Vector3d(entity.getX(), entity.getY(), entity.getZ()), new Vector3d()).length();
-		double heat = heat(star, distance);
+	/**
+	 * Once a tick for everything in the star's space or on its ground. On its ground (Phase 7d) the heat is
+	 * at most the surface's, 1, even in its sea: full Fire Protection IV bears it, and the lava's own burns are
+	 * all there is to a short swim.
+	 */
+	public static void tick(ServerLevel level, dev.outercraft.universe.Frame frame, Entity entity) {
+		BodySpec star = frame.body();
+		double distance = frame.transform().plotToBody(new Vector3d(entity.getX(), entity.getY(), entity.getZ()), new Vector3d()).length();
+		double heat = frame.isFace() ? Math.min(1, heat(star, distance)) : heat(star, distance);
 
 		if (heat <= 0) {
 			return;

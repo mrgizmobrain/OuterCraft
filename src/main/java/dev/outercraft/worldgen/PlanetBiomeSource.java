@@ -44,7 +44,11 @@ public final class PlanetBiomeSource extends BiomeSource {
 		}
 
 		this.empty = biomes.getOrThrow(Biomes.THE_VOID);
+		this.star = biomes.getOrThrow(ResourceKey.create(Registries.BIOME, Identifier.parse("outercraft:star_surface")));
 	}
+
+	/** A star's face (Phase 7d): its lava sea, where magma cubes and striders live. */
+	private final Holder<Biome> star;
 
 	void setUniverse(Universe universe) {
 		this.universe = universe;
@@ -69,7 +73,7 @@ public final class PlanetBiomeSource extends BiomeSource {
 		// With a biome mod, its biomes too (see ModdedBiomes): the game only decorates biomes named here.
 		ModdedBiomes modded = ModdedBiomes.current();
 		dev.outercraft.OuterCraft.LOGGER.info("The planets' possible biomes are gathered {}", modded == null ? "with OuterCraft's own alone" : "with the overworld's table's " + modded.biomes().size());
-		Stream<Holder<Biome>> own = Stream.concat(holders.values().stream(), Stream.of(empty));
+		Stream<Holder<Biome>> own = Stream.concat(holders.values().stream(), Stream.of(empty, star));
 		return modded == null ? own : Stream.concat(own, modded.biomes().stream()).distinct();
 	}
 
@@ -101,6 +105,10 @@ public final class PlanetBiomeSource extends BiomeSource {
 	private Holder<Biome> holderAt(double x, double y, double z, @Nullable ModdedBiomes modded) {
 		Universe u = universe();
 		Frame frame = u.frameAt(x, y, z);
+
+		if (frame != null && frame.isFace() && frame.body().isStar()) {
+			return star;
+		}
 
 		if (frame == null || !frame.isFace() || !frame.body().hasSurface()) {
 			return empty;

@@ -18,7 +18,9 @@ abstract class EntityGravityMixin {
 
 		if (gravity != 0) {
 			Entity self = (Entity) (Object) this;
-			cir.setReturnValue(gravity * BodyGravity.factorAt(self.level(), self.getX(), self.getY(), self.getZ()));
+			double factor = dev.outercraft.nether.NetherLayers.is(self.level()) ? dev.outercraft.nether.NetherLayers.gravityAt(self.getY(), self.getZ())
+					: BodyGravity.factorAt(self.level(), self.getX(), self.getY(), self.getZ());
+			cir.setReturnValue(gravity * factor);
 		}
 	}
 }

@@ -12,6 +12,7 @@ The mod was inspired by the game Outer Wilds, hence the name OuterCraft.
 - **Cube planets.** Six faces per planet, with gravity turning over the edges. Caves, ores, biomes and villages, and far-off ground drawn in detail out to the horizon.
 - **A whole system.** A star, several planets (temperate, ocean, desert, frozen, hot and gas giants), moons and asteroid clusters, all moving in their orbits with eclipses.
 - **Space.** No air, weightlessness where nothing pulls, re-entry fire, sealed rooms that hold air and rush it out through a breach.
+- **The Nether, reached through the stars.** Three layers: the floor, a weightless band of floating islands, and the roof turned upside down, the floor and roof sliding slowly past the band. Nether portals no longer work.
 - **Getting around.** Thrusters and a rocket pack. In zero g, push off rock with jump and hold on to it with sneak.
 - **Multiplayer**, and it works with Sodium, Iris shader packs, and biome mods such as Terralith and Biomes O' Plenty.
 
@@ -49,6 +50,8 @@ Requires JDK 25.
 ```
 
 The jar is written to `build/libs/`. In-game tests run with `./gradlew runClientGameTest` (add `-Psodium` to run them with Sodium, `-Ptests=edges,far` to run only some sections, or `-Pwith=iris -Ptests=mods` to check another mod; see [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md)).
+
+The Nether is reached only through the stars; Nether portals no longer light, and old ones go nowhere. Every star's ground is a sea of lava with outcrops of netherrack, where magma cubes and striders live, running on round its edges as a planet's ground does; its glare washes out most of the view there, and from space you can see its lava and outcrops under its corona and flares. Swim or dig 8 blocks down into the lava and you come out of that star's gateway in the Nether; it takes full Fire Protection IV armor (or Fire Resistance) to survive a star at all. The Nether has three layers: its floor is the Nether as you know it, but with no ceiling; above it is a band 110 blocks thick with no gravity and no up or down, full of floating Nether islands; above that is the roof, another Nether floor turned upside down with its own gravity. The floor and the roof slide slowly in opposite directions, a block a second, with a deep rumble heard all through the Nether, and you can fly from one to the other through the band. The band holds the galaxy's map: each star you can visit has a gateway there, a sphere of the portal's swirl in a glow of its star's color, with flares rising off it, on a beam of that color, home's in the middle and its neighbors a few hundred blocks off. Touch one and you come out standing on its star. Blazes and nether wart are still found only in the Nether's fortresses, so the way to the End still goes through it.
 
 ## Status
 

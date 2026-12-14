@@ -176,6 +176,8 @@ public final class PlanetTerrain {
 	private final boolean seas;
 	/** A hothouse: its seas are lava. */
 	private final boolean lavaSeas;
+	/** A star: its ground is its lava sea's floor, and its outcrops ({@link StarGround}). */
+	private final boolean star;
 	/** A planet that keeps its craters (a scorched world). */
 	private final boolean cratered;
 	/** The share of the planet's surface that is ocean basin. */
@@ -221,8 +223,10 @@ public final class PlanetTerrain {
 		this.dunes = type == PlanetType.DESERT;
 		this.duneCrests = new Noise3(body.seed() ^ 0xD0_E5C2L);
 		this.duneFields = new Noise3(body.seed() ^ 0xD0_E5F1L);
-		this.seas = landforms && type != null && type.hasSeas();
-		this.lavaSeas = seas && type.hasLavaSeas();
+		this.star = body.isStar();
+		// A star's ground is a sea of lava with outcrops (Phase 7d, StarGround).
+		this.seas = star || landforms && type != null && type.hasSeas();
+		this.lavaSeas = star || seas && type.hasLavaSeas();
 		this.cratered = landforms && type != null && type.cratered();
 		this.flat = type == PlanetType.GAS_GIANT;
 		this.oceanShare = oceanShare(type);
@@ -261,11 +265,11 @@ public final class PlanetTerrain {
 			this.riseLimit = amplitude;
 		}
 
-		this.maxRise = (int) Math.min(Math.ceil(riseLimit), Math.ceil(reach - r));
+		this.maxRise = star ? 2 * StarGround.RISE : (int) Math.min(Math.ceil(riseLimit), Math.ceil(reach - r));
 		// The floor of the deepest ocean or crater stays well clear of the core.
 		double deepest = flat ? 0 : landforms ? depthLimit * amplitude + (craters != null ? 1.5 * craters.deepest() : 0)
 				: craters != null ? amplitude + 1.5 * craters.deepest() + (volcanoes != null ? volcanoes.deepestPit() : 0) : amplitude;
-		this.maxDepth = (int) Math.min(Math.ceil(deepest), r - body.coreHalfWidth() - 8);
+		this.maxDepth = star ? StarGround.DEPTH + 2 : (int) Math.min(Math.ceil(deepest), r - body.coreHalfWidth() - 8);
 	}
 
 	/** An icy moon's young ice keeps this share of a moon's hills. */
@@ -402,6 +406,12 @@ public final class PlanetTerrain {
 	 * direction of the point (sx, sy, sz) on the cube's surface, in body coordinates.
 	 */
 	public int heightAt(double sx, double sy, double sz) {
+		// A star's: an outcrop's top, else its sea's floor (as StarGround makes them: its sea is a planet's, one below the nominal surface).
+		if (star) {
+			int rise = StarGround.outcropAt(body, sx, sy, sz);
+			return rise > 0 ? rise - 1 : -(StarGround.DEPTH + 2);
+		}
+
 		if (flat) {
 			return (int) Math.round(eased(GiantClouds.TOP, Math.sqrt(sx * sx + sy * sy + sz * sz)));
 		}

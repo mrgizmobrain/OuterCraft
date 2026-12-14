@@ -44,9 +44,17 @@ public final class FoldedSodium {
 	private FoldedSodium() {
 	}
 
-	/** Which manager a chunk belongs to: a face of a body, or (both null) everything else. */
-	public record Key(@Nullable BodySpec body, @Nullable CubeFace face) {
-		static final Key OTHER = new Key(null, null);
+	/** Which manager a chunk belongs to: a face of a body, a layer of the Nether (Phase 7d), or (all null) everything else. */
+	public record Key(@Nullable BodySpec body, @Nullable CubeFace face, dev.outercraft.nether.NetherLayers.@Nullable Layer layer) {
+		static final Key OTHER = new Key(null, null, null);
+
+		public Key(@Nullable BodySpec body, @Nullable CubeFace face) {
+			this(body, face, null);
+		}
+
+		static Key of(dev.outercraft.nether.NetherLayers.Layer layer) {
+			return new Key(null, null, layer);
+		}
 	}
 
 	/** One face's terrain. */
@@ -57,6 +65,8 @@ public final class FoldedSodium {
 		/** While drawn folded: how it is turned into the camera's map, and the camera as seen from its own. */
 		public @Nullable Matrix4f rotation;
 		public @Nullable Vector3d there;
+		/** For a layer of the Nether: how far above or below the camera its edge with the band (or the band's with it) is, in blocks. */
+		public double netherGap;
 		/** The camera as last seen, for the usual lists [0] and Iris's shadow pass's [1], which are updated apart. */
 		final Vector3d[] lastThere = new Vector3d[2];
 		final float[] lastYaw = {Float.NaN, Float.NaN}, lastPitch = {Float.NaN, Float.NaN};
@@ -91,7 +101,7 @@ public final class FoldedSodium {
 		StringBuilder out = new StringBuilder();
 
 		for (FaceTerrain terrain : terrains.values()) {
-			out.append(terrain.key.face() == null ? "other" : terrain.key.body().name() + " " + terrain.key.face()).append(": ").append(terrain.manager.getTotalSections())
+			out.append(terrain.key.layer() != null ? "Nether " + terrain.key.layer() : terrain.key.face() == null ? "other" : terrain.key.body().name() + " " + terrain.key.face()).append(": ").append(terrain.manager.getTotalSections())
 					.append(" sections").append(folded.contains(terrain) ? ", folded, " + terrain.manager.getVisibleChunkCount() + " drawn (" + terrain.manager.getChunksDebugString()
 							+ ", " + String.join(", ", terrain.manager.getDebugStrings(false)) + (terrain.inShadowScope ? ", in the shadow pass's lists" : "") + ")" : "").append("; ");
 		}
@@ -158,8 +168,84 @@ public final class FoldedSodium {
 	}
 
 	public static Key keyOf(int chunkX, int chunkZ) {
+		if (inNether()) {
+			return Key.of(dev.outercraft.nether.NetherLayers.layerAt(chunkZ << 4));
+		}
+
 		Frame frame = dev.outercraft.client.ClientSystem.current().groundFrameAt(chunkX << 4, chunkZ << 4);
 		return frame == null || frame.face() == null ? Key.OTHER : new Key(frame.body(), frame.face());
+	}
+
+	/** Whether the level being drawn is the Nether, laid out in layers. */
+	public static boolean inNether() {
+		return dev.outercraft.nether.NetherLayers.is(net.minecraft.client.Minecraft.getInstance().level);
+	}
+
+	/** The manager of the Nether's layer the camera is in. */
+	public static Key keyOfNether(Vec3 camera) {
+		return Key.of(dev.outercraft.nether.NetherLayers.layerAt(camera.z));
+	}
+
+	/** For tests: the Nether's layers drawn folded in the last frame, and how far each was slid then. */
+	public static volatile int netherLayersFolded;
+
+	/**
+	 * In the Nether: the other two layers, each drawn from the camera as seen from its map now, as far as
+	 * it has slid by this moment of the frame (so the slide is smooth, with nothing built again), and the
+	 * roof turned upside down (or, from the roof, the others).
+	 */
+	public static void prepareNether(Vec3 camera, RenderSectionManager main) {
+		folded.clear();
+		net.minecraft.client.Minecraft minecraft = net.minecraft.client.Minecraft.getInstance();
+
+		if (minecraft.level == null) {
+			return;
+		}
+
+		double ticks = minecraft.level.getGameTime() + minecraft.getDeltaTracker().getGameTimeDeltaPartialTick(false);
+		dev.outercraft.nether.NetherLayers.Layer own = dev.outercraft.nether.NetherLayers.layerAt(camera.z);
+
+		for (FaceTerrain terrain : terrains.values()) {
+			dev.outercraft.nether.NetherLayers.Layer layer = terrain.key.layer();
+
+			if (terrain.manager == main || layer == null || layer == own) {
+				continue;
+			}
+
+			// Turning y and z round is a half turn about x: its own inverse.
+			terrain.rotation = dev.outercraft.nether.NetherLayers.turned(own, layer) ? new Matrix4f().scaling(1, -1, -1) : new Matrix4f();
+			terrain.there = dev.outercraft.nether.NetherLayers.between(own, layer, camera.x, camera.y, camera.z, ticks, new Vector3d());
+			terrain.netherGap = netherGap(own, layer, camera, ticks);
+			folded.add(terrain);
+		}
+
+		netherLayersFolded = folded.size();
+	}
+
+	/** How far the camera is from where a layer begins, up or down, in the Nether's space. */
+	private static double netherGap(dev.outercraft.nether.NetherLayers.Layer own, dev.outercraft.nether.NetherLayers.Layer layer, Vec3 camera, double ticks) {
+		double y = dev.outercraft.nether.NetherLayers.toSpace(own, camera.x, camera.y, camera.z, ticks, new Vector3d()).y;
+		return switch (layer) {
+			case ROOF -> Math.max(0, dev.outercraft.nether.NetherLayers.ROOF_BOTTOM - y);
+			case FLOOR -> Math.max(0, y - dev.outercraft.nether.NetherLayers.FLOOR_TOP);
+			case BAND -> y < dev.outercraft.nether.NetherLayers.FLOOR_TOP ? dev.outercraft.nether.NetherLayers.FLOOR_TOP - y
+					: Math.max(0, y - dev.outercraft.nether.NetherLayers.ROOF_BOTTOM);
+		};
+	}
+
+	/**
+	 * The fog another of the Nether's layers is drawn in. The game's fog for the render distance counts
+	 * height as distance too, so a layer farther above or below than that would be lost in it; instead it
+	 * has none of that, and its own haze, by plain distance, ends where its chunks end round the camera
+	 * (as far across as the render distance, and as far up or down as the layer is), so its edge is never seen.
+	 */
+	public static net.caffeinemc.mods.sodium.client.util.FogParameters netherFog(net.caffeinemc.mods.sodium.client.util.FogParameters usual, FaceTerrain terrain,
+			int renderDistanceChunks) {
+		double across = renderDistanceChunks * 16.0;
+		float start = (float) Math.max(usual.environmentalStart(), terrain.netherGap);
+		float end = (float) Math.max(start + 16, Math.min(usual.environmentalEnd(), Math.hypot(across, terrain.netherGap)));
+		return new net.caffeinemc.mods.sodium.client.util.FogParameters(usual.red(), usual.green(), usual.blue(), usual.alpha(), start, end, Float.MAX_VALUE / 4,
+				Float.MAX_VALUE / 2, Math.max(usual.cullDistance(), end));
 	}
 
 	public static Key keyOf(@Nullable Frame frame) {
@@ -293,7 +379,8 @@ public final class FoldedSodium {
 		Vector3d there = terrain.there;
 		ClientLevel level = net.minecraft.client.Minecraft.getInstance().level;
 
-		if (there == null || level == null) {
+		// (Not yet for the Nether's layers: those are drawn turned only where faces are, see FoldedBlockEntities.)
+		if (there == null || level == null || terrain.key.layer() != null) {
 			return;
 		}
 

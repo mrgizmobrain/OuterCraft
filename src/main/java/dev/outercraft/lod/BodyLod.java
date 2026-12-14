@@ -39,6 +39,8 @@ public record BodyLod(BodySpec body, float[] positions, int[] colors, double bou
 	private static final int SAND = 0xDBCFA3, RED_SAND = 0xBE6630, GRAVEL = 0x8A8580, ICE = 0xB8CCE6, DEEP_WATER = 0x2A4BA6, CRAG = 0x85827E;
 	/** Shallow seas; new lakes are drawn in it too (see {@link FarGround}). */
 	static final int SHALLOW_WATER = 0x4071D8;
+	/** A star's lava sea and its outcrops' rock, seen from afar (Phase 7d). */
+	public static final int STAR_LAVA = 0xFFF8861E, STAR_ROCK = 0xFF5E2420;
 	/** A hothouse's lava seas, and the sulfur along their shores. */
 	private static final int LAVA = 0xF57A1E, DEEP_LAVA = 0xC9481A, SULFUR = 0xD8C443;
 
@@ -98,7 +100,7 @@ public record BodyLod(BodySpec body, float[] positions, int[] colors, double bou
 			for (int i = 0; i < n; i++) {
 				for (int j = 0; j < n; j++) {
 					double cx = -r + (i + 0.5) * tile, cz = -r + (j + 0.5) * tile;
-					colors[c++] = climate == null ? 0xFF000000 | starlight
+					colors[c++] = climate == null ? starColor(body, terrain, toBody.applyX(cx, r, cz), toBody.applyY(cx, r, cz), toBody.applyZ(cx, r, cz), starlight)
 							: colorOf(body, terrain, climate, toBody.applyX(cx, r, cz), toBody.applyY(cx, r, cz), toBody.applyZ(cx, r, cz));
 
 					// Counter-clockwise seen from outside the body.
@@ -116,6 +118,19 @@ public record BodyLod(BodySpec body, float[] positions, int[] colors, double bou
 		}
 
 		return new BodyLod(body, positions, colors, Math.sqrt(farthest));
+	}
+
+	/**
+	 * A star's tile seen from afar: its lava sea, or an outcrop where one stands there, a little of its own light's
+	 * color in both; a star too big for its ground, its plain light.
+	 */
+	private static int starColor(BodySpec star, PlanetTerrain terrain, double sx, double sy, double sz, int starlight) {
+		if (!star.hasGround()) {
+			return 0xFF000000 | starlight;
+		}
+
+		int ground = terrain.heightAt(sx, sy, sz);
+		return 0xFF000000 | mix(ground > PlanetTerrain.SEA_LEVEL_OFFSET ? STAR_ROCK & 0xFFFFFF : STAR_LAVA & 0xFFFFFF, starlight, 0.25);
 	}
 
 	/**

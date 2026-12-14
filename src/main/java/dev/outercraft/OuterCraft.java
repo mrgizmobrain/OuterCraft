@@ -73,6 +73,12 @@ public final class OuterCraft implements ModInitializer {
 				context.server().execute(() -> HandoffService.onPlayerHandoff(context.player(), payload)));
 		ServerTickEvents.END_LEVEL_TICK.register(HandoffService::tick);
 
+		// The Nether's layers (Phase 7d): players move themselves between them, the server checks; everything else it moves.
+		PayloadTypeRegistry.serverboundPlay().register(dev.outercraft.nether.NetherCrossPayload.TYPE, dev.outercraft.nether.NetherCrossPayload.CODEC);
+		ServerPlayNetworking.registerGlobalReceiver(dev.outercraft.nether.NetherCrossPayload.TYPE, (payload, context) ->
+				context.server().execute(() -> dev.outercraft.nether.NetherService.onPlayerCross(context.player(), payload)));
+		ServerTickEvents.END_LEVEL_TICK.register(dev.outercraft.nether.NetherService::tick);
+
 		// Rocket packs: the client pushes, the server burns the fuel (and is told about the brake).
 		PayloadTypeRegistry.serverboundPlay().register(RocketPackPayload.TYPE, RocketPackPayload.CODEC);
 		ServerPlayNetworking.registerGlobalReceiver(RocketPackPayload.TYPE, (payload, context) ->
