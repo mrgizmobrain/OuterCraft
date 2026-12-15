@@ -10,6 +10,7 @@
 		"AttributeProbeAccessor",
 		"ChannelAccessor",
 		"ClientChunkCacheMixin",
+		"CompassAngleStateMixin",
 		"ClientLevelEntitiesMixin",
 		"ClientLevelMixin",
 		"ChunkSectionsToRenderMixin",

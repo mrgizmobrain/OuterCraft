@@ -3,6 +3,7 @@ package dev.outercraft.nether;
 import java.util.function.IntConsumer;
 
 import org.joml.Vector3d;
+import org.joml.Vector3dc;
 import org.joml.Vector3f;
 
 import dev.outercraft.galaxy.Galaxy;
@@ -163,6 +164,61 @@ public final class NetherGateways {
 	/** How many systems have a gateway: those that can be flown to. */
 	public int count() {
 		return map.galaxy().reachable();
+	}
+
+	/** How many blocks between the stars one block of the band stands for. */
+	public double shrink() {
+		return shrink;
+	}
+
+	/** The system whose gateway is nearest a place in the band, across; -1 if none is within some thousands of blocks. */
+	public int nearest(double x, double z) {
+		int[] best = {-1};
+		double[] nearest = {Double.MAX_VALUE};
+		Vector3d at = new Vector3d();
+
+		for (double reach = 256; reach <= 16_384 && best[0] < 0; reach *= 4) {
+			near(x, z, reach, system -> {
+				place(system, at);
+				double d = (at.x - x) * (at.x - x) + (at.z - z) * (at.z - z);
+
+				if (d < nearest[0]) {
+					nearest[0] = d;
+					best[0] = system;
+				}
+			});
+		}
+
+		return best[0];
+	}
+
+	/**
+	 * A place between the stars (the world's quarter between them), in the band (the Nether's own space): by the
+	 * nearest system, its gateway standing for its star's place, everything round it shrunk by {@link #shrink()}.
+	 */
+	public Vector3d toBand(Vector3dc betweenStars, Vector3d into) {
+		int system = map.nearest(betweenStars.x(), betweenStars.y(), betweenStars.z());
+
+		if (system < 0) {
+			system = 0;
+		}
+
+		Vector3d star = map.place(system, new Vector3d());
+		place(system, into);
+		return into.add((betweenStars.x() - star.x) / shrink, (betweenStars.y() - star.y) / shrink, (betweenStars.z() - star.z) / shrink);
+	}
+
+	/** The other way: a place in the band, between the stars, by the nearest gateway. */
+	public Vector3d fromBand(Vector3dc band, Vector3d into) {
+		int system = nearest(band.x(), band.z());
+
+		if (system < 0) {
+			system = 0;
+		}
+
+		Vector3d gate = place(system, new Vector3d());
+		map.place(system, into);
+		return into.add((band.x() - gate.x) * shrink, (band.y() - gate.y) * shrink, (band.z() - gate.z) * shrink);
 	}
 
 	/** Where a system's gateway is, in the band's map (the Nether's own space). */

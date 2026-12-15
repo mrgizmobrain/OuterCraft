@@ -53,6 +53,38 @@ class OtherSystemsTest {
 	}
 
 	@Test
+	void otherSystemsAreNamedByCatalog() {
+		Universe home = home(1, 1);
+		assertEquals("Lantern", home.star().name());
+		assertTrue(home.bodies().stream().anyMatch(b -> b.name().equals("Cradle")), "home keeps its names");
+
+		for (List<Integer> numbers : byKind(Galaxy.of(home), 2).values()) {
+			for (int number : numbers) {
+				Universe system = Universe.system(number);
+				String star = SystemGenerator.CATALOG + "-" + number;
+				assertEquals(star, system.star().name());
+				List<BodySpec> planets = system.bodies().stream().filter(b -> b.kind() == BodySpec.Kind.PLANET)
+						.sorted(java.util.Comparator.comparingDouble(b -> b.orbit().semiMajorAxis())).toList();
+
+				for (int i = 0; i < planets.size(); i++) {
+					assertEquals(star + "-" + (char) ('b' + i), planets.get(i).name(), "planets b, c, d outward");
+				}
+
+				for (BodySpec moon : system.bodies().stream().filter(b -> b.kind() == BodySpec.Kind.MOON).toList()) {
+					assertTrue(moon.name().matches(java.util.regex.Pattern.quote(system.body(moon.orbit().parent()).name()) + "-\\d+"), "a moon after its planet: " + moon.name());
+				}
+
+				for (OrbitingPlot plot : system.plots()) {
+					assertTrue(plot.name().startsWith(star + "-"), "every plot after the star or a planet: " + plot.name());
+				}
+
+				Set<String> names = new HashSet<>();
+				system.bodies().forEach(b -> assertTrue(names.add(b.name().toLowerCase(Locale.ROOT)), "names differ: " + b.name()));
+			}
+		}
+	}
+
+	@Test
 	void everyStarHasASystemMadeOnceTheSameWay() {
 		Universe home = home(1.5, 1);
 		Galaxy galaxy = Galaxy.of(home);

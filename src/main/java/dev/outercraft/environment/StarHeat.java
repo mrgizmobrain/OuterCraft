@@ -98,7 +98,7 @@ public final class StarHeat {
 		}
 
 		if (entity instanceof ServerPlayer player && time % 20 == 0) {
-			player.sendOverlayMessage(Component.translatable("outercraft.heat", Math.round(heat * 100), Math.round(tolerance * 100))
+			player.sendOverlayMessage(Component.translatable("outercraft.heat", star.name(), Math.round(heat * 100), Math.round(tolerance * 100))
 					.withStyle(heat > tolerance ? ChatFormatting.RED : ChatFormatting.GOLD));
 		}
 	}

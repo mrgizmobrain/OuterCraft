@@ -251,9 +251,54 @@ public final class SystemGenerator {
 		}
 
 		List<BodySpec> placed = List.copyOf(bodies);
-		Generated system = withBelt(placed, star, seed, scale, orbits, INNERMOST * spread, arrivalIndex(placed, catalog.luminosity()));
+		Generated system = catalogNames(withBelt(placed, star, seed, scale, orbits, INNERMOST * spread, arrivalIndex(placed, catalog.luminosity())), star);
 		return new Generated(system.bodies().stream().map(b -> b.inSystem(number).inGalaxy(galaxySeed)).toList(), system.belts(),
 				system.plots().stream().map(p -> p.inSystem(number)).toList());
+	}
+
+	/**
+	 * Another system's bodies named as astronomers name stars' planets (asked for on 2026-12-14): its planets after
+	 * its star's catalog name, b, c, d and on outward from it ({@code OC-17-b}); a planet's moons after it, outward
+	 * from it ({@code OC-17-b-1}); its belt {@code OC-17-Belt}, with its clusters numbered after it as before, and
+	 * stations and satellites after their planets. (Their names drawn as before are only replaced, so nothing else
+	 * about the system changes.)
+	 */
+	private static Generated catalogNames(Generated system, BodySpec star) {
+		java.util.Map<String, String> renamed = new java.util.HashMap<>();
+		List<BodySpec> planets = system.bodies().stream().filter(b -> b.orbit() != null && b.orbit().parent() == star.index())
+				.sorted(java.util.Comparator.comparingDouble(b -> b.orbit().semiMajorAxis())).toList();
+
+		for (int i = 0; i < planets.size(); i++) {
+			BodySpec planet = planets.get(i);
+			String name = star.name() + "-" + (char) ('b' + Math.min(i, 24));
+			renamed.put(planet.name(), name);
+			List<BodySpec> moons = system.bodies().stream().filter(b -> b.orbit() != null && b.orbit().parent() == planet.index())
+					.sorted(java.util.Comparator.comparingDouble(b -> b.orbit().semiMajorAxis())).toList();
+
+			for (int k = 0; k < moons.size(); k++) {
+				renamed.put(moons.get(k).name(), name + "-" + (k + 1));
+			}
+		}
+
+		for (Belt belt : system.belts()) {
+			renamed.put(belt.name(), star.name() + (system.belts().size() > 1 ? "-Belt-" + (system.belts().indexOf(belt) + 1) : "-Belt"));
+		}
+
+		List<BodySpec> bodies = system.bodies().stream().map(b -> renamed.containsKey(b.name()) ? b.named(renamed.get(b.name())) : b).toList();
+		List<Belt> belts = system.belts().stream().map(b -> new Belt(renamed.get(b.name()), b.parent(), b.radius(), b.halfWidth(), b.lanes(), b.seed())).toList();
+		List<OrbitingPlot> plots = system.plots().stream().map(p -> {
+			// After its planet or its belt: the old name's start replaced.
+			String best = null;
+
+			for (String old : renamed.keySet()) {
+				if (p.name().startsWith(old + "-") && (best == null || old.length() > best.length())) {
+					best = old;
+				}
+			}
+
+			return best == null ? p : p.named(renamed.get(best) + p.name().substring(best.length()));
+		}).toList();
+		return new Generated(bodies, belts, plots);
 	}
 
 	/** Where arrivals in a system come: Cradle at home; elsewhere its most temperate planet, or its star if it has none. */
@@ -735,40 +780,20 @@ public final class SystemGenerator {
 		return true;
 	}
 
-	/** Middle syllables of stars' names; most have none. */
-	private static final String[] MIDDLE = {"", "", "", "", "", "", "an", "el", "ir", "or", "ud", "av", "es", "im", "ol", "ar", "en", "is"};
+	/** The catalog other stars are named in: {@code OC-17}, the 17th star out from home. */
+	public static final String CATALOG = "OC";
 
 	/**
-	 * Every star's name in a galaxy of this many, by its number: Lantern for home's, the others each different, from
-	 * the galaxy's seed, made of the same parts as bodies' names with a middle one now and then. A name that would be
-	 * taken again gets a number after it (Arwick-2).
+	 * Every star's name in a galaxy of this many, by its number: Lantern for home's, the others their catalog numbers
+	 * ({@link #CATALOG}). (The galaxy's seed is kept for galaxies to come, Phase 7f, which may have catalogs of their own.)
 	 */
 	public static List<String> starNames(long galaxySeed, int count) {
 		List<String> out = new ArrayList<>(count);
-		Set<String> taken = new HashSet<>(Set.of("lantern", "cradle", "pebble"));
 		out.add("Lantern");
 
 		for (int i = 1; i < count; i++) {
-			Random random = new Random(bodySeed(galaxySeed, i));
-			String name = null;
-
-			for (int attempt = 0; attempt < 40 && name == null; attempt++) {
-				String tried = FIRST[random.nextInt(FIRST.length)] + MIDDLE[random.nextInt(MIDDLE.length)] + LAST[random.nextInt(LAST.length)];
-
-				if (taken.add(tried.toLowerCase(Locale.ROOT))) {
-					name = tried;
-				}
-			}
-
-			for (int n = 2; name == null; n++) {
-				String tried = FIRST[random.nextInt(FIRST.length)] + LAST[random.nextInt(LAST.length)] + "-" + n;
-
-				if (taken.add(tried.toLowerCase(Locale.ROOT))) {
-					name = tried;
-				}
-			}
-
-			out.add(name);
+			// A catalog number, as astronomers name most stars (asked for on 2026-12-14): nearer stars have smaller ones.
+			out.add(CATALOG + "-" + i);
 		}
 
 		return List.copyOf(out);

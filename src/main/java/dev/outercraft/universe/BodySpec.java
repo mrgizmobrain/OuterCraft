@@ -140,6 +140,11 @@ public record BodySpec(int index, String name, int halfWidth, long seed, int ter
 		return new BodySpec(index, name, halfWidth, seed, terrainAmplitude, kind, orbit, scale, influence, mu, spin, orbits, number, galaxy);
 	}
 
+	/** The same body with another name. */
+	public BodySpec named(String newName) {
+		return new BodySpec(index, newName, halfWidth, seed, terrainAmplitude, kind, orbit, scale, influence, mu, spin, orbits, system, galaxy);
+	}
+
 	/** The same body in a galaxy with this seed. */
 	public BodySpec inGalaxy(long seed) {
 		return new BodySpec(index, name, halfWidth, this.seed, terrainAmplitude, kind, orbit, scale, influence, mu, spin, orbits, system, seed);

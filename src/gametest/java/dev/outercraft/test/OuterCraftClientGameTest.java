@@ -5286,12 +5286,17 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 		double ticksNow = server.computeOnServer(s -> (double) s.getLevel(net.minecraft.world.level.Level.NETHER).getGameTime());
 		org.joml.Vector3d up = dev.outercraft.nether.NetherLayers.toMap(dev.outercraft.nether.NetherLayers.Layer.FLOOR, clear[0], dev.outercraft.nether.NetherLayers.FLOOR_TOP - 4, clear[1], ticksNow, new org.joml.Vector3d());
 		netherLaunch(server, up.x, up.y, up.z, 0, 4, 0, -70);
+		context.waitFor(mc -> dev.outercraft.nether.NetherLayers.layerAt(mc.player.getZ()) == dev.outercraft.nether.NetherLayers.Layer.BAND, 300);
+		// The band's thick air slows one down: across it to near the roof, and on up into it.
+		netherLaunch(server, clear[0], dev.outercraft.nether.NetherLayers.ROOF_BOTTOM - 2, clear[1], 0, 1, 0, -70);
+		context.waitFor(mc -> Math.abs(mc.player.getY() - (dev.outercraft.nether.NetherLayers.ROOF_BOTTOM - 2)) < 0.5, 100);
+		context.runOnClient(mc -> mc.player.setDeltaMovement(0, 1, 0));
 		context.waitFor(mc -> dev.outercraft.nether.NetherLayers.layerAt(mc.player.getZ()) == dev.outercraft.nether.NetherLayers.Layer.ROOF, 300);
 		String crossed = context.computeOnClient(mc -> dev.outercraft.client.nether.ClientNetherCrossing.crossings - before + " crossings, the last " + dev.outercraft.client.nether.ClientNetherCrossing.last);
 		context.waitTicks(10);
 		boolean serverInRoof = server.computeOnServer(s -> dev.outercraft.nether.NetherLayers.layerAt(s.getPlayerList().getPlayers().get(0).getZ()) == dev.outercraft.nether.NetherLayers.Layer.ROOF);
 		OuterCraft.LOGGER.info("  flown up out of the floor: {}; the server has the player in the roof: {}", crossed, serverInRoof);
-		check(crossed.startsWith("2 crossings, the last BAND to ROOF"), "flying up from the floor should go through the band into the roof: " + crossed);
+		check(crossed.endsWith("the last BAND to ROOF"), "flying up from the floor should go through the band into the roof: " + crossed);
 		check(serverInRoof, "the server should have the player in the roof too");
 
 		// The roof's gravity pulls toward it: once out of the band, one falls onto it.
@@ -5308,8 +5313,64 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 		org.joml.Vector3d roof = dev.outercraft.nether.NetherLayers.toMap(dev.outercraft.nether.NetherLayers.Layer.ROOF, clear[0], dev.outercraft.nether.NetherLayers.ROOF_BOTTOM + 4, clear[1],
 				ticksBack, new org.joml.Vector3d());
 		netherLaunch(server, roof.x, roof.y, roof.z, 0, 4, 0, 0);
+		context.waitFor(mc -> dev.outercraft.nether.NetherLayers.layerAt(mc.player.getZ()) == dev.outercraft.nether.NetherLayers.Layer.BAND, 300);
+		netherLaunch(server, clear[0], dev.outercraft.nether.NetherLayers.FLOOR_TOP + 2, clear[1], 0, -1, 0, 0);
+		context.waitFor(mc -> Math.abs(mc.player.getY() - (dev.outercraft.nether.NetherLayers.FLOOR_TOP + 2)) < 0.5, 100);
+		context.runOnClient(mc -> mc.player.setDeltaMovement(0, -1, 0));
 		context.waitFor(mc -> dev.outercraft.nether.NetherLayers.layerAt(mc.player.getZ()) == dev.outercraft.nether.NetherLayers.Layer.FLOOR, 300);
 		check(context.computeOnClient(mc -> dev.outercraft.client.nether.ClientNetherCrossing.last).equals("BAND to FLOOR"), "flying out of the roof should come back down to the floor");
+
+		// In the band the keys paddle slowly, and the air slows one to a stop.
+		netherLaunch(server, clear[0], dev.outercraft.nether.NetherLayers.ROOF_BOTTOM - 30, clear[1], 0, 0, 0, 0);
+		context.waitFor(mc -> dev.outercraft.nether.NetherLayers.layerAt(mc.player.getZ()) == dev.outercraft.nether.NetherLayers.Layer.BAND
+				&& Math.abs(mc.player.getY() - (dev.outercraft.nether.NetherLayers.ROOF_BOTTOM - 30)) < 1, 100);
+		context.waitTicks(20);
+		context.runOnClient(mc -> mc.options.keyUp.setDown(true));
+		context.waitTicks(40);
+		double paddling = context.computeOnClient(mc -> mc.player.getDeltaMovement().horizontalDistance());
+		context.runOnClient(mc -> mc.options.keyUp.setDown(false));
+		context.waitTicks(60);
+		double stopped = context.computeOnClient(mc -> mc.player.getDeltaMovement().length());
+		OuterCraft.LOGGER.info("  in the band: paddling {} blocks a tick, then {}", paddling, stopped);
+		check(paddling > 0.1 && paddling < 0.4, "in the band the keys should paddle slowly: " + paddling);
+		check(stopped < 0.01, "in the band the air should slow one to a stop: " + stopped);
+
+		// Compasses across maps: a lodestone on Cradle's ground is pointed to from each layer of the Nether, round home's
+		// gateway (as each layer is slid now); and a plain compass on Cradle's ground points to its north pole.
+		String compasses = context.computeOnClient(mc -> {
+			dev.outercraft.nether.NetherGateways gates = dev.outercraft.nether.NetherGateways.of(dev.outercraft.universe.Universe.layout());
+			org.joml.Vector3d homeGate = gates.place(0, new org.joml.Vector3d());
+			dev.outercraft.math.FaceTransform cradleTop = dev.outercraft.universe.Universe.layout().body(dev.outercraft.universe.SystemGenerator.HOME).faceTransform(dev.outercraft.math.CubeFace.POS_Y);
+			net.minecraft.core.GlobalPos lodestone = net.minecraft.core.GlobalPos.of(net.minecraft.world.level.Level.OVERWORLD,
+					new net.minecraft.core.BlockPos(cradleTop.originX(), cradleTop.originY() + 70, cradleTop.originZ()));
+			double t = mc.level.getGameTime() + mc.getDeltaTracker().getGameTimeDeltaPartialTick(false);
+			StringBuilder out = new StringBuilder();
+			double worst = 0;
+
+			for (dev.outercraft.nether.NetherLayers.Layer layer : dev.outercraft.nether.NetherLayers.Layer.values()) {
+				double y = layer == dev.outercraft.nether.NetherLayers.Layer.BAND ? homeGate.y : layer == dev.outercraft.nether.NetherLayers.Layer.FLOOR ? 100 : 380;
+				org.joml.Vector3d holder = dev.outercraft.nether.NetherLayers.toMap(layer, homeGate.x + 300, y, homeGate.z + 200, t, new org.joml.Vector3d());
+				org.joml.Vector3d gate = dev.outercraft.nether.NetherLayers.toMap(layer, homeGate.x, homeGate.y, homeGate.z, t, new org.joml.Vector3d());
+				net.minecraft.core.BlockPos aim = dev.outercraft.client.item.CompassAim.toward(mc.level, new net.minecraft.world.phys.Vec3(holder.x, holder.y, holder.z), lodestone);
+
+				if (aim == null) {
+					return "no aim from the " + layer;
+				}
+
+				double off = Math.abs(net.minecraft.util.Mth.wrapDegrees(Math.toDegrees(Math.atan2(aim.getZ() - holder.z, aim.getX() - holder.x)
+						- Math.atan2(gate.z - holder.z, gate.x - holder.x))));
+				worst = Math.max(worst, off);
+				out.append(layer).append(' ').append(Math.round(off)).append(" degrees off; ");
+			}
+
+			net.minecraft.world.phys.Vec3 onCradle = new net.minecraft.world.phys.Vec3(cradleTop.originX() + 0.5, cradleTop.originY() + 70, cradleTop.originZ() + 0.5);
+			net.minecraft.core.BlockPos north = dev.outercraft.client.item.CompassAim.northPole(onCradle);
+			org.joml.Vector3d pole = cradleTop.directionToPlot(new org.joml.Vector3d(dev.outercraft.universe.Spin.AXIS), new org.joml.Vector3d());
+			double northOff = north == null ? 180 : Math.abs(net.minecraft.util.Mth.wrapDegrees(Math.toDegrees(Math.atan2(north.getZ() - onCradle.z, north.getX() - onCradle.x) - Math.atan2(pole.z, pole.x))));
+			return out.append("north on Cradle ").append(Math.round(northOff)).append(" degrees off").append(worst < 12 && northOff < 2 ? "" : " BAD").toString();
+		});
+		OuterCraft.LOGGER.info("  compasses: {}", compasses);
+		check(!compasses.contains("BAD") && !compasses.startsWith("no aim"), "compasses should point across maps: " + compasses);
 
 		// Home's gateway, floating in the band: drawn, with the islands kept clear round it.
 		dev.outercraft.nether.NetherGateways gateways = dev.outercraft.nether.NetherGateways.of(dev.outercraft.universe.Universe.layout());

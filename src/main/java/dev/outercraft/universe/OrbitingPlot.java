@@ -48,6 +48,11 @@ public record OrbitingPlot(int index, String name, Kind kind, Orbit orbit, int r
 	}
 
 	/** The same plot in another star system. */
+	/** The same plot with another name. */
+	public OrbitingPlot named(String newName) {
+		return new OrbitingPlot(index, newName, kind, orbit, reach, seed, scale, system);
+	}
+
 	public OrbitingPlot inSystem(int number) {
 		return new OrbitingPlot(index, name, kind, orbit, reach, seed, scale, number);
 	}

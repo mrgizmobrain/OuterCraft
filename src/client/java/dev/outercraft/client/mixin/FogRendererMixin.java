@@ -25,6 +25,8 @@ abstract class FogRendererMixin {
 	 */
 	@Inject(method = "computeFogColor", at = @At("TAIL"))
 	private void outercraft$noHazeInSpace(Camera camera, float partialTicks, ClientLevel level, int renderDistance, float darkenWorldAmount, Vector4f dest, CallbackInfo ci) {
+		// The Nether's fog eased from one biome's color to another's, crossing between its layers (Phase 7d).
+		dev.outercraft.client.nether.NetherFog.ease(level, camera, dest);
 		// A desert world's dust storm colors the haze.
 		org.joml.Vector3f fog = new org.joml.Vector3f(dest.x, dest.y, dest.z);
 		Haze.tint(level, camera, fog);

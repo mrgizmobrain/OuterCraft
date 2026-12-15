@@ -216,6 +216,11 @@ public final class SpacePhysics {
 	 * @param input the movement keys, or a mob's wish to move
 	 */
 	public static void travel(LivingEntity entity, Vec3 input, Consumer<Vec3> vanilla) {
+		if (dev.outercraft.nether.BandMovement.applies(entity)) {
+			dev.outercraft.nether.BandMovement.move(entity, input, ((dev.outercraft.mixin.LivingEntityAccessor) entity).outercraft$jumping());
+			return;
+		}
+
 		boolean firing = RocketPack.fire(entity);
 		Vec3 before = entity.getDeltaMovement();
 
