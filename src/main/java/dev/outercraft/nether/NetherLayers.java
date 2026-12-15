@@ -51,6 +51,30 @@ public final class NetherLayers {
 		return z < -AREA / 2 ? Layer.FLOOR : z >= AREA / 2 ? Layer.ROOF : Layer.BAND;
 	}
 
+	/** Whether a height of a layer's map is that layer's own (where its blocks are drawn and handed over from). */
+	public static boolean ownHeight(Layer layer, double y) {
+		return layer == Layer.BAND ? y >= FLOOR_TOP && y < ROOF_BOTTOM : y < FLOOR_TOP;
+	}
+
+	/**
+	 * Where a block meant for a cell of the map goes: the cell itself if it is in its layer's own heights,
+	 * otherwise the cell of the layer it is seen in, at game time {@code ticks} (a block placed past a layer's
+	 * edge, built up out of the floor into the band, say). The layers slide by fractions of a block, so it is
+	 * the cell its middle is in there.
+	 */
+	public static net.minecraft.core.BlockPos placeFor(net.minecraft.core.BlockPos pos, double ticks) {
+		Layer layer = layerAt(pos.getZ() + 0.5);
+
+		if (ownHeight(layer, pos.getY())) {
+			return pos;
+		}
+
+		Vector3d at = toSpace(layer, pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5, ticks, new Vector3d());
+		Layer seen = layerOfHeight(at.y);
+		toMap(seen, at.x, at.y, at.z, ticks, at);
+		return net.minecraft.core.BlockPos.containing(at.x, at.y, at.z);
+	}
+
 	/** The layer a height in the Nether's space is in. */
 	public static Layer layerOfHeight(double y) {
 		return y < FLOOR_TOP ? Layer.FLOOR : y < ROOF_BOTTOM ? Layer.BAND : Layer.ROOF;

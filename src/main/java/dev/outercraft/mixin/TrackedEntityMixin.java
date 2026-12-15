@@ -35,6 +35,13 @@ abstract class TrackedEntityMixin {
 			method = "updatePlayer",
 			at = @At(value = "INVOKE", target = "Lnet/minecraft/server/level/ServerPlayer;position()Lnet/minecraft/world/phys/Vec3;"))
 	private Vec3 outercraft$measureAcrossFrames(Vec3 playerPosition, ServerPlayer player) {
+		if (outercraft$otherLayer(player)) {
+			// In another layer of the Nether: measured from where the player is in the entity's layer now.
+			org.joml.Vector3d there = dev.outercraft.nether.NetherLayers.between(dev.outercraft.nether.NetherLayers.layerAt(playerPosition.z),
+					dev.outercraft.nether.NetherLayers.layerAt(entity.getZ()), playerPosition.x, playerPosition.y, playerPosition.z, entity.level().getGameTime(), new org.joml.Vector3d());
+			return entity.position().add(entity.position().distanceTo(new Vec3(there.x, there.y, there.z)), 0, 0);
+		}
+
 		if (!UniverseDimension.is(entity.level())) {
 			return playerPosition;
 		}
@@ -62,15 +69,24 @@ abstract class TrackedEntityMixin {
 	 * player's view of chunks, when it is in another frame of the player's body: someone in orbit over a
 	 * planet is farther overhead than the chunks round you reach, and is still to be seen.
 	 */
+	/** Whether the entity is in another layer of the Nether than the player (Phase 7d). */
+	private boolean outercraft$otherLayer(ServerPlayer player) {
+		return dev.outercraft.nether.NetherLayers.is(entity.level())
+				&& dev.outercraft.nether.NetherLayers.layerAt(player.getZ()) != dev.outercraft.nether.NetherLayers.layerAt(entity.getZ());
+	}
+
 	@WrapOperation(method = "updatePlayer", at = @At(value = "INVOKE", target = "Ljava/lang/Math;min(II)I"))
 	private int outercraft$fartherAcrossFrames(int entityRange, int viewRange, Operation<Integer> original, ServerPlayer player) {
 		int range = original.call(entityRange, viewRange);
+		if (outercraft$otherLayer(player)) {
+			return entityRange;
+		}
 		return UniverseDimension.is(entity.level()) && Seams.between(player.getX(), player.getY(), player.getZ(), entity.getX(), entity.getY(), entity.getZ()) != null ? entityRange : range;
 	}
 
 	@WrapOperation(method = "updatePlayer", at = @At(value = "INVOKE", target = "Lnet/minecraft/server/level/ChunkMap;isChunkTracked(Lnet/minecraft/server/level/ServerPlayer;II)Z"))
 	private boolean outercraft$seenFromOtherFrames(ChunkMap map, ServerPlayer player, int chunkX, int chunkZ, Operation<Boolean> original) {
-		return original.call(map, player, chunkX, chunkZ)
+		return original.call(map, player, chunkX, chunkZ) || outercraft$otherLayer(player)
 				|| UniverseDimension.is(entity.level()) && Seams.between(player.getX(), player.getY(), player.getZ(), entity.getX(), entity.getY(), entity.getZ()) != null;
 	}
 }

@@ -89,6 +89,25 @@ class NetherLayersTest {
 	}
 
 	@Test
+	void blocksPlacedPastALayersEdgeGoIntoTheLayerTheyAreSeenIn() {
+		double ticks = 1000.5;
+		// Within its own heights, a block stays where it is.
+		net.minecraft.core.BlockPos low = new net.minecraft.core.BlockPos(10, NetherLayers.FLOOR_TOP - 1, -NetherLayers.AREA + 5);
+		assertEquals(low, NetherLayers.placeFor(low, ticks));
+		// Built up out of the floor: into the band, under the same place in the space.
+		net.minecraft.core.BlockPos up = new net.minecraft.core.BlockPos(10, NetherLayers.FLOOR_TOP, -NetherLayers.AREA + 5);
+		net.minecraft.core.BlockPos band = NetherLayers.placeFor(up, ticks);
+		Vector3d space = NetherLayers.toSpace(Layer.FLOOR, 10.5, NetherLayers.FLOOR_TOP + 0.5, -NetherLayers.AREA + 5.5, ticks, new Vector3d());
+		assertEquals(Layer.BAND, NetherLayers.layerAt(band.getZ()));
+		assertEquals(net.minecraft.core.BlockPos.containing(space.x, space.y, space.z), band);
+		// Down out of the band into the roof's heights: into the roof, turned over.
+		net.minecraft.core.BlockPos top = new net.minecraft.core.BlockPos(-7, NetherLayers.ROOF_BOTTOM, 40);
+		net.minecraft.core.BlockPos roof = NetherLayers.placeFor(top, ticks);
+		assertEquals(Layer.ROOF, NetherLayers.layerAt(roof.getZ()));
+		assertTrue(NetherLayers.ownHeight(Layer.ROOF, roof.getY()), "in the roof's own heights: " + roof);
+	}
+
+	@Test
 	void gravityIsTheGamesInTheTerrainAndNoneInTheBand() {
 		assertEquals(1, NetherLayers.gravityAt(60, -NetherLayers.AREA), EPS);
 		assertEquals(1, NetherLayers.gravityAt(60, NetherLayers.AREA), EPS);

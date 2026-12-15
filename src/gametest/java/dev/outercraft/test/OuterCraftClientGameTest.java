@@ -301,6 +301,7 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 			}
 
 			if (wanted("nether")) {
+				checkNetherStructures(server);
 				checkNetherLayers(context, server);
 			}
 		}
@@ -5140,6 +5141,42 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 	 * band is handed to the floor. The server agrees on each move. Screenshots up from the floor and down
 	 * (up) from the roof.
 	 */
+	/** Sections of the Nether's other layers drawn in the last frame, by Sodium or the game's own renderer. */
+	private static int netherSectionsDrawn() {
+		return dev.outercraft.client.render.seam.FoldedFaces.ACTIVE ? dev.outercraft.client.render.seam.FoldedFaces.drawnLastFrame
+				: dev.outercraft.client.compat.sodium.FoldedSodium.foldedSectionsLastFrame;
+	}
+
+	private static void checkNetherStructures(TestServerContext server) {
+		String found = server.computeOnServer(s -> {
+			net.minecraft.server.level.ServerLevel nether = s.getLevel(net.minecraft.world.level.Level.NETHER);
+			net.minecraft.core.Registry<net.minecraft.world.level.levelgen.structure.Structure> registry = s.registryAccess().lookupOrThrow(net.minecraft.core.registries.Registries.STRUCTURE);
+			StringBuilder out = new StringBuilder();
+			int area = dev.outercraft.nether.NetherLayers.AREA;
+			for (int z : new int[] {-area, area}) {
+				for (var key : java.util.List.of(net.minecraft.world.level.levelgen.structure.BuiltinStructures.FORTRESS, net.minecraft.world.level.levelgen.structure.BuiltinStructures.BASTION_REMNANT)) {
+					var set = net.minecraft.core.HolderSet.direct(registry.getOrThrow(key));
+					var at = nether.getChunkSource().getGenerator().findNearestMapStructure(nether, set, new net.minecraft.core.BlockPos(0, 64, z), 100, false);
+					if (at == null) {
+						out.append(key.identifier().getPath()).append(" none near z ").append(z).append("; ");
+						continue;
+					}
+					net.minecraft.core.BlockPos pos = at.getFirst();
+					var chunk = nether.getChunk(pos.getX() >> 4, pos.getZ() >> 4, net.minecraft.world.level.chunk.status.ChunkStatus.STRUCTURE_STARTS);
+					var start = chunk.getStartForStructure(at.getSecond().value());
+					String box = start == null ? "no start" : start.getBoundingBox().toString();
+					boolean inside = start != null && start.getBoundingBox().maxY() < dev.outercraft.nether.NetherLayers.FLOOR_TOP && start.getBoundingBox().minY() >= 0;
+					out.append(key.identifier().getPath()).append(" at ").append(pos.toShortString()).append(' ').append(box).append(inside ? "" : " OUT").append("; ");
+				}
+			}
+			return out.toString();
+		});
+		OuterCraft.LOGGER.info("Nether structures: {}", found);
+		if (found.contains("none") || found.contains("OUT") || found.contains("no start")) {
+			throw new AssertionError("Nether structures missing or outside their layer: " + found);
+		}
+	}
+
 	private static void checkNetherLayers(ClientGameTestContext context, TestServerContext server) {
 		net.minecraft.world.phys.Vec3 home = server.computeOnServer(s -> s.getPlayerList().getPlayers().get(0).position());
 		int renderDistance = context.computeOnClient(mc -> mc.options.renderDistance().get());
@@ -5191,11 +5228,11 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 		double ticks = server.computeOnServer(s -> (double) s.getLevel(net.minecraft.world.level.Level.NETHER).getGameTime());
 		org.joml.Vector3d floor = dev.outercraft.nether.NetherLayers.toMap(dev.outercraft.nether.NetherLayers.Layer.FLOOR, clear[0], dev.outercraft.nether.NetherLayers.FLOOR_TOP - 4, clear[1], ticks, new org.joml.Vector3d());
 		netherLaunch(server, floor.x, floor.y, floor.z, 0, 0, 0, -70);
-		context.waitFor(mc -> dev.outercraft.client.compat.sodium.FoldedSodium.netherLayersFolded == 2
-				&& dev.outercraft.client.compat.sodium.FoldedSodium.foldedSectionsLastFrame > 50, 1200);
+		context.waitFor(mc -> netherSectionsDrawn() > 50, 1200);
 		context.waitTicks(40);
-		int drawn = context.computeOnClient(mc -> dev.outercraft.client.compat.sodium.FoldedSodium.foldedSectionsLastFrame);
-		String described = context.computeOnClient(mc -> dev.outercraft.client.compat.sodium.FoldedSodium.describe());
+		int drawn = context.computeOnClient(mc -> netherSectionsDrawn());
+		String described = context.computeOnClient(mc -> dev.outercraft.client.render.seam.FoldedFaces.ACTIVE ? "the game's own renderer"
+				: dev.outercraft.client.compat.sodium.FoldedSodium.describe());
 		context.takeScreenshot("phase7d-roof-from-the-floor");
 		OuterCraft.LOGGER.info("The Nether's layers from the floor: {} sections of the other layers drawn; {}", drawn, described);
 		String column = server.computeOnServer(s -> {
@@ -5217,10 +5254,22 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 		OuterCraft.LOGGER.info("  the floor's column there: {}", column);
 		check(drawn > 50, "from the Nether's floor the band and roof should be drawn: " + drawn + " sections");
 
+		// A pig and a chest in the band just over the floor's top, seen from the floor.
+		int thingY = dev.outercraft.nether.NetherLayers.FLOOR_TOP + 6;
+		server.runCommand("execute in minecraft:the_nether run summon minecraft:pig " + (clear[0] + 0.5) + " " + thingY + " " + (clear[1] + 3.5) + " {Tags:[\"outercraft_layer_test\"],NoAI:1b,NoGravity:1b}");
+		server.runCommand("execute in minecraft:the_nether run setblock " + (int) Math.floor(clear[0] + 3) + " " + thingY + " " + (int) Math.floor(clear[1] + 3) + " minecraft:chest");
+		context.waitFor(mc -> dev.outercraft.client.nether.NetherLayerThings.entitiesDrawn > 0 && dev.outercraft.client.nether.NetherLayerThings.blockEntitiesDrawn > 0, 200);
+		String things = context.computeOnClient(mc -> dev.outercraft.client.nether.NetherLayerThings.entitiesDrawn + " entities, "
+				+ dev.outercraft.client.nether.NetherLayerThings.blockEntitiesDrawn + " block entities");
+		context.takeScreenshot("phase7d-band-things-from-the-floor");
+		OuterCraft.LOGGER.info("  things in the band drawn from the floor: {}", things);
+		server.runCommand("kill @e[tag=outercraft_layer_test]");
+		server.runCommand("execute in minecraft:the_nether run setblock " + (int) Math.floor(clear[0] + 3) + " " + thingY + " " + (int) Math.floor(clear[1] + 3) + " minecraft:air");
+
 		// Floating in the band, nearer the roof: it overhead, the floor below.
 		netherLaunch(server, clear[0], dev.outercraft.nether.NetherLayers.ROOF_BOTTOM - 40, clear[1], 0, 0, 0, -60);
 		context.waitTicks(60);
-		String fromBand = context.computeOnClient(mc -> dev.outercraft.client.compat.sodium.FoldedSodium.foldedSectionsLastFrame + " sections drawn, render distance "
+		String fromBand = context.computeOnClient(mc -> netherSectionsDrawn() + " sections drawn, render distance "
 				+ mc.options.renderDistance().get() + ", gravity " + mc.player.getGravity() + ", moving " + mc.player.getDeltaMovement());
 		context.takeScreenshot("phase7d-roof-from-the-band");
 		context.runOnClient(mc -> mc.player.setXRot(60));

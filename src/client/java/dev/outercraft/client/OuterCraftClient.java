@@ -53,6 +53,7 @@ public final class OuterCraftClient implements ClientModInitializer {
 		ClientTickEvents.END_CLIENT_TICK.register(dev.outercraft.client.render.Plumes::tick);
 		LevelRenderEvents.COLLECT_SUBMITS.register(FOREIGN_FACES::submit);
 		LevelRenderEvents.COLLECT_SUBMITS.register(dev.outercraft.client.nether.GatewayRenderer::submit);
+		LevelRenderEvents.COLLECT_SUBMITS.register(dev.outercraft.client.nether.NetherLayerThings::submit);
 		// Planets' cloud shells overhead, in place of the game's flat clouds.
 		LevelRenderEvents.END_MAIN.register(dev.outercraft.client.render.CloudShellRenderer::renderNear);
 		LevelRenderEvents.COLLECT_SUBMITS.register(context -> FrameProbe.frame(System.nanoTime()));
