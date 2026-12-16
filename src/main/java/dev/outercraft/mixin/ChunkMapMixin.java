@@ -176,7 +176,7 @@ abstract class ChunkMapMixin {
 
 		Universe universe = UniverseDimension.universe(level);
 
-		if (dev.outercraft.universe.Interstellar.isIn(player.getX(), player.getZ())
+		if (dev.outercraft.universe.Interstellar.isIn(player.getX(), player.getY(), player.getZ())
 				&& dev.outercraft.universe.Interstellar.of(universe).within(player.getX(), player.getY(), player.getZ()) < 0) {
 			return true;
 		}
@@ -187,7 +187,7 @@ abstract class ChunkMapMixin {
 	/** Whether a player is somewhere with no blocks at all: a space plot, or out between the stars (Phase 7c). */
 	@org.spongepowered.asm.mixin.Unique
 	private static boolean outercraft$inEmptySpace(Universe universe, ServerPlayer player) {
-		return universe.spaceBodyAt(player.getBlockX(), player.getBlockY(), player.getBlockZ()) != null || dev.outercraft.universe.Interstellar.isIn(player.getX(), player.getZ());
+		return universe.spaceBodyAt(player.getBlockX(), player.getBlockY(), player.getBlockZ()) != null || dev.outercraft.universe.Interstellar.isIn(player.getX(), player.getY(), player.getZ());
 	}
 
 	/** Chunks sent ahead of each fast player along their path, and until when (game time) they are kept. */

@@ -6,13 +6,12 @@ import java.util.zip.CRC32;
 
 import org.junit.jupiter.api.Test;
 
-import dev.outercraft.math.CubeFace;
-import dev.outercraft.math.FaceTransform;
 
 /**
  * The home system stays exactly as it was made before other stars' systems joined the world (Phase 7b): its
- * bodies, belt, clusters and stations, and where each one's maps and space are, at every world size, orbit size
- * and set of rules. The fingerprints were taken from the code as it was on 2026-12-09, before the change.
+ * bodies, belt, clusters and stations, at every world size, orbit size and set of rules. Where each one's maps and
+ * space are is not counted since Phase 7c.4, which moved them all on purpose (the whole galaxy the whole world): the
+ * fingerprints were taken again then, without them.
  */
 class HomeSystemUnchangedTest {
 	private static final long[] SEEDS = {0, 1, -987654321L, 0x5EED_CAFE_F00DL};
@@ -20,7 +19,7 @@ class HomeSystemUnchangedTest {
 	private static final double[] ORBITS = {WorldScale.ORBITS_MIN, WorldScale.ORBITS_DEFAULT, WorldScale.ORBITS_MAX};
 
 	/** One fingerprint per rule set, over every seed, size and orbit size. */
-	private static final long[] EXPECTED = {449741271L, 3823495314L};
+	private static final long[] EXPECTED = {471466708L, 2882520420L};
 
 	@Test
 	void homeIsWhereItWas() {
@@ -53,27 +52,10 @@ class HomeSystemUnchangedTest {
 		StringBuilder out = new StringBuilder();
 
 		{
-			PlotLayout.Geometry g = PlotLayout.Geometry.of(scale, orbits);
-			out.append(g.plotSize()).append(' ').append(g.minY()).append(' ').append(g.maxY()).append(' ').append(g.spacePlotSize()).append(' ')
-					.append(g.spaceOriginY()).append(' ').append(g.spaceRadius()).append('\n');
-
 			for (BodySpec b : universe.bodies()) {
 				out.append(b.index()).append(' ').append(b.name()).append(' ').append(b.halfWidth()).append(' ').append(b.seed()).append(' ')
 						.append(b.terrainAmplitude()).append(' ').append(b.kind()).append(' ').append(b.orbit()).append(' ').append(b.scale()).append(' ')
 						.append(b.influence()).append(' ').append(b.mu()).append(' ').append(b.spin()).append(' ').append(b.orbits()).append('\n');
-
-				if (b.hasSurface()) {
-					for (CubeFace face : CubeFace.ALL) {
-						FaceTransform t = b.faceTransform(face);
-						out.append(' ').append(t.originX()).append(',').append(t.originY()).append(',').append(t.originZ());
-					}
-				}
-
-				// The star's space alone has moved, to its sphere between the stars (Phase 7c.3: see InterstellarTest); here,
-				// where it was, so that all else is checked to be as it was.
-				int[] space = b.isStar() ? g.spaceOrigin(0, b.index())
-						: new int[] {b.spaceTransform().originX(), b.spaceTransform().originY(), b.spaceTransform().originZ()};
-				out.append(" space ").append(space[0]).append(',').append(space[1]).append(',').append(space[2]).append('\n');
 			}
 
 			for (Belt belt : universe.belts()) {
@@ -81,10 +63,8 @@ class HomeSystemUnchangedTest {
 			}
 
 			for (OrbitingPlot p : universe.plots()) {
-				FaceTransform t = p.transform();
 				out.append(p.index()).append(' ').append(p.name()).append(' ').append(p.kind()).append(' ').append(p.orbit()).append(' ').append(p.reach())
-						.append(' ').append(p.seed()).append(' ').append(p.scale()).append(" at ").append(t.originX()).append(',').append(t.originY()).append(',')
-						.append(t.originZ()).append('\n');
+						.append(' ').append(p.seed()).append(' ').append(p.scale()).append('\n');
 			}
 		}
 

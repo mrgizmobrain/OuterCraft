@@ -178,6 +178,8 @@ dependencies {
 
 test {
 	useJUnitPlatform()
+	// Galaxies of 150,000 systems each (Phase 7c.4), kept for every seed and size the tests try.
+	maxHeapSize = "3g"
 	// Tests that start Minecraft's registries also start its logging, which writes a logs folder into
 	// the working directory: keep that out of the project.
 	def runDir = file("build/unit-test-run")

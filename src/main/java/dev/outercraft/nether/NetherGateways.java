@@ -22,10 +22,12 @@ public final class NetherGateways {
 	public static final double BLOCKS_PER_SPHERE = 96;
 	/** The middle of the band, home's gateway's height, and how far above or below it the highest and lowest stars' are. */
 	public static final double MIDDLE = (NetherLayers.FLOOR_TOP + NetherLayers.ROOF_BOTTOM) / 2.0, SPREAD = 32;
-	/** How far above or below home's star the highest and lowest stars' places are (the world's whole height, about). */
-	private static final double HEIGHTS = 20_000_000;
+	/** How far above or below home's star the highest and lowest stars' places are, about: the galaxy's half-thickness at most (Phase 7c.4). */
+	private static final double HEIGHTS = Interstellar.TOP;
 	/** Gateways' radii, for the dimmest stars and the brightest. */
 	public static final double SMALLEST = 1.5, BIGGEST = 6;
+	/** How far round the black hole (band blocks) no gateway is: past its pull. */
+	private static final double HOLE_CLEARING = BlackHole.REACH + 100;
 	/** How far round a gateway islands keep clear. */
 	public static final double CLEARING = 20;
 
@@ -99,6 +101,15 @@ public final class NetherGateways {
 				wayZ = dz / across;
 			}
 
+			// Never moved into the black hole's clearing.
+			double hx = -home.x / shrink, hz = -home.z / shrink, fromHole = Math.hypot(placeX[system] - hx, placeZ[system] - hz);
+
+			if (fromHole < HOLE_CLEARING) {
+				double out = HOLE_CLEARING / Math.max(1e-9, fromHole);
+				placeX[system] = hx + (placeX[system] - hx) * out;
+				placeZ[system] = hz + (placeZ[system] - hz) * out;
+			}
+
 			near.computeIfAbsent(nearCell(placeX[system], placeZ[system]), k -> new it.unimi.dsi.fastutil.ints.IntArrayList()).add(system);
 			place.set(placeX[system], placeY[system], placeZ[system]);
 			cells.computeIfAbsent(cell(place.x, place.z), k -> new it.unimi.dsi.fastutil.ints.IntArrayList()).add(system);
@@ -146,6 +157,13 @@ public final class NetherGateways {
 	private static volatile Universe lastUniverse;
 
 	public static NetherGateways of(Universe universe) {
+		// One map for the whole world, whichever of its systems is asked from.
+		Universe home = universe.systemFor(0);
+
+		if (home != null) {
+			universe = home;
+		}
+
 		NetherGateways gateways = last;
 
 		if (gateways == null || lastUniverse != universe) {
@@ -164,6 +182,20 @@ public final class NetherGateways {
 	/** How many systems have a gateway: those that can be flown to. */
 	public int count() {
 		return map.galaxy().reachable();
+	}
+
+	private volatile Vector3d blackHole;
+
+	/** Where the galaxy's black hole is in the band ({@link BlackHole}). */
+	public Vector3dc blackHole() {
+		Vector3d place = blackHole;
+
+		if (place == null) {
+			place = BlackHole.placeFor(this, map);
+			blackHole = place;
+		}
+
+		return place;
 	}
 
 	/** How many blocks between the stars one block of the band stands for. */
@@ -193,7 +225,7 @@ public final class NetherGateways {
 	}
 
 	/**
-	 * A place between the stars (the world's quarter between them), in the band (the Nether's own space): by the
+	 * A place between the stars (the galaxy's circle in the world), in the band (the Nether's own space): by the
 	 * nearest system, its gateway standing for its star's place, everything round it shrunk by {@link #shrink()}.
 	 */
 	public Vector3d toBand(Vector3dc betweenStars, Vector3d into) {
@@ -229,7 +261,24 @@ public final class NetherGateways {
 	private Vector3d placeOf(int system, Vector3d into) {
 		map.place(system, into);
 		double up = Math.max(-1, Math.min(1, (into.y - home.y) / HEIGHTS));
-		return into.set((into.x - home.x) / shrink, MIDDLE + up * SPREAD, (into.z - home.z) / shrink);
+		double x = (into.x - home.x) / shrink, z = (into.z - home.z) / shrink;
+		// Round the black hole, at the galaxy's center (Phase 7c.4): what is within twice its clearing is drawn out to
+		// between its clearing and that, so that no gateway is within its pull.
+		double hx = -home.x / shrink, hz = -home.z / shrink, dx = x - hx, dz = z - hz, d = Math.hypot(dx, dz);
+
+		if (d < 2 * HOLE_CLEARING) {
+			double out = d < 1e-9 ? 0 : (HOLE_CLEARING + d / 2) / d;
+
+			if (out == 0) {
+				dx = 1;
+				out = HOLE_CLEARING;
+			}
+
+			x = hx + dx * out;
+			z = hz + dz * out;
+		}
+
+		return into.set(x, MIDDLE + up * SPREAD, z);
 	}
 
 	/** Each system whose gateway is within {@code reach} blocks of a place in the band, across (height not counted). */

@@ -51,7 +51,7 @@ class HandoffTest {
 
 		// Same physical spot: 0.4 above the east face's ground, right at its edge nearest the top face.
 		assertEquals(EAST.originX() - R, r.x(), 1e-9);
-		assertEquals(GROUND + 0.4, r.y(), 1e-9);
+		assertEquals(GROUND + 0.4, r.y(), 1e-6); // some 21 million blocks out, doubles carry about 4e-9 of a block
 		assertEquals(EAST.originZ() + 3, r.z(), 1e-9);
 
 		// "East" on top is "up" on the east face; "down" on top is "away from the edge" there.
@@ -80,7 +80,7 @@ class HandoffTest {
 			assertEquals(heading.z, r.vz(), 1e-9);
 			// Where it is is the same as for anything else crossing.
 			assertEquals(EAST.originX() - R, r.x(), 1e-9);
-			assertEquals(GROUND + 0.4, r.y(), 1e-9);
+			assertEquals(GROUND + 0.4, r.y(), 1e-6); // some 21 million blocks out, doubles carry about 4e-9 of a block
 		}
 
 		// And back the other way, west from the east face's edge onto the top face: still level, on west.

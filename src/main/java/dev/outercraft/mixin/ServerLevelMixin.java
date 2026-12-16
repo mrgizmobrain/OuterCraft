@@ -56,6 +56,14 @@ abstract class ServerLevelMixin {
 		return UniverseDimension.is((ServerLevel) (Object) this) ? BlockPos.containing(Seams.mapInto((ServerLevel) (Object) this, player.position(), x, y, z)) : playerPos;
 	}
 
+	/** Near the black hole, mobs are ticked only as often as their time runs (see BlackHole#ticksNow). */
+	@com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod(method = "tickNonPassenger")
+	private void outercraft$slowerNearTheBlackHole(Entity entity, Operation<Void> original) {
+		if (dev.outercraft.nether.BlackHole.ticksNow(entity)) {
+			original.call(entity);
+		}
+	}
+
 	@Inject(method = "tickNonPassenger", at = @At("HEAD"))
 	private void outercraft$skyOfTheEntity(Entity entity, CallbackInfo ci) {
 		SkyContext.set((ServerLevel) (Object) this, entity.position());

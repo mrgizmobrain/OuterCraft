@@ -1,14 +1,12 @@
 package dev.outercraft.universe;
 
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.IntConsumer;
 
-import org.joml.Matrix3dc;
 import org.joml.Vector3d;
 import org.joml.Vector3dc;
 import org.jspecify.annotations.Nullable;
@@ -16,32 +14,23 @@ import org.jspecify.annotations.Nullable;
 import dev.outercraft.galaxy.Galaxy;
 
 /**
- * Between the stars (Phases 7c to 7c.3): home's part of the galaxy laid out in the world's −x, −z quarter at full
- * size, {@link #PER_PARSEC} blocks to a parsec, in space's own axes (the same as every body's space). There are no
- * blocks here.
+ * Between the stars (Phases 7c to 7c.4): the whole galaxy at the scale of the whole world (Phase 7c.4), its disk lying
+ * flat in a circle round the world's middle out to {@link #REACH}, {@link PlotLayout.Geometry#blocksPerParsec} blocks to
+ * a parsec (some 1,980), its middle at y 0 and its black hole at (0, 0, 0). There are no blocks here, not even at the
+ * blocks' heights; above it are the planets' and moons' spaces, and round it, in the corners, the systems' blocks.
  *
  * <p>A star's space is its sphere here (Phase 7c.3), out to its system's edge ({@link PlotLayout.Geometry#spaceRadius},
- * 2.5 parsecs at 1x), round the star's {@link #place}: leaving a system or coming into one moves nothing, it only
- * changes which star's space one is in. No two spheres meet ({@link Galaxy#apartFor}). Nearest neighbors are some
- * 300,000 to 800,000 blocks apart, a real journey with a Thruster and its fuel.
- *
- * <p>Home's star is at ({@link #HOME_X}, {@link #HOME_Y}, {@link #HOME_Z}). The systems whose spheres fit within the
- * quarter, the heights the game allows and clear of where blocks can be, can be flown to ({@link #reachable}): they
- * are the galaxy's first numbers ({@link #order}), and the only systems there are; the galaxy's other stars are only
- * drawn in the sky.
+ * 120,000 blocks at 1x), round the star's {@link #place}: leaving a system or coming into one moves nothing, it only
+ * changes which star's space one is in. No two spheres meet. Every star of the galaxy is a system that can be flown to,
+ * packed as close as that allows (see {@link Galaxy}): nearest neighbors are some 300,000 blocks apart at 1x.
  */
 public final class Interstellar {
-	/**
-	 * Blocks to a parsec out here, at every size: a 1x system's edge is 2.5 parsecs from its star; bigger worlds' systems
-	 * are bigger, and their stars are farther apart ({@link Galaxy#apartFor}).
-	 */
-	public static final double PER_PARSEC = 48_000;
-	/** Home's star's place out here: in the middle of the quarter, a little above the blocks' heights. */
-	public static final double HOME_X = -15_000_000, HOME_Y = 2_000_000, HOME_Z = -15_000_000;
-	/** Where a system's whole sphere must be, to be flown to: in the quarter, clear of its sides, within the heights allowed. */
-	static final double LOW_X = -29_500_000, HIGH_X = -500_000, LOW_Y = -PlotLayout.TOP, HIGH_Y = PlotLayout.TOP;
-	/** How far from y 0 a sphere must keep, clear of the heights where blocks can be. */
-	static final double CLEAR_Y = 8192;
+	/** How far from the world's middle (across, in x and z) between the stars reaches: the galaxy's circle. */
+	public static final double REACH = PlotLayout.WORLD_LIMIT;
+	/** How far above and below y 0 the galaxy's stars' spheres reach at most, and where everything is held in. */
+	public static final double TOP = 6_000_000;
+	/** How far within the galaxy's edges ({@link #REACH} across, {@link #TOP} up and down) everything is held. */
+	public static final double HELD = 2048;
 	/**
 	 * How near a system's place (in edges) it is drawn from out here as itself, fading in from {@link #FADE_SPHERES} as
 	 * the sky's point for it fades out; and how near a client is told of its system, to be ready to draw and go into it.
@@ -51,18 +40,22 @@ public final class Interstellar {
 	private static final Map<Galaxy, Interstellar> MAPS = new ConcurrentHashMap<>();
 
 	private final Galaxy galaxy;
-	/** How many systems can be flown to: numbers 0 up to this. */
+	/** How many systems can be flown to: numbers 0 up to this, every one of the galaxy's. */
 	private final int count;
-	/** Every reachable system's star's place out here, x, y, z after one another, in whole blocks. */
+	/** Every system's star's place out here, x, y, z after one another, in whole blocks. */
 	private final double[] places;
 	private final double edge;
-	/** The reachable systems by cell of a grid {@link #cell} across: the numbers in each. */
+	private final double perParsec;
+	/** The systems by cell of a grid {@link #cell} across: the numbers in each. */
 	private final Map<Long, int[]> grid = new HashMap<>();
 	private final double cell;
+	/** The black hole at the galaxy's center, out here: the world's middle (see {@link GalacticCenter}). */
+	private static final Vector3dc BLACK_HOLE = new Vector3d();
 
 	private Interstellar(Galaxy galaxy) {
 		this.galaxy = galaxy;
 		this.edge = galaxy.edge();
+		this.perParsec = galaxy.blocksPerParsec();
 		this.count = galaxy.reachable();
 		this.places = new double[3 * count];
 		this.cell = 2 * edge;
@@ -95,103 +88,9 @@ public final class Interstellar {
 		return MAPS.computeIfAbsent(galaxy, Interstellar::new);
 	}
 
-	/** Blocks to a parsec out here. */
-	public static double perParsec() {
-		return PER_PARSEC;
-	}
-
-	/**
-	 * The order a galaxy's systems are numbered in, for systems whose edges are so far from their stars: how many can be
-	 * flown to, then the catalog's indices, home first, then those that can be flown to and then the others, each nearest
-	 * home first. Those that can are those whose spheres fit ({@link #fits}) and meet none nearer home that can, up to
-	 * {@code room} of them (home's counted).
-	 */
-	public static int[] order(List<Galaxy.StarSystem> catalog, Matrix3dc toSpace, double edge, int room) {
-		int n = catalog.size();
-		Vector3d home = catalog.getFirst().position(new Vector3d());
-		double[] distance = new double[n];
-		Integer[] byDistance = new Integer[n - 1];
-
-		for (int i = 1; i < n; i++) {
-			distance[i] = catalog.get(i).position(new Vector3d()).distance(home);
-			byDistance[i - 1] = i;
-		}
-
-		Arrays.sort(byDistance, (a, b) -> Double.compare(distance[a], distance[b]));
-		boolean[] reachable = new boolean[n];
-		Map<Long, List<Vector3d>> taken = new HashMap<>();
-		double cell = 2 * edge;
-		Vector3d at = new Vector3d();
-		worldPlace(toSpace, home, catalog.getFirst().position(new Vector3d()), at);
-		taken.computeIfAbsent(key(Math.floorDiv((long) at.x, (long) cell), Math.floorDiv((long) at.y, (long) cell), Math.floorDiv((long) at.z, (long) cell)),
-				k -> new ArrayList<>()).add(new Vector3d(at));
-		int found = 1;
-
-		for (int i : byDistance) {
-			if (found >= room) {
-				break;
-			}
-
-			worldPlace(toSpace, home, catalog.get(i).position(new Vector3d()), at);
-
-			if (!fits(at, edge)) {
-				continue;
-			}
-
-			long cx = Math.floorDiv((long) at.x, (long) cell), cy = Math.floorDiv((long) at.y, (long) cell), cz = Math.floorDiv((long) at.z, (long) cell);
-			boolean clear = true;
-
-			for (long dx = -1; dx <= 1 && clear; dx++) {
-				for (long dy = -1; dy <= 1 && clear; dy++) {
-					for (long dz = -1; dz <= 1 && clear; dz++) {
-						for (Vector3d other : taken.getOrDefault(key(cx + dx, cy + dy, cz + dz), List.of())) {
-							if (other.distanceSquared(at) <= cell * cell) {
-								clear = false;
-								break;
-							}
-						}
-					}
-				}
-			}
-
-			if (clear) {
-				reachable[i] = true;
-				taken.computeIfAbsent(key(cx, cy, cz), k -> new ArrayList<>()).add(new Vector3d(at));
-				found++;
-			}
-		}
-
-		int[] order = new int[n + 1];
-		order[0] = found;
-		order[1] = 0;
-		int k = 2;
-
-		for (int i : byDistance) {
-			if (reachable[i]) {
-				order[k++] = i;
-			}
-		}
-
-		for (int i : byDistance) {
-			if (!reachable[i]) {
-				order[k++] = i;
-			}
-		}
-
-		return order;
-	}
-
-	/** Where a place in the galaxy (parsecs, the galaxy's axes) is out here, home's star at its place. */
-	private static Vector3d worldPlace(Matrix3dc toSpace, Vector3dc home, Vector3d inGalaxy, Vector3d into) {
-		toSpace.transform(inGalaxy.sub(home), into);
-		into.mul(PER_PARSEC).add(HOME_X, HOME_Y, HOME_Z);
-		return into.set(Math.round(into.x), Math.round(into.y), Math.round(into.z));
-	}
-
-	/** Whether a sphere this big round this place is within the quarter, the heights allowed, and clear of the blocks' heights. */
-	public static boolean fits(Vector3dc place, double edge) {
-		return place.x() - edge > LOW_X && place.x() + edge < HIGH_X && place.z() - edge > LOW_X && place.z() + edge < HIGH_X && place.y() - edge > LOW_Y
-				&& place.y() + edge < HIGH_Y && Math.abs(place.y()) - edge > CLEAR_Y;
+	/** Where the black hole at the galaxy's center is out here (Phase 7e): see {@link GalacticCenter}. */
+	public Vector3dc blackHole() {
+		return BLACK_HOLE;
 	}
 
 	/** How far a system's edge is from its star, and so its sphere out here. */
@@ -201,7 +100,7 @@ public final class Interstellar {
 
 	/** This map's blocks to a parsec. */
 	public double blocksPerParsec() {
-		return PER_PARSEC;
+		return perParsec;
 	}
 
 	/** Whether a system can be flown to (is a system at all, not only a star in the sky). */
@@ -214,9 +113,23 @@ public final class Interstellar {
 		return count;
 	}
 
-	/** Whether a place is in interstellar space's quarter of the world: between the stars, or in a star's space. */
-	public static boolean isIn(double x, double z) {
-		return x < 0 && z < 0;
+	/**
+	 * Whether a place is between the stars, or in a star's space: over the galaxy's circle, below the planets' and moons'
+	 * spaces and above as far below.
+	 */
+	public static boolean isIn(double x, double y, double z) {
+		return x * x + z * z < REACH * REACH && Math.abs(y) < PlotLayout.SPACE_FLOOR;
+	}
+
+	/** Whether a column is over the galaxy's circle: between the stars, or in the planets' and moons' spaces above it. */
+	public static boolean over(double x, double z) {
+		return x * x + z * z < REACH * REACH;
+	}
+
+	/** Whether a place is past the galaxy's edges, where everything is held ({@link #HELD} within them). */
+	public static boolean pastTheEdges(double x, double y, double z) {
+		double r = REACH - HELD;
+		return x * x + z * z > r * r || Math.abs(y) > TOP - HELD;
 	}
 
 	public Galaxy galaxy() {
@@ -233,16 +146,15 @@ public final class Interstellar {
 		return place(system, new Vector3d());
 	}
 
-	/** Where a place in the galaxy (parsecs, the galaxy's axes) is out here: home's star at its place. */
+	/** Where a place in the galaxy (parsecs, the galaxy's axes) is out here: its center at the world's middle. */
 	public Vector3d toWorld(Vector3dc inGalaxy, Vector3d into) {
-		galaxy.toSpace().transform(new Vector3d(inGalaxy).sub(galaxy.home().position(new Vector3d())), into);
-		return into.mul(PER_PARSEC).add(HOME_X, HOME_Y, HOME_Z);
+		return galaxy.toSpace().transform(inGalaxy, into).mul(perParsec);
 	}
 
 	/** Where a place out here is in the galaxy: parsecs, in the galaxy's axes. */
 	public Vector3d galaxyAt(double x, double y, double z, Vector3d into) {
-		into.set(x - HOME_X, y - HOME_Y, z - HOME_Z).div(PER_PARSEC);
-		return galaxy.toSpace().transformTranspose(into).add(galaxy.home().position(new Vector3d()));
+		into.set(x, y, z).div(perParsec);
+		return galaxy.toSpace().transformTranspose(into);
 	}
 
 	/** The system whose sphere (its star's space) a place out here is in, out to its edge; -1 if none. */

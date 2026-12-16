@@ -49,9 +49,10 @@ abstract class TrackedEntityMixin {
 		Vec3 mapped = Seams.mapInto(entity.level(), playerPosition, entity.getX(), entity.getY(), entity.getZ());
 
 		if (mapped == playerPosition) {
-			// In spaces (negative z), which stack one above another (Phase 7c.3), height counts too: an entity in the
-			// space below is as far as it is, not next to the player.
-			if (playerPosition.z < 0 && entity.getZ() < 0 && Math.abs(playerPosition.y - entity.getY()) > 64) {
+			// Over the galaxy's circle (between the stars, and the spaces stacked above it; Phases 7c.3 and 7c.4), height
+			// counts too: an entity in the space below is as far as it is, not next to the player.
+			if (dev.outercraft.universe.Interstellar.over(playerPosition.x, playerPosition.z) && dev.outercraft.universe.Interstellar.over(entity.getX(), entity.getZ())
+					&& Math.abs(playerPosition.y - entity.getY()) > 64) {
 				return entity.position().add(playerPosition.distanceTo(entity.position()), 0, 0);
 			}
 

@@ -25,6 +25,7 @@
 		"EntityMixin",
 		"EnvironmentAttributeSystemMixin",
 		"FallingBlockMixin",
+		"FallingBlockEntityMixin",
 		"FireworkRocketEntityMixin",
 		"FlowingFluidMixin",
 		"JigsawStructureMixin",

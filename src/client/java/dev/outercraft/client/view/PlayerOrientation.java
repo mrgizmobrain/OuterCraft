@@ -50,6 +50,22 @@ public final class PlayerOrientation {
 		LocalPlayer player = minecraft.player;
 		previousTilt.set(tilt);
 
+		// Into another dimension (or another world): whatever tilt there was stays behind.
+		if (minecraft.level != lastLevel) {
+			lastLevel = minecraft.level;
+			tilt.identity();
+			previousTilt.identity();
+			free = false;
+			held = false;
+		}
+
+		inNether = player != null && dev.outercraft.nether.NetherLayers.is(minecraft.level);
+
+		if (inNether) {
+			netherTick(player);
+			return;
+		}
+
 		if (player == null || minecraft.level == null || !UniverseDimension.is(minecraft.level)) {
 			tilt.identity();
 			previousTilt.identity();
@@ -61,7 +77,7 @@ public final class PlayerOrientation {
 
 		// Weightless, or far out from any body (out between the stars too, Phase 7c), the view is free and stays turned however it is.
 		if (frame != null && !Orientation.steers(frame, player.getX(), player.getY(), player.getZ())
-				|| frame == null && dev.outercraft.universe.Interstellar.isIn(player.getX(), player.getZ())) {
+				|| frame == null && dev.outercraft.universe.Interstellar.isIn(player.getX(), player.getY(), player.getZ())) {
 			if (!free) {
 				startFree(player);
 			} else {
@@ -109,9 +125,17 @@ public final class PlayerOrientation {
 
 		boolean aligned = Orientation.steer(tilt, targetUp);
 
-		// Back upright: whatever turn about the vertical is left over goes into the player's yaw, where
-		// it belongs, and the tilt disappears. The view does not change.
-		if (aligned && targetUp.y > 0.99999f && !(tilt.x == 0 && tilt.y == 0 && tilt.z == 0)) {
+		if (aligned && targetUp.y > 0.99999f) {
+			dropUprightTilt(player);
+		}
+	}
+
+	/**
+	 * Back upright: whatever turn about the vertical is left over goes into the player's yaw, where it belongs,
+	 * and the tilt disappears. The view does not change.
+	 */
+	private static void dropUprightTilt(LocalPlayer player) {
+		if (!(tilt.x == 0 && tilt.y == 0 && tilt.z == 0)) {
 			float turn = Orientation.turnAboutVertical(tilt);
 			player.setYRot(player.getYRot() - turn);
 			player.yRotO -= turn;
@@ -124,6 +148,121 @@ public final class PlayerOrientation {
 			tilt.identity();
 			previousTilt.identity();
 		}
+	}
+
+	/** The level the player was last in, to notice a change of dimension; and whether that is the Nether. */
+	private static Object lastLevel;
+	private static boolean inNether;
+	/**
+	 * In the Nether, how fast a tilted player is swung upright, in degrees a tick, where its layer's gravity is
+	 * full (a half turn in 15 ticks); and once on the ground, to finish it (the old roll at the edge took 9).
+	 */
+	private static final float NETHER_SWING = 12, NETHER_LANDED = 15;
+	/** Within this angle (radians) of upright, a swing is done. */
+	private static final float NETHER_UPRIGHT = 1e-4f;
+	/** Looking farther than this from straight up or down (the sine of it), a swing is a roll about the way one looks. */
+	private static final float NETHER_ROLLS_FROM = 0.05f;
+
+	/**
+	 * A tick of the view in the Nether (asked for on 2026-12-16, "keep your up"): the band has no up of its own.
+	 * Crossing between layers keeps the view as it is, as a tilt ({@link #crossLayers}): from the floor to the band
+	 * and back nothing changes, as their maps are the same way up, and leaving the roof, which is upside down, the
+	 * player stays the roof's way up through the band. In the band, where nothing pulls, the tilt stays as it is;
+	 * in a layer, its gravity swings the player feet first as it fades in over the band's edge
+	 * ({@link dev.outercraft.nether.NetherLayers#gravityAt}), at a pace set by its pull, and on the ground it is
+	 * finished. So floor to band to roof feels exactly like roof to band to floor.
+	 */
+	private static void netherTick(LocalPlayer player) {
+		free = false;
+		held = false;
+
+		if (!isTilted()) {
+			return;
+		}
+
+		double pull = player.onGround() ? 1 : dev.outercraft.nether.NetherLayers.gravityAt(player.getY(), player.getZ());
+
+		if (pull <= 0) {
+			return;
+		}
+
+		float most = (float) (player.onGround() ? NETHER_LANDED : NETHER_SWING * pull);
+		// Rolled about the way the player looks, toward level (as a view held over a planet's edge is), and once level,
+		// handed back to the yaw and pitch, upright, looking the same way. (Looking nearly straight up or down, where
+		// rolling only spins what is ahead, their up is turned straight toward the layer's instead.)
+		Quaternionf view = Orientation.cameraRotation(player.getYRot(), player.getXRot(), new Quaternionf()).premul(tilt);
+		Vector3f forward = Orientation.forwardOf(view, new Vector3f()), own = Orientation.upOf(view, new Vector3f());
+		Vector3f vertical = new Vector3f(0, 1, 0);
+
+		if (forward.cross(vertical, new Vector3f()).length() > NETHER_ROLLS_FROM) {
+			Vector3f level = new Vector3f(forward).mul(-forward.dot(vertical)).add(vertical).normalize();
+			float roll = (float) Math.atan2(own.cross(level, new Vector3f()).dot(forward), own.dot(level));
+			float step = Math.min(Math.abs(roll), (float) Math.toRadians(most));
+			tilt.premul(new Quaternionf().rotationAxis(Math.copySign(step, roll), forward)).normalize();
+
+			if (step >= Math.abs(roll) - 1e-6f) {
+				handBack(player, forward);
+			}
+
+			return;
+		}
+
+		Vector3f up = tilt.transform(new Vector3f(0, 1, 0));
+		float angle = up.angle(new Vector3f(0, 1, 0));
+
+		if (angle > NETHER_UPRIGHT) {
+			float step = Math.min(angle, (float) Math.toRadians(most));
+			Vector3f axis = up.cross(0, 1, 0, new Vector3f());
+
+			if (axis.lengthSquared() < 1e-10f) {
+				// Exactly upside down: rolled about the way the player looks (across the ground), not head over heels.
+				Orientation.forwardOf(view, axis).y = 0;
+
+				if (axis.lengthSquared() < 1e-10f) {
+					tilt.transform(axis.set(0, 0, 1));
+				}
+			}
+
+			tilt.premul(new Quaternionf().rotationAxis(step, axis.normalize())).normalize();
+
+			if (step < angle) {
+				return;
+			}
+		}
+
+		dropUprightTilt(player);
+	}
+
+	/**
+	 * The player has crossed between the Nether's layers, their yaw and pitch turned from {@code oldYaw} and
+	 * {@code oldPitch} to {@code yaw} and {@code pitch} for the new layer's map, which is turned by {@code turn}
+	 * from the old one's: the view is kept exactly as it was, the difference carried by the tilt (see netherTick).
+	 */
+	public static void crossLayers(Quaternionf turn, float oldYaw, float oldPitch, float yaw, float pitch) {
+		Quaternionf change = Orientation.cameraRotation(oldYaw, oldPitch, new Quaternionf())
+				.mul(Orientation.cameraRotation(yaw, pitch, new Quaternionf()).invert());
+		tilt.premul(turn).mul(change).normalize();
+		previousTilt.premul(turn).mul(change).normalize();
+		dropUprightIfNone();
+	}
+
+	/** Clears a tilt left with no turn at all (a crossing that changes nothing), so the player counts as upright. */
+	private static void dropUprightIfNone() {
+		if (Math.abs(tilt.w) > 1 - 1e-7f) {
+			tilt.identity();
+		}
+
+		if (Math.abs(previousTilt.w) > 1 - 1e-7f) {
+			previousTilt.identity();
+		}
+	}
+
+	/**
+	 * Whether the eyes turn with the view about the middle of the body, not about the feet: while free, and
+	 * tilted in the Nether (floating in its band the roof's way up, say).
+	 */
+	public static boolean pivotsAtMiddle() {
+		return free || inNether && isTilted();
 	}
 
 	/** Whether the view is free (the player is weightless): see {@link #free}. */
@@ -231,7 +370,7 @@ public final class PlayerOrientation {
 			return eyes;
 		}
 
-		if (!free) {
+		if (!pivotsAtMiddle()) {
 			Vector3f way = new Vector3f();
 
 			if (!eyeDirection(way)) {
@@ -384,6 +523,15 @@ public final class PlayerOrientation {
 			return;
 		}
 
+		handBack(player, forward);
+		held = false;
+	}
+
+	/**
+	 * A view level with the map's up, looking along {@code forward}, handed back to the yaw and pitch, upright, looking
+	 * the same way; how it looked at the last tick is kept, for drawing in between.
+	 */
+	private static void handBack(LocalPlayer player, Vector3f forward) {
 		Quaternionf before = Orientation.cameraRotation(player.yRotO, player.xRotO, new Quaternionf()).premul(previousTilt);
 		float[] look = Orientation.yawAndPitch(forward);
 		float yaw = player.getYRot() + Mth.wrapDegrees(look[0] - player.getYRot());
@@ -402,7 +550,6 @@ public final class PlayerOrientation {
 		player.xBob += tipped;
 		player.xBobO += tipped;
 		tilt.identity();
-		held = false;
 		Orientation.tiltFor(before, player.yRotO, player.xRotO, previousTilt);
 	}
 

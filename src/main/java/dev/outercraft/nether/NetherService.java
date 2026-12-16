@@ -118,9 +118,49 @@ public final class NetherService {
 		List<Entity> all = new ArrayList<>();
 		level.getAllEntities().forEach(all::add);
 
+		org.joml.Vector3dc hole = gateways == null ? null : gateways.blackHole();
+		List<Entity> swallowed = null;
+		// Where it is in each layer's map, as the floor and roof have slid under it now.
+		Vector3d[] holeIn = new Vector3d[Layer.values().length];
+
+		if (hole != null) {
+			for (Layer layer : Layer.values()) {
+				holeIn[layer.ordinal()] = NetherLayers.toMap(layer, hole.x(), hole.y(), hole.z(), ticks, new Vector3d());
+			}
+
+			BlackHole.tick(level, hole, ticks);
+		}
+
 		for (Entity entity : all) {
 			if (entity == null || entity.isRemoved()) {
 				continue;
+			}
+
+			// The black hole: everything pulled toward it (players in the band pull themselves, see BandMovement; on the
+			// ground of the floor and roof the game's gravity mostly holds them, but what it tears up flies to it), and
+			// past its horizon gone.
+			Layer in = NetherLayers.layerAt(entity.getZ());
+			Vector3d holeHere = hole == null ? null : holeIn[in.ordinal()];
+
+			if (holeHere != null && !entity.isPassenger() && Math.abs(entity.getX() - holeHere.x) < BlackHole.REACH && Math.abs(entity.getZ() - holeHere.z) < BlackHole.REACH) {
+				if (in == Layer.BAND && BlackHole.swallows(entity, hole)) {
+					if (swallowed == null) {
+						swallowed = new ArrayList<>();
+					}
+
+					swallowed.add(entity);
+					continue;
+				}
+
+				// Players and the blocks it tears up are pulled as they move themselves, on both sides (see BlackHole.pullHere).
+				if (!(entity instanceof Player) && !(entity instanceof net.minecraft.world.entity.item.FallingBlockEntity)) {
+					BlackHole.pull(entity, holeHere);
+				}
+
+				// Its jets burn whatever is in them, in the band or down in the trenches they cut.
+				if (BlackHole.inJet(entity, hole, in, ticks)) {
+					BlackHole.scorch(level, entity);
+				}
 			}
 
 			// Into a gateway, in the band: out onto its star.
@@ -176,6 +216,10 @@ public final class NetherService {
 
 		if (moves != null) {
 			moves.forEach(Runnable::run);
+		}
+
+		if (swallowed != null) {
+			swallowed.forEach(entity -> BlackHole.swallow(level, entity));
 		}
 	}
 }

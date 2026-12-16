@@ -153,6 +153,7 @@ public final class OuterCraft implements ModInitializer {
 		ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> dev.outercraft.lod.RealGround.left(handler.player));
 		ServerTickEvents.END_SERVER_TICK.register(dev.outercraft.universe.SharedCells::tick);
 		ServerTickEvents.START_SERVER_TICK.register(dev.outercraft.universe.SystemsSent::tick);
+		ServerTickEvents.END_SERVER_TICK.register(dev.outercraft.universe.CenterHorizon::tick);
 		ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> dev.outercraft.universe.SystemsSent.left(handler.player));
 		ServerTickEvents.END_LEVEL_TICK.register(dev.outercraft.environment.Herds::tick);
 

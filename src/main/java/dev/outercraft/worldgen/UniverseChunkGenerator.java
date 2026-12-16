@@ -85,15 +85,24 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 	 * Saved with the world: its size ({@link WorldScale}), which worlds made before sizes could be
 	 * chosen do not have and read as 1, and its orbit size ({@link WorldScale#ORBITS_DEFAULT}), 1 for worlds made
 	 * before it could be chosen; and the rules its solar system was made by ({@link SystemGenerator#RULES_CURRENT}), the
-	 * original ones for worlds made before rules were saved, so they keep the planets they have. Worlds made before
+	 * original ones for worlds made before rules were saved, so they keep the planets they have; and the layout it was
+	 * made with ({@link #LAYOUT_CURRENT}), 0 for worlds made before the whole galaxy was the whole world. Worlds made before
 	 * biomes also saved a "biome" field; it is ignored.
 	 */
 	public static final MapCodec<UniverseChunkGenerator> CODEC = RecordCodecBuilder.mapCodec(
 			i -> i.group(RegistryOps.retrieveGetter(Registries.BIOME),
 					Codec.doubleRange(WorldScale.MIN, WorldScale.MAX).optionalFieldOf("scale", 1.0).forGetter(UniverseChunkGenerator::scale),
 					Codec.doubleRange(WorldScale.ORBITS_MIN, WorldScale.ORBITS_MAX).optionalFieldOf("orbits", WorldScale.ORBITS_DEFAULT).forGetter(UniverseChunkGenerator::orbits),
-					Codec.INT.optionalFieldOf("rules", SystemGenerator.RULES_ORIGINAL).forGetter(UniverseChunkGenerator::rules))
+					Codec.INT.optionalFieldOf("rules", SystemGenerator.RULES_ORIGINAL).forGetter(UniverseChunkGenerator::rules),
+					Codec.INT.optionalFieldOf("layout", 0).forGetter(UniverseChunkGenerator::layout))
 					.apply(i, i.stable(UniverseChunkGenerator::new)));
+
+	/** The layout of worlds made before Phase 7c.4: four quarters round (0, 0), between the stars in one of them. */
+	public static final int LAYOUT_QUARTERS = 0;
+	/** Since Phase 7c.4 (2026-12-15): the whole galaxy is the whole world, the blocks in its corners ({@link dev.outercraft.universe.PlotLayout}). */
+	public static final int LAYOUT_GALAXY = 1;
+	/** The layout new worlds are made with. */
+	public static final int LAYOUT_CURRENT = LAYOUT_GALAXY;
 
 	private static final BlockState AIR = Blocks.AIR.defaultBlockState();
 	private static final BlockState CAVE_AIR = Blocks.CAVE_AIR.defaultBlockState();
@@ -138,6 +147,9 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 	/** The rules its solar system is made by, saved with the world (see {@link SystemGenerator#RULES_CURRENT}). */
 	private final int rules;
 
+	/** The layout it was made with, saved with the world (see {@link #LAYOUT_CURRENT}). */
+	private final int layout;
+
 	public UniverseChunkGenerator(HolderGetter<Biome> biomes, double scale) {
 		this(biomes, scale, WorldScale.ORBITS_DEFAULT);
 	}
@@ -147,11 +159,22 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 		this(biomes, scale, orbits, SystemGenerator.RULES_CURRENT);
 	}
 
+	/** A new world's, by these rules, laid out as now ({@link #LAYOUT_CURRENT}). */
 	public UniverseChunkGenerator(HolderGetter<Biome> biomes, double scale, double orbits, int rules) {
+		this(biomes, scale, orbits, rules, LAYOUT_CURRENT);
+	}
+
+	public UniverseChunkGenerator(HolderGetter<Biome> biomes, double scale, double orbits, int rules, int layout) {
 		super(new PlanetBiomeSource(biomes));
 		this.scale = scale;
 		this.orbits = orbits;
 		this.rules = rules;
+		this.layout = layout;
+	}
+
+	/** The layout it was made with (see {@link #LAYOUT_CURRENT}). */
+	public int layout() {
+		return layout;
 	}
 
 	/** The rules its solar system is made by (see {@link SystemGenerator#RULES_CURRENT}). */

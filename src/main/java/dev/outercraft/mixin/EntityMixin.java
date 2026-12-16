@@ -44,7 +44,7 @@ abstract class EntityMixin {
 	@WrapOperation(method = "move", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/Entity;collide(Lnet/minecraft/world/phys/Vec3;)Lnet/minecraft/world/phys/Vec3;"))
 	private Vec3 outercraft$nothingToHitInSpace(Entity self, Vec3 movement, Operation<Vec3> original) {
 		if (movement.lengthSqr() > LONG_MOVE * LONG_MOVE && UniverseDimension.is(self.level())
-				&& (Universe.layout().spaceBodyAt(self.getBlockX(), self.getBlockY(), self.getBlockZ()) != null || dev.outercraft.universe.Interstellar.isIn(self.getX(), self.getZ()))) {
+				&& (Universe.layout().spaceBodyAt(self.getBlockX(), self.getBlockY(), self.getBlockZ()) != null || dev.outercraft.universe.Interstellar.isIn(self.getX(), self.getY(), self.getZ()))) {
 			return movement;
 		}
 
@@ -59,7 +59,7 @@ abstract class EntityMixin {
 	private void outercraft$noVoidBetweenTheStars(CallbackInfo ci) {
 		Entity self = (Entity) (Object) this;
 
-		if (dev.outercraft.universe.Interstellar.isIn(self.getX(), self.getZ()) && UniverseDimension.is(self.level())) {
+		if (dev.outercraft.universe.Interstellar.isIn(self.getX(), self.getY(), self.getZ()) && UniverseDimension.is(self.level())) {
 			ci.cancel();
 		}
 	}

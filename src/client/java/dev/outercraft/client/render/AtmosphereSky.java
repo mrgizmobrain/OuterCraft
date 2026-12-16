@@ -240,7 +240,7 @@ public final class AtmosphereSky {
 		ClientLevel level = minecraft.level;
 		Frame frame = cameraFrame(state.pos);
 		// Out between the stars (Phase 7c): no body, no air, no star near; only the galaxy, in space's axes.
-		boolean between = frame == null && level != null && dev.outercraft.universe.Interstellar.isIn(state.pos.x, state.pos.z);
+		boolean between = frame == null && level != null && dev.outercraft.universe.Interstellar.isIn(state.pos.x, state.pos.y, state.pos.z);
 
 		if (level == null || frame == null && !between) {
 			return null;
@@ -356,7 +356,7 @@ public final class AtmosphereSky {
 	}
 
 	/** The whole screen, with texture coordinates 0 to 1. */
-	static GpuBuffer screen() {
+	public static GpuBuffer screen() {
 		if (screen == null) {
 			try (ByteBufferBuilder bytes = ByteBufferBuilder.exactlySized(4 * DefaultVertexFormat.POSITION_TEX.getVertexSize())) {
 				BufferBuilder builder = new BufferBuilder(bytes, PrimitiveTopology.QUADS, DefaultVertexFormat.POSITION_TEX);

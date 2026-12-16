@@ -18,42 +18,38 @@ class InterstellarTest {
 	}
 
 	@Test
-	void everyStarThatCanBeFlownToIsInsideTheQuarterAndTheHeightsAllowed() {
+	void everyStarIsASystemInsideTheGalaxysCircleAndHeights() {
 		for (long seed : SEEDS) {
 			Interstellar map = map(seed, 1, 1);
 			Vector3d p = new Vector3d();
 			double edge = map.edge();
 
 			assertTrue(map.reachable(0), "home");
-			assertEquals(0, map.place(0, p).distance(Interstellar.HOME_X, Interstellar.HOME_Y, Interstellar.HOME_Z), 1e-6);
+			assertEquals(map.galaxy().systems().size(), map.count(), "every star can be flown to");
 
 			for (int i = 0; i < map.count(); i++) {
 				map.place(i, p);
-				assertTrue(p.x + edge < -400_000 && p.z + edge < -400_000, seed + ": " + i + " at " + p);
-				assertTrue(p.x - edge > -29_600_000 && p.z - edge > -29_600_000, seed + ": " + i + " at " + p);
-				assertTrue(Math.abs(p.y) + edge <= PlotLayout.TOP && Math.abs(p.y) - edge > 8192, seed + ": " + i + " at " + p);
-				assertTrue(Interstellar.isIn(p.x, p.z));
+				assertTrue(Math.hypot(p.x, p.z) + edge < Interstellar.REACH, seed + ": " + i + " at " + p);
+				assertTrue(Math.abs(p.y) + edge <= Interstellar.TOP, seed + ": " + i + " at " + p);
+				assertTrue(p.length() >= Galaxy.HOLE_CLEARING + edge - 1, seed + ": " + i + " near the black hole at " + p);
+				assertTrue(Interstellar.isIn(p.x, p.y, p.z));
 				assertEquals(Math.rint(p.x), p.x, "on a whole block");
 			}
 
-			System.out.printf("seed %d: %d of %d stars can be flown to%n", seed, map.count(), map.galaxy().systems().size());
-			assertTrue(map.count() > 15_000, seed + ": only " + map.count());
+			System.out.printf("seed %d: %,d systems, %.0f parsecs thick each way%n", seed, map.count(), map.galaxy().thickness());
+			assertTrue(map.count() > 100_000, seed + ": only " + map.count());
 			assertTrue(!map.reachable(map.count()));
 		}
 	}
 
 	@Test
-	void starsAreNumberedOutwardFromHomeThoseThatCanBeFlownToFirst() {
+	void starsAreNumberedOutwardFromHome() {
 		Interstellar map = map(1, 1, 1);
 		Galaxy galaxy = map.galaxy();
 		Vector3d home = galaxy.home().position(new Vector3d());
 		double last = 0;
 
 		for (Galaxy.StarSystem system : galaxy.systems()) {
-			if (system.index() == map.count()) {
-				last = 0;
-			}
-
 			double d = system.position(new Vector3d()).distance(home);
 			assertTrue(d >= last, system + " out of order");
 			last = d;
@@ -61,13 +57,15 @@ class InterstellarTest {
 	}
 
 	@Test
-	void fewerCanBeFlownToWhereTheirSpacesDoNotAllFit() {
-		for (double[] size : new double[][] {{1, 1}, {5, 1}, {10, 1.5}}) {
+	void everyWorldSizeHasRoomForItsSystems() {
+		for (double[] size : new double[][] {{0.25, 1}, {1, 1}, {2, 1}, {3, 1}, {5, 1}, {10, 0.5}, {10, 1}, {10, 1.5}}) {
 			PlotLayout.Geometry g = PlotLayout.Geometry.of(size[0], size[1]);
+			long start = System.nanoTime();
 			Interstellar map = map(1, size[0], size[1]);
-			System.out.printf("%.0fx, orbits %.1f: %d can be flown to; cubes for %d%n", size[0], size[1], map.count(), g.cubeSystems());
-			assertTrue(map.count() - 1 <= g.cubeSystems());
-			assertTrue(map.count() > 500);
+			System.out.printf("%.2fx, orbits %.1f: %,d systems, %.0f pc thick each way, %.1f blocks a parsec (made in %.1f s); corners for %,d, cubes for %,d%n", size[0], size[1],
+					map.count(), map.galaxy().thickness(), map.blocksPerParsec(), (System.nanoTime() - start) / 1e9, g.cornerSystems(), g.cubeSystems());
+			assertTrue(map.count() <= g.systemRoom());
+			assertTrue(map.count() > 1000);
 		}
 	}
 
@@ -181,13 +179,15 @@ class InterstellarTest {
 	}
 
 	@Test
-	void anOldWorldsPlayerInHomesStarsSquareGoesToTheSamePlaceRoundIt() {
-		Universe home = Universe.forSeed(5, 1, WorldScale.ORBITS_DEFAULT, 0);
-		int[] old = home.geometry().spaceOrigin(0, SystemGenerator.STAR);
-		Vector3d now = OldWorlds.fromOldStarSpace(home, old[0] + 5000, old[1] - 300, old[2] + 70);
-		assertEquals(0, now.distance(Interstellar.of(home).place(0).add(5000, -300, 70)), 1e-6);
-		assertNull(OldWorlds.fromOldStarSpace(home, old[0] + home.geometry().spacePlotSize(), old[1], old[2]));
-		assertNull(OldWorlds.fromOldStarSpace(home, 100, 64, 100));
+	void theBlackHoleIsAtTheWorldsMiddle() {
+		Interstellar map = map(1, 1, 1);
+		assertEquals(0, map.blackHole().length(), 1e-12);
+		Vector3d center = map.toWorld(new Vector3d(), new Vector3d());
+		assertEquals(0, center.length(), 1e-9);
+		// The disk lies flat: its rim at the world's middle height.
+		Vector3d rim = map.toWorld(new Vector3d(Galaxy.RADIUS, 0, 0), new Vector3d());
+		assertEquals(0, rim.y, 1e-6);
+		assertEquals(Interstellar.REACH - map.edge() - PlotLayout.CORNER_MARGIN, rim.length(), 1);
 	}
 
 	@Test

@@ -117,7 +117,7 @@ public final class BodyGravity {
 		}
 
 		// Between the stars, as in space.
-		return dev.outercraft.universe.Interstellar.isIn(x, z) ? 0 : looseFactorIn(Universe.layout().frameAt(x, y, z), x, y, z);
+		return dev.outercraft.universe.Interstellar.isIn(x, y, z) ? 0 : looseFactorIn(Universe.layout().frameAt(x, y, z), x, y, z);
 	}
 
 	/** {@link #looseFactorAt} for a place in this frame's map (or in none, the gaps between maps). */

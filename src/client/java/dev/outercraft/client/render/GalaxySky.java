@@ -160,7 +160,7 @@ public final class GalaxySky {
 	 */
 	private static IntPredicate drawnAsSystems(Galaxy galaxy, Vector3d from) {
 		Universe home = Universe.layout();
-		double reach = DistantBodies.systemsDrawn() / dev.outercraft.universe.Interstellar.perParsec();
+		double reach = DistantBodies.systemsDrawn() / dev.outercraft.universe.Interstellar.of(Universe.layout()).blocksPerParsec();
 		it.unimi.dsi.fastutil.ints.IntOpenHashSet drawn = new it.unimi.dsi.fastutil.ints.IntOpenHashSet();
 
 		if (!dev.outercraft.client.ClientSystem.interstellar()) {
@@ -188,7 +188,7 @@ public final class GalaxySky {
 			return 1;
 		}
 
-		double blocks = parsecs * dev.outercraft.universe.Interstellar.perParsec(), fade = DistantBodies.systemsFade();
+		double blocks = parsecs * dev.outercraft.universe.Interstellar.of(Universe.layout()).blocksPerParsec(), fade = DistantBodies.systemsFade();
 		double f = Math.clamp((blocks - fade) / (DistantBodies.systemsDrawn() - fade), 0, 1);
 		return f * f * (3 - 2 * f);
 	}

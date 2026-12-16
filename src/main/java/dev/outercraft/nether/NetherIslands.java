@@ -102,6 +102,12 @@ public final class NetherIslands {
 		java.util.List<double[]> clearings = new java.util.ArrayList<>();
 
 		if (gateways != null) {
+			org.joml.Vector3dc hole = gateways.blackHole();
+
+			if (Math.abs(hole.x() - (minX + 8)) < BlackHole.CLEARING + 24 && Math.abs(hole.z() - (minZ + 8)) < BlackHole.CLEARING + 24) {
+				clearings.add(new double[] {hole.x(), hole.y(), hole.z(), BlackHole.CLEARING});
+			}
+
 			org.joml.Vector3d place = new org.joml.Vector3d();
 			gateways.near(minX + 8, minZ + 8, 12 + NetherGateways.CLEARING + NetherGateways.BIGGEST, system -> {
 				gateways.place(system, place);

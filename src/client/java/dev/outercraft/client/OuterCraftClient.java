@@ -53,6 +53,7 @@ public final class OuterCraftClient implements ClientModInitializer {
 		ClientTickEvents.END_CLIENT_TICK.register(dev.outercraft.client.render.Plumes::tick);
 		LevelRenderEvents.COLLECT_SUBMITS.register(FOREIGN_FACES::submit);
 		LevelRenderEvents.COLLECT_SUBMITS.register(dev.outercraft.client.nether.GatewayRenderer::submit);
+		LevelRenderEvents.COLLECT_SUBMITS.register(dev.outercraft.client.nether.BlackHoleRenderer::submit);
 		LevelRenderEvents.COLLECT_SUBMITS.register(dev.outercraft.client.nether.NetherLayerThings::submit);
 		// Planets' cloud shells overhead, in place of the game's flat clouds.
 		LevelRenderEvents.END_MAIN.register(dev.outercraft.client.render.CloudShellRenderer::renderNear);
@@ -93,6 +94,9 @@ public final class OuterCraftClient implements ClientModInitializer {
 		}));
 		ClientPlayNetworking.registerGlobalReceiver(dev.outercraft.environment.TerraformingPayload.TYPE,
 				(payload, context) -> context.client().execute(() -> dev.outercraft.environment.Terraforming.heard(payload.grown())));
+		// In the Nether's band the local player moves along their own tilted view (PlayerOrientation.netherTick).
+		dev.outercraft.nether.BandMovement.tiltOf = entity -> entity == net.minecraft.client.Minecraft.getInstance().player && dev.outercraft.client.view.PlayerOrientation.isTilted()
+				? dev.outercraft.client.view.PlayerOrientation.tilt(new org.joml.Quaternionf()) : null;
 		ClientPlayNetworking.registerGlobalReceiver(dev.outercraft.players.TiltPayload.TYPE,
 				(payload, context) -> context.client().execute(() -> dev.outercraft.client.view.PlayerTilts.heard(payload)));
 		ClientPlayNetworking.registerGlobalReceiver(dev.outercraft.lod.FarGroundPayload.TYPE,

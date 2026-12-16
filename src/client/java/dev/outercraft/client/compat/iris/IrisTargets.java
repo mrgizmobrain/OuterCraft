@@ -39,6 +39,12 @@ public final class IrisTargets {
 		// The Nether's gateways' glow, as the lightning it is drawn like (without that, Iris skips it).
 		net.irisshaders.iris.pipeline.IrisPipelines.assignPipeline(dev.outercraft.client.nether.GatewayRenderer.glowPipeline(),
 				net.irisshaders.iris.pipeline.programs.ShaderKey.LIGHTNING);
+		// The black hole's light likewise, and its shadow by the pack's plain colored program (which lays the pack's
+		// haze over it as over anything solid: a pack's thick Nether haze pales it some way off).
+		net.irisshaders.iris.pipeline.IrisPipelines.assignPipeline(dev.outercraft.client.nether.BlackHoleRenderer.glowPipeline(),
+				net.irisshaders.iris.pipeline.programs.ShaderKey.LIGHTNING);
+		net.irisshaders.iris.pipeline.IrisPipelines.assignPipeline(dev.outercraft.client.nether.BlackHoleRenderer.shadowPipeline(),
+				net.irisshaders.iris.pipeline.programs.ShaderKey.BASIC_COLOR);
 		// The far ground is drawn by the pack's terrain programs (its water by the pack's water program), which
 		// light, shadow and fog it as the pack's own terrain, and keep its depths for the pack's later passes.
 		net.irisshaders.iris.pipeline.IrisPipelines.assignPipeline(dev.outercraft.client.render.DistantBodies.groundPipeline(),

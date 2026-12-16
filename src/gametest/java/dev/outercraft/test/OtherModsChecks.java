@@ -69,7 +69,7 @@ final class OtherModsChecks {
 		BodySpec home = universe.home();
 		server.runOnServer(OuterCraftClientGameTest::letPlayerHover);
 		context.runOnClient(mc -> { if (mc.gui.hud.isHidden()) mc.gui.hud.toggle(); });
-		server.runCommand("execute as @p at @s run oc time until noon");
+		OuterCraftClientGameTest.command(server, "execute as @p at @s run oc time until noon");
 
 		FaceTransform top = home.faceTransform(CubeFace.POS_Y);
 		teleport(server, top.originX() + 0.5, PlotLayout.SURFACE_Y + 30, top.originZ() + 0.5, 0, 20);
@@ -140,7 +140,7 @@ final class OtherModsChecks {
 		// A look at the top face, decorated.
 		FaceTransform top = home.faceTransform(CubeFace.POS_Y);
 		server.runOnServer(OuterCraftClientGameTest::letPlayerHover);
-		server.runCommand("execute as @p at @s run oc time until noon");
+		OuterCraftClientGameTest.command(server, "execute as @p at @s run oc time until noon");
 		teleport(server, top.originX() + 0.5, PlotLayout.SURFACE_Y + 45, top.originZ() + 0.5, 30, 25);
 		settle(context, connection);
 		context.waitTicks(60);
@@ -237,7 +237,7 @@ final class OtherModsChecks {
 		server.runOnServer(OuterCraftClientGameTest::letPlayerHover);
 
 		// In the universe, high over the east edge, where flat far terrain would show beyond it.
-		server.runCommand("execute as @p at @s run oc time until noon");
+		OuterCraftClientGameTest.command(server, "execute as @p at @s run oc time until noon");
 		teleport(server, top.originX() + r - 150.5, PlotLayout.SURFACE_Y + 50, top.originZ() + 0.5, -90, 12);
 		settle(context, connection);
 		context.waitTicks(100);
@@ -263,7 +263,7 @@ final class OtherModsChecks {
 		context.takeScreenshot("phase6j-far-terrain-mods-the-east-edge");
 
 		// The Nether is not the universe: there they are given back.
-		server.runCommand("execute in minecraft:the_nether run tp @p 0.5 100 0.5 0 0");
+		OuterCraftClientGameTest.command(server, "execute in minecraft:the_nether run tp @p 0.5 100 0.5 0 0");
 		settle(context, connection);
 		context.waitTicks(60);
 
@@ -282,7 +282,7 @@ final class OtherModsChecks {
 		context.takeScreenshot("phase6j-far-terrain-mods-the-nether");
 
 		// And back: off again.
-		server.runCommand("execute in minecraft:overworld run tp @p " + (top.originX() + 0.5) + " " + (PlotLayout.SURFACE_Y + 40) + " " + (top.originZ() + 0.5) + " 0 15");
+		OuterCraftClientGameTest.command(server, "execute in minecraft:overworld run tp @p " + (top.originX() + 0.5) + " " + (PlotLayout.SURFACE_Y + 40) + " " + (top.originZ() + 0.5) + " 0 15");
 		settle(context, connection);
 		context.waitTicks(40);
 
@@ -314,7 +314,7 @@ final class OtherModsChecks {
 
 		// Noon on the top face, looking along it.
 		teleport(server, top.originX() + 0.5, PlotLayout.SURFACE_Y + 40, top.originZ() + 0.5, 0, 15);
-		server.runCommand("execute as @p at @s run oc time until noon");
+		OuterCraftClientGameTest.command(server, "execute as @p at @s run oc time until noon");
 		settle(context, connection);
 		context.waitTicks(60);
 		context.takeScreenshot("phase6j-iris-noon-on-the-top-face");
@@ -343,7 +343,7 @@ final class OtherModsChecks {
 		check(spread[1] > 4, "Iris: the ground beneath, from high up, should show (the middle of the screen is " + spread[0] + " bright, " + spread[1] + " apart)");
 
 		// Sunset, looking at the star: the pack's sun must be drawn where OuterCraft's star is.
-		server.runCommand("execute as @p at @s run oc time until sunset");
+		OuterCraftClientGameTest.command(server, "execute as @p at @s run oc time until sunset");
 		settle(context, connection);
 		float[] look = context.computeOnClient(mc -> {
 			org.joml.Vector3f star = dev.outercraft.client.compat.iris.IrisSky.star();
@@ -361,7 +361,7 @@ final class OtherModsChecks {
 		context.takeScreenshot("phase6j-iris-sunset-shadows-away-from-the-star");
 
 		// The east edge at noon, from the top face: the east face folded down.
-		server.runCommand("execute as @p at @s run oc time until noon");
+		OuterCraftClientGameTest.command(server, "execute as @p at @s run oc time until noon");
 		teleport(server, top.originX() + r - 30.5, PlotLayout.SURFACE_Y + 20, top.originZ() + 0.5, -90, 35);
 		settle(context, connection);
 		context.waitTicks(60);
@@ -384,7 +384,7 @@ final class OtherModsChecks {
 		BodySpec pebble = universe.byName("pebble").orElseThrow();
 		FaceTransform moonTop = pebble.faceTransform(CubeFace.POS_Y);
 		teleport(server, moonTop.originX() + 0.5, PlotLayout.SURFACE_Y + 30, moonTop.originZ() + 0.5, 0, 0);
-		server.runCommand("execute as @p at @s run oc time until noon");
+		OuterCraftClientGameTest.command(server, "execute as @p at @s run oc time until noon");
 		settle(context, connection);
 		float[] away = context.computeOnClient(mc -> {
 			org.joml.Vector3f star = dev.outercraft.client.compat.iris.IrisSky.star();
@@ -399,7 +399,7 @@ final class OtherModsChecks {
 		check(moonSpread[0] < 40, "Iris: Pebble's sky should be black by day, is " + moonSpread[0] + " bright");
 
 		// Night.
-		server.runCommand("execute as @p at @s run oc time until midnight");
+		OuterCraftClientGameTest.command(server, "execute as @p at @s run oc time until midnight");
 		teleport(server, top.originX() + 0.5, PlotLayout.SURFACE_Y + 40, top.originZ() + 0.5, 0, -20);
 		settle(context, connection);
 		context.waitTicks(40);

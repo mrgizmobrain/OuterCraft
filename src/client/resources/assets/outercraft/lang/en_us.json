@@ -25,6 +25,8 @@
   "death.attack.outercraft.no_air.player": "%1$s ran out of air while trying to escape %2$s",
   "death.attack.outercraft.starfire": "%1$s flew too close to the star",
   "death.attack.outercraft.starfire.player": "%1$s flew too close to the star while trying to escape %2$s",
+  "death.attack.outercraft.black_hole": "%1$s fell into the black hole",
+  "death.attack.outercraft.black_hole.player": "%1$s fell into the black hole while trying to escape %2$s",
   "outercraft.gravity.enter": "Entering %s's gravity",
   "outercraft.gravity.leave": "Leaving %s's gravity for %s's",
   "outercraft.plot.enter": "Entering %s · weightless",

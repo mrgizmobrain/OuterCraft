@@ -21,6 +21,16 @@ abstract class LivingEntityMixin {
 		SpacePhysics.travel((LivingEntity) (Object) this, input, keys -> original.call(keys));
 	}
 
+	/**
+	 * In the Nether's band the game's rounding of slow movement to a stop is left out: the black hole's pull far off is a
+	 * slow drift, built up tick by tick, which it would otherwise wipe out every tick (see BandMovement).
+	 */
+	@org.spongepowered.asm.mixin.injection.ModifyConstant(method = "aiStep", constant = {@org.spongepowered.asm.mixin.injection.Constant(doubleValue = 0.003),
+			@org.spongepowered.asm.mixin.injection.Constant(doubleValue = 9.0E-6)})
+	private double outercraft$noRoundingInTheBand(double least) {
+		return dev.outercraft.nether.BandMovement.applies((LivingEntity) (Object) this) ? 0 : least;
+	}
+
 	/** Gliding wears an elytra out; coasting through space with it open (needed to fire rockets) does not. */
 	@WrapWithCondition(
 			method = "updateFallFlying",

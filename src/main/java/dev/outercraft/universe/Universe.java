@@ -455,7 +455,7 @@ public final class Universe {
 	 * between the stars (Phase 7c.3). In any system of the world.
 	 */
 	public BodySpec spaceBodyAt(double x, double y, double z) {
-		if (Interstellar.isIn(x, z)) {
+		if (Interstellar.isIn(x, y, z)) {
 			int number = Interstellar.of(this).within(x, y, z);
 			Universe there = number < 0 ? null : systemFor(number);
 			return there == null ? null : there.star();

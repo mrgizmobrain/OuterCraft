@@ -37,6 +37,18 @@ public final class InterstellarStars {
 	public static String readout(Vec3 at, Vec3 look, Vec3 velocity) {
 		Interstellar map = Interstellar.of(Universe.layout());
 		Vector3d from = new Vector3d(at.x, at.y, at.z);
+		// The galaxy's black hole, when in one's sights or within its zone (Phase 7e): how far.
+		Vector3d toHole = new Vector3d(map.blackHole()).sub(from);
+		double rho = toHole.length();
+
+		if (rho > 1e-6 && (rho < dev.outercraft.universe.GalacticCenter.ZONE
+				|| toHole.dot(look.x, look.y, look.z) / (rho * look.length()) > Math.cos(SIGHTS))) {
+			double closing = (velocity.x * toHole.x + velocity.y * toHole.y + velocity.z * toHole.z) / rho;
+			double left = Math.max(0, rho - dev.outercraft.universe.GalacticCenter.HORIZON);
+			String when = closing > 0.05 && left > 0 ? ", " + duration(left / closing / 20) + " away" : "";
+			return String.format(Locale.ROOT, "The black hole at the galaxy's center: %,.0f blocks to its horizon%s", left, when);
+		}
+
 		int target = map.inSights(from, new Vector3d(look.x, look.y, look.z), SIGHTS);
 		boolean ahead = target >= 0;
 

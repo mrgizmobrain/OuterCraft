@@ -2,43 +2,46 @@ package dev.outercraft.universe;
 
 import java.util.Set;
 
-import org.joml.Vector3d;
-import org.jspecify.annotations.Nullable;
-
+import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.level.levelgen.Heightmap;
+
+import dev.outercraft.math.CubeFace;
+import dev.outercraft.worldgen.UniverseChunkGenerator;
 
 /**
- * Worlds from before Phase 7c.3, where home's star had a square of space like its planets: a player saved there is
- * moved, on joining, to the same place round the star in its sphere between the stars, where its space is now.
+ * Worlds made before Phase 7c.4, laid out in four quarters round (0, 0) ({@link UniverseChunkGenerator#LAYOUT_QUARTERS}).
+ * Since then the whole galaxy is the whole world and everything is somewhere else ({@link PlotLayout}); only new worlds
+ * get it right (chosen on 2026-12-15: "New worlds only"). An old world still opens: each player joining it is told, and
+ * one who is nowhere now (most old places are out between the stars now) is moved to home's planet.
  */
 public final class OldWorlds {
 	private OldWorlds() {
 	}
 
-	/** Where a place in home's star's old square is now, or {@code null} if it is not in that square. */
-	public static @Nullable Vector3d fromOldStarSpace(Universe home, double x, double y, double z) {
-		PlotLayout.Geometry geometry = home.geometry();
-		int[] old = geometry.spaceOrigin(0, SystemGenerator.STAR);
-		double half = geometry.spacePlotSize() / 2.0;
-
-		if (Math.abs(x - old[0]) >= half || Math.abs(z - old[2]) >= half) {
-			return null;
-		}
-
-		return Interstellar.of(home).place(0, new Vector3d()).add(x - old[0], y - old[1], z - old[2]);
+	/** Whether a level's world was made before the whole galaxy was the whole world. */
+	public static boolean isOld(ServerLevel level) {
+		return level.getChunkSource().getGenerator() instanceof UniverseChunkGenerator generator && generator.layout() < UniverseChunkGenerator.LAYOUT_GALAXY;
 	}
 
-	/** Moves a joining player out of home's star's old square, if they are in it. */
+	/** Tells a player joining an old world so, and moves them to home's planet if they are nowhere now. */
 	public static void joined(ServerPlayer player) {
-		if (!UniverseDimension.is(player.level())) {
+		if (!UniverseDimension.is(player.level()) || !(player.level() instanceof ServerLevel level) || !isOld(level)) {
 			return;
 		}
 
-		Universe home = UniverseDimension.of(player.level());
-		Vector3d now = home == null ? null : fromOldStarSpace(home, player.getX(), player.getY(), player.getZ());
+		player.sendSystemMessage(Component.literal("This world was made before OuterCraft's galaxy filled the whole world: everything is laid out "
+				+ "somewhere else now, and what was built before is left where it was. Start a new world to play it as it is meant to be."));
+		Universe home = UniverseDimension.of(level);
 
-		if (now != null) {
-			player.teleportTo(player.level(), now.x, now.y, now.z, Set.of(), player.getYRot(), player.getXRot(), true);
+		if (home == null || home.frameAt(player.getX(), player.getY(), player.getZ()) != null) {
+			return;
 		}
+
+		PlotLayout.Geometry geometry = home.geometry();
+		int x = geometry.originX(0, CubeFace.POS_Y), z = geometry.originZ(0);
+		int y = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z);
+		player.teleportTo(level, x + 0.5, y + 1, z + 0.5, Set.of(), player.getYRot(), player.getXRot(), true);
 	}
 }

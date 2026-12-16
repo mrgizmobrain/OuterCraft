@@ -63,9 +63,10 @@ public final class LocalAir {
 	public static Air airAt(double x, double z) {
 		Frame frame = Universe.layout().groundFrameAt(x, z);
 
-		// The gaps between maps are never visited; give them the benefit of the doubt. Spaces (negative z) have none.
+		// The gaps between maps are never visited; give them the benefit of the doubt. Over the galaxy's circle (between
+		// the stars, and the spaces above it) there is none, at the blocks' heights too.
 		if (frame == null) {
-			return z < 0 ? Air.NONE : Air.BREATHABLE;
+			return dev.outercraft.universe.Interstellar.over(x, z) ? Air.NONE : Air.BREATHABLE;
 		}
 
 		return frame.isFace() ? air(frame.body()) : Air.NONE;

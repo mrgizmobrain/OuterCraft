@@ -45,7 +45,7 @@ public final class FlightReadout {
 
 		Frame frame = Universe.layout().frameAt(player.getX(), player.getY(), player.getZ());
 		// Between the stars, as in space, with nothing ahead to hit.
-		boolean between = frame == null && dev.outercraft.universe.Interstellar.isIn(player.getX(), player.getZ());
+		boolean between = frame == null && dev.outercraft.universe.Interstellar.isIn(player.getX(), player.getY(), player.getZ());
 
 		if (!between && (frame == null || frame.isFace())) {
 			return null;

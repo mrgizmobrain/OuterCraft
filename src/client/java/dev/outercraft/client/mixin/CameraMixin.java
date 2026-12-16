@@ -95,7 +95,7 @@ abstract class CameraMixin {
 
 	@WrapOperation(method = "alignWithEntity", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/Camera;setPosition(DDD)V"))
 	private void outercraft$eyesAlongOwnUp(Camera self, double x, double y, double z, Operation<Void> original, @Local(argsOnly = true) float partialTicks) {
-		if (PlayerOrientation.isFree() && entity == Minecraft.getInstance().player) {
+		if (PlayerOrientation.pivotsAtMiddle() && entity == Minecraft.getInstance().player) {
 			// Turning freely, the eyes turn with the view about the middle of the body (see PlayerOrientation.eyePosition).
 			float eye = Mth.lerp(partialTicks, eyeHeightOld, eyeHeight);
 			double half = entity.getBbHeight() / 2, out = eye - half;

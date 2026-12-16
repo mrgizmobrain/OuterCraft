@@ -53,7 +53,7 @@ public final class SystemsSent {
 
 			// Every system near enough to be drawn from where the player is between the stars (Phase 7c.3: from inside a
 			// system too, its neighbors): there, or in a system, its star's place.
-			if (Interstellar.isIn(player.getX(), player.getZ())) {
+			if (Interstellar.isIn(player.getX(), player.getY(), player.getZ())) {
 				at.set(player.getX(), player.getY(), player.getZ());
 			} else if (frame != null && map.reachable(frame.body().system())) {
 				map.place(frame.body().system(), at);

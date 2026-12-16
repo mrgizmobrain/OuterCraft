@@ -140,7 +140,7 @@ public final class RocketPack {
 
 		// Between the stars, as in space.
 		if (frame == null) {
-			return dev.outercraft.universe.Interstellar.isIn(entity.getX(), entity.getZ()) && !entity.onGround();
+			return dev.outercraft.universe.Interstellar.isIn(entity.getX(), entity.getY(), entity.getZ()) && !entity.onGround();
 		}
 
 		if (frame.isWeightless()) {

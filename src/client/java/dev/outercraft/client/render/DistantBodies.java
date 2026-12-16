@@ -1716,7 +1716,7 @@ public final class DistantBodies {
 
 		// Out between the stars, space (Phase 7c).
 		if (frame == null) {
-			return dev.outercraft.universe.Interstellar.isIn(at.x, at.z) ? 1 : 0;
+			return dev.outercraft.universe.Interstellar.isIn(at.x, at.y, at.z) ? 1 : 0;
 		}
 
 		BodySpec body = frame.body();

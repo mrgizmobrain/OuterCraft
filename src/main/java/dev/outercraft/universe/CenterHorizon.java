@@ -1,0 +1,45 @@
+package dev.outercraft.universe;
+
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.Entity;
+
+import dev.outercraft.nether.BlackHole;
+
+/**
+ * The galaxy's black hole between the stars (Phase 7e, see {@link GalacticCenter}): whoever's middle comes within its
+ * horizon dies (as in the Nether, whatever protects them), and anything else is gone. Checked once a tick, on the server.
+ */
+public final class CenterHorizon {
+	private CenterHorizon() {
+	}
+
+	/** Moved farther than this in a tick (blocks), one was moved there, not flying. */
+	private static final double FASTEST = 50_000;
+
+	public static void tick(MinecraftServer server) {
+		ServerLevel level = server.overworld();
+
+		if (level == null || !UniverseDimension.is(level)) {
+			return;
+		}
+
+		Interstellar map = Interstellar.of(UniverseDimension.universe(level));
+		org.joml.Vector3dc hole = map.blackHole();
+		double horizon = GalacticCenter.HORIZON, reach = horizon + 64;
+		java.util.List<Entity> swallowed = new java.util.ArrayList<>();
+
+		for (ServerPlayer player : level.players()) {
+			// (Along the whole tick's path: flown fast enough, one could otherwise go in one side and out the other.)
+			if (Interstellar.isIn(player.getX(), player.getY(), player.getZ()) && BlackHole.passedWithin(player, hole, horizon, FASTEST)) {
+				swallowed.add(player);
+			}
+		}
+
+		level.getEntities((Entity) null, new net.minecraft.world.phys.AABB(hole.x() - reach, hole.y() - reach, hole.z() - reach, hole.x() + reach, hole.y() + reach, hole.z() + reach),
+				entity -> !(entity instanceof ServerPlayer) && BlackHole.passedWithin(entity, hole, horizon, FASTEST))
+				.forEach(swallowed::add);
+		swallowed.forEach(entity -> BlackHole.swallow(level, entity));
+	}
+}

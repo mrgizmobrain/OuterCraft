@@ -2,7 +2,6 @@ package dev.outercraft.client.nether;
 
 import org.joml.Quaternionf;
 import org.joml.Vector3d;
-import org.joml.Vector3f;
 
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.client.Minecraft;
@@ -10,19 +9,17 @@ import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.world.phys.Vec3;
 
-import dev.outercraft.client.view.CameraRoll;
+import dev.outercraft.client.view.PlayerOrientation;
 import dev.outercraft.nether.NetherCrossPayload;
 import dev.outercraft.nether.NetherLayers;
 import dev.outercraft.nether.NetherLayers.Layer;
 
 /**
  * The player's moves between the Nether's layers ({@link NetherLayers}): made at once on the client, at the
- * end of the tick that took them over the edge, and told to the server, which checks them. Into or out of
- * the roof, which is upside down, the view rolls over to its new up instead of snapping.
+ * end of the tick that took them over the edge, and told to the server, which checks them. The view is kept as
+ * it was through every crossing (the roof is upside down): see {@link PlayerOrientation#crossLayers}.
  */
 public final class ClientNetherCrossing {
-	private static final float RADIANS = (float) (Math.PI / 180);
-
 	/** For tests: crossings made, and the last one's layers. */
 	public static volatile int crossings;
 	public static volatile String last = "";
@@ -60,11 +57,10 @@ public final class ClientNetherCrossing {
 		player.xBob = player.xBobO = pitch;
 		player.resetFallDistance();
 
-		if (NetherLayers.turned(from, to)) {
-			// The look is kept; what was up is now down: start the camera where it was and let it roll upright.
-			Quaternionf turn = new Quaternionf().rotationX((float) Math.PI);
-			CameraRoll.start(turn.mul(cameraOrientation(oldYaw, oldPitch), new Quaternionf()).mul(cameraOrientation(yaw, pitch).invert()), new Vector3f(0, -1, 0));
-		}
+		// The view is kept exactly as it was, as a tilt (asked for on 2026-12-16, "keep your up"): the band has no up of
+		// its own, and a layer's gravity swings the player upright as it fades in (see PlayerOrientation.netherTick).
+		Quaternionf turn = NetherLayers.turned(from, to) ? new Quaternionf().rotationX((float) Math.PI) : new Quaternionf();
+		PlayerOrientation.crossLayers(turn, oldYaw, oldPitch, yaw, pitch);
 
 		level.getChunkSource().updateViewCenter(player.chunkPosition().x(), player.chunkPosition().z());
 		ClientPlayNetworking.send(new NetherCrossPayload(to.ordinal(), at.x, at.y, at.z, velocity.x, velocity.y, velocity.z, yaw, pitch));
@@ -72,8 +68,4 @@ public final class ClientNetherCrossing {
 		last = from + " to " + to;
 	}
 
-	/** Mirrors vanilla's {@code Camera.setRotation}. */
-	private static Quaternionf cameraOrientation(float yaw, float pitch) {
-		return new Quaternionf().rotationYXZ((float) Math.PI - yaw * RADIANS, -pitch * RADIANS, 0);
-	}
 }

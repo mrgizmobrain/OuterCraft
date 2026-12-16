@@ -1,5 +1,8 @@
 package dev.outercraft.universe;
 
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -10,40 +13,45 @@ import dev.outercraft.math.FaceTransform;
  * Where everything lives inside a "universe" dimension, for a world of one size ({@link Geometry}): pure arithmetic on
  * numbers, so nothing needs to be looked up or saved to find anything.
  *
- * <p>The world has four quarters round (0, 0):
+ * <p>The whole galaxy is the whole world (Phase 7c.4, asked for on 2026-12-15: "if we could have the entire galaxy be an
+ * entire minecraft world ... the block areas be in the corners since the galaxy is a circle ... the black hole can be at
+ * the center of the world"):
  *
  * <pre>
- *                 +z
- *                  ^
- *     belt plots   |   planet faces
- *     (blocks)     |   (blocks)
- *   ---------------+---------------&gt; +x
- *     between the  |   planets' and
- *     stars        |   moons' spaces
- *     (no blocks)  |   (no blocks)
+ *        +-----------------------------+
+ *        |corner  .-~~~~~~~~~~~~-.     |
+ *        |     .'                 '.   |     the circle: between the stars ({@link Interstellar}),
+ *        |   /     the galaxy,       \ |     the galaxy's disk flat in it, its middle at y 0 and
+ *        |  |      black hole at     | |     its black hole at (0, 0, 0); above it, the planets'
+ *        |  |      (0, 0, 0)         | |     and moons' spaces
+ *        |   \                       / |
+ *        |     '.                 .'   |     the corners: every system's blocks, a tile each
+ *        |corner  '-~~~~~~~~~~~~-'     |
+ *        +-----------------------------+
  * </pre>
  *
- * <p><b>Planet faces</b> (non-negative x and z): every face of every body has its own square plot, far enough from its
- * neighbors that a player standing in one can never have another inside render distance, by the body's
- * {@link BodySpec#number() number}:
+ * <p><b>Blocks</b> are in the four corners the round galaxy leaves: each system has a tile of 16 by 16 plots there
+ * ({@link #TILE_PLOTS}), by its number. Each row of a tile holds two bodies' six faces, then four belt plots:
  *
  * <pre>
  *   z
- *   ^   body 1:  [+Y][-Y][+X][-X][+Z][-Z]
- *   |   body 0:  [+Y][-Y][+X][-X][+Z][-Z]      each cell is plotSize blocks square,
- *   +----------------------------------&gt; x     with the planet's center in the middle
+ *   ^   row 1:  [+Y][-Y][+X][-X][+Z][-Z] [+Y][-Y][+X][-X][+Z][-Z] [b4][b5][b6][b7]   bodies 2 and 3, belt plots 4 to 7
+ *   |   row 0:  [+Y][-Y][+X][-X][+Z][-Z] [+Y][-Y][+X][-X][+Z][-Z] [b0][b1][b2][b3]   bodies 0 and 1, belt plots 0 to 3
+ *   +------------------------------------------------------------------------------&gt; x
  * </pre>
  *
- * <p><b>Belt plots</b> (negative x, non-negative z): blocks that go round a body on an orbit of their own, such as the
- * asteroid belt's clusters, at normal block heights, in a grid by their {@link OrbitingPlot#number() number}.
+ * Each cell is a plot, far enough from its neighbors that a player standing in one can never have another inside render
+ * distance; a face's plot has its body's center in the middle, a belt plot its cluster.
  *
- * <p><b>Planets' and moons' spaces</b> (non-negative x, negative z), where things above a body's ceiling fall and
- * orbit, far above the highest block. A space's coordinates are the body's own plus its origin. The home system's are
- * the first rows, one square each, as they always were; every other system's bodies have a cube each, in a grid of
- * cubes that fills a layer and then the next one up (Phase 7c.3): empty space stacks.
+ * <p><b>Between the stars</b> is the circle round the world's middle out to {@link Interstellar#REACH}, from
+ * {@link Interstellar#TOP} below y 0 to as far above: no blocks, not even at the blocks' heights. A star's space is its
+ * sphere there.
  *
- * <p><b>Between the stars</b> (negative x and z) is {@link Interstellar}: the galaxy round home at full size, and a
- * star's space is its sphere there, home's included.
+ * <p><b>Planets' and moons' spaces</b>, where things above a body's ceiling fall and orbit, are above the galaxy, over
+ * the circle (so that no plot with blocks shares their columns): each body a cube ({@link Geometry#cube}), a system's
+ * one after another, filling a layer and then the next one up; home's, whose planet's region is bigger than any other
+ * system's bodies' can be (it holds its moon wherever the orbit size puts it), in a row of bigger cubes of their own
+ * ({@link Geometry#homeCube}) along the first edge.
  */
 public final class PlotLayout {
 	/**
@@ -58,47 +66,121 @@ public final class PlotLayout {
 	 */
 	public static final int MAX_HALF_WIDTH = 2240;
 
-	/** Bodies per column of the layout before wrapping to the next six-plot-wide column. */
-	private static final int ROWS = 2048;
-
 	/** The largest coordinate anything may be placed at: the game's own limit, with a margin. */
 	public static final int WORLD_LIMIT = 29_900_000;
 
-	/** The highest (and, negated, the lowest) anything is put: below the game's limit for entities, ±20 million. */
-	public static final int TOP = 19_500_000;
+	/** A system's tile of plots is this many plots square. */
+	public static final int TILE_PLOTS = 16;
+	/** Of a tile's columns of plots, how many hold faces: two bodies' six each. The rest hold belt plots. */
+	private static final int FACE_COLUMNS = 12;
+	/** Belt plots in a row of a tile. */
+	private static final int BELTS_PER_ROW = TILE_PLOTS - FACE_COLUMNS;
+	/** How far the corners' tiles keep outside the circle between the stars. */
+	public static final int CORNER_MARGIN = 4096;
+
+	/**
+	 * The heights of the planets' and moons' spaces: above the galaxy ({@link Interstellar#TOP}), below the height past
+	 * which the game's keys for where entities are saved wrap round (±8,388,608).
+	 */
+	public static final int SPACE_FLOOR = 6_400_000, SPACE_CEILING = 8_380_000;
 
 	/** Room left round each body's cube, past its region of influence: more than any render distance. */
 	private static final int CUBE_MARGIN = 1024;
+	/**
+	 * How far (blocks) home's bodies' regions reach at most, at 1x and the usual orbits, as a share of which they grow
+	 * with the world's size and orbit size: Cradle's, about 6,000 (some 6,900 at the smallest size, whose skies keep their
+	 * height), with room to spare.
+	 */
+	private static final double HOME_REGION = 9000;
 
 	/** The place within a system of its star, in every system but home's (whose star is {@link SystemGenerator#STAR}). */
 	public static final int OTHER_STAR = 0;
 
-	/**
-	 * The layout for one world size. At 1x it is what every world had before sizes could be chosen, so
-	 * those worlds keep their maps where they were.
-	 *
-	 * @param plotSize side of one face plot, in blocks
-	 * @param minY lowest block Y of the dimension
-	 * @param maxY highest block Y of the dimension, exclusive
-	 * @param spacePlotSize side of one of the home system's space plots, in blocks
-	 * @param spaceOriginY world Y of a home body's center in its space plot, and of the lowest layer of cubes: high enough
-	 *     that the whole plot is above the world
-	 * @param spaceRadius how far a star's space reaches: its system's edge
-	 * @param spaceColumns the home system's space plots per row before wrapping to the next row further into negative z
-	 * @param scale the world's size it is for
-	 * @param orbits the orbit size it is for
-	 * @param cube side of one cube of another system's body's space: room for the biggest region of influence a body can
-	 *     have, with a margin
-	 * @param cubeColumns cubes along x
-	 * @param cubeRows cubes along z, past the home system's rows
-	 * @param cubeLayers layers of cubes, one above another
-	 */
-	public record Geometry(int plotSize, int minY, int maxY, int spacePlotSize, int spaceOriginY, int spaceRadius, int spaceColumns, double scale, double orbits,
-			int cube, int cubeColumns, int cubeRows, int cubeLayers) {
+	/** Spaces a system has: every body but its star. */
+	private static final int SPACES_PER_SYSTEM = BodySpec.PER_SYSTEM - 1;
+
+	/** The layout for one world size and orbit size: found with {@link #of}, one of each. */
+	public static final class Geometry {
 		private record Key(double scale, double orbits) {
 		}
 
 		private static final Map<Key, Geometry> MADE = new ConcurrentHashMap<>();
+
+		private final int plotSize, minY, maxY, spaceOriginY, spaceRadius, cube, cubeColumns, cubeRows, cubeLayers, cubeLow, homeCube;
+		private final double scale, orbits, blocksPerParsec;
+		/** Side of a system's tile, blocks. */
+		private final int tile;
+		/** Tiles from the middle to the world's edge, along x or z: tiles are numbered -tilesOut up to tilesOut - 1. */
+		private final int tilesOut;
+		/**
+		 * The corner tiles in the +x, +z corner, in the order systems are given them, by their place counted from the middle
+		 * ({@code 0} is the tile from x and z 0 up to one tile): the other corners mirror it.
+		 */
+		private final int[] rankX, rankZ;
+		/** Each tile of the +x, +z quarter's place in that order ({@code tz * tilesOut + tx}), or -1 if it is not a corner's. */
+		private final int[] rankOf;
+
+		private Geometry(double scale, double orbits) {
+			this.scale = scale;
+			this.orbits = orbits;
+			WorldScale.Band band = WorldScale.band(scale);
+			minY = band.minY();
+			maxY = band.maxY();
+			// Room for the biggest body this world could have, plus a render distance (32 chunks) to the next plot's.
+			double ceiling = BodySpec.ceilingRadius(WorldScale.halfWidth(WorldScale.LARGEST_BASE_HALF_WIDTH, band.upTo()));
+			int plot = 4096;
+
+			while (2 * ceiling + 1024 > plot) {
+				plot *= 2;
+			}
+
+			plotSize = plot;
+			// The star's space holds the whole system; a margin for anything flying out past the last planet.
+			spaceRadius = Math.max(120000, (int) Math.ceil(SystemGenerator.reach(scale, orbits) * 1.1 / 1000) * 1000);
+			// The galaxy's disk as wide as the circle, its edge's spheres just inside it.
+			blocksPerParsec = (Interstellar.REACH - spaceRadius - CORNER_MARGIN) / dev.outercraft.galaxy.Galaxy.RADIUS;
+
+			// Planets' and moons' spaces: cubes in a square within the circle, layers going up.
+			cube = (int) Math.ceil((2 * SystemGenerator.largestRegion(scale, orbits) + 2 * CUBE_MARGIN) / 4096) * 4096;
+			cubeColumns = (int) ((2 * (Interstellar.REACH / Math.sqrt(2) - CORNER_MARGIN)) / cube);
+			cubeLow = -cubeColumns * cube / 2;
+			homeCube = Math.max(cube, (int) Math.ceil((2 * HOME_REGION * scale * orbits + 2 * CUBE_MARGIN) / 4096) * 4096);
+			cubeRows = (-2 * cubeLow - homeCube) / cube;
+			cubeLayers = (SPACE_CEILING - SPACE_FLOOR) / cube;
+			spaceOriginY = SPACE_FLOOR + homeCube / 2;
+
+			// The corners' tiles: wholly outside the circle, inside the world.
+			tile = TILE_PLOTS * plotSize;
+			tilesOut = WORLD_LIMIT / tile;
+			List<int[]> corner = new ArrayList<>();
+			double clear = Interstellar.REACH + CORNER_MARGIN;
+
+			for (int tz = 0; tz < tilesOut; tz++) {
+				for (int tx = 0; tx < tilesOut; tx++) {
+					// Its nearest point to the middle.
+					double x = (double) tx * tile, z = (double) tz * tile;
+
+					if (x * x + z * z >= clear * clear) {
+						corner.add(new int[] {tx, tz});
+					}
+				}
+			}
+
+			// Nearest the middle first, ring by ring a tile wide, and in each ring nearest halfway between the axes first:
+			// home's at the circle's edge, halfway between them.
+			corner.sort(Comparator.<int[]>comparingInt(t -> (int) ((Math.sqrt((double) t[0] * t[0] + (double) t[1] * t[1]) * tile - clear) / tile))
+					.thenComparingInt(t -> Math.abs(t[0] - t[1])).thenComparingInt(t -> t[0]).thenComparingInt(t -> t[1]));
+			rankX = new int[corner.size()];
+			rankZ = new int[corner.size()];
+			rankOf = new int[tilesOut * tilesOut];
+			java.util.Arrays.fill(rankOf, -1);
+
+			for (int i = 0; i < corner.size(); i++) {
+				rankX[i] = corner.get(i)[0];
+				rankZ[i] = corner.get(i)[1];
+				rankOf[rankZ[i] * tilesOut + rankX[i]] = i;
+			}
+		}
 
 		public static Geometry of(double scale) {
 			return of(scale, WorldScale.ORBITS_DEFAULT);
@@ -106,44 +188,92 @@ public final class PlotLayout {
 
 		/** {@link #of(double)} for a world whose bodies are this much nearer or farther apart ({@link WorldScale#ORBITS_DEFAULT}). */
 		public static Geometry of(double scale, double orbits) {
-			return MADE.computeIfAbsent(new Key(scale, orbits), k -> make(k.scale(), k.orbits()));
+			return MADE.computeIfAbsent(new Key(scale, orbits), k -> new Geometry(k.scale(), k.orbits()));
 		}
 
-		private static Geometry make(double scale, double orbits) {
-			WorldScale.Band band = WorldScale.band(scale);
-			// Room for the biggest body this world could have, plus a render distance (32 chunks) to the next plot's.
-			double ceiling = BodySpec.ceilingRadius(WorldScale.halfWidth(WorldScale.LARGEST_BASE_HALF_WIDTH, band.upTo()));
-			int plotSize = 4096;
-
-			while (2 * ceiling + 1024 > plotSize) {
-				plotSize *= 2;
-			}
-
-			// The star's space holds the whole system; a margin for anything flying out past the last planet.
-			int spaceRadius = Math.max(120000, (int) Math.ceil(SystemGenerator.reach(scale, orbits) * 1.1 / 1000) * 1000);
-			int spacePlotSize = 262144;
-
-			while (2 * spaceRadius + 16384 > spacePlotSize) {
-				spacePlotSize *= 2;
-			}
-
-			int spaceOriginY = Math.max(196608, Math.ceilDiv(spaceRadius + 65536, 4096) * 4096);
-			int spaceColumns = Math.min(64, WORLD_LIMIT / spacePlotSize);
-			int homeDepth = Math.ceilDiv(BodySpec.PER_SYSTEM, spaceColumns) * spacePlotSize;
-			int cube = (int) Math.ceil((2 * SystemGenerator.largestRegion(scale, orbits) + 2 * CUBE_MARGIN) / 4096) * 4096;
-			int layers = (TOP - (spaceOriginY - cube / 2)) / cube;
-			return new Geometry(plotSize, band.minY(), band.maxY(), spacePlotSize, spaceOriginY, spaceRadius, spaceColumns, scale, orbits, cube, WORLD_LIMIT / cube,
-					(WORLD_LIMIT - homeDepth) / cube, layers);
+		/** Side of one face plot (and belt plot), in blocks. */
+		public int plotSize() {
+			return plotSize;
 		}
 
-		/** How far into negative z the home system's space plots reach: as many rows as its body numbers need. Other systems' cubes start there. */
-		public int homeSpaceDepth() {
-			return Math.ceilDiv(BodySpec.PER_SYSTEM, spaceColumns) * spacePlotSize;
+		/** Lowest block Y of the dimension. */
+		public int minY() {
+			return minY;
 		}
 
-		/** How many systems' bodies the cubes have room for, home's not counted. */
+		/** Highest block Y of the dimension, exclusive. */
+		public int maxY() {
+			return maxY;
+		}
+
+		/** World Y of the middle of home's bodies' spaces. */
+		public int spaceOriginY() {
+			return spaceOriginY;
+		}
+
+		/** How far a star's space reaches: its system's edge. */
+		public int spaceRadius() {
+			return spaceRadius;
+		}
+
+		/** The world's size it is for. */
+		public double scale() {
+			return scale;
+		}
+
+		/** The orbit size it is for. */
+		public double orbits() {
+			return orbits;
+		}
+
+		/** Side of one cube of a body's space: room for the biggest region of influence a body can have, with a margin. */
+		public int cube() {
+			return cube;
+		}
+
+		/** Side of one of home's bodies' cubes: room for its planet's region, which is bigger than any other system's bodies' can be. */
+		public int homeCube() {
+			return homeCube;
+		}
+
+		/** Cubes along x. */
+		public int cubeColumns() {
+			return cubeColumns;
+		}
+
+		/** Cubes along z, past home's row. */
+		public int cubeRows() {
+			return cubeRows;
+		}
+
+		/** Layers of cubes, one above another. */
+		public int cubeLayers() {
+			return cubeLayers;
+		}
+
+		/** Blocks to a parsec between the stars: the galaxy's disk as wide as the circle ({@link Interstellar#REACH}). */
+		public double blocksPerParsec() {
+			return blocksPerParsec;
+		}
+
+		/** Side of a system's tile of plots in the corners, blocks. */
+		public int tile() {
+			return tile;
+		}
+
+		/** How many systems the corners have tiles for. */
+		public int cornerSystems() {
+			return 4 * rankX.length;
+		}
+
+		/** How many systems' bodies the cubes have room for, home's counted. */
 		public long cubeSystems() {
-			return (long) cubeColumns * cubeRows * cubeLayers / (BodySpec.PER_SYSTEM - 1);
+			return 1 + (long) cubeColumns * cubeRows * cubeLayers / SPACES_PER_SYSTEM;
+		}
+
+		/** How many systems there is room for: a tile in the corners and cubes for their bodies' spaces each. */
+		public int systemRoom() {
+			return (int) Math.min(cornerSystems(), cubeSystems());
 		}
 
 		/** World Y of an orbiting plot's middle: halfway up the world, on a sub-chunk boundary. */
@@ -157,27 +287,67 @@ public final class PlotLayout {
 			return Math.floorDiv(room, 16) * 16;
 		}
 
-		/** Belt plots per row of their grid. */
-		public int orbitingColumns() {
-			return WORLD_LIMIT / plotSize;
+		// --- Tiles ---
+
+		/** The x, then z, of the tile of a system (in tiles from the middle; a tile's lowest corner is that times {@link #tile}). */
+		private int tileX(int system) {
+			int corner = system & 3, x = rankX[system >> 2];
+			return corner == 0 || corner == 3 ? x : -1 - x;
 		}
 
-		/** Rows of belt plots there is room for. */
-		public int orbitingRows() {
-			return WORLD_LIMIT / plotSize;
+		private int tileZ(int system) {
+			int corner = system & 3, z = rankZ[system >> 2];
+			return corner == 0 || corner == 1 ? z : -1 - z;
+		}
+
+		/** The system whose tile holds this block column, or -1. The system may not exist; callers check that against the universe. */
+		public int systemAt(int blockX, int blockZ) {
+			int tx = Math.floorDiv(blockX, tile), tz = Math.floorDiv(blockZ, tile);
+			int corner = tx >= 0 ? tz >= 0 ? 0 : 3 : tz >= 0 ? 1 : 2;
+			int mx = tx >= 0 ? tx : -1 - tx, mz = tz >= 0 ? tz : -1 - tz;
+
+			if (mx >= tilesOut || mz >= tilesOut) {
+				return -1;
+			}
+
+			int rank = rankOf[mz * tilesOut + mx];
+			return rank < 0 ? -1 : rank * 4 + corner;
+		}
+
+		/** The column (0 to 15) of plots within its tile that a block column is in. */
+		private int columnInTile(int blockX) {
+			return Math.floorMod(Math.floorDiv(blockX, plotSize), TILE_PLOTS);
+		}
+
+		private int rowInTile(int blockZ) {
+			return Math.floorMod(Math.floorDiv(blockZ, plotSize), TILE_PLOTS);
+		}
+
+		/** Whether a system has a tile in the corners. */
+		private boolean hasTile(int system) {
+			return system >= 0 && (system >> 2) < rankX.length;
 		}
 
 		// --- Planet faces ---
 
 		/** Plot (world) X of the planet's center in the given face's map, by its {@link BodySpec#number() number}. */
 		public int originX(int number, CubeFace face) {
-			int column = number / ROWS;
-			return (column * 6 + face.ordinal()) * plotSize + plotSize / 2;
+			int system = BodySpec.systemOf(number), index = BodySpec.indexOf(number);
+			checkTile(system);
+			return tileX(system) * tile + ((index & 1) * 6 + face.ordinal()) * plotSize + plotSize / 2;
 		}
 
 		/** Plot (world) Z of the planet's center in any of the body's face maps. */
 		public int originZ(int number) {
-			return (number % ROWS) * plotSize + plotSize / 2;
+			int system = BodySpec.systemOf(number), index = BodySpec.indexOf(number);
+			checkTile(system);
+			return tileZ(system) * tile + (index >> 1) * plotSize + plotSize / 2;
+		}
+
+		private void checkTile(int system) {
+			if (!hasTile(system)) {
+				throw new IllegalArgumentException("No tile for system " + system + ": the corners hold " + cornerSystems());
+			}
 		}
 
 		public FaceTransform faceTransform(int number, CubeFace face, int halfWidth) {
@@ -190,20 +360,34 @@ public final class PlotLayout {
 		 * not in any face plot. The body may not exist; callers check that against the universe.
 		 */
 		public int bodyIndexAt(int blockX, int blockZ) {
-			if (blockX < 0 || blockZ < 0) {
+			int column = columnInTile(blockX);
+
+			if (column >= FACE_COLUMNS) {
 				return -1;
 			}
 
-			int cellX = blockX / plotSize, cellZ = blockZ / plotSize;
-			return cellZ >= ROWS ? -1 : (cellX / 6) * ROWS + cellZ;
+			int system = systemAt(blockX, blockZ);
+			return system < 0 || system >= Integer.MAX_VALUE / BodySpec.PER_SYSTEM ? -1 : system * BodySpec.PER_SYSTEM + rowInTile(blockZ) * 2 + column / 6;
 		}
 
 		/** Which face's plot contains this block column. Only meaningful when {@link #bodyIndexAt} is not -1. */
 		public CubeFace faceAt(int blockX) {
-			return CubeFace.ALL[Math.floorMod(Math.floorDiv(blockX, plotSize), 6)];
+			return CubeFace.ALL[columnInTile(blockX) % 6];
 		}
 
 		// --- Planets' and moons' spaces ---
+
+		/** Which of its system's spaces a body has (its place in the system, its star's skipped). */
+		private static int slotOf(int system, int index) {
+			int star = system == 0 ? SystemGenerator.STAR : OTHER_STAR;
+			return index < star ? index : index - 1;
+		}
+
+		/** The body with a system's space: the other way from {@link #slotOf}. */
+		private static int indexOfSlot(int system, int slot) {
+			int star = system == 0 ? SystemGenerator.STAR : OTHER_STAR;
+			return slot < star ? slot : slot + 1;
+		}
 
 		/**
 		 * Where the center of a system's body (by its place in the system) is in its space: x, y and z. Not for stars,
@@ -211,57 +395,58 @@ public final class PlotLayout {
 		 */
 		public int[] spaceOrigin(int system, int index) {
 			if (system == 0) {
-				return new int[] {(index % spaceColumns) * spacePlotSize + spacePlotSize / 2, spaceOriginY,
-						-(index / spaceColumns) * spacePlotSize - spacePlotSize / 2};
+				return new int[] {cubeLow + slotOf(0, index) * homeCube + homeCube / 2, spaceOriginY, cubeLow + homeCube / 2};
 			}
 
-			long k = cubeOf(system, index), perLayer = (long) cubeColumns * cubeRows;
+			long k = (long) (system - 1) * SPACES_PER_SYSTEM + slotOf(system, index), perLayer = (long) cubeColumns * cubeRows;
 			int layer = (int) (k / perLayer), row = (int) (k % perLayer / cubeColumns), column = (int) (k % cubeColumns);
-			return new int[] {column * cube + cube / 2, spaceOriginY + layer * cube, -homeSpaceDepth() - row * cube - cube / 2};
-		}
-
-		/** Which cube another system's body has: its system's block of them, in order of its place in the system. */
-		private static long cubeOf(int system, int index) {
-			return (long) (system - 1) * (BodySpec.PER_SYSTEM - 1) + (index - 1);
+			return new int[] {cubeLow + column * cube + cube / 2, SPACE_FLOOR + layer * cube + cube / 2, cubeLow + homeCube + row * cube + cube / 2};
 		}
 
 		/**
-		 * {@link BodySpec#number() Number} of the planet or moon whose space contains this block, or -1: in the home
-		 * system's rows by column alone (as ever), past them in three dimensions. As with {@link #bodyIndexAt}, the body may
-		 * not exist; and never a star (see {@link Interstellar}).
+		 * {@link BodySpec#number() Number} of the planet or moon whose space contains this block, or -1. As with
+		 * {@link #bodyIndexAt}, the body may not exist; and never a star (see {@link Interstellar}).
 		 */
 		public int spaceBodyIndexAt(int blockX, int blockY, int blockZ) {
-			if (blockX < 0 || blockZ >= 0) {
+			if (blockY < SPACE_FLOOR) {
 				return -1;
 			}
 
-			if (-blockZ <= homeSpaceDepth()) {
-				int column = blockX / spacePlotSize;
-				int number = ((-blockZ - 1) / spacePlotSize) * spaceColumns + column;
-				return column >= spaceColumns || number >= BodySpec.PER_SYSTEM || number == SystemGenerator.STAR ? -1 : number;
+			if (blockZ >= cubeLow && blockZ < cubeLow + homeCube) {
+				int slot = Math.floorDiv(blockX - cubeLow, homeCube);
+				return blockX < cubeLow || slot >= SPACES_PER_SYSTEM || blockY >= SPACE_FLOOR + homeCube ? -1 : indexOfSlot(0, slot);
 			}
 
-			int column = blockX / cube, row = (-blockZ - 1 - homeSpaceDepth()) / cube, layer = Math.floorDiv(blockY - (spaceOriginY - cube / 2), cube);
+			int column = Math.floorDiv(blockX - cubeLow, cube), row = Math.floorDiv(blockZ - cubeLow - homeCube, cube), layer = Math.floorDiv(blockY - SPACE_FLOOR, cube);
 
-			if (column >= cubeColumns || row >= cubeRows || layer < 0 || layer >= cubeLayers) {
+			if (column < 0 || row < 0 || column >= cubeColumns || row >= cubeRows || layer >= cubeLayers) {
 				return -1;
 			}
 
 			long k = ((long) layer * cubeRows + row) * cubeColumns + column;
-			long system = 1 + k / (BodySpec.PER_SYSTEM - 1);
-			return system * BodySpec.PER_SYSTEM >= Integer.MAX_VALUE ? -1 : (int) (system * BodySpec.PER_SYSTEM + 1 + k % (BodySpec.PER_SYSTEM - 1));
+			long system = 1 + k / SPACES_PER_SYSTEM;
+			return system >= Integer.MAX_VALUE / BodySpec.PER_SYSTEM ? -1 : (int) (system * BodySpec.PER_SYSTEM + indexOfSlot((int) system, (int) (k % SPACES_PER_SYSTEM)));
+		}
+
+		/** Whether a place is where the planets' and moons' spaces are: over the circle, above the galaxy. */
+		public boolean inSpaces(double x, double y, double z) {
+			return y >= SPACE_FLOOR && x >= cubeLow && z >= cubeLow && x < -cubeLow && z < -cubeLow;
 		}
 
 		// --- Belt plots ---
 
 		/** World X of an orbiting plot's middle, by its {@link OrbitingPlot#number() number}. */
 		public int orbitingOriginX(int number) {
-			return -(number % orbitingColumns()) * plotSize - plotSize / 2;
+			int system = Math.floorDiv(number, OrbitingPlot.PER_SYSTEM), index = Math.floorMod(number, OrbitingPlot.PER_SYSTEM);
+			checkTile(system);
+			return tileX(system) * tile + (FACE_COLUMNS + index % BELTS_PER_ROW) * plotSize + plotSize / 2;
 		}
 
 		/** World Z of an orbiting plot's middle, by its {@link OrbitingPlot#number() number}. */
 		public int orbitingOriginZ(int number) {
-			return (number / orbitingColumns()) * plotSize + plotSize / 2;
+			int system = Math.floorDiv(number, OrbitingPlot.PER_SYSTEM), index = Math.floorMod(number, OrbitingPlot.PER_SYSTEM);
+			checkTile(system);
+			return tileZ(system) * tile + (index / BELTS_PER_ROW) * plotSize + plotSize / 2;
 		}
 
 		/**
@@ -269,12 +454,20 @@ public final class PlotLayout {
 		 * {@link #bodyIndexAt}, it may not exist.
 		 */
 		public int orbitingIndexAt(int blockX, int blockZ) {
-			if (blockX >= 0 || blockZ < 0) {
+			int column = columnInTile(blockX);
+
+			if (column < FACE_COLUMNS) {
 				return -1;
 			}
 
-			int column = (-blockX - 1) / plotSize, row = blockZ / plotSize;
-			return column >= orbitingColumns() || row >= orbitingRows() ? -1 : row * orbitingColumns() + column;
+			int system = systemAt(blockX, blockZ);
+			return system < 0 || system >= Integer.MAX_VALUE / OrbitingPlot.PER_SYSTEM ? -1
+					: system * OrbitingPlot.PER_SYSTEM + rowInTile(blockZ) * BELTS_PER_ROW + column - FACE_COLUMNS;
+		}
+
+		@Override
+		public String toString() {
+			return "Geometry[" + scale + "x, orbits " + orbits + "]";
 		}
 	}
 

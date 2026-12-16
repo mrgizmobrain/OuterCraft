@@ -105,6 +105,15 @@ public final class OuterCraftCommands {
 								.suggests(STAR_NAMES)
 								.executes(context -> go(context.getSource(), StringArgumentType.getString(context, "star")))
 								.then(Commands.literal("outside").executes(context -> outside(context.getSource(), StringArgumentType.getString(context, "star"))))))
+				.then(Commands.literal("blackhole")
+						.requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
+						.executes(context -> blackHole(context.getSource(), 250))
+						.then(Commands.argument("distance", DoubleArgumentType.doubleArg(10, 4000))
+								.executes(context -> blackHole(context.getSource(), DoubleArgumentType.getDouble(context, "distance"))))
+						.then(Commands.literal("space")
+								.executes(context -> blackHoleInSpace(context.getSource(), 200_000))
+								.then(Commands.argument("distance", DoubleArgumentType.doubleArg(dev.outercraft.universe.GalacticCenter.HORIZON + 500, 29_000_000))
+										.executes(context -> blackHoleInSpace(context.getSource(), DoubleArgumentType.getDouble(context, "distance"))))))
 				.then(Commands.literal("tp")
 						.requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
 						.then(Commands.argument("body", StringArgumentType.word())
@@ -411,6 +420,52 @@ public final class OuterCraftCommands {
 	}
 
 	/** Takes the player to another star's system (by its star's name), or home: to the top of its most temperate planet. */
+	/** To the Nether's band, so far from the black hole toward home's gateway, facing it. */
+	private static int blackHole(CommandSourceStack source, double distance) throws CommandSyntaxException {
+		ServerPlayer player = source.getPlayerOrException();
+		ServerLevel nether = source.getServer().getLevel(net.minecraft.world.level.Level.NETHER);
+
+		if (nether == null || source.getServer().overworld() == null || !dev.outercraft.universe.UniverseDimension.is(source.getServer().overworld())) {
+			source.sendFailure(Component.literal("There is no Nether in this world."));
+			return 0;
+		}
+
+		dev.outercraft.nether.NetherGateways gateways = dev.outercraft.nether.NetherGateways.of(dev.outercraft.universe.UniverseDimension.universe(source.getServer().overworld()));
+		org.joml.Vector3dc hole = gateways.blackHole();
+		Vector3d home = gateways.place(0, new Vector3d());
+		Vector3d back = new Vector3d(home.x - hole.x(), 0, home.z - hole.z()).normalize();
+		double x = hole.x() + back.x * distance, z = hole.z() + back.z * distance;
+		float yaw = (float) Math.toDegrees(Math.atan2(back.x, -back.z));
+		player.teleportTo(nether, x, hole.y(), z, Set.of(), yaw, 0, true);
+		source.sendSuccess(() -> Component.literal(String.format(Locale.ROOT, "%.0f blocks from the black hole, %.0f from home's gateway", distance, Math.hypot(x - home.x, z - home.z))), false);
+		return 1;
+	}
+
+	/**
+	 * Out between the stars, so far from the galaxy's black hole (see GalacticCenter), toward home's star, facing it, at
+	 * rest.
+	 */
+	private static int blackHoleInSpace(CommandSourceStack source, double distance) throws CommandSyntaxException {
+		ServerPlayer player = source.getPlayerOrException();
+		ServerLevel level = universeLevel(source);
+
+		if (level == null) {
+			return 0;
+		}
+
+		dev.outercraft.universe.Interstellar map = dev.outercraft.universe.Interstellar.of(dev.outercraft.universe.UniverseDimension.universe(level));
+		org.joml.Vector3dc hole = map.blackHole();
+		Vector3d back = map.place(0, new Vector3d()).sub(hole).normalize();
+		double rho = distance;
+		double x = hole.x() + back.x * rho, y = hole.y() + back.y * rho, z = hole.z() + back.z * rho;
+		float yaw = (float) Math.toDegrees(Math.atan2(back.x, -back.z)), pitch = (float) Math.toDegrees(Math.asin(back.y));
+		player.teleportTo(level, x, y - player.getBbHeight() / 2, z, Set.of(), yaw, pitch, true);
+		player.setDeltaMovement(Vec3.ZERO);
+		player.connection.send(new ClientboundSetEntityMotionPacket(player));
+		source.sendSuccess(() -> Component.literal(String.format(Locale.ROOT, "%,.0f blocks from the black hole", distance)), false);
+		return 1;
+	}
+
 	private static int go(CommandSourceStack source, String name) throws CommandSyntaxException {
 		ServerPlayer player = source.getPlayerOrException();
 		ServerLevel level = universeLevel(source);
@@ -530,7 +585,7 @@ public final class OuterCraftCommands {
 	private static Vector3d galaxyPlace(CommandSourceStack source) {
 		Vec3 at = source.getPosition();
 
-		if (dev.outercraft.universe.Interstellar.isIn(at.x, at.z)) {
+		if (dev.outercraft.universe.Interstellar.isIn(at.x, at.y, at.z)) {
 			return dev.outercraft.universe.Interstellar.of(home(source)).galaxyAt(at.x, at.y, at.z, new Vector3d());
 		}
 
@@ -547,7 +602,7 @@ public final class OuterCraftCommands {
 		Galaxy galaxy = Galaxy.of(home);
 		dev.outercraft.universe.Interstellar map = dev.outercraft.universe.Interstellar.of(home);
 		Vec3 position = source.getPosition();
-		boolean between = dev.outercraft.universe.Interstellar.isIn(position.x, position.z) && map.within(position.x, position.y, position.z) < 0;
+		boolean between = dev.outercraft.universe.Interstellar.isIn(position.x, position.y, position.z) && map.within(position.x, position.y, position.z) < 0;
 		Vector3d at = galaxyPlace(source);
 		int own = between ? -1 : here.starSystem().index();
 		List<Galaxy.StarSystem> nearest = galaxy.systems().stream().filter(s -> s.index() != own)
@@ -962,7 +1017,7 @@ public final class OuterCraftCommands {
 		Vector3d plot = new Vector3d(source.getPosition().x, source.getPosition().y, source.getPosition().z);
 		Frame frame = universe(source).frameAt(plot.x, plot.y, plot.z);
 
-		if (frame == null && dev.outercraft.universe.Interstellar.isIn(plot.x, plot.z)) {
+		if (frame == null && dev.outercraft.universe.Interstellar.isIn(plot.x, plot.y, plot.z)) {
 			dev.outercraft.universe.Interstellar map = dev.outercraft.universe.Interstellar.of(home(source));
 			Vector3d at = map.galaxyAt(plot.x, plot.y, plot.z, new Vector3d());
 			int near = map.nearest(plot.x, plot.y, plot.z);

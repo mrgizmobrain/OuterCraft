@@ -24,7 +24,7 @@ import dev.outercraft.universe.UniverseDimension;
 /**
  * Where a compass points, across maps (asked for on 2026-12-14): the game's compasses point at a place straight
  * across the map they are in, and only in the same dimension; here a place may be on another face, in space, in
- * another system or in the Nether, which slides. Every place is brought to one common space (the world's quarter
+ * another system or in the Nether, which slides. Every place is brought to one common space (the world's circle
  * between the stars, each system's space at its star's place, or the Nether's band, through its gateways), and the
  * needle points the way it is from the holder, in the holder's own map. On a body's ground a plain compass points
  * to the body's north pole.
@@ -110,14 +110,14 @@ public final class CompassAim {
 		return BlockPos.containing(holder.x + way.x / across * AIM, holder.y, holder.z + way.z / across * AIM);
 	}
 
-	/** A place, as a place in the world's quarter between the stars; null where that is not known. */
+	/** A place, as a place in the world's circle between the stars; null where that is not known. */
 	private static @Nullable Vector3d betweenStars(ClientLevel level, ResourceKey<Level> dimension, Vec3 at, double ticks) {
 		if (dimension == Level.NETHER) {
 			Vector3d space = NetherLayers.toSpace(NetherLayers.layerAt(at.z), at.x, at.y, at.z, ticks, new Vector3d());
 			return gateways().fromBand(space, new Vector3d());
 		}
 
-		if (Interstellar.isIn(at.x, at.z) && Universe.layout().frameAt(at.x, at.y, at.z) == null) {
+		if (Interstellar.isIn(at.x, at.y, at.z) && Universe.layout().frameAt(at.x, at.y, at.z) == null) {
 			return new Vector3d(at.x, at.y, at.z);
 		}
 

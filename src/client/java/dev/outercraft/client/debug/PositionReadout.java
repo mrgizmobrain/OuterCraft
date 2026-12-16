@@ -45,7 +45,7 @@ public final class PositionReadout {
 		Universe universe = dev.outercraft.client.ClientSystem.current();
 		Frame frame = universe.frameAt(entity.getX(), entity.getY(), entity.getZ());
 
-		if (frame == null && dev.outercraft.universe.Interstellar.isIn(entity.getX(), entity.getZ())) {
+		if (frame == null && dev.outercraft.universe.Interstellar.isIn(entity.getX(), entity.getY(), entity.getZ())) {
 			Vector3d place = dev.outercraft.client.ClientSystem.inGalaxy(entity.position(), new Vector3d());
 			lines.add(String.format(Locale.ROOT, "OuterCraft: between the stars, moving %.1f blocks a second", entity.getDeltaMovement().length() * 20));
 			lines.add(String.format(Locale.ROOT, "Galaxy: X %.2f  Y %.2f  Z %.2f  parsecs from its center, %,.0f out", place.x, place.y, place.z, Math.hypot(place.x, place.z)));

@@ -1,7 +1,6 @@
 package dev.outercraft.galaxy;
 
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
@@ -23,12 +22,16 @@ import dev.outercraft.universe.Universe;
  * Every star drawn in the night sky is one of these systems (7b on makes them real places to go).
  *
  * <p>Positions are in parsecs in the galaxy's own axes, from its center: the disk lies in x and z, with y
- * its north. {@link #toSpace()} turns those axes into space's (the axes the solar system's orbits are worked
- * out in), with the disk tilted against the solar system's plane as the real Milky Way is against ours.
+ * its north. {@link #toSpace()} turns those axes into space's (the world's, which the solar system's orbits are
+ * worked out in): the disk lies flat in the world (Phase 7c.4), so it is tilted against the solar system's plane
+ * ({@link Ecliptic#NORMAL}) by {@link #INCLINATION}, about as the real Milky Way is against ours.
+ *
+ * <p>Since Phase 7c.4 the whole galaxy is the whole world ({@link dev.outercraft.universe.Interstellar}), and every
+ * star in it is a system that can be flown to, packed as close as their spheres allow ({@link #fill}).
  *
  * <p>The same galaxy comes from the same world on the server and on every client: it is worked out from the
  * home star's own seed (sent to clients, unlike the world seed) and the world's size, which sets how many
- * systems there are (bigger worlds' systems take more room, so fewer fit; see the plan's Phase 7).
+ * systems fit (bigger worlds' systems take more room, so fewer do).
  */
 public final class Galaxy {
 	/** How far the disk reaches from the center, in parsecs. */
@@ -51,36 +54,32 @@ public final class Galaxy {
 	static final double HOME_RADIUS = 0.53;
 	/** How much the dust dims the core seen from home, along the plane (in optical depths: e to the minus this). */
 	static final double CORE_DEPTH = 3.2;
-	/** The angle between the galaxy's plane and the solar system's (the real Milky Way's is about 60 degrees). */
-	static final double INCLINATION = Math.toRadians(60);
-	/** Of the systems, how many are in the bulge and bar round the center; and of the disk's, how many keep to its arms. */
-	static final double BULGE_SHARE = 0.12, ARM_SHARE = 0.6;
 	/**
-	 * Of the systems, how many are home's neighbors, within {@link #NEIGHBORHOOD} of it: as in the real sky,
-	 * most stars you can see are near ones, all round the sky, not only along the band (asked for on
-	 * 2026-12-08: "I want the sky full of stars").
+	 * The angle between the galaxy's plane and the solar system's (the real Milky Way's is about 60 degrees): the disk
+	 * lies flat in the world and the solar system's plane is square to (1, 1, 1), so 54.7 degrees.
 	 */
-	static final double NEIGHBOR_SHARE = 0.6;
-	/** How far home's neighborhood reaches across the disk (above and below it, as far as the disk's stars do). */
-	static final double NEIGHBORHOOD = 1.5 * THICKNESS;
+	static final double INCLINATION = Math.acos(1 / Math.sqrt(3));
+	/** Of the disk's young stars, how many keep to its arms. */
+	static final double ARM_SHARE = 0.6;
 	/**
-	 * How near one another (parsecs) systems are at most in a world whose systems' edges are so many blocks from their
-	 * stars (Phase 7c.2): out between the stars each system is full size ({@code Interstellar.PER_PARSEC} blocks to a
-	 * parsec), and no two may meet. About 6 at 1x.
+	 * How many systems a galaxy has at most (chosen on 2026-12-15 with the packed galaxy): as many as fit, packed, up to
+	 * this. Worlds up to 3x have about this many; bigger worlds' systems are bigger, and fewer fit.
 	 */
-	public static double apartFor(double edge) {
-		return 2 * edge / dev.outercraft.universe.Interstellar.PER_PARSEC + 1;
-	}
+	public static final int TARGET = 150_000;
+	/** How much room (blocks) is left between two systems' spheres at least, besides their spheres. */
+	public static final double GAP = 48_000;
+	/** How far round the black hole (blocks) no system's sphere comes. */
+	public static final double HOLE_CLEARING = 1_000_000;
+	/**
+	 * How many systems a cube of the space between them (each {@link #apart} across) holds, packed: measured, filling
+	 * until 3,000 in a row find no room. Used to guess how thick a slab the systems wanted fill.
+	 */
+	private static final double PACKED = 0.62;
+	/** How many tries in a row may find no room before the slab is made thicker, or the filling ends. */
+	private static final int TRIES = 3000;
 
 	/** The smallest systems' edge, 1x's: what a galaxy is laid out for when no world's size is given. */
 	public static final double EDGE = 120_000;
-
-	/**
-	 * How many systems every world's galaxy has (chosen on 2026-12-10, "go all out"): with the spaces of other systems'
-	 * bodies stacked by height (Phase 7c.3), room in the world no longer limits them, only how many whole systems fit
-	 * between the stars ({@link dev.outercraft.universe.Interstellar}): some 25,000 at the default size.
-	 */
-	public static final int COUNT = 48_000;
 
 	/** Kinds of star, each with its range of surface temperature (kelvin), brightness and mass (the sun's), and how common it is. */
 	public enum Kind {
@@ -146,7 +145,7 @@ public final class Galaxy {
 	public record SkyStar(StarSystem system, Vector3dc direction, double distance, double flux) {
 	}
 
-	private record Key(long seed, int count, double edge, int room) {
+	private record Key(long seed, double edge, double perParsec, int target) {
 	}
 
 	private static final Map<Key, Galaxy> CACHE = new ConcurrentHashMap<>();
@@ -163,13 +162,15 @@ public final class Galaxy {
 	private final double apart;
 	/** How far its systems' edges are from their stars, in blocks (their spheres between the stars). */
 	private final double edge;
-	/** How many systems can be flown to: the first ones, after home (see {@link dev.outercraft.universe.Interstellar}). */
-	private final int reachable;
+	/** Blocks to a parsec between the stars. */
+	private final double perParsec;
+	/** How far above and below the disk's middle its systems are (parsecs), at most. */
+	private final double thickness;
 
-	private Galaxy(long seed, int count, double edge, int room) {
-		double apart = apartFor(edge);
-		this.apart = apart;
+	private Galaxy(long seed, double edge, double perParsec, int target) {
+		this.apart = (2 * edge + GAP) / perParsec;
 		this.edge = edge;
+		this.perParsec = perParsec;
 		this.seed = seed;
 		Random random = new Random(seed);
 		barAngle = random.nextDouble() * Math.PI;
@@ -179,96 +180,153 @@ public final class Galaxy {
 		}
 
 		toSpace = orientation(random);
-		List<StarSystem> list = new ArrayList<>(count);
 		// Home: partway out along a strong arm, a little above the middle of the disk, a sun.
 		double r = HOME_RADIUS * RADIUS, theta = armAngle(0, r) + 0.6 * ARM_WIDTH / r;
-		list.add(new StarSystem(0, r * Math.cos(theta), 0.0015 * RADIUS, r * Math.sin(theta), Kind.YELLOW_DWARF, 5772, 1, 1));
+		StarSystem home = new StarSystem(0, r * Math.cos(theta), 0.0015 * RADIUS, r * Math.sin(theta), Kind.YELLOW_DWARF, 5772, 1, 1);
+		Fill fill = fill(home, target, random);
+		thickness = fill.thickness();
+		List<StarSystem> list = fill.systems();
 
-		// No two nearer than apart: drawn again where one would be (but not forever, should there be no room).
-		Map<Long, List<StarSystem>> grid = new HashMap<>();
-		clear(grid, list.getFirst(), apart, true);
-		int tries = 0;
+		// Numbered outward from home.
+		Integer[] byDistance = new Integer[list.size() - 1];
+		double[] distance = new double[list.size()];
 
-		while (list.size() < count) {
-			StarSystem next = random.nextDouble() < NEIGHBOR_SHARE ? neighbor(list.size(), list.getFirst(), random) : place(list.size(), random);
-
-			if (clear(grid, next, apart, ++tries > 1000)) {
-				list.add(next);
-				tries = 0;
-			}
+		for (int i = 1; i < list.size(); i++) {
+			StarSystem s = list.get(i);
+			distance[i] = (s.x() - home.x()) * (s.x() - home.x()) + (s.y() - home.y()) * (s.y() - home.y()) + (s.z() - home.z()) * (s.z() - home.z());
+			byDistance[i - 1] = i;
 		}
 
-		// Numbered outward from home, the systems that can be flown to first (Phase 7c.3), so that what is laid out by
-		// number (planet faces, belts, spaces) stays packed however many of the stars are only in the sky.
-		int[] order = dev.outercraft.universe.Interstellar.order(list, toSpace, edge, room);
-		reachable = order[0];
+		java.util.Arrays.sort(byDistance, (a, b) -> Double.compare(distance[a], distance[b]));
 		List<StarSystem> numbered = new ArrayList<>(list.size());
+		numbered.add(home);
 
-		for (int k = 1; k < order.length; k++) {
-			StarSystem s = list.get(order[k]);
-			numbered.add(new StarSystem(k - 1, s.x(), s.y(), s.z(), s.kind(), s.temperature(), s.luminosity(), s.mass()));
+		for (int i : byDistance) {
+			StarSystem s = list.get(i);
+			numbered.add(new StarSystem(numbered.size(), s.x(), s.y(), s.z(), s.kind(), s.temperature(), s.luminosity(), s.mass()));
 		}
 
 		systems = List.copyOf(numbered);
-		Vector3d home = systems.getFirst().position(new Vector3d());
-		dustScale = CORE_DEPTH / dustAlong(home, new Vector3d(home).negate().normalize(), home.length());
+		Vector3d at = home.position(new Vector3d());
+		dustScale = CORE_DEPTH / dustAlong(at, new Vector3d(at).negate().normalize(), at.length());
+	}
+
+	private record Fill(List<StarSystem> systems, double thickness) {
 	}
 
 	/**
-	 * Whether a system is at least {@code apart} from every one in the grid (cells {@code apart} across), or is to be
-	 * added anyway; if so, it is added.
+	 * Every system, home first (Phase 7c.4, asked for on 2026-12-15: "make the entire galaxy reachable and filled with
+	 * stars"): packed as close as their spheres allow, {@link #apart} at least, anywhere across the disk out to
+	 * {@link #RADIUS} and clear of the black hole, and in a slab about its middle as thick as is needed for {@code target}
+	 * of them, up to as thick as the world allows ({@link dev.outercraft.universe.Interstellar#TOP}). Each place is drawn
+	 * evenly, and kept if it is far enough from every one kept before; when many in a row are not, the slab is made
+	 * thicker, until it is as thick as it can be. Each star's kind is by where it is: the bulge's old stars where its light
+	 * is more than the disk's, young ones only along the arms.
 	 */
-	private static boolean clear(Map<Long, List<StarSystem>> grid, StarSystem system, double apart, boolean anyway) {
-		long cx = (long) Math.floor(system.x() / apart), cy = (long) Math.floor(system.y() / apart), cz = (long) Math.floor(system.z() / apart);
+	private Fill fill(StarSystem home, int target, Random random) {
+		double hole = (HOLE_CLEARING + edge) / perParsec, most = Math.max(apart, (dev.outercraft.universe.Interstellar.TOP - edge) / perParsec);
+		double area = Math.PI * (RADIUS * RADIUS - hole * hole);
+		// A first guess at the slab: as thick as the systems wanted fill, packed.
+		double slab = Math.clamp(target / (PACKED / (apart * apart * apart) * area) / 2, apart, most);
+		int across = (int) Math.ceil(2 * RADIUS / apart) + 3, up = (int) Math.ceil(2 * most / apart) + 3;
+		// The systems by cell of a grid apart across: each cell's first, and each system's next in its cell.
+		int[] first = new int[across * across * up];
+		java.util.Arrays.fill(first, -1);
+		int[] next = new int[Math.max(16, target)];
+		double[] xs = new double[next.length], ys = new double[next.length], zs = new double[next.length];
+		List<StarSystem> list = new ArrayList<>();
+		int count = 0, misses = 0;
+		double x = home.x(), y = home.y(), z = home.z();
 
-		for (long dx = -1; dx <= 1; dx++) {
-			for (long dy = -1; dy <= 1; dy++) {
-				for (long dz = -1; dz <= 1; dz++) {
-					for (StarSystem other : grid.getOrDefault(cell(cx + dx, cy + dy, cz + dz), List.of())) {
-						double ex = other.x() - system.x(), ey = other.y() - system.y(), ez = other.z() - system.z();
+		while (count < target) {
+			if (count > 0) {
+				double r = RADIUS * Math.sqrt(random.nextDouble()), theta = random.nextDouble() * 2 * Math.PI;
+				x = r * Math.cos(theta);
+				y = (2 * random.nextDouble() - 1) * slab;
+				z = r * Math.sin(theta);
+			}
 
-						if (!anyway && ex * ex + ey * ey + ez * ez < apart * apart) {
-							return false;
+			int cx = (int) Math.floor((x + RADIUS) / apart) + 1, cy = (int) Math.floor((y + most) / apart) + 1, cz = (int) Math.floor((z + RADIUS) / apart) + 1;
+			boolean clear = count == 0 || x * x + y * y + z * z > hole * hole;
+
+			for (int dy = -1; dy <= 1 && clear; dy++) {
+				for (int dz = -1; dz <= 1 && clear; dz++) {
+					for (int dx = -1; dx <= 1 && clear; dx++) {
+						for (int i = first[((cy + dy) * across + cz + dz) * across + cx + dx]; i >= 0; i = next[i]) {
+							double ex = xs[i] - x, ey = ys[i] - y, ez = zs[i] - z;
+
+							if (ex * ex + ey * ey + ez * ez < apart * apart) {
+								clear = false;
+								break;
+							}
 						}
 					}
 				}
 			}
+
+			if (!clear) {
+				if (++misses >= TRIES) {
+					if (slab >= most) {
+						break;
+					}
+
+					slab = Math.min(most, slab * 1.15);
+					misses = 0;
+				}
+
+				continue;
+			}
+
+			int cell = (cy * across + cz) * across + cx;
+			xs[count] = x;
+			ys[count] = y;
+			zs[count] = z;
+			next[count] = first[cell];
+			first[cell] = count;
+			list.add(count == 0 ? home : make(count, x, y, z, kindAt(x, y, z, random), random));
+			count++;
+			misses = 0;
 		}
 
-		grid.computeIfAbsent(cell(cx, cy, cz), k -> new ArrayList<>(1)).add(system);
+		double thickest = 0;
 
-		return true;
+		for (int i = 0; i < count; i++) {
+			thickest = Math.max(thickest, Math.abs(ys[i]));
+		}
+
+		return new Fill(list, thickest);
 	}
 
-	private static long cell(long x, long y, long z) {
-		return (x & 0x1FFFFF) << 42 | (y & 0x1FFFFF) << 21 | (z & 0x1FFFFF);
-	}
-
-	/** The galaxy for a home star's seed and a number of systems, laid out for 1x's systems ({@link #EDGE}). Cached; safe from any thread. */
-	public static Galaxy of(long seed, int count) {
-		return of(seed, count, EDGE);
+	/** A star's kind for where it is: the bulge's old stars where its light is more than the disk's; young stars only along the arms. */
+	private Kind kindAt(double x, double y, double z, Random random) {
+		double arm = armFactor(x, z);
+		boolean bulge = bulgeLight(x, y, z) > diskLight(x, y, z, arm);
+		return pick(random, !bulge && arm > 0.5, bulge);
 	}
 
 	/**
-	 * The galaxy for a home star's seed and a number of systems, laid out for systems whose edges are so far from their
-	 * stars (blocks): no two nearer than {@link #apartFor} that, numbered outward from home. Cached; safe from any thread.
+	 * A galaxy for a home star's seed laid out for 1x's systems, with this many systems at most (for tests and tools).
+	 * Cached; safe from any thread.
 	 */
-	public static Galaxy of(long seed, int count, double edge) {
-		return of(seed, count, edge, Integer.MAX_VALUE);
-	}
-
-	/** As {@link #of(long, int, double)}, with at most {@code room} systems that can be flown to, home's counted. */
-	public static Galaxy of(long seed, int count, double edge, int room) {
-		return CACHE.computeIfAbsent(new Key(seed, count, edge, room), k -> new Galaxy(k.seed(), k.count(), k.edge(), k.room()));
+	public static Galaxy of(long seed, int target) {
+		return of(seed, EDGE, dev.outercraft.universe.PlotLayout.Geometry.of(1).blocksPerParsec(), target);
 	}
 
 	/**
-	 * The galaxy with this seed in a world of this size and orbit size: as many systems can be flown to as fit between
-	 * the stars and have room for their planets' and moons' spaces.
+	 * The galaxy for a home star's seed, for systems whose edges are so far from their stars (blocks), so many blocks to a
+	 * parsec between the stars, and with this many systems at most. Cached; safe from any thread.
+	 */
+	public static Galaxy of(long seed, double edge, double perParsec, int target) {
+		return CACHE.computeIfAbsent(new Key(seed, edge, perParsec, target), k -> new Galaxy(k.seed(), k.edge(), k.perParsec(), k.target()));
+	}
+
+	/**
+	 * The galaxy with this seed in a world of this size and orbit size: as many systems as fit, packed, up to
+	 * {@link #TARGET}, and as many as the world has room for the blocks and spaces of.
 	 */
 	public static Galaxy of(long seed, double scale, double orbits) {
 		dev.outercraft.universe.PlotLayout.Geometry geometry = dev.outercraft.universe.PlotLayout.Geometry.of(scale, orbits);
-		return of(seed, COUNT, geometry.spaceRadius(), (int) Math.min(Integer.MAX_VALUE, geometry.cubeSystems() + 1));
+		return of(seed, geometry.spaceRadius(), geometry.blocksPerParsec(), Math.min(TARGET, geometry.systemRoom()));
 	}
 
 	/** The galaxy a star system is in: the same for every system of a world (see {@link Universe#galaxySeed}). */
@@ -281,9 +339,19 @@ public final class Galaxy {
 		return edge;
 	}
 
-	/** How many of its systems can be flown to: numbers 0 (home) up to this. */
+	/** How many of its systems can be flown to: every one, numbers 0 (home) up to this. */
 	public int reachable() {
-		return reachable;
+		return systems.size();
+	}
+
+	/** Blocks to a parsec between the stars. */
+	public double blocksPerParsec() {
+		return perParsec;
+	}
+
+	/** How far above and below the disk's middle its systems are, at most (parsecs). */
+	public double thickness() {
+		return thickness;
 	}
 
 	/** How near one another its systems are at most, parsecs. */
@@ -294,19 +362,6 @@ public final class Galaxy {
 	/** The galaxy's seed, from the home star's (so it is not the star's). */
 	public static long seedFor(long homeStarSeed) {
 		return mix(homeStarSeed);
-	}
-
-	/**
-	 * How many systems a world of this size has: {@link #COUNT} at every size (Phase 7c.3); how many of them can be flown
-	 * to depends on the size ({@link #reachable}).
-	 */
-	public static int systemCount(double scale) {
-		return COUNT;
-	}
-
-	/** {@link #systemCount(double)} for a world of this orbit size too: the same. */
-	public static int systemCount(double scale, double orbits) {
-		return COUNT;
 	}
 
 	public long seed() {
@@ -364,77 +419,12 @@ public final class Galaxy {
 		return toSpace.getColumn(1, into);
 	}
 
-	/**
-	 * The galaxy's axes: north tilted {@link #INCLINATION} from the solar system's, toward a direction the
-	 * seed picks, and turned about itself by the seed too (which sets where in the sky the core is).
-	 */
+	/** The galaxy's axes: north the world's up (its disk flat in the world), turned about it by the seed (which sets where in the sky the core is). */
 	private static Matrix3d orientation(Random random) {
-		Vector3d normal = new Vector3d(Ecliptic.NORMAL);
-		Vector3d across = square(normal).rotateAxis(random.nextDouble() * 2 * Math.PI, normal.x, normal.y, normal.z);
-		Vector3d north = new Vector3d(normal).mul(Math.cos(INCLINATION)).add(across.mul(Math.sin(INCLINATION))).normalize();
-		Vector3d x = square(north).rotateAxis(random.nextDouble() * 2 * Math.PI, north.x, north.y, north.z);
+		double turn = random.nextDouble() * 2 * Math.PI;
+		Vector3d north = new Vector3d(0, 1, 0), x = new Vector3d(Math.cos(turn), 0, Math.sin(turn));
 		Vector3d z = new Vector3d(x).cross(north);
 		return new Matrix3d(x, north, z);
-	}
-
-	/** Some unit vector square to a unit vector. */
-	private static Vector3d square(Vector3dc v) {
-		Vector3d a = Math.abs(v.x()) < 0.9 ? new Vector3d(1, 0, 0) : new Vector3d(0, 1, 0);
-		return a.sub(new Vector3d(v).mul(a.dot(v))).normalize();
-	}
-
-	/** Places a system other than home, by where stars are: the bulge and bar, or the disk (more of it along the arms). */
-	private StarSystem place(int index, Random random) {
-		double x, y, z;
-		boolean onArm = false;
-
-		if (random.nextDouble() < BULGE_SHARE) {
-			double along = random.nextGaussian() * BAR / Math.sqrt(2), across = random.nextGaussian() * 0.4 * BAR / Math.sqrt(2);
-			y = random.nextGaussian() * 0.3 * BAR / Math.sqrt(2);
-			x = along * Math.cos(barAngle) - across * Math.sin(barAngle);
-			z = along * Math.sin(barAngle) + across * Math.cos(barAngle);
-			Kind kind = pick(random, false, true);
-			return make(index, x, y, z, kind, random);
-		}
-
-		double r;
-
-		do {
-			r = -DISK_SCALE * Math.log(random.nextDouble() * random.nextDouble() + 1e-300);
-		} while (r > RADIUS || r < 0.05 * RADIUS);
-
-		double theta;
-
-		if (r > BAR && random.nextDouble() < ARM_SHARE) {
-			int arm = pickArm(random);
-			theta = armAngle(arm, r) + random.nextGaussian() * ARM_WIDTH / r;
-			onArm = true;
-		} else {
-			theta = random.nextDouble() * 2 * Math.PI;
-		}
-
-		double u = random.nextDouble();
-		y = (random.nextBoolean() ? 1 : -1) * THICKNESS * -Math.log(1 - u);
-		x = r * Math.cos(theta);
-		z = r * Math.sin(theta);
-		return make(index, x, y, z, pick(random, onArm, false), random);
-	}
-
-	/**
-	 * Places one of home's neighbors: anywhere across the disk within {@link #NEIGHBORHOOD} of it, and above
-	 * and below the disk's middle as its stars are; young stars too where that is along an arm.
-	 */
-	private StarSystem neighbor(int index, StarSystem home, Random random) {
-		double x, y, z;
-
-		do {
-			double r = NEIGHBORHOOD * Math.sqrt(random.nextDouble()), theta = random.nextDouble() * 2 * Math.PI;
-			x = home.x() + r * Math.cos(theta);
-			z = home.z() + r * Math.sin(theta);
-			y = (random.nextBoolean() ? 1 : -1) * THICKNESS * -Math.log(1 - random.nextDouble());
-		} while (Math.abs(y) > 3 * THICKNESS || (x - home.x()) * (x - home.x()) + (y - home.y()) * (y - home.y()) + (z - home.z()) * (z - home.z()) < 1);
-
-		return make(index, x, y, z, pick(random, armFactor(x, z) > 0.5, false), random);
 	}
 
 	private static Kind pick(Random random, boolean onArm, boolean bulge) {
@@ -472,26 +462,6 @@ public final class Galaxy {
 		double luminosity = Math.exp(Math.log(kind.faintest) + (Math.log(kind.brightest) - Math.log(kind.faintest)) * f);
 		double mass = kind.lightest + (kind.heaviest - kind.lightest) * f;
 		return new StarSystem(index, x, y, z, kind, temperature, luminosity, mass);
-	}
-
-	private static int pickArm(Random random) {
-		double total = 0;
-
-		for (double s : ARM_STRENGTH) {
-			total += s;
-		}
-
-		double at = random.nextDouble() * total;
-
-		for (int k = 0; k < ARM_STRENGTH.length; k++) {
-			at -= ARM_STRENGTH[k];
-
-			if (at < 0) {
-				return k;
-			}
-		}
-
-		return 0;
 	}
 
 	/** The angle round the center at which an arm passes a distance from it (a logarithmic spiral from the bar's end). */
@@ -544,6 +514,44 @@ public final class Galaxy {
 	/** How far a line of sight is followed: across the whole galaxy, from anywhere in it. */
 	private static final double REACH = 2.3 * RADIUS;
 
+	/** Across, how far apart (parsecs) the dust is looked up ({@link #dustQuickly}), and how far out from the center. */
+	private static final double DUST_CELL = 40, DUST_OUT = 1.4 * RADIUS;
+	/** The dust in the disk's middle plane, by cell {@link #DUST_CELL} across: worked out once, the first time it is needed. */
+	private volatile float @Nullable [] dustMap;
+
+	/**
+	 * {@link #dust} as near as makes no difference, looked up (Phase 7c.4: 150,000 stars' lines of sight are too many to
+	 * work out the arms for every step of): it is the middle plane's, from a map of it, thinning out above and below.
+	 */
+	private double dustQuickly(double x, double y, double z) {
+		float[] map = dustMap;
+		int n = (int) Math.ceil(2 * DUST_OUT / DUST_CELL) + 1;
+
+		if (map == null) {
+			map = new float[n * n];
+
+			for (int j = 0; j < n; j++) {
+				for (int i = 0; i < n; i++) {
+					double px = -DUST_OUT + i * DUST_CELL, pz = -DUST_OUT + j * DUST_CELL;
+					map[j * n + i] = (float) dust(px, 0, pz, armFactor(px, pz));
+				}
+			}
+
+			dustMap = map;
+		}
+
+		double fx = (x + DUST_OUT) / DUST_CELL, fz = (z + DUST_OUT) / DUST_CELL;
+		int i = (int) Math.floor(fx), j = (int) Math.floor(fz);
+
+		if (i < 0 || j < 0 || i >= n - 1 || j >= n - 1) {
+			return 0;
+		}
+
+		double u = fx - i, v = fz - j;
+		double plane = (map[j * n + i] * (1 - u) + map[j * n + i + 1] * u) * (1 - v) + (map[(j + 1) * n + i] * (1 - u) + map[(j + 1) * n + i + 1] * u) * v;
+		return plane * Math.exp(-Math.abs(y) / DUST_THICKNESS);
+	}
+
 	/** The dust along a line, as a sum of density times length (parsecs). */
 	private double dustAlong(Vector3dc from, Vector3dc dir, double length) {
 		int steps = 200;
@@ -552,7 +560,7 @@ public final class Galaxy {
 		for (int i = 1; i <= steps; i++) {
 			double f = (double) i / steps, t = length * f * f, mid = 0.5 * (before + t);
 			double x = from.x() + dir.x() * mid, y = from.y() + dir.y() * mid, z = from.z() + dir.z() * mid;
-			sum += dust(x, y, z, armFactor(x, z)) * (t - before);
+			sum += dustQuickly(x, y, z) * (t - before);
 			before = t;
 		}
 
@@ -564,7 +572,7 @@ public final class Galaxy {
 	 * worked out fresh for stars nearer than {@code DEPTHS_FRESH_WITHIN}, or {@code DEPTHS_FRESH_PER_MOVED} times as far
 	 * as the observer has come, where a move changes the line of sight more than next to nothing.
 	 */
-	private static final double DEPTHS_KEPT = 0.5, DEPTHS_FRESH_WITHIN = 20, DEPTHS_FRESH_PER_MOVED = 100;
+	private static final double DEPTHS_KEPT = 5, DEPTHS_FRESH_WITHIN = 20, DEPTHS_FRESH_PER_MOVED = 100;
 	private @Nullable Vector3d depthsFrom;
 	private double @Nullable [] depths;
 	/** Whether the dust in front of every star is being worked out again, in the background. */

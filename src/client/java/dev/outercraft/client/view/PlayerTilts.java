@@ -46,7 +46,7 @@ public final class PlayerTilts {
 	public static void tick(Minecraft minecraft) {
 		sinceTold++;
 
-		if (minecraft.player == null || minecraft.level == null || !UniverseDimension.is(minecraft.level) || sinceTold < EVERY
+		if (minecraft.player == null || minecraft.level == null || !UniverseDimension.is(minecraft.level) && !dev.outercraft.nether.NetherLayers.is(minecraft.level) || sinceTold < EVERY
 				|| !ClientPlayNetworking.canSend(TiltPayload.TYPE)) {
 			return;
 		}

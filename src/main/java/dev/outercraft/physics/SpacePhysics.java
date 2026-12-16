@@ -12,6 +12,7 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.Vec3;
 
 import dev.outercraft.math.FaceTransform;
+import dev.outercraft.nether.NetherLayers;
 import dev.outercraft.pack.RocketPack;
 import dev.outercraft.universe.BodySpec;
 import dev.outercraft.universe.Frame;
@@ -58,7 +59,7 @@ public final class SpacePhysics {
 		if (UniverseDimension.is(entity.level())) {
 			Frame frame = Universe.layout().frameAt(entity.getX(), entity.getY(), entity.getZ());
 
-			if (frame != null && !frame.isFace() || dev.outercraft.universe.Interstellar.isIn(entity.getX(), entity.getZ())) {
+			if (frame != null && !frame.isFace() || dev.outercraft.universe.Interstellar.isIn(entity.getX(), entity.getY(), entity.getZ())) {
 				return Double.POSITIVE_INFINITY;
 			}
 		}
@@ -146,7 +147,32 @@ public final class SpacePhysics {
 	 * @param blend 0 to 1, how orbital the physics is where the entity is
 	 * @param gravity orbital gravity there, in the directions of the entity's own plot, blocks per tick²
 	 */
-	private record Pull(double blend, Vec3 gravity) {
+	/**
+	 * @param share how much of its speed something moves this tick: less round the galaxy's black hole, where time runs
+	 *     slower (see {@link dev.outercraft.universe.GalacticCenter})
+	 */
+	private record Pull(double blend, Vec3 gravity, double share) {
+		Pull(double blend, Vec3 gravity) {
+			this(blend, gravity, 1);
+		}
+	}
+
+	/**
+	 * Out between the stars, round the galaxy's black hole (Phase 7e; see {@link dev.outercraft.universe.GalacticCenter}):
+	 * within its zone one moves only as much of one's speed as time runs there; and near it, it pulls.
+	 */
+	private static Pull nearTheCenter(dev.outercraft.universe.Interstellar map, Entity entity) {
+		org.joml.Vector3dc hole = map.blackHole();
+		double dx = hole.x() - entity.getX(), dy = hole.y() - (entity.getY() + entity.getBbHeight() / 2), dz = hole.z() - entity.getZ();
+		double rho = Math.sqrt(dx * dx + dy * dy + dz * dz);
+
+		if (rho >= dev.outercraft.universe.GalacticCenter.ZONE || rho < 1e-9) {
+			return new Pull(1, Vec3.ZERO);
+		}
+
+		double rate = dev.outercraft.universe.GalacticCenter.timeRate(rho);
+		double a = dev.outercraft.universe.GalacticCenter.pull(rho) * rate / rho;
+		return new Pull(1, new Vec3(dx * a, dy * a, dz * a), rate);
 	}
 
 	/** The orbital pull on an entity, or null where the game's own physics applies untouched. */
@@ -159,8 +185,8 @@ public final class SpacePhysics {
 		Frame frame = universe == null ? null : universe.frameAt(entity.getX(), entity.getY(), entity.getZ());
 
 		// Out between the stars (Phase 7c), past every star's sphere: free flight with nothing pulling.
-		if (frame == null && dev.outercraft.universe.Interstellar.isIn(entity.getX(), entity.getZ())) {
-			return new Pull(1, Vec3.ZERO);
+		if (frame == null && dev.outercraft.universe.Interstellar.isIn(entity.getX(), entity.getY(), entity.getZ())) {
+			return universe == null ? new Pull(1, Vec3.ZERO) : nearTheCenter(dev.outercraft.universe.Interstellar.of(universe), entity);
 		}
 
 		// Weightless: free flight with nothing pulling, touching rock or not.
@@ -221,6 +247,13 @@ public final class SpacePhysics {
 			return;
 		}
 
+		// The black hole's pull on a player on the Nether's floor or roof (asked for on 2026-12-15): under it, it lightens
+		// the game's gravity, and up near enough lifts them off to it. (Mobs there are pulled by NetherService.)
+		if (entity instanceof Player player && NetherLayers.is(entity.level()) && NetherLayers.layerAt(entity.getZ()) != NetherLayers.Layer.BAND
+				&& !player.getAbilities().flying && !player.isSpectator() && !player.isPassenger()) {
+			dev.outercraft.nether.BlackHole.pullHere(entity);
+		}
+
 		boolean firing = RocketPack.fire(entity);
 		Vec3 before = entity.getDeltaMovement();
 
@@ -242,7 +275,7 @@ public final class SpacePhysics {
 
 		if (pull.blend() >= 1) {
 			entity.setDeltaMovement(freeFlight);
-			entity.move(MoverType.SELF, freeFlight);
+			entity.move(MoverType.SELF, pull.share() < 1 ? freeFlight.scale(pull.share()) : freeFlight);
 			entity.resetFallDistance();
 		} else {
 			vanilla.accept(firing ? Vec3.ZERO : input);
@@ -259,7 +292,13 @@ public final class SpacePhysics {
 	 * stars (Phase 7c). Elsewhere the speed is as it was.
 	 */
 	static Vec3 holdIn(Entity entity, Vec3 speed) {
-		if (entity instanceof Player && !entity.isPassenger() || !dev.outercraft.universe.Interstellar.isIn(entity.getX(), entity.getZ())) {
+		if (!dev.outercraft.universe.Interstellar.isIn(entity.getX(), entity.getY(), entity.getZ())) {
+			return speed;
+		}
+
+		speed = atTheGalaxysEdges(entity, speed);
+
+		if (entity instanceof Player && !entity.isPassenger()) {
 			return speed;
 		}
 
@@ -302,6 +341,41 @@ public final class SpacePhysics {
 		}
 
 		return new Vec3(v.x, v.y, v.z);
+	}
+
+	/**
+	 * The galaxy's edges (Phase 7c.4): its rim and its top and bottom ({@link dev.outercraft.universe.Interstellar#pastTheEdges}),
+	 * past which are the corners' blocks and the planets' and moons' spaces. Whatever speed would take anything farther out
+	 * is taken away, players too, and a player is told.
+	 */
+	static Vec3 atTheGalaxysEdges(Entity entity, Vec3 speed) {
+		double x = entity.getX(), y = entity.getY(), z = entity.getZ();
+
+		if (!dev.outercraft.universe.Interstellar.pastTheEdges(x, y, z)) {
+			return speed;
+		}
+
+		double vx = speed.x, vy = speed.y, vz = speed.z;
+
+		if (Math.abs(y) > dev.outercraft.universe.Interstellar.TOP - dev.outercraft.universe.Interstellar.HELD && vy * y > 0) {
+			vy = 0;
+		}
+
+		double across = Math.hypot(x, z), out = across < 1e-9 ? 0 : (vx * x + vz * z) / across;
+
+		if (across > dev.outercraft.universe.Interstellar.REACH - dev.outercraft.universe.Interstellar.HELD && out > 0) {
+			vx -= out * x / across;
+			vz -= out * z / across;
+		}
+
+		net.minecraft.server.level.ServerPlayer told = entity instanceof net.minecraft.server.level.ServerPlayer self ? self
+				: entity.getFirstPassenger() instanceof net.minecraft.server.level.ServerPlayer rider ? rider : null;
+
+		if (told != null && told.tickCount % 40 == 0) {
+			told.sendOverlayMessage(net.minecraft.network.chat.Component.literal("The edge of the galaxy: no farther."));
+		}
+
+		return new Vec3(vx, vy, vz);
 	}
 
 	/** The gravity step of items, arrows and other non-living things; {@code vanilla} is the game's own version. */

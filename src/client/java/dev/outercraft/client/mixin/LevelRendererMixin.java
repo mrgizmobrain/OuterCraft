@@ -144,6 +144,8 @@ abstract class LevelRendererMixin {
 	@Inject(method = "render", at = @At("RETURN"))
 	private void outercraft$spaceBehindThePack(CallbackInfo ci) {
 		dev.outercraft.client.render.SpaceBackdrop.afterTheWorld(levelRenderState.cameraRenderState);
+		// And in the Nether, the black hole's bending of light (see BlackHoleLens).
+		dev.outercraft.client.nether.BlackHoleLens.afterTheWorld(levelRenderState.cameraRenderState);
 	}
 
 	@Inject(method = "resetLevelRenderData", at = @At("HEAD"))
