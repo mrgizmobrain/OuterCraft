@@ -3417,7 +3417,9 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 	private static void checkDungeons(ClientGameTestContext context, TestServerContext server, TestServerConnection connection, Universe universe) {
 		BodySpec home = universe.bodies().get(dev.outercraft.universe.SystemGenerator.HOME);
 		FaceTransform top = home.faceTransform(CubeFace.POS_Y);
-		int across = 16; // (where dungeons fall goes by the world's coordinates: 8 chunks across held only 2 at home's place since Phase 7c.4)
+		// (Few of the game's tries land in rock round a cave: some 2 to 7 in 256 chunks, by the world's seed and where it lies. 8 chunks
+		// across held 5 at home's old place before Phase 7c.4, and 2 to 3 at its new one.)
+		int across = 16;
 		// Each dungeon's spawner, whether a creeper's, whether Dungeons says so, and how many of its chests have the creeper loot or the game's.
 		java.util.List<Object[]> rooms = server.computeOnServer(s -> {
 			ServerLevel level = s.overworld();
