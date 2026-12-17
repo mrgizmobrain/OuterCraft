@@ -23,8 +23,8 @@ import net.minecraft.world.level.block.Blocks;
 
 import dev.outercraft.OuterCraft;
 import dev.outercraft.client.render.GalaxyGlows;
-import dev.outercraft.galaxy.EndCrossings;
 import dev.outercraft.galaxy.Galaxies;
+import dev.outercraft.galaxy.GalaxyFights;
 import dev.outercraft.galaxy.GalaxyGate;
 import dev.outercraft.galaxy.GalaxyPlaces;
 import dev.outercraft.galaxy.GalaxyWorlds;
@@ -37,7 +37,10 @@ import dev.outercraft.universe.SystemGenerator;
 import dev.outercraft.universe.Universe;
 import dev.outercraft.universe.UniverseDimension;
 
-/** Phase 7f: other galaxies, made as they are reached, each its own universe, End and Nether, reached through the End. */
+/**
+ * Phase 7f: other galaxies, made as they are reached, each its own universe and Nether, reached through home's End, where
+ * each has its island and dragon among the outer islands (since 2026-12-17).
+ */
 final class GalaxiesChecks {
 	private GalaxiesChecks() {
 	}
@@ -78,10 +81,18 @@ final class GalaxiesChecks {
 		context.waitTicks(60);
 		context.takeScreenshot("phase7f-galaxy-1-night-sky");
 
+		// Its End is home's: onto its island there.
 		command(server, "execute as @p run oc galaxy go 1 end");
-		context.waitFor(mc -> mc.level != null && Galaxies.isEnd(mc.level) && Galaxies.number(mc.level) == 1, 600);
+		context.waitFor(mc -> mc.level != null && mc.level.dimension() == Level.END, 600);
 		settle(context, connection);
-		check(server.computeOnServer(s -> GalaxyWorlds.level(s, 1, Galaxies.Part.END).getDragonFight() != null), "galaxy 1's End should have a dragon fight of its own");
+		BlockPos island = islandOf(server, 1);
+		double[] onIsland = server.computeOnServer(s -> {
+			ServerPlayer player = s.getPlayerList().getPlayers().get(0);
+			return new double[] {player.getX() - island.getX(), player.getY(), player.getZ() - island.getZ()};
+		});
+		OuterCraft.LOGGER.info("Galaxy 1's island in home's End at {}: put {} {} {} from its middle", island.toShortString(), onIsland[0], onIsland[1], onIsland[2]);
+		check(Math.hypot(onIsland[0], onIsland[2]) < 20 && onIsland[1] > 40, "galaxy 1's End should be its island in home's End: " + java.util.Arrays.toString(onIsland));
+		check(server.computeOnServer(s -> GalaxyFights.fight(s, 1) == null), "galaxy 1's dragon should sleep while home's lives");
 
 		command(server, "execute as @p run oc galaxy go 1 nether");
 		context.waitFor(mc -> mc.level != null && Galaxies.isNether(mc.level) && Galaxies.number(mc.level) == 1, 600);
@@ -132,51 +143,47 @@ final class GalaxiesChecks {
 		context.runOnClient(mc -> mc.gui.hud.getChat().clearMessages(false));
 		context.takeScreenshot("phase7f-glow-shut");
 
-		// Shut: into its zone, nothing happens.
-		teleport(server, glow.x + 40, glow.y, glow.z, 90, 0);
-		context.waitTicks(30);
-		check(server.computeOnServer(s -> s.getPlayerList().getPlayers().get(0).level().dimension() == Level.END), "a shut glow should lead nowhere");
+		// Its island, under its glow, among the outer islands; and galaxy 3's, never reached.
+		BlockPos island = islandOf(server, 1), third = islandOf(server, 3);
+		int[] tops = server.computeOnServer(s -> {
+			ServerLevel end = s.getLevel(Level.END);
+			// Their chunks made first (the height of one not loaded is the world's bottom).
+			end.getChunk(island.getX() >> 4, island.getZ() >> 4);
+			end.getChunk((island.getX() + 70) >> 4, island.getZ() >> 4);
+			end.getChunk(third.getX() >> 4, third.getZ() >> 4);
+			return new int[] {end.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING, island.getX(), island.getZ()),
+					end.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING, island.getX() + 70, island.getZ()),
+					end.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING, third.getX(), third.getZ())};
+		});
+		OuterCraft.LOGGER.info("Islands' tops: galaxy 1's middle {}, 70 out {}; galaxy 3's {}", tops[0], tops[1], tops[2]);
+		check(tops[0] > 40 && tops[1] > 30 && tops[2] > 40, "each galaxy's island should be there: " + java.util.Arrays.toString(tops));
+		check(!server.computeOnServer(s -> GalaxyWorlds.allMade(s).contains(3)), "galaxy 3 should not have been made, its island there all the same");
 
-		// Open: from just outside it, flown into it from the east.
+		// Shut: near its island, its dragon sleeps.
+		teleport(server, island.getX() + 60, 100, island.getZ(), 90, 20);
+		context.waitTicks(60);
+		check(server.computeOnServer(s -> GalaxyFights.fight(s, 1) == null), "galaxy 1's dragon should sleep while the ways are shut");
+
+		// Open: its fight begins, its spikes and crystals put up, its dragon over its island.
 		command(server, "execute as @p run oc galaxy open");
-		teleport(server, glow.x + GalaxyPlaces.ZONE + 30, glow.y, glow.z, 90, 0);
-		context.waitTicks(30);
-		teleport(server, glow.x + GalaxyPlaces.ZONE - 10, glow.y + 5, glow.z, 90, 0);
-		context.waitFor(mc -> mc.level != null && Galaxies.isEnd(mc.level) && Galaxies.number(mc.level) == 1, 200);
-		double[] in = server.computeOnServer(s -> {
-			ServerPlayer player = s.getPlayerList().getPlayers().get(0);
-			return new double[] {player.getX(), player.getY(), player.getZ()};
-		});
-		OuterCraft.LOGGER.info("Flown into galaxy 1's glow: out in its End at {} {} {}", in[0], in[1], in[2]);
-		check(Math.abs(Math.hypot(in[0], in[2]) - EndCrossings.ARRIVE) < 20 && in[0] > 0, "flown in from the east, one should come out east of galaxy 1's island, "
-				+ EndCrossings.ARRIVE + " out: " + in[0] + " " + in[2]);
-		check(Math.abs(in[1] - (GalaxyPlaces.HEIGHT + 5)) < 5, "at the height one flew in at: " + in[1]);
-		settle(context, connection);
-		server.runOnServer(OuterCraftClientGameTest::letPlayerHover);
+		int[] dragons = {0};
+
+		for (int i = 0; i < 60 && dragons[0] == 0; i++) {
+			context.waitTicks(10);
+			dragons[0] = server.computeOnServer(s -> dragonsOf(s, island).size());
+		}
+
+		check(dragons[0] == 1, "galaxy 1's island should have its own dragon: " + dragons[0]);
+		int crystals = server.computeOnServer(s -> s.getLevel(Level.END).getEntitiesOfClass(net.minecraft.world.entity.boss.enderdragon.EndCrystal.class,
+				new net.minecraft.world.phys.AABB(island).inflate(60, 300, 60)).size());
+		check(crystals >= 8, "galaxy 1's island should have its spikes' crystals: " + crystals);
+		// Its dragon stays round its own island (not off to the End's middle).
+		context.waitTicks(300);
+		double strayed = server.computeOnServer(s -> dragonsOf(s, island).stream().mapToDouble(d -> Math.hypot(d.getX() - island.getX(), d.getZ() - island.getZ())).max().orElse(-1));
+		OuterCraft.LOGGER.info("Galaxy 1's dragon woke, {} crystals; 15 s later {} blocks from its island's middle", crystals, Math.round(strayed));
+		check(strayed >= 0 && strayed < 200, "galaxy 1's dragon should keep round its island: " + strayed);
 		context.runOnClient(mc -> mc.gui.hud.getChat().clearMessages(false));
-		context.waitTicks(40);
-		context.takeScreenshot("phase7f-into-galaxy-1-end");
-
-		// Out past its edge, to the south: back by its glow, on its south side.
-		teleport(server, 0, 100, GalaxyPlaces.LEAVE + 10, 0, 0);
-		context.waitFor(mc -> mc.level != null && mc.level.dimension() == Level.END, 200);
-		double[] out = server.computeOnServer(s -> {
-			ServerPlayer player = s.getPlayerList().getPlayers().get(0);
-			return new double[] {player.getX(), player.getY(), player.getZ()};
-		});
-		OuterCraft.LOGGER.info("Flown out of galaxy 1's End: back between the galaxies at {} {} {} (its glow at {} {} {})", out[0], out[1], out[2], glow.x, glow.y, glow.z);
-		check(Math.abs(out[0] - glow.x) < 20 && Math.abs(out[2] - (glow.z + GalaxyPlaces.ZONE + 60)) < 20, "flown out south, one should be just south of galaxy 1's glow: "
-				+ out[0] + " " + out[2]);
-
-		// A galaxy never reached before, flown into: made then, crossed into a moment later.
-		Vector3d third = GalaxyPlaces.place(seed, 3, new Vector3d());
-		check(!server.computeOnServer(s -> GalaxyWorlds.allMade(s).contains(3)), "galaxy 3 should not have been made yet");
-		teleport(server, third.x, third.y, third.z - GalaxyPlaces.ZONE + 10, 0, 0);
-		long flown = System.nanoTime();
-		context.waitFor(mc -> mc.level != null && Galaxies.isEnd(mc.level) && Galaxies.number(mc.level) == 3, 600);
-		OuterCraft.LOGGER.info("Galaxy 3, never reached, made and flown into in {} ms", (System.nanoTime() - flown) / 1_000_000);
-		command(server, "execute as @p run oc galaxy go 0 end");
-		context.waitFor(mc -> mc.level != null && mc.level.dimension() == Level.END, 600);
+		context.takeScreenshot("phase7f-galaxy-1-island");
 
 		// And galaxy 1's glow open, from a little way off.
 		teleport(server, glow.x + 900, glow.y + 100, glow.z + 300, 105, 8);
@@ -187,35 +194,32 @@ final class GalaxiesChecks {
 	}
 
 	/**
-	 * Galaxy 1's dragon killed: its exit portal opens, and leads on into galaxy 1, onto its living world. That world's moon's
-	 * core frame filled with eyes leads back to galaxy 1's End; an Eye of Ender thrown on the living world flies the way the
-	 * moon is.
+	 * Galaxy 1's dragon killed: its exit portal on its island opens, and leads on into galaxy 1, onto its living world.
+	 * That world's moon's core frame filled with eyes leads back to galaxy 1's island; an Eye of Ender thrown on the living
+	 * world flies the way the moon is.
 	 */
 	private static void checkDragonAndPortals(ClientGameTestContext context, TestServerContext server, TestServerConnection connection) {
+		BlockPos island = islandOf(server, 1);
 		command(server, "execute as @p run oc galaxy go 1 end");
-		context.waitFor(mc -> mc.level != null && Galaxies.isEnd(mc.level) && Galaxies.number(mc.level) == 1, 600);
+		context.waitFor(mc -> mc.level != null && mc.level.dimension() == Level.END, 600);
 		settle(context, connection);
+		check(server.computeOnServer(s -> dragonsOf(s, island).size()) == 1, "galaxy 1's island should have its dragon");
+		server.runOnServer(s -> dragonsOf(s, island).forEach(dragon -> dragon.kill(s.getLevel(Level.END))));
 
-		for (int i = 0; i < 60 && server.computeOnServer(s -> GalaxyWorlds.level(s, 1, Galaxies.Part.END).getDragons().isEmpty()); i++) {
+		for (int i = 0; i < 60 && !server.computeOnServer(s -> GalaxyFights.killed(s, 1)); i++) {
 			context.waitTicks(10);
 		}
 
-		check(!server.computeOnServer(s -> GalaxyWorlds.level(s, 1, Galaxies.Part.END).getDragons().isEmpty()), "galaxy 1's End should have its dragon");
-		command(server, "execute in outercraft:galaxy_1/end run kill @e[type=minecraft:ender_dragon]");
-
-		for (int i = 0; i < 60 && !server.computeOnServer(s -> GalaxyWorlds.level(s, 1, Galaxies.Part.END).getDragonFight().hasPreviouslyKilledDragon()); i++) {
-			context.waitTicks(10);
-		}
-
-		check(server.computeOnServer(s -> GalaxyWorlds.level(s, 1, Galaxies.Part.END).getDragonFight().hasPreviouslyKilledDragon()), "galaxy 1's dragon should be dead");
+		check(server.computeOnServer(s -> GalaxyFights.killed(s, 1)), "galaxy 1's dragon should be dead");
+		check(!server.computeOnServer(s -> s.getLevel(Level.END).getDragonFight().hasPreviouslyKilledDragon()), "home's dragon should be untouched by galaxy 1's");
 		BlockPos portal = null;
 
 		for (int i = 0; i < 20 && portal == null; i++) {
 			context.waitTicks(10);
 			portal = server.computeOnServer(s -> {
-				ServerLevel end = GalaxyWorlds.level(s, 1, Galaxies.Part.END);
+				ServerLevel end = s.getLevel(Level.END);
 
-				for (BlockPos pos : BlockPos.betweenClosed(new BlockPos(-4, end.getMinY() + 1, -4), new BlockPos(4, 120, 4))) {
+				for (BlockPos pos : BlockPos.betweenClosed(island.offset(-4, end.getMinY() + 1, -4), island.offset(4, 120, 4))) {
 					if (end.getBlockState(pos).is(Blocks.END_PORTAL)) {
 						return pos.immutable();
 					}
@@ -291,9 +295,12 @@ final class GalaxiesChecks {
 		check(open == 9, "filling galaxy 1's moon's frame should open its portal: " + open);
 		BlockPos middle = at.apply(new int[] {0, 0});
 		teleport(server, middle.getX() + 0.5, middle.getY() + 0.1, middle.getZ() + 0.5, 0, 0);
-		context.waitFor(mc -> mc.level != null && Galaxies.isEnd(mc.level) && Galaxies.number(mc.level) == 1, 600);
-		check(server.computeOnServer(s -> s.getPlayerList().getPlayers().get(0).level().dimension() == Galaxies.key(1, Galaxies.Part.END)),
-				"galaxy 1's moon's frame should lead to galaxy 1's End");
+		context.waitFor(mc -> mc.level != null && mc.level.dimension() == Level.END, 600);
+		double back = server.computeOnServer(s -> {
+			ServerPlayer player = s.getPlayerList().getPlayers().get(0);
+			return player.level().dimension() == Level.END ? Math.hypot(player.getX() - island.getX(), player.getZ() - island.getZ()) : -1;
+		});
+		check(back >= 0 && back < 20, "galaxy 1's moon's frame should lead back to galaxy 1's island: " + back);
 	}
 
 	/** Galaxy 2 reached, the world saved and quit, and opened again: the player is still in galaxy 2, and it is still there. */
@@ -318,6 +325,16 @@ final class GalaxiesChecks {
 	/** To a place in the player's own dimension (the plain teleport goes to the command's, the overworld). */
 	private static void teleport(TestServerContext server, double x, double y, double z, float yaw, float pitch) {
 		command(server, String.format(java.util.Locale.ROOT, "execute as @p at @s run tp @s %.4f %.4f %.4f %.2f %.2f", x, y, z, yaw, pitch));
+	}
+
+	/** Galaxy {@code galaxy}'s island's middle in home's End. */
+	private static BlockPos islandOf(TestServerContext server, int galaxy) {
+		return server.computeOnServer(s -> GalaxyFights.origin(Galaxies.shapeSeed(s.overworld().getSeed()), galaxy));
+	}
+
+	/** The dragons of the island at {@code island} (its fight's). */
+	private static java.util.List<? extends net.minecraft.world.entity.boss.enderdragon.EnderDragon> dragonsOf(net.minecraft.server.MinecraftServer s, BlockPos island) {
+		return s.getLevel(Level.END).getDragons().stream().filter(d -> d.getFightOrigin().equals(island) && d.isAlive()).toList();
 	}
 
 	private static Universe galaxyOne(TestServerContext server) {

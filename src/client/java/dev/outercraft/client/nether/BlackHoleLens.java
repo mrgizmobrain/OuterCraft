@@ -152,16 +152,18 @@ public final class BlackHoleLens {
 		Matrix4f screenToWorld = new Matrix4f(viewProj).invert();
 		Vector4f middle = viewProj.transform(new Vector4f((float) offset.x * drawnScale, (float) offset.y * drawnScale, (float) offset.z * drawnScale, 1));
 
-		if (middle.w <= 0) {
-			// Behind the camera: its bending still reaches round, but its middle cannot be told apart in depth; nothing.
+		double r = d / MASS;
+
+		if (middle.w <= 0 && !allRound(d)) {
+			// Behind the camera, and not near enough to bend what is in front: nothing.
 			return;
 		}
 
-		double r = d / MASS;
 		double fade = strength(d);
 		double shadow = LightBending.shadowAngle(r);
 		double disk = diskSeenTo(r);
-		double window = Math.min(Math.PI, Math.max(disk, Math.min(MOST_OUT, OUT_TO * Math.sqrt(4 / r))));
+		// Near it (and within it) all round.
+		double window = allRound(d) ? Math.PI : Math.min(Math.PI, Math.max(disk, Math.min(MOST_OUT, OUT_TO * Math.sqrt(4 / r))));
 		double span = window - shadow;
 
 		// Worked out again when the camera has come some way nearer or farther (a few milliseconds).
@@ -201,7 +203,7 @@ public final class BlackHoleLens {
 					.putVec4((float) r, (float) pixel, (float) time, (float) BEAMING)
 					.putVec4(diskE1.x, diskE1.y, diskE1.z, (float) (BlackHole.DISK_INNER / MASS))
 					.putVec4(diskE2.x, diskE2.y, diskE2.z, (float) (BlackHole.DISK_OUTER / MASS))
-					.putVec4(below[0], below[1], below[2], 0)
+					.putVec4(below[0], below[1], below[2], (float) LightBending.falling(r))
 					.putVec4(level[0], level[1], level[2], 0)
 					.putVec4(above[0], above[1], above[2], (float) disk);
 
@@ -243,7 +245,12 @@ public final class BlackHoleLens {
 	 * {@link #FADE_FROM}, fading out to {@link #FADE_TO}. (Past that, and within its shadow's reach, it is drawn flat.)
 	 */
 	static double strength(double d) {
-		return d <= BlackHole.SHADOW * 1.05 || d >= FADE_TO ? 0 : 1 - smooth((d - FADE_FROM) / (FADE_TO - FADE_FROM));
+		return d >= FADE_TO || d <= 1e-6 ? 0 : 1 - smooth((d - FADE_FROM) / (FADE_TO - FADE_FROM));
+	}
+
+	/** Whether, from {@code d} off (in its own measure), it is near enough that its bending reaches all round the view, behind too. */
+	static boolean allRound(double d) {
+		return d / MASS < 2 * LightBending.STILL_FROM;
 	}
 
 	/** How far round the black hole, seen from {@code r} off (in its mass), its disk can be seen: all round from near it. */

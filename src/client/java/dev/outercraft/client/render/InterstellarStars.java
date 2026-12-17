@@ -44,6 +44,12 @@ public final class InterstellarStars {
 		if (rho > 1e-6 && (rho < dev.outercraft.universe.GalacticCenter.ZONE
 				|| toHole.dot(look.x, look.y, look.z) / (rho * look.length()) > Math.cos(SIGHTS))) {
 			double closing = (velocity.x * toHole.x + velocity.y * toHole.y + velocity.z * toHole.z) / rho;
+			// Within its horizon: how far to its singularity.
+			if (rho < dev.outercraft.universe.GalacticCenter.HORIZON) {
+				return String.format(Locale.ROOT, "Within the galaxy's black hole: %,.0f blocks to its singularity",
+						Math.max(0, rho - dev.outercraft.universe.GalacticCenter.SINGULARITY));
+			}
+
 			double left = Math.max(0, rho - dev.outercraft.universe.GalacticCenter.HORIZON);
 			String when = closing > 0.05 && left > 0 ? ", " + duration(left / closing / 20) + " away" : "";
 			return String.format(Locale.ROOT, "The black hole at the galaxy's center: %,.0f blocks to its horizon%s", left, when);

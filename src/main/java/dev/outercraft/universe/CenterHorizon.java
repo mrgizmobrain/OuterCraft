@@ -9,7 +9,8 @@ import dev.outercraft.nether.BlackHole;
 
 /**
  * The galaxy's black hole between the stars (Phase 7e, see {@link GalacticCenter}): whoever's middle comes within its
- * horizon dies (as in the Nether, whatever protects them), and anything else is gone. Checked once a tick, on the server.
+ * singularity's reach dies (as in the Nether, whatever protects them), and anything else is gone; within its horizon
+ * there is no way but in (since 2026-12-17; see BlackHole.within). Checked once a tick, on the server.
  */
 public final class CenterHorizon {
 	private CenterHorizon() {
@@ -33,7 +34,7 @@ public final class CenterHorizon {
 	private static void tick(ServerLevel level) {
 		Interstellar map = Interstellar.of(UniverseDimension.universe(level));
 		org.joml.Vector3dc hole = map.blackHole();
-		double horizon = GalacticCenter.HORIZON, reach = horizon + 64;
+		double horizon = GalacticCenter.SINGULARITY, reach = horizon + 64;
 		java.util.List<Entity> swallowed = new java.util.ArrayList<>();
 
 		for (ServerPlayer player : level.players()) {

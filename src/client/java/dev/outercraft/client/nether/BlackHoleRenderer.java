@@ -35,7 +35,8 @@ import dev.outercraft.nether.NetherLayers.Layer;
  * coming toward the camera; two jets out of its poles; and a wide glow, to find it by from far off. Drawn from
  * whichever layer the camera is in, as gateways are. Within {@link BlackHoleLens#FADE_TO} and in front of the camera, its
  * shadow, ring and disk are left to its bending of light, which works them out exactly (2026-12-16); this draws them
- * fainter as that fades in, and its jets and glow always.
+ * fainter as that fades in. Its jets and glow are worked out over the finished picture too, since 2026-12-17 (see
+ * {@link GlowOverPicture}), so that shader packs show them.
  */
 public final class BlackHoleRenderer {
 	/** How far off (across) it is drawn; and past how far it is drawn nearer, smaller, so as to stay within the view's depth. */
@@ -43,7 +44,6 @@ public final class BlackHoleRenderer {
 	/** How far its disk is tilted from lying across the band. */
 	private static final float TILT = (float) BlackHole.TILT;
 	private static final int SEGMENTS = 72, DISK_RINGS = 8, SHADOW_RINGS = 16, SHADOW_SEGMENTS = 28;
-	private static final float JET = 240, JET_WIDTH = (float) BlackHole.JET_RADIUS;
 	/**
 	 * Its light, added to what is behind it, and its shadow, black: both without the Nether's haze (the game's plain
 	 * colored shader), so that it is seen from far off through the thickest of it, as the stars are.
@@ -143,13 +143,17 @@ public final class BlackHoleRenderer {
 		// its shadow: as strongly as it bends, the disk drawn here is fainter, and once it bends fully, its shadow and the
 		// ring drawn round it are left to it. (Not behind the camera, where it does not bend.)
 		boolean ahead = new Vector3f(minecraft.gameRenderer.mainCamera().forwardVector()).dot((float) offset.x, (float) offset.y, (float) offset.z) > 0;
-		float bent = ahead ? (float) BlackHoleLens.strength(d) : 0;
+		float bent = ahead || BlackHoleLens.allRound(d) ? (float) BlackHoleLens.strength(d) : 0;
 		BlackHoleLens.offset.set(offset);
 		BlackHoleLens.drawnScale = scale;
 		BlackHoleLens.wanted = true;
 		BlackHoleLens.inNether = NetherLayers.is(minecraft.level);
 		BlackHoleLens.turned = turned;
 		BlackHoleLens.worldDistance = BlackHoleLens.inNether ? d : distance;
+		// Its jets and glow, over the finished picture (see GlowOverPicture).
+		GlowOverPicture.hole = true;
+		GlowOverPicture.holeAt.set(offset);
+		GlowOverPicture.holeToWorld = BlackHoleLens.worldDistance / Math.max(d, 1e-9);
 
 		PoseStack poseStack = context.poseStack();
 		poseStack.pushPose();
@@ -183,6 +187,8 @@ public final class BlackHoleRenderer {
 			BlackHoleLens.diskE2.mul(1, -1, -1);
 		}
 
+		GlowOverPicture.jetAxis.set(BlackHoleLens.diskE2).cross(BlackHoleLens.diskE1).normalize();
+
 		float shadow = (float) BlackHole.SHADOW;
 		// Its shadow as big as it looks from this far off (asked for on 2026-12-16): light grazing its photon sphere
 		// reaches the camera at sin(angle) = (SHADOW / far) sqrt(1 - HORIZON / far), as from a ball this big.
@@ -209,15 +215,12 @@ public final class BlackHoleRenderer {
 				context.submitNodeCollector().submitCustomGeometry(poseStack, SHADOW, (pose, buffer) -> sphere(pose, buffer, shadowBall));
 			}
 
-			context.submitNodeCollector().submitCustomGeometry(poseStack, GLOW, (pose, buffer) -> {
-				if (bent < 1) {
+			if (bent < 1) {
+				context.submitNodeCollector().submitCustomGeometry(poseStack, GLOW, (pose, buffer) -> {
 					disk(pose, buffer, e1, e2, toward, time, 1 - bent);
 					rings(pose, buffer, across, upAcross, nearer, shadow, axisAngle, time, 1 - bent);
-				}
-
-				jets(pose, buffer, axis, toward);
-				halo(pose, buffer, across, upAcross, nearer);
-			});
+				});
+			}
 		}
 
 		poseStack.popPose();
@@ -309,42 +312,6 @@ public final class BlackHoleRenderer {
 
 	private static Vector3f across(Vector3f side, Vector3f up, Vector3f nearer, float r, float a) {
 		return new Vector3f(nearer).add(new Vector3f(side).mul(r * (float) Math.cos(a))).add(new Vector3f(up).mul(r * (float) Math.sin(a)));
-	}
-
-	/** Two thin jets of blue-white out of its poles, fading out along their length. */
-	private static void jets(PoseStack.Pose pose, VertexConsumer buffer, Vector3f axis, Vector3f toward) {
-		// Their width across the line of sight.
-		Vector3f width = new Vector3f(axis).cross(toward);
-
-		if (width.lengthSquared() < 1e-6f) {
-			return;
-		}
-
-		width.normalize();
-		int bright = ARGB.colorFromFloat(0.7f, 0.7f, 0.8f, 1), none = ARGB.colorFromFloat(0, 0.6f, 0.7f, 1);
-
-		for (int way = -1; way <= 1; way += 2) {
-			Vector3f base = new Vector3f(axis).mul(way * (float) BlackHole.SHADOW * 0.8f), tip = new Vector3f(axis).mul(way * JET);
-			Vector3f w0 = new Vector3f(width).mul(JET_WIDTH * 0.4f), w1 = new Vector3f(width).mul(JET_WIDTH * 2.5f);
-			quad(buffer, pose, new Vector3f(base).sub(w0), none, new Vector3f(base), bright, new Vector3f(tip), none, new Vector3f(tip).sub(w1), none);
-			quad(buffer, pose, new Vector3f(base), bright, new Vector3f(base).add(w0), none, new Vector3f(tip).add(w1), none, new Vector3f(tip), none);
-		}
-	}
-
-	/** A wide, faint glow round it all, to see it by from far off. */
-	private static void halo(PoseStack.Pose pose, VertexConsumer buffer, Vector3f side, Vector3f up, Vector3f nearer) {
-		float[] at = {(float) BlackHole.SHADOW, (float) BlackHole.DISK_OUTER * 1.3f, (float) BlackHole.DISK_OUTER * 4};
-		float[] alpha = {0.18f, 0.12f, 0};
-
-		for (int k = 0; k + 1 < at.length; k++) {
-			int in = ARGB.colorFromFloat(alpha[k], 1, 0.55f, 0.2f), out = ARGB.colorFromFloat(alpha[k + 1], 1, 0.55f, 0.2f);
-
-			for (int i = 0; i < SEGMENTS / 2; i++) {
-				float a0 = (float) (4 * Math.PI * i / SEGMENTS), a1 = (float) (4 * Math.PI * (i + 1) / SEGMENTS);
-				quad(buffer, pose, across(side, up, nearer, at[k], a0), in, across(side, up, nearer, at[k + 1], a0), out, across(side, up, nearer, at[k + 1], a1), out,
-						across(side, up, nearer, at[k], a1), in);
-			}
-		}
 	}
 
 	/** A quad of the glow, both ways round. */

@@ -71,8 +71,19 @@ public final class GalaxySky {
 	private static final double FADE_DECADES = 1;
 
 	/** The images worked out, filled off the render thread; the glow null if it is the same as before. */
-	private record Baked(Galaxy galaxy, Vector3d from, NativeImage stars, @Nullable NativeImage glow, int placed, double nearest) {
+	private record Baked(Galaxy galaxy, Vector3d from, NativeImage stars, @Nullable NativeImage glow, int placed, double nearest, float[] near) {
 	}
+
+	/**
+	 * How many of the nearest stars are kept out of the cells and drawn where they really are each frame (asked for on
+	 * 2026-12-17: flying fast, stars going by "flicker about every second, it looks like they move behind some kind of
+	 * cropped area"). The sky shader finds a star in the cells only within a cell of where it was worked out; flown past
+	 * fast, the nearest went farther than that before the sky was worked out again, and were gone until it was. Those
+	 * shift most; drawn apart, none is ever lost, and the rest shift slowly enough to be worked out again in time.
+	 */
+	static final int NEAR = 32;
+	/** The nearest stars as the shader reads them: per star, its place (parsecs, galaxy axes, from where it was worked out) and brightness, then its heat. */
+	private static float[] near = new float[NEAR * 5];
 
 	/** Where the sky is worked out: a few threads of low priority, so that the game (and in single player its server) comes first. */
 	private static final ForkJoinPool BAKER = new ForkJoinPool(Math.max(1, Runtime.getRuntime().availableProcessors() / 4), pool -> {
@@ -245,6 +256,7 @@ public final class GalaxySky {
 
 		shown = baked.galaxy();
 		shownFrom = baked.from();
+		near = baked.near();
 		shownNearest = baked.nearest();
 		bakes++;
 		starsPlaced = baked.placed();
@@ -291,8 +303,37 @@ public final class GalaxySky {
 		}
 
 		int[] starTexels = new int[2 * CELLS * SLOTS * 6 * CELLS];
-		int placed = placeStars(sky, shares.stream().mapToDouble(Double::doubleValue).toArray(), starTexels);
-		double nearest = sky.stream().mapToDouble(Galaxy.SkyStar::distance).min().orElse(Double.POSITIVE_INFINITY);
+		double[] levels = levels(sky);
+
+		for (int i = 0; i < levels.length; i++) {
+			levels[i] *= shares.get(i);
+		}
+
+		// The nearest few drawn apart, where they are (see NEAR); the rest in the cells.
+		Integer[] byDistance = IntStream.range(0, sky.size()).boxed().toArray(Integer[]::new);
+		Arrays.sort(byDistance, (a, b) -> Double.compare(sky.get(a).distance(), sky.get(b).distance()));
+		boolean[] apart = new boolean[sky.size()];
+		float[] nearStars = new float[NEAR * 5];
+		double nearest = Double.POSITIVE_INFINITY;
+
+		for (int k = 0; k < byDistance.length; k++) {
+			int i = byDistance[k];
+			Galaxy.SkyStar star = sky.get(i);
+
+			if (k < NEAR) {
+				apart[i] = true;
+				nearStars[4 * k] = (float) (star.direction().x() * star.distance());
+				nearStars[4 * k + 1] = (float) (star.direction().y() * star.distance());
+				nearStars[4 * k + 2] = (float) (star.direction().z() * star.distance());
+				nearStars[4 * k + 3] = (float) Math.clamp(levels[i], 1 / 255.0, 1);
+				nearStars[4 * NEAR + k] = (float) heat(star.system().temperature());
+			} else {
+				nearest = star.distance();
+				break;
+			}
+		}
+
+		int placed = placeStars(sky, levels, apart, starTexels) + Math.min(NEAR, sky.size());
 		NativeImage glowImage = null;
 
 		if (lastGlowGalaxy != galaxy || lastGlowFrom == null || lastGlowFrom.distance(from) > REGLOW) {
@@ -301,7 +342,7 @@ public final class GalaxySky {
 			lastGlowGalaxy = galaxy;
 		}
 
-		return new Baked(galaxy, from, image(2 * CELLS * SLOTS, 6 * CELLS, starTexels), glowImage, placed, nearest);
+		return new Baked(galaxy, from, image(2 * CELLS * SLOTS, 6 * CELLS, starTexels), glowImage, placed, nearest, nearStars);
 	}
 
 	/** Which face of the cube round the camera a direction is on, and where on it (each -1 to 1): as the sky shader works it out. */
@@ -353,12 +394,7 @@ public final class GalaxySky {
 	 * Puts each star in its cell (the brightest few a cell), as the sky shader reads them, each as bright as its level
 	 * times its share of the sky ({@link #skyShare}). How many were kept.
 	 */
-	private static int placeStars(List<Galaxy.SkyStar> sky, double[] shares, int[] texels) {
-		double[] levels = levels(sky);
-
-		for (int i = 0; i < levels.length; i++) {
-			levels[i] *= shares[i];
-		}
+	private static int placeStars(List<Galaxy.SkyStar> sky, double[] levels, boolean[] apart, int[] texels) {
 		List<List<Integer>> cells = new ArrayList<>(6 * CELLS * CELLS);
 
 		for (int i = 0; i < 6 * CELLS * CELLS; i++) {
@@ -370,6 +406,10 @@ public final class GalaxySky {
 		double[][] within = new double[sky.size()][2];
 
 		for (int i = 0; i < sky.size(); i++) {
+			if (apart[i]) {
+				continue;
+			}
+
 			int face = face(sky.get(i).direction(), uv);
 			double gx = (uv[0] * 0.5 + 0.5) * CELLS, gy = (uv[1] * 0.5 + 0.5) * CELLS;
 			int cx = Math.min((int) Math.floor(gx), CELLS - 1), cy = Math.min((int) Math.floor(gy), CELLS - 1);
@@ -401,8 +441,7 @@ public final class GalaxySky {
 				int i = here.get(k);
 				int r = Math.clamp((int) (within[i][0] * 256), 0, 255), g = Math.clamp((int) (within[i][1] * 256), 0, 255);
 				int b = Math.clamp((int) Math.round(levels[i] * 255), 1, 255);
-				double t = Math.clamp(sky.get(i).system().temperature(), COOLEST, HOTTEST);
-				int a = (int) Math.round((Math.log(t) - Math.log(COOLEST)) / (Math.log(HOTTEST) - Math.log(COOLEST)) * 255);
+				int a = (int) Math.round(heat(sky.get(i).system().temperature()) * 255);
 				int at = (face * CELLS + cy) * (2 * CELLS * SLOTS) + 2 * (cx * SLOTS + k);
 				texels[at] = r | g << 8 | b << 16 | a << 24;
 				texels[at + 1] = depth(sky.get(i).distance());
@@ -411,6 +450,17 @@ public final class GalaxySky {
 		}
 
 		return placed;
+	}
+
+	/** A star's temperature as the shader reads it: its logarithm between the coolest and hottest coded (0 to 1). */
+	static double heat(double kelvin) {
+		double t = Math.clamp(kelvin, COOLEST, HOTTEST);
+		return (Math.log(t) - Math.log(COOLEST)) / (Math.log(HOTTEST) - Math.log(COOLEST));
+	}
+
+	/** The nearest stars, drawn apart (see {@link #NEAR}): per star its place and brightness (four each), then each one's heat. */
+	static float[] nearStars() {
+		return near;
 	}
 
 	/** A star's distance (parsecs) as a texel: its logarithm in red (high) and green (low). */

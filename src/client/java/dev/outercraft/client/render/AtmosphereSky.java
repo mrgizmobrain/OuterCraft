@@ -78,7 +78,7 @@ public final class AtmosphereSky {
 			.withUniform("StarCells", UniformType.COMBINED_IMAGE_SAMPLER)
 			.withUniform("MilkyWay", UniformType.COMBINED_IMAGE_SAMPLER)
 			.build();
-	private static final int SIZE = 3 * 64 + 5 * 16 + 3 * DAY_STEPS * 16;
+	private static final int SIZE = 3 * 64 + 5 * 16 + 3 * DAY_STEPS * 16 + (GalaxySky.NEAR + GalaxySky.NEAR / 4) * 16;
 
 	private static final RenderPipeline SKY = RenderPipelines.register(RenderPipeline.builder()
 			.withBindGroupLayout(INFO)
@@ -295,6 +295,18 @@ public final class AtmosphereSky {
 			for (int i = 0; i < DAY_STEPS; i++) {
 				int at = 4 * (2 * DAY_STEPS + i);
 				into.putVec4(DAY[at], DAY[at + 1], DAY[at + 2], Math.min(1, DAY[at + 3] * glowBy));
+			}
+
+			// The nearest stars, drawn apart where they are (see GalaxySky.NEAR).
+			float[] near = GalaxySky.nearStars();
+
+			for (int i = 0; i < GalaxySky.NEAR; i++) {
+				into.putVec4(near[4 * i], near[4 * i + 1], near[4 * i + 2], near[4 * i + 3]);
+			}
+
+			for (int i = 0; i < GalaxySky.NEAR; i += 4) {
+				int at = 4 * GalaxySky.NEAR + i;
+				into.putVec4(near[at], near[at + 1], near[at + 2], near[at + 3]);
 			}
 		}
 

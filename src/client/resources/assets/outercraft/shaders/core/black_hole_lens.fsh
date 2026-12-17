@@ -12,6 +12,9 @@
 //    seen, its far side bent up over and under the shadow, its thin images within, its gas's speed shifting its light
 //    (brighter and bluer coming toward the camera), and its pull reddening it.
 // Anything nearer than it is left as it is.
+//  - Near it and within its horizon (2026-12-17) the camera is taken to be falling in (LightBending.falling): its view
+//    goes on through the horizon, the dark round the middle growing and the universe behind shrinking; and within,
+//    its singularity is drawn, seen only from there.
 layout(std140) uniform LensInfo {
     // From the camera (world axes, the camera at the origin) to the screen, and back.
     mat4 ViewProj;
@@ -28,7 +31,8 @@ layout(std140) uniform LensInfo {
     vec4 DiskE1;
     vec4 DiskE2;
     // What stands in where light comes from somewhere not in the picture: below, level, above (rgb); Above.w how far
-    // round the black hole its disk can be seen (radians).
+    // round the black hole its disk can be seen (radians); Below.w how fast the camera is falling in (a share of
+    // light's speed, as someone keeping still sees it; within the horizon, the rain frame's sqrt(2/r)).
     vec4 Below;
     vec4 Level;
     vec4 Above;
@@ -141,8 +145,9 @@ vec3 heat(float t) {
 }
 
 // The disk's light reaching the camera from where a ray crosses it, phi round from the camera in the ray's plane
-// (ex toward the camera, ey across), r from the black hole; b is the ray's impact parameter.
-vec3 diskLight(vec3 ex, vec3 ey, float phi, float r, float b) {
+// (ex toward the camera, ey across), r from the black hole; b is the ray's impact parameter; cam, how much the camera
+// sees light shifted, against someone keeping still far off (by its place and its fall).
+vec3 diskLight(vec3 ex, vec3 ey, float phi, float r, float b, float cam) {
     vec3 outward = cos(phi) * ex + sin(phi) * ey;
     vec3 p = outward * r;
     float s = (r - DiskE1.w) / (DiskE2.w - DiskE1.w);
@@ -155,11 +160,11 @@ vec3 diskLight(vec3 ex, vec3 ey, float phi, float r, float b) {
     vec3 spin = normalize(cross(DiskE1.xyz, DiskE2.xyz));
     vec3 moving = normalize(cross(spin, outward));
     float v = min(0.95, sqrt(1.0 / (r - 2.0)));
-    float still = sqrt(1.0 - 2.0 / r), stillHere = sqrt(1.0 - 2.0 / Camera.x);
+    float still = sqrt(1.0 - 2.0 / r);
     vec3 heading = sin(phi) * ex - cos(phi) * ey;
     float along = v * (b * still / r) * dot(moving, heading);
-    // Its frequency as seen here, against as sent: the gas's speed, then its pull, less the camera's own place in it.
-    float shift = pow(sqrt(1.0 - v * v) / (1.0 - along) * still / stillHere, Camera.w);
+    // Its frequency as seen here, against as sent: the gas's speed, then its pull, then the camera's own place and fall.
+    float shift = pow(sqrt(1.0 - v * v) / (1.0 - along) * still * cam, Camera.w);
     float t = (1.15 - 0.65 * min(1.0, s * 1.3)) * shift;
     return heat(t) * bright * pow(shift, 4.0);
 }
@@ -167,9 +172,29 @@ vec3 diskLight(vec3 ex, vec3 ey, float phi, float r, float b) {
 // Follows a ray from the camera, seen theta from the black hole the way of across, until it falls in or gets away:
 // the disk's light from where it crosses it (up to three times).
 vec3 followThroughTheDisk(vec3 across, float theta) {
-    float r0 = Camera.x, u0 = 1.0 / r0;
-    float b = r0 * sin(theta) / sqrt(1.0 - 2.0 * u0);
-    float u = u0, w = (theta < 1.5707963 ? 1.0 : -1.0) * sqrt(max(1.0 / (b * b) - u0 * u0 + 2.0 * u0 * u0 * u0, 0.0));
+    float r0 = Camera.x, u0 = 1.0 / r0, fall = Below.w, b, cam, inward;
+
+    if (r0 <= 2.0) {
+        // Within the horizon, falling: nothing comes from nearer the middle; what is seen came in from out there.
+        float toward = 1.0 - fall * cos(theta);
+
+        if (toward <= 0.0) {
+            return vec3(0.0);
+        }
+
+        b = r0 * sin(theta) / toward;
+        cam = 1.0 / toward;
+        inward = -1.0;
+    } else {
+        // Seen falling at fall, as someone keeping still there would see it (aberration), and shifted by it.
+        float ct = cos(theta), cs = clamp((ct - fall) / (1.0 - fall * ct), -1.0, 1.0);
+        b = r0 * sqrt(max(1.0 - cs * cs, 0.0)) / sqrt(1.0 - 2.0 * u0);
+        cam = 1.0 / (sqrt((1.0 - 2.0 * u0) / max(1.0 - fall * fall, 1.0e-6)) * (1.0 - fall * ct));
+        inward = cs > 0.0 ? 1.0 : -1.0;
+    }
+
+    b = max(b, 1.0e-4);
+    float u = u0, w = inward * sqrt(max(1.0 / (b * b) - u0 * u0 + 2.0 * u0 * u0 * u0, 0.0));
     vec3 ex = -Hole.xyz, ey = across, spin = cross(DiskE1.xyz, DiskE2.xyz);
     // Which side of the disk's plane the ray is on goes as cos(phi) ex + sin(phi) ey, whatever its distance.
     float a = dot(ex, spin), c = dot(ey, spin);
@@ -197,7 +222,7 @@ vec3 followThroughTheDisk(vec3 across, float theta) {
                 float r = 1.0 / at;
 
                 if (r >= DiskE1.w && r <= DiskE2.w) {
-                    light += diskLight(ex, ey, phi + STEP * t, r, b);
+                    light += diskLight(ex, ey, phi + STEP * t, r, b, cam);
                     crossed++;
                 }
             }
@@ -208,12 +233,97 @@ vec3 followThroughTheDisk(vec3 across, float theta) {
         side = nextSide;
 
         // Fallen in; or away, past the disk and heading out.
-        if (u >= 0.5 || u <= 0.0 || w < 0.0 && u < past) {
+        if (u >= max(0.5, u0 + 1.0e-4) || u <= 0.0 || w < 0.0 && u < past) {
             break;
         }
     }
 
     return light;
+}
+
+// Its singularity, seen only from within its horizon (asked for on 2026-12-17: "a cool looking singularity at the
+// center of the black hole that you can only see after passing the event horizon"; a twisting tesseract, asked for the
+// same day): no light could come from it (none comes from nearer the middle than one is), so this is drawn as it is
+// imagined: a tesseract (a four-dimensional cube) turning through its fourth dimension, so that its inner cube swells
+// out through its faces and its outer one shrinks in, its edges glowing, round a small white-hot point; growing as one
+// falls to it.
+
+// (a, b) turned by angle.
+vec2 turned(float a, float b, float angle) {
+    float c = cos(angle), s = sin(angle);
+    return vec2(a * c - b * s, a * s + b * c);
+}
+
+// A tesseract's corner (each axis -1 or 1), turned at time t (ticks): three ways through its fourth dimension, and two
+// slower ways as a cube turns.
+vec4 tesseractTurned(vec4 v, float t) {
+    v.xw = turned(v.x, v.w, t * 0.031);
+    v.yw = turned(v.y, v.w, t * 0.019);
+    v.zw = turned(v.z, v.w, t * 0.011);
+    v.xz = turned(v.x, v.z, t * 0.007);
+    v.yz = turned(v.y, v.z, t * 0.004);
+    return v;
+}
+
+vec3 singularity(vec3 across, float theta) {
+    float r = Camera.x, time = Camera.z;
+    // Its size in the view: a speck just past the horizon, a good part of it near the end.
+    float a = 0.05 + 0.3 * pow(1.0 - r / 2.0, 2.0);
+    float x = theta / a;
+    vec3 spin = normalize(cross(DiskE1.xyz, DiskE2.xyz));
+    vec3 e1 = normalize(DiskE1.xyz - Hole.xyz * dot(DiskE1.xyz, Hole.xyz) + spin * 1.0e-3);
+    vec3 e2 = cross(Hole.xyz, e1);
+    // Where this is in the view, in its size's measure.
+    vec2 at = x * vec2(dot(across, e1), dot(across, e2));
+
+    // Its 16 corners, turned and seen in perspective: four dimensions down to three, three down to two.
+    vec2 corner[16];
+    float near[16];
+    float hue[16];
+
+    for (int i = 0; i < 16; i++) {
+        vec4 v = tesseractTurned(vec4((i & 1) == 0 ? -1.0 : 1.0, (i & 2) == 0 ? -1.0 : 1.0, (i & 4) == 0 ? -1.0 : 1.0, (i & 8) == 0 ? -1.0 : 1.0), time);
+        vec3 q = v.xyz * (2.0 / (3.0 - v.w));
+        corner[i] = q.xy * (5.0 / (5.0 - q.z)) * 0.95;
+        // Nearer in the fourth dimension and in the third, brighter.
+        near[i] = (3.0 / (3.0 - v.w)) * (5.0 / (5.0 - q.z));
+        hue[i] = v.w;
+    }
+
+    // Line width: a little wider than a pixel, at the least.
+    float width = max(0.035, 1.3 * Camera.y / a);
+    vec3 light = vec3(0.0);
+
+    // Its 32 edges: each corner to each one differing by one axis.
+    for (int i = 0; i < 16; i++) {
+        for (int k = 0; k < 4; k++) {
+            int j = i | (1 << k);
+
+            if (j == i) {
+                continue;
+            }
+
+            vec2 p = corner[i], q = corner[j], pq = q - p;
+            float along = clamp(dot(at - p, pq) / max(dot(pq, pq), 1.0e-6), 0.0, 1.0);
+            float d = length(at - p - pq * along);
+            float bright = 0.45 * mix(near[i], near[j], along);
+            float w4 = mix(hue[i], hue[j], along);
+            // Gold where it is near in the fourth dimension, violet-blue where it is far, shimmering along it.
+            vec3 color = mix(vec3(0.45, 0.55, 1.0), vec3(1.0, 0.72, 0.35), smoothstep(-1.6, 1.6, w4));
+            color *= 0.85 + 0.15 * sin(along * 12.0 - time * 0.2 + float(k) * 1.7);
+            light += color * bright * (1.1 * exp(-pow(d / width, 2.0)) + 0.12 * exp(-d / (5.0 * width)));
+        }
+
+        // Its corners, bright points.
+        float dc = length(at - corner[i]);
+        light += vec3(1.0, 0.95, 0.9) * near[i] * 0.8 * exp(-pow(dc / (1.8 * width), 2.0));
+    }
+
+    // At its middle, the point itself, and a faint violet haze through it all.
+    float pulse = 1.0 + 0.18 * sin(time * 0.31) + 0.07 * sin(time * 1.7);
+    vec3 core = vec3(1.0, 0.97, 0.92) * 3.0 * exp(-pow(x / 0.12, 2.0)) * pulse;
+    vec3 haze = vec3(0.55, 0.3, 1.0) * 0.35 * exp(-x / 1.5) + vec3(0.2, 0.4, 1.0) * 0.12 * exp(-x / 5.0);
+    return light + core + haze;
 }
 
 void main() {
@@ -234,8 +344,11 @@ void main() {
         return;
     }
 
+    // Within the horizon, its singularity (fading in just past it).
+    float within = clamp((2.0 - Camera.x) / 0.1, 0.0, 1.0);
+
     if (theta < 1.0e-4) {
-        fragColor = vec4(original.rgb * (1.0 - Lens.w), 1.0);
+        fragColor = vec4(original.rgb * (1.0 - Lens.w) + (1.0 - exp(-vec3(6.0))) * within, 1.0);
         return;
     }
 
@@ -245,6 +358,10 @@ void main() {
 
     if (theta <= Lens.x) {
         behind = original.rgb * (1.0 - Lens.w);
+
+        if (within > 0.0) {
+            behind += (1.0 - exp(-singularity(across, theta))) * within;
+        }
     } else {
         float beta, slope;
 

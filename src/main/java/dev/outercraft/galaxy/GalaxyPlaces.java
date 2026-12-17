@@ -4,25 +4,23 @@ import org.joml.Vector3d;
 
 /**
  * Where every other galaxy is in the End, the space between galaxies (Phase 7f, chosen on 2026-12-16: "fly toward
- * one", "elytra and islands", endlessly many): home's island at the End's middle, and round it, out over the outer
- * islands, a glow for each other galaxy, on a lattice {@link #APART} blocks apart (each nudged a little off it by the
- * world), numbered outward in rings from 1. Flying into a glow, within {@link #ZONE} of its middle, takes one into that
- * galaxy's own End; flying out of that End past {@link #LEAVE} brings one back here, just outside its glow.
+ * one", "elytra and islands", endlessly many): home's island at the End's middle, and round it, out among the outer
+ * islands, an island for each other galaxy with its own dragon (since 2026-12-17: "could the end islands that represent
+ * other galaxies with ender dragons just be within the normal end amongst the outer end islands?"), its galaxy's glow
+ * high over it, on a lattice {@link #APART} blocks apart (each nudged a little off it by the world), numbered outward in
+ * rings from 1. Once its dragon is dead, its exit portal leads into its galaxy (see GalaxyFights).
  */
 public final class GalaxyPlaces {
 	/** How far apart galaxies' glows are in the End, blocks (the lattice's spacing). */
 	public static final double APART = 4000;
 	/** How far off its lattice point a glow may be nudged, at most, blocks. */
 	static final double NUDGE = 700;
-	/** How near a glow's middle one has to fly to go into its galaxy's End, blocks. */
+	/** How wide a glow is (its middle's reach, blocks). */
 	public static final double ZONE = 200;
-	/** How high in the End the glows' middles are. */
-	public static final double HEIGHT = 90;
-	/**
-	 * How far from its middle (across) one flies out of a galaxy's End, back into the space between galaxies: past its
-	 * outer islands' nearest (where its End gateways lead) and some way out over them.
-	 */
-	public static final double LEAVE = 2500;
+	/** How high in the End the glows' middles are: well over their islands. */
+	public static final double HEIGHT = 330;
+	/** How far a galaxy's island reaches from its middle, blocks (as the game's own main island, round home's dragon). */
+	public static final double ISLAND = 100;
 
 	private GalaxyPlaces() {
 	}
@@ -44,6 +42,18 @@ public final class GalaxyPlaces {
 
 		Vector3d place = place(seed, number, new Vector3d());
 		return place.distanceSquared(x, y, z) <= ZONE * ZONE ? number : 0;
+	}
+
+	/** The galaxy whose island's middle is within {@code reach} (blocks, across) of a place in the End, or 0 for none. */
+	public static int islandNear(long seed, double x, double z, double reach) {
+		int number = nearest(x, z);
+
+		if (number <= 0) {
+			return 0;
+		}
+
+		Vector3d place = place(seed, number, new Vector3d());
+		return Math.hypot(place.x - x, place.z - z) <= reach ? number : 0;
 	}
 
 	/** The galaxy whose glow is nearest a place in the End (by its lattice), or 0 at home's island. */

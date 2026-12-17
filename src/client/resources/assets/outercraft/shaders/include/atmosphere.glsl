@@ -18,6 +18,8 @@
 
 // How many times through the day the sky's colors are given at, evenly from sunrise.
 #define DAY_STEPS 32
+// How many of the nearest stars are drawn apart (GalaxySky.NEAR).
+#define NEAR_STARS 32
 
 layout(std140) uniform AtmosphereInfo {
     // A point on the screen (x, y from -1 to 1) back to a direction in the camera's map axes.
@@ -43,6 +45,12 @@ layout(std140) uniform AtmosphereInfo {
     vec4 DaySky[DAY_STEPS];
     vec4 DayHorizon[DAY_STEPS];
     vec4 DayGlow[DAY_STEPS];
+    // The nearest stars, drawn where they are each frame, not from the cells (GalaxySky.NEAR, asked for on 2026-12-17:
+    // flown past fast, they had gone farther from their cells than the cells are looked through, and flickered out):
+    // xyz where each is (parsecs, the galaxy's axes, from where the sky was worked out), w how bright (0 for none);
+    // and each one's heat, four to a vec4.
+    vec4 NearStars[NEAR_STARS];
+    vec4 NearHeat[NEAR_STARS / 4];
 };
 
 // The galaxy's stars (GalaxySky.java): on a grid of cells on the faces of a cube round the camera (each face
@@ -265,6 +273,39 @@ vec3 galaxyStars(vec3 dir, float px) {
             float kelvin = exp(mix(log(2500.0), log(40000.0), star.a));
             light += starColor(kelvin) * (1.6 * star.b * star.b) * exp(-0.5 * d * d / (size * size));
         }
+    }
+
+    // The nearest, where they are now.
+    for (int i = 0; i < NEAR_STARS; i++) {
+        vec4 star = NearStars[i];
+
+        if (star.w <= 0.0) {
+            continue;
+        }
+
+        vec3 now = star.xyz - StarShift.xyz;
+        float far = length(now);
+
+        if (far <= 0.0) {
+            continue;
+        }
+
+        vec3 way = now / far;
+        float c = dot(way, dir);
+
+        if (c <= 0.0) {
+            continue;
+        }
+
+        float d = length(cross(way, dir)) / max(px, 1.0e-7);
+        float size = 0.7 + 0.8 * star.w * star.w;
+
+        if (d > 6.0 * size) {
+            continue;
+        }
+
+        float kelvin = exp(mix(log(2500.0), log(40000.0), NearHeat[i >> 2][i & 3]));
+        light += starColor(kelvin) * (1.6 * star.w * star.w) * exp(-0.5 * d * d / (size * size));
     }
 
     return light;

@@ -28,9 +28,10 @@ import dev.outercraft.worldgen.UniverseChunkGenerator;
 /**
  * Other galaxies' dimensions on a server (Phase 7f): made the first time anyone reaches a galaxy ({@link #level}), with
  * NucleoidMC's Fantasy, and saved with the world; the galaxies made are listed in the world's saved data, so they are
- * opened again when it is loaded ({@link #reopen}). Each galaxy has three: its universe (a universe dimension of its
- * own, laid out as home's), its Nether (the game's Nether, laid out in layers round its own map) and its End (the
- * game's End, with a dragon fight of its own).
+ * opened again when it is loaded ({@link #reopen}). Each galaxy has two: its universe (a universe dimension of its
+ * own, laid out as home's) and its Nether (the game's Nether, laid out in layers round its own map). Its End is home's:
+ * its island and dragon are among the outer islands there (since 2026-12-17; see GalaxyFights). (Ends made for
+ * galaxies before then are left on disk, unopened.)
  */
 public final class GalaxyWorlds extends SavedData {
 	private static final Codec<GalaxyWorlds> CODEC = com.mojang.serialization.codecs.RecordCodecBuilder.create(instance -> instance.group(
@@ -62,6 +63,10 @@ public final class GalaxyWorlds extends SavedData {
 	 * Null in a world that is not OuterCraft's, or for a part the game has not got (a world without a Nether or End).
 	 */
 	public static @Nullable ServerLevel level(MinecraftServer server, int galaxy, Galaxies.Part part) {
+		if (part == Galaxies.Part.END) {
+			return server.getLevel(net.minecraft.world.level.Level.END);
+		}
+
 		ServerLevel level = server.getLevel(Galaxies.key(galaxy, part));
 
 		if (level != null || galaxy == 0) {
@@ -138,7 +143,7 @@ public final class GalaxyWorlds extends SavedData {
 				home.layout(), galaxy);
 		levels.put(Galaxies.Part.UNIVERSE, open(fantasy, galaxy, Galaxies.Part.UNIVERSE, overworld.dimensionTypeRegistration(), stars, seed));
 
-		for (Galaxies.Part part : new Galaxies.Part[] {Galaxies.Part.NETHER, Galaxies.Part.END}) {
+		for (Galaxies.Part part : new Galaxies.Part[] {Galaxies.Part.NETHER}) {
 			ServerLevel own = server.getLevel(Galaxies.key(0, part));
 
 			if (own != null) {

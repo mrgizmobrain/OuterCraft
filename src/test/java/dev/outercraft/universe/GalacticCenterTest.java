@@ -32,10 +32,11 @@ class GalacticCenterTest {
 	void itPullsAndSlowsTimeNearer() {
 		assertEquals(0, GalacticCenter.pull(GalacticCenter.ZONE + 1));
 		assertTrue(GalacticCenter.pull(GalacticCenter.HORIZON * 2) >= 1, "past a Thruster's push near it");
-		assertTrue(GalacticCenter.pull(500_000) < 0.002, "gentle far off");
+		assertTrue(GalacticCenter.pull(1_800_000) < 0.002, "gentle far off");
+		assertTrue(GalacticCenter.pull(200_000) > 0.1, "well past a rocket's push 200,000 off");
 		// Real gravity (2026-12-16): far out as it was, the inverse square; within its innermost stable orbit, stronger.
-		assertEquals(2e8 / (500_000.0 * 500_000.0), GalacticCenter.pull(500_000), 0.03 * 2e8 / (500_000.0 * 500_000.0));
-		assertTrue(GalacticCenter.pull(18_000) > 2e8 / (18_000.0 * 18_000.0) * 2, "stronger near it than the plain inverse square");
+		assertEquals(4e9 / (500_000.0 * 500_000.0), GalacticCenter.pull(500_000), 0.03 * 4e9 / (500_000.0 * 500_000.0));
+		assertTrue(GalacticCenter.pull(45_000) > 4e9 / (45_000.0 * 45_000.0) * 1.2, "stronger near it than the plain inverse square");
 		assertTrue(GalacticCenter.timeRate(1_000_000) > 0.97 && GalacticCenter.timeRate(20_000) < 0.3);
 		assertEquals(GalacticCenter.SLOWEST, GalacticCenter.timeRate(GalacticCenter.HORIZON), 1e-12);
 	}

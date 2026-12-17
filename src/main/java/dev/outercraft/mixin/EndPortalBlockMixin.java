@@ -15,24 +15,38 @@ import dev.outercraft.galaxy.Galaxies;
 import dev.outercraft.galaxy.GalaxyArrival;
 
 /**
- * Another galaxy's End portals (Phase 7f): the exit portal in its End, once its dragon is dead, leads on into the galaxy,
- * to its living world; the frame in its living world's moon's core leads back to its End. Home's are the game's own.
+ * Other galaxies' End portals (Phase 7f): the exit portal on a galaxy's island in home's End, once its dragon is dead,
+ * leads on into the galaxy, to its living world; the frame in its living world's moon's core leads back to its island
+ * (since 2026-12-17, when the galaxies' islands came into home's End). Home's are the game's own.
  */
 @Mixin(EndPortalBlock.class)
 abstract class EndPortalBlockMixin {
+	/** A galaxy's exit portal in home's End leads into its galaxy at once: the game's credits are for home's own. */
+	@Inject(method = "entityInside", at = @At("HEAD"), cancellable = true)
+	private void outercraft$noCreditsAtGalaxies(net.minecraft.world.level.block.state.BlockState state, net.minecraft.world.level.Level level, BlockPos pos, Entity entity,
+			net.minecraft.world.entity.InsideBlockEffectApplier effectApplier, boolean isPrecise, org.spongepowered.asm.mixin.injection.callback.CallbackInfo ci) {
+		if (level instanceof ServerLevel server && entity.canUsePortal(false) && dev.outercraft.galaxy.GalaxyFights.portalGalaxy(server, pos) > 0) {
+			entity.setAsInsidePortal((EndPortalBlock) (Object) this, pos);
+			ci.cancel();
+		}
+	}
+
 	@Inject(method = "getPortalDestination", at = @At("HEAD"), cancellable = true)
 	private void outercraft$inItsGalaxy(ServerLevel currentLevel, Entity entity, BlockPos portalEntryPos, CallbackInfoReturnable<TeleportTransition> cir) {
 		Galaxies.Place place = Galaxies.place(currentLevel.dimension());
 
-		if (place == null || place.galaxy() == 0) {
+		if (place == null) {
 			return;
 		}
 
-		TeleportTransition way = switch (place.part()) {
-			case END -> GalaxyArrival.intoGalaxy(currentLevel, place.galaxy());
-			case UNIVERSE -> GalaxyArrival.intoEnd(currentLevel, place.galaxy());
-			case NETHER -> null;
-		};
+		TeleportTransition way = null;
+
+		if (place.galaxy() == 0 && place.part() == Galaxies.Part.END) {
+			int galaxy = dev.outercraft.galaxy.GalaxyFights.portalGalaxy(currentLevel, portalEntryPos);
+			way = galaxy > 0 ? GalaxyArrival.intoGalaxy(currentLevel, galaxy) : null;
+		} else if (place.galaxy() > 0 && place.part() == Galaxies.Part.UNIVERSE) {
+			way = GalaxyArrival.intoEnd(currentLevel, place.galaxy());
+		}
 
 		if (way != null) {
 			cir.setReturnValue(way);

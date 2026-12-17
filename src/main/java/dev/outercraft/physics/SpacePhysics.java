@@ -170,6 +170,13 @@ public final class SpacePhysics {
 			return new Pull(1, Vec3.ZERO);
 		}
 
+		// Past its horizon, only in (Phase 7e.2), at its own pace, not slowed.
+		Vec3 inside = dev.outercraft.nether.BlackHole.within(entity.getDeltaMovement(), new Vector3d(dx, dy, dz), dev.outercraft.universe.GalacticCenter.HORIZON);
+
+		if (inside != null) {
+			return new Pull(1, inside.subtract(entity.getDeltaMovement()), 1);
+		}
+
 		double rate = dev.outercraft.universe.GalacticCenter.timeRate(rho);
 		double a = dev.outercraft.universe.GalacticCenter.pull(rho) * rate / rho;
 		return new Pull(1, new Vec3(dx * a, dy * a, dz * a), rate);

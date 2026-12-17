@@ -13,6 +13,16 @@ package dev.outercraft.physics;
  * {@code f(u) = 1/b² - u² + 2u³} ({@code u = 1/r}), the angle it went round on the way is the integral of
  * {@code du / sqrt(f)} from where it is seen out to where it comes nearest, and from there out to far off (or,
  * seen heading away from the black hole, straight out).
+ *
+ * <p>Near it and within its horizon (asked for on 2026-12-17: past the event horizon the view goes on, the universe seen
+ * from inside), no one can keep still: there the camera is taken to be falling in, as from rest far off (the "rain"
+ * frame, at {@code sqrt(2/r)} of light's speed as someone keeping still there would see it), which goes on through the
+ * horizon. Out from {@link #FALLING_FROM} to {@link #STILL_FROM} it is blended from that to keeping still, by how fast
+ * it is falling; what it sees is turned by its speed (aberration) from what someone keeping still there sees. Within
+ * the horizon, light seen at an angle {@code theta} from the middle has {@code b = r sin(theta) / (1 - sqrt(2/r)
+ * cos(theta))}: none comes from nearer the middle than one is, so where that is not positive, or b is past critical
+ * (light that would have had to come out of the horizon), it is dark; the rest fell in from far off, and is followed
+ * back straight out. The dark grows as one falls, round the middle; the universe is seen shrinking behind.
  */
 public final class LightBending {
 	/** The impact parameter of light just grazing the photon sphere: less is captured. */
@@ -29,26 +39,98 @@ public final class LightBending {
 	private LightBending() {
 	}
 
-	/** How far round the black hole its shadow reaches, seen from {@code r} off (radians). */
-	public static double shadowAngle(double r) {
-		return Math.asin(Math.min(1, CRITICAL * Math.sqrt(1 - 2 / r) / r));
+	/** Within this far (in its mass) the camera falls as from rest far off; past {@link #STILL_FROM} it keeps still; between, blended. */
+	public static final double FALLING_FROM = 4, STILL_FROM = 8;
+
+	/**
+	 * How fast the camera is taken to be falling in, {@code r} off, as a share of light's speed, as someone keeping still
+	 * there sees it (outside the horizon); within it, {@code sqrt(2/r)}, more than 1, as the rain frame has it.
+	 */
+	public static double falling(double r) {
+		double rain = Math.sqrt(2 / r);
+
+		if (r <= FALLING_FROM) {
+			return rain;
+		}
+
+		double t = Math.min(1, (r - FALLING_FROM) / (STILL_FROM - FALLING_FROM));
+		return rain * (1 - t * t * (3 - 2 * t));
 	}
 
-	/** The impact parameter of light seen {@code theta} from the black hole, from {@code r} off. */
+	/**
+	 * How far round the black hole its shadow reaches, seen from {@code r} off (radians): all that is dark round its
+	 * middle, more than a quarter turn within its photon sphere, and within its horizon, as the camera falls.
+	 */
+	public static double shadowAngle(double r) {
+		if (r <= 2) {
+			// Within: b(theta), falling from infinity at acos(1/beta) to 0 at pi, past critical nearer the middle.
+			double beta = Math.sqrt(2 / r), low = Math.acos(Math.min(1, 1 / beta)), high = Math.PI;
+
+			for (int i = 0; i < 60; i++) {
+				double mid = (low + high) / 2;
+
+				if (insideImpact(r, beta, mid) > CRITICAL) {
+					low = mid;
+				} else {
+					high = mid;
+				}
+			}
+
+			return high;
+		}
+
+		double s = Math.min(1, CRITICAL * Math.sqrt(1 - 2 / r) / r);
+		double still = r >= 3 ? Math.asin(s) : Math.PI - Math.asin(s);
+		return seenFalling(still, falling(r));
+	}
+
+	/** The impact parameter of light seen {@code theta} from the black hole, from {@code r} off, by someone keeping still. */
 	public static double impact(double r, double theta) {
 		return r * Math.sin(theta) / Math.sqrt(1 - 2 / r);
 	}
 
+	/** Within the horizon: the impact parameter of light seen {@code theta} from the middle, falling at {@code beta}; infinite where none comes. */
+	private static double insideImpact(double r, double beta, double theta) {
+		double toward = 1 - beta * Math.cos(theta);
+		return toward <= 0 ? Double.POSITIVE_INFINITY : r * Math.sin(theta) / toward;
+	}
+
+	/** An angle from the black hole seen by someone keeping still, as seen by someone falling in at {@code v} (share of light's) there. */
+	private static double seenFalling(double still, double v) {
+		double c = Math.cos(still);
+		return Math.acos(Math.clamp((c + v) / (1 + v * c), -1, 1));
+	}
+
+	/** An angle from the black hole seen falling in at {@code v}, as seen by someone keeping still there. */
+	private static double seenStill(double falling, double v) {
+		double c = Math.cos(falling);
+		return Math.acos(Math.clamp((c - v) / (1 - v * c), -1, 1));
+	}
+
 	/**
-	 * Where light seen {@code theta} (radians) from the black hole, from {@code r} off (outside the photon sphere),
-	 * came from, far off: its angle from the black hole's direction, the same way round as {@code theta} (more than a
-	 * half turn, or less than nothing, where it went round the black hole). NaN if it came out of the shadow.
+	 * Where light seen {@code theta} (radians) from the black hole, from {@code r} off, came from, far off: its angle
+	 * from the black hole's direction, the same way round as {@code theta} (more than a half turn, or less than nothing,
+	 * where it went round the black hole). NaN if it came out of the dark round its middle. As the camera sees it,
+	 * falling in near it and within its horizon (see {@link #falling}).
 	 */
 	public static double sourceAngle(double r, double theta) {
+		if (r <= 2) {
+			double b = insideImpact(r, Math.sqrt(2 / r), theta);
+			// Followed back, it goes straight out, from where it was seen: unless it would have had to come out of the horizon.
+			return b >= CRITICAL ? Double.NaN : Math.PI - around(b, 1 / r, 0);
+		}
+
+		double v = falling(r);
+		return stillSourceAngle(r, v > 0 ? seenStill(theta, v) : theta);
+	}
+
+	/** {@link #sourceAngle} for someone keeping still. */
+	private static double stillSourceAngle(double r, double theta) {
 		double b = impact(r, theta), u = 1 / r;
 
 		if (theta <= Math.PI / 2) {
-			if (b <= CRITICAL) {
+			// Followed back, in toward it: from where it came nearest, or out of the horizon.
+			if (b <= CRITICAL || r <= 3) {
 				return Double.NaN;
 			}
 
@@ -56,7 +138,12 @@ public final class LightBending {
 			return Math.PI - (around(b, nearest, u) + around(b, nearest, 0));
 		}
 
-		// Heading away: straight out. (Seen straight away from it, none at all.)
+		// Heading away: straight out (within the photon sphere, past critical it turns back in, out of the horizon).
+		// (Seen straight away from it, none at all.)
+		if (r < 3 && b > CRITICAL) {
+			return Double.NaN;
+		}
+
 		return b < 1e-12 ? Math.PI : Math.PI - around(b, u, 0);
 	}
 

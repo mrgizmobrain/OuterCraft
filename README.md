@@ -13,7 +13,7 @@ The mod was inspired by the game Outer Wilds, hence the name OuterCraft.
 - **A whole system.** A star, several planets (temperate, ocean, desert, frozen, hot and gas giants), moons and asteroid clusters, all moving in their orbits with eclipses.
 - **Space.** No air, weightlessness where nothing pulls, re-entry fire, sealed rooms that hold air and rush it out through a breach.
 - **The Nether, reached through the stars.** Three layers: the floor, a weightless band of floating islands, and the roof turned upside down, the floor and roof sliding slowly past the band. Nether portals no longer work.
-- **Other galaxies, through the End.** Home's End is the space between galaxies: once its dragon is dead, fly into another galaxy's glow to reach its own End and dragon, and through its exit portal into the galaxy itself, endlessly many of them, spirals, ellipticals and irregulars, each made the first time anyone gets there.
+- **Other galaxies, through the End.** Home's End is the space between galaxies: once its dragon is dead, each other galaxy's island and dragon wait among the outer islands under its glow, and its exit portal leads into the galaxy itself, endlessly many of them, spirals, ellipticals and irregulars, each made the first time anyone gets there.
 - **Getting around.** Thrusters and a rocket pack. In zero g, push off rock with jump and hold on to it with sneak.
 - **Multiplayer**, and it works with Sodium, Iris shader packs, and biome mods such as Terralith and Biomes O' Plenty.
 

@@ -490,6 +490,11 @@ public final class Universe {
 	 * On a server, as its home galaxy's level starts: its universe, what {@link #layout()} gives on the server's thread
 	 * outside anything of another galaxy; and what the game plays in until a client is told otherwise.
 	 */
+	/** The server's home galaxy's universe, or null where none is (a world that is not OuterCraft's, or no server). */
+	public static @Nullable Universe serverHome() {
+		return serverHome;
+	}
+
 	public static void setServerHome(@Nullable Universe universe, @Nullable Thread thread) {
 		serverHome = universe;
 		serverThread = thread;

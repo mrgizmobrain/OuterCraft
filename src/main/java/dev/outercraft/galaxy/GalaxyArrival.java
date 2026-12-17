@@ -23,9 +23,9 @@ import dev.outercraft.universe.UniverseDimension;
 import dev.outercraft.worldgen.PlanetTerrain;
 
 /**
- * Where the ways between a galaxy's End and the galaxy itself lead (Phase 7f): its End's exit portal, once its dragon is
- * dead, to the middle of its living world's top face (on dry ground, as near as there is); the frame in the core of
- * that world's moon to its End's obsidian platform, as the game's own frame leads to its End.
+ * Where the ways between a galaxy's island in home's End and the galaxy itself lead (Phase 7f): its exit portal, once
+ * its dragon is dead, to the middle of its living world's top face (on dry ground, as near as there is); the frame in
+ * the core of that world's moon back to its island, beside its exit portal.
  */
 public final class GalaxyArrival {
 	private GalaxyArrival() {
@@ -56,17 +56,27 @@ public final class GalaxyArrival {
 				TeleportTransition.PLAY_PORTAL_SOUND.then(TeleportTransition.PLACE_PORTAL_TICKET));
 	}
 
-	/** Into galaxy {@code galaxy}'s End, onto its obsidian platform, as the game's frame leads into its own. */
+	/** Onto galaxy {@code galaxy}'s island in home's End, beside its exit portal, facing it. */
 	public static @Nullable TeleportTransition intoEnd(ServerLevel from, int galaxy) {
-		ServerLevel end = GalaxyWorlds.level(from.getServer(), galaxy, Galaxies.Part.END);
+		ServerLevel end = from.getServer().getLevel(net.minecraft.world.level.Level.END);
 
-		if (end == null) {
+		if (end == null || galaxy <= 0) {
 			return null;
 		}
 
-		BlockPos spawn = ServerLevel.END_SPAWN_POINT;
-		EndPlatformFeature.createEndPlatform(end, spawn.below(), true);
-		return new TeleportTransition(end, Vec3.atBottomCenterOf(spawn).subtract(0, 1, 0), Vec3.ZERO, Direction.WEST.toYRot(), 0,
+		BlockPos origin = GalaxyFights.origin(Galaxies.shapeSeed(from.getServer().overworld().getSeed()), galaxy);
+		int x = origin.getX() + 9, z = origin.getZ();
+		// Its chunk made first (the height of one not loaded is the world's bottom).
+		end.getChunk(x >> 4, z >> 4);
+		int y = end.getHeight(Heightmap.Types.MOTION_BLOCKING, x, z);
+
+		// No island there (an End made before the islands were): a platform to stand on.
+		if (y <= end.getMinY() + 1) {
+			y = 64;
+			EndPlatformFeature.createEndPlatform(end, new BlockPos(x, y - 1, z), true);
+		}
+
+		return new TeleportTransition(end, new Vec3(x + 0.5, y, z + 0.5), Vec3.ZERO, Direction.WEST.toYRot(), 0,
 				Relative.union(Relative.DELTA, Set.of(Relative.X_ROT)), TeleportTransition.PLAY_PORTAL_SOUND.then(TeleportTransition.PLACE_PORTAL_TICKET));
 	}
 

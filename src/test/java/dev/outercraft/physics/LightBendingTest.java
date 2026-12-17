@@ -62,6 +62,43 @@ class LightBendingTest {
 		assertEquals(LightBending.sourceAngle(r, LightBending.shadowAngle(r) + span), table[511], 1e-6);
 	}
 
+	@Test
+	void theViewGoesOnThroughTheHorizon() {
+		// Falling in, nothing jumps as one crosses it: the dark round the middle, and where light seen across came from.
+		assertEquals(LightBending.shadowAngle(2.0001), LightBending.shadowAngle(1.9999), 1e-3);
+
+		for (double theta : new double[] {2.0, 2.5, 3.0}) {
+			assertEquals(LightBending.sourceAngle(2.0001, theta), LightBending.sourceAngle(1.9999, theta), 2e-3, "seen at " + theta);
+		}
+
+		// Nor where falling takes over from keeping still.
+		assertEquals(LightBending.shadowAngle(LightBending.STILL_FROM - 1e-6), LightBending.shadowAngle(LightBending.STILL_FROM + 1e-6), 1e-4);
+	}
+
+	@Test
+	void withinTheDarkGrowsAndTheUniverseShrinksBehind() {
+		double last = 0;
+
+		for (double r : new double[] {1.9, 1.5, 1.0, 0.5, 0.2}) {
+			double dark = LightBending.shadowAngle(r);
+			assertTrue(dark > last, "darker round the middle, deeper in: " + r + " " + dark);
+			assertTrue(dark < Math.PI, "something still seen behind: " + r);
+			last = dark;
+			// Seen straight back out, straight out; and just past the dark, light from far round.
+			assertEquals(Math.PI, LightBending.sourceAngle(r, Math.PI), 1e-6);
+			assertTrue(Double.isNaN(LightBending.sourceAngle(r, dark * 0.99)), "in the dark: " + r);
+			assertTrue(!Double.isNaN(LightBending.sourceAngle(r, dark + 0.01)), "seen just past it: " + r);
+		}
+
+		// The source angles go on smoothly past the dark, from far round to straight out.
+		double r = 1.2, dark = LightBending.shadowAngle(r);
+		float[] table = LightBending.table(r, Math.PI - dark, 16, 512);
+
+		for (int i = 1; i < table.length; i++) {
+			assertTrue(table[i] >= table[i - 1] - 1e-4, "seen farther out, from farther round: " + i);
+		}
+	}
+
 	/** Where something straight behind the black hole is seen, from r off. */
 	private static double ring(double r) {
 		double low = LightBending.shadowAngle(r) * 1.0001, high = Math.PI / 2;

@@ -5985,10 +5985,11 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 		OuterCraft.LOGGER.info("  at 500 blocks a tick for 3 seconds: the stars worked out {} times, none shifted more than {} radians between", bakes, mostShift);
 		check(bakes >= 3 && mostShift > 0 && mostShift < 0.006, "the stars should glide, worked out again before any is a cell off: " + bakes + " times, " + mostShift + " radians");
 
-		// Far below the world's blocks between the stars (Phase 7c.3: the whole height is space there), nothing hurts.
+		// Far below the world's blocks between the stars (Phase 7c.3: the whole height is space there), nothing hurts; out past the
+		// galaxy's black hole's pull (2,000,000 blocks since 7f.1), nothing pulls either.
 		org.joml.Vector3d stopAt = context.computeOnClient(mc -> new org.joml.Vector3d(mc.player.getX(), mc.player.getY(), mc.player.getZ()));
-		check(map.within(-200_000, -50_000, -200_000) < 0, "no star's sphere should be so near the world's blocks");
-		launch(server, -200_000, -50_000, -200_000, 0, 0, 0);
+		check(map.within(-1_600_000, -50_000, -1_600_000) < 0, "no star's sphere should be so near the world's blocks");
+		launch(server, -1_600_000, -50_000, -1_600_000, 0, 0, 0);
 		command(server, "gamemode survival @p");
 		context.waitTicks(10);
 		float healthBefore = server.computeOnServer(s -> s.getPlayerList().getPlayers().get(0).getHealth());
@@ -6162,7 +6163,56 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 		context.waitTicks(40);
 		org.joml.Vector3d to = context.computeOnClient(mc -> new org.joml.Vector3d(mc.player.getX(), mc.player.getY(), mc.player.getZ()));
 		double speed = context.computeOnClient(mc -> mc.player.getDeltaMovement().length());
-		double went = to.distance(from), expected = 50 * 40 * shrink;
+		// Pulled in all the while (the pull too only time's share a tick), so a little faster each tick.
+		double gain = dev.outercraft.universe.GalacticCenter.pull(rho) * shrink;
+		double went = to.distance(from), expected = shrink * (50 * 40 + gain * 40 * 40 / 2), expectedSpeed = 50 + gain * 45;
+
+		// Within its horizon (asked for on 2026-12-17): the view goes on, bent; looking in, its singularity; looking out,
+		// the universe behind. One falls on in, and dies at its singularity.
+		double within = dev.outercraft.universe.GalacticCenter.HORIZON * 0.7;
+		launch(server, hole.x() + out.x * within, hole.y() + out.y * within - 0.9, hole.z() + out.z * within, 0, 0, 0);
+		context.waitFor(mc -> dev.outercraft.client.ClientSystem.interstellar() && dev.outercraft.client.nether.BlackHoleRenderer.distance < dev.outercraft.universe.GalacticCenter.HORIZON, 200);
+		context.runOnClient(mc -> aim(mc, toward));
+		context.waitTicks(2);
+		boolean bentWithin = context.computeOnClient(mc -> dev.outercraft.client.nether.BlackHoleLens.bentLastFrame);
+		double seenFrom = context.computeOnClient(mc -> dev.outercraft.client.nether.BlackHoleRenderer.distance);
+		context.takeScreenshot("phase7e2-within-looking-in");
+		context.runOnClient(mc -> aim(mc, toward.reverse()));
+		context.waitTicks(2);
+		context.takeScreenshot("phase7e2-within-looking-out");
+		int fell = -1;
+
+		for (int t = 0; t < 400; t += 5) {
+			context.waitTicks(5);
+
+			if (server.computeOnServer(s -> s.getPlayerList().getPlayers().get(0).isDeadOrDying())) {
+				fell = t;
+				break;
+			}
+		}
+
+		OuterCraft.LOGGER.info("Within the galaxy's black hole's horizon, {} blocks from its middle: bent {}; fell to its singularity in {} ticks", Math.round(seenFrom), bentWithin, fell);
+		check(bentWithin, "within its horizon, its light should still be bent");
+		check(fell > 0, "within its horizon, one should fall on in to its singularity and die there, not at once: " + fell);
+		context.runOnClient(mc -> mc.player.respawn());
+		context.waitTicks(40);
+
+		// Near its singularity, its tesseract filling the view.
+		double deep = dev.outercraft.universe.GalacticCenter.HORIZON * 0.2;
+		launch(server, hole.x() + out.x * deep, hole.y() + out.y * deep - 0.9, hole.z() + out.z * deep, 0, 0, 0);
+		context.waitFor(mc -> dev.outercraft.client.ClientSystem.interstellar() && dev.outercraft.client.nether.BlackHoleRenderer.distance < deep * 1.2, 200);
+		context.runOnClient(mc -> {
+			aim(mc, toward);
+			mc.gui.hud.getChat().clearMessages(false);
+		});
+		context.waitTicks(2);
+		context.takeScreenshot("phase7e2-near-the-singularity");
+		context.waitTicks(40);
+
+		if (server.computeOnServer(s -> s.getPlayerList().getPlayers().get(0).isDeadOrDying())) {
+			context.runOnClient(mc -> mc.player.respawn());
+			context.waitTicks(40);
+		}
 
 		// Let go just past its horizon, in survival: pulled in and killed.
 		command(server, "gamemode survival @p");
@@ -6190,8 +6240,9 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 		check(seen.stream().allMatch(line -> line.contains("The black hole at the galaxy's center")), "the readout should name the black hole: " + seen);
 		double skyNear = Double.parseDouble(seen.get(2).replaceAll(".*sky ([0-9.]+) parsecs.*", "$1"));
 		check(skyNear < 60, "near it, the sky should be seen from near the galaxy's center: " + seen.get(2));
-		check(Math.abs(went / expected - 1) < 0.05 && Math.abs(speed - 50) < 1, "near it one should move only time's share of one's speed: went " + went + ", expected " + expected + ", speed " + speed);
-		check(dead >= 0 && killedBy.equals("outercraft.black_hole"), "the galaxy's black hole should kill at its horizon: dead after " + dead + " ticks by " + killedBy);
+		check(Math.abs(went / expected - 1) < 0.05 && Math.abs(speed / expectedSpeed - 1) < 0.05, "near it one should move only time's share of one's speed: went " + went + ", expected " + expected
+				+ ", speed " + speed + ", expected " + expectedSpeed);
+		check(dead >= 0 && killedBy.equals("outercraft.black_hole"), "the galaxy's black hole should kill at its singularity: dead after " + dead + " ticks by " + killedBy);
 		context.runOnClient(mc -> mc.player.respawn());
 		context.waitTicks(40);
 		command(server, "gamemode creative @p");

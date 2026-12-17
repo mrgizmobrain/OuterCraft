@@ -63,6 +63,17 @@ public final class BandMovement {
 			v = v.add(new Vec3(pulled.x, pulled.y, pulled.z).subtract(v).scale(rate));
 		}
 
+		// Past its horizon, only in (Phase 7e.2), at its own pace, not slowed.
+		org.joml.Vector3d toward = new org.joml.Vector3d(hole).sub(entity.getX(), entity.getY() + entity.getBbHeight() / 2, entity.getZ());
+		Vec3 inside = BlackHole.within(v, toward, BlackHole.HORIZON);
+
+		if (inside != null) {
+			entity.setDeltaMovement(inside);
+			entity.move(MoverType.SELF, inside);
+			entity.resetFallDistance();
+			return;
+		}
+
 		entity.setDeltaMovement(v);
 		entity.move(MoverType.SELF, v.scale(rate));
 		entity.setDeltaMovement(entity.getDeltaMovement().scale(Math.pow(DRAG, rate)));

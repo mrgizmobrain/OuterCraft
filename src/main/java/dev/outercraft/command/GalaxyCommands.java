@@ -104,10 +104,23 @@ final class GalaxyCommands {
 			case UNIVERSE -> OuterCraftCommands.go(source.withLevel(level), "home");
 			case NETHER -> OuterCraftCommands.blackHole(source.withLevel(level), 1500);
 			case END -> {
-				BlockPos spawn = ServerLevel.END_SPAWN_POINT;
-				EndPlatformFeature.createEndPlatform(level, spawn.below(), true);
-				player.teleportTo(level, spawn.getX() + 0.5, spawn.getY(), spawn.getZ() + 0.5, Set.of(), Direction.WEST.toYRot(), 0, true);
-				source.sendSuccess(() -> Component.literal("To " + (galaxy == 0 ? "home galaxy's" : "galaxy " + galaxy + "'s") + " End."), true);
+				// Home's: its platform; another's: its island in home's End.
+				if (galaxy == 0) {
+					BlockPos spawn = ServerLevel.END_SPAWN_POINT;
+					EndPlatformFeature.createEndPlatform(level, spawn.below(), true);
+					player.teleportTo(level, spawn.getX() + 0.5, spawn.getY(), spawn.getZ() + 0.5, Set.of(), Direction.WEST.toYRot(), 0, true);
+				} else {
+					net.minecraft.world.level.portal.TeleportTransition way = dev.outercraft.galaxy.GalaxyArrival.intoEnd(level, galaxy);
+
+					if (way == null) {
+						source.sendFailure(Component.literal("Galaxy " + galaxy + " has no island here."));
+						yield 0;
+					}
+
+					player.teleport(way);
+				}
+
+				source.sendSuccess(() -> Component.literal("To " + (galaxy == 0 ? "home galaxy's End." : "galaxy " + galaxy + "'s island in the End.")), true);
 				yield 1;
 			}
 		};

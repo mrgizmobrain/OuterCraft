@@ -147,6 +147,13 @@ public final class BlackHole {
 
 	/** Its pull on an entity, over {@code share} of a tick (less where time runs slower). */
 	public static void pull(Entity entity, Vector3dc place, double share) {
+		Vec3 inside = within(entity.getDeltaMovement(), new Vector3d(place).sub(entity.getX(), entity.getY() + entity.getBbHeight() / 2, entity.getZ()), HORIZON);
+
+		if (inside != null) {
+			entity.setDeltaMovement(inside);
+			return;
+		}
+
 		Vector3d v = new Vector3d(entity.getDeltaMovement().x, entity.getDeltaMovement().y, entity.getDeltaMovement().z);
 		Vector3d before = new Vector3d(v);
 		pullOn(place, entity.getX(), entity.getY() + entity.getBbHeight() / 2, entity.getZ(), v);
@@ -230,7 +237,7 @@ public final class BlackHole {
 	 * go in one side and out the other between ticks).
 	 */
 	public static boolean swallows(Entity entity, Vector3dc place) {
-		return passedWithin(entity, place, HORIZON, TELEPORTED);
+		return passedWithin(entity, place, SINGULARITY, TELEPORTED);
 	}
 
 	/**
@@ -257,6 +264,32 @@ public final class BlackHole {
 
 	/** Moved farther than this in a tick (blocks), something was moved there (or crossed between layers), not flying. */
 	private static final double TELEPORTED = 300;
+
+	/** Its singularity's reach (blocks): within the horizon one falls on in to it (see {@link #within}), and dies there. */
+	public static final double SINGULARITY = 0.05 * HORIZON;
+	/** About how many ticks it takes to fall from a horizon to its singularity, whatever the black hole's size. */
+	public static final double FALL_TICKS = 100;
+
+	/**
+	 * Within a horizon (asked for on 2026-12-17: past the event horizon the view goes on, inside it too, to a singularity
+	 * seen only from within): there is no way but in. Its speed in toward the middle is at least, and from far off
+	 * fast at most, as much as takes one from the horizon to the singularity in some {@link #FALL_TICKS} (faster the
+	 * deeper); nothing goes out; going round it dies away. {@code toward} is from the entity to the middle.
+	 * Null outside the horizon.
+	 */
+	public static @org.jspecify.annotations.Nullable Vec3 within(Vec3 velocity, Vector3dc toward, double horizon) {
+		double r = toward.length();
+
+		if (r >= horizon || r < 1e-9) {
+			return null;
+		}
+
+		Vec3 in = new Vec3(toward.x() / r, toward.y() / r, toward.z() / r);
+		double inward = velocity.dot(in);
+		Vec3 round = velocity.subtract(in.scale(inward)).scale(0.85);
+		double pace = horizon / FALL_TICKS * (1 + 2 * (1 - r / horizon));
+		return round.add(in.scale(Math.min(r, pace)));
+	}
 
 	/**
 	 * Once a tick in the Nether (Phase 7e, asked for on 2026-12-15): the ground on either side of it, the floor's under

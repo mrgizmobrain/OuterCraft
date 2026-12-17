@@ -46,8 +46,6 @@ public final class GatewayRenderer {
 	/** A plain white block, for the glow drawn with the sphere (its color is the vertices'). */
 	private static final Identifier WHITE = Identifier.withDefaultNamespace("block/snow");
 	private static final int RINGS = 12, SEGMENTS = 20, CORONA_SEGMENTS = 28;
-	/** The corona's reach, in gateway radii. */
-	private static final float CORONA = 5f;
 	/** Segments along each of a gateway's flares, and their thickness (in its radii). */
 	private static final int FLARE_SEGMENTS = 14;
 	private static final float FLARE_WIDTH = 0.3f;
@@ -138,7 +136,8 @@ public final class GatewayRenderer {
 			});
 
 			if (sight != null) {
-				context.submitNodeCollector().submitCustomGeometry(poseStack, GLOW, (pose, buffer) -> corona(pose, buffer, radius, tint, sight));
+				// Its corona, over the finished picture, so that shader packs show it (see GlowOverPicture).
+				GlowOverPicture.gateway(inMap.x - camera.x, inMap.y - camera.y, inMap.z - camera.z, radius, tint);
 				// Its flares, as its star's (see StarFlares), each gateway's from its star's seed.
 				dev.outercraft.client.render.StarFlares.Loop[] loops = dev.outercraft.client.render.StarFlares.at(0x5EED_6A7EL + system * 0x9E3779B97F4A7C15L, ticks);
 				context.submitNodeCollector().submitCustomGeometry(poseStack, GLOW, (pose, buffer) -> flares(pose, buffer, radius, tint, loops, sight));
@@ -216,24 +215,6 @@ public final class GatewayRenderer {
 			Vector3f up = new Vector3f(toward).cross(side);
 			float shrink = (float) Math.sqrt(1 - (radius / distance) * (radius / distance));
 			return new Sight(toward, side.mul(shrink), up.mul(shrink), new Vector3f(toward).mul(radius * radius / distance), distance, turned);
-		}
-	}
-
-	/** A glow round the sphere, from its edge out, its star's color fading out. */
-	private static void corona(PoseStack.Pose pose, VertexConsumer buffer, float radius, Vector3f tint, Sight sight) {
-		// Brightest at its edge, meeting the glow drawn over the sphere (see overSphere), and fading out from it.
-		float[] at = {radius, 1.1f * radius, 2.2f * radius, CORONA * radius};
-		float[] alpha = {0.9f, 0.9f, 0.3f, 0};
-
-		for (int ring = 0; ring + 1 < at.length; ring++) {
-			int in = ARGB.colorFromFloat(alpha[ring], tint.x, tint.y, tint.z), out = ARGB.colorFromFloat(alpha[ring + 1], tint.x, tint.y, tint.z);
-
-			for (int i = 0; i < CORONA_SEGMENTS; i++) {
-				double a0 = 2 * Math.PI * i / CORONA_SEGMENTS, a1 = 2 * Math.PI * (i + 1) / CORONA_SEGMENTS;
-				float c0 = (float) Math.cos(a0), s0 = (float) Math.sin(a0), c1 = (float) Math.cos(a1), s1 = (float) Math.sin(a1);
-				quad(pose, buffer, sight.side(), sight.up(), sight.nearer(), at[ring] * c0, at[ring] * s0, in, at[ring + 1] * c0, at[ring + 1] * s0, out,
-						at[ring + 1] * c1, at[ring + 1] * s1, out, at[ring] * c1, at[ring] * s1, in);
-			}
 		}
 	}
 
