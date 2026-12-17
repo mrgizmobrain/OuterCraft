@@ -30,7 +30,7 @@ import dev.outercraft.physics.GravityField;
  * velocity. Only going down to a body's ground, which turns with it, needs its turn as well.
  */
 public final class Universe {
-	private record Key(long seed, double scale, double orbits, int rules) {
+	private record Key(long seed, double scale, double orbits, int rules, int galaxy) {
 	}
 
 
@@ -39,6 +39,22 @@ public final class Universe {
 
 	/** The universe this game is playing in: set by the server when the world loads, and on clients when told. */
 	private static volatile @Nullable Universe current;
+	/**
+	 * The universe of what this thread is running now, where that is not the one being played (Phase 7f: with other
+	 * galaxies, a server runs several at once): set round a level's tick and a chunk's making ({@link #enter}).
+	 */
+	private static final ThreadLocal<@Nullable Universe> SCOPED = new ThreadLocal<>();
+	/**
+	 * The server's home galaxy's universe, and its thread (Phase 7f): what {@link #layout()} gives on that thread outside
+	 * a level's tick or a player's packets, whichever galaxy a client of the same game (in single player) is in.
+	 */
+	private static volatile @Nullable Universe serverHome;
+	private static volatile @Nullable Thread serverThread;
+
+	/** Which galaxy of its world it is in: 0 for home's (Phase 7f). */
+	private final int galaxy;
+	/** The seed every galaxy's shape in its world comes from ({@link dev.outercraft.galaxy.Galaxies#shapeSeed}); 0 where unknown. */
+	private final long shapeSeed;
 
 	private final long seed;
 	/** Its number: 0 for home, otherwise its star's number in the galaxy's catalog. */
@@ -62,13 +78,15 @@ public final class Universe {
 	/** Each body's type, by index (null for the star). */
 	private final List<@Nullable PlanetType> types;
 
-	private Universe(long seed, List<BodySpec> bodies, List<Belt> belts, List<OrbitingPlot> plots) {
-		this(seed, 0, 0, -1, null, bodies, belts, plots);
+	private Universe(long seed, List<BodySpec> bodies, List<Belt> belts, List<OrbitingPlot> plots, int galaxy, long shapeSeed) {
+		this(seed, 0, 0, -1, null, bodies, belts, plots, galaxy, shapeSeed);
 	}
 
 	private Universe(long seed, int system, long galaxySeed, int rules, dev.outercraft.galaxy.Galaxy.@Nullable StarSystem starInfo, List<BodySpec> bodies,
-			List<Belt> belts, List<OrbitingPlot> plots) {
+			List<Belt> belts, List<OrbitingPlot> plots, int galaxy, long shapeSeed) {
 		this.seed = seed;
+		this.galaxy = galaxy;
+		this.shapeSeed = shapeSeed;
 		this.system = system;
 		this.galaxySeed = galaxySeed;
 		this.rules = rules;
@@ -185,31 +203,86 @@ public final class Universe {
 	 * Without them (tests and tools), the original rules.
 	 */
 	public static Universe forSeed(long seed, double scale, double orbits, int rules) {
-		return CACHE.computeIfAbsent(new Key(seed, scale, orbits, rules), k -> {
-			SystemGenerator.Generated system = SystemGenerator.system(k.seed(), k.scale(), k.orbits(), k.rules());
-			return new Universe(k.seed(), 0, 0, k.rules(), null, system.bodies(), system.belts(), system.plots());
+		return forSeed(seed, scale, orbits, rules, 0);
+	}
+
+	/**
+	 * {@link #forSeed(long, double, double, int)} in galaxy {@code galaxy} of the world (Phase 7f): its arrival system,
+	 * made as home's is from a seed of its own ({@link dev.outercraft.galaxy.Galaxies#systemSeed}).
+	 */
+	public static Universe forSeed(long seed, double scale, double orbits, int rules, int galaxy) {
+		return CACHE.computeIfAbsent(new Key(seed, scale, orbits, rules, galaxy), k -> {
+			long own = dev.outercraft.galaxy.Galaxies.systemSeed(k.seed(), k.galaxy());
+			SystemGenerator.Generated system = SystemGenerator.system(own, k.scale(), k.orbits(), k.rules(), k.galaxy());
+			return new Universe(own, 0, 0, k.rules(), null, system.bodies(), system.belts(), system.plots(), k.galaxy(), dev.outercraft.galaxy.Galaxies.shapeSeed(k.seed()));
 		});
 	}
 
 	/** A system other than home's, as it was sent to a client or worked out elsewhere. Its seed is unknown, so 0. */
 	public static Universe of(int system, long galaxySeed, List<BodySpec> bodies, List<Belt> belts, List<OrbitingPlot> plots) {
+		return of(system, galaxySeed, bodies, belts, plots, 0, 0);
+	}
+
+	/** {@link #of(int, long, List, List, List)} in galaxy {@code galaxy} of its world, whose galaxies' shapes come from {@code shapeSeed}. */
+	public static Universe of(int system, long galaxySeed, List<BodySpec> bodies, List<Belt> belts, List<OrbitingPlot> plots, int galaxy, long shapeSeed) {
 		if (system == 0) {
-			return of(bodies, belts, plots);
+			return new Universe(0, bodies, belts, plots, galaxy, shapeSeed);
 		}
 
 		double scale = bodies.isEmpty() ? 1 : bodies.getFirst().scale(), orbits = bodies.isEmpty() ? WorldScale.ORBITS_DEFAULT : bodies.getFirst().orbits();
-		dev.outercraft.galaxy.Galaxy galaxy = dev.outercraft.galaxy.Galaxy.of(galaxySeed, scale, orbits);
-		return new Universe(0, system, galaxySeed, -1, galaxy.systems().get(system), bodies, belts, plots);
+		dev.outercraft.galaxy.Galaxy made = dev.outercraft.galaxy.Galaxy.of(galaxySeed, scale, orbits, dev.outercraft.galaxy.GalaxyShape.of(shapeSeed, galaxy));
+		return new Universe(0, system, galaxySeed, -1, made.systems().get(system), bodies, belts, plots, galaxy, shapeSeed);
 	}
 
 	/** A universe made of bodies someone else worked out, with nothing else in orbit. Its seed is unknown, so 0. */
 	public static Universe of(List<BodySpec> bodies) {
-		return new Universe(0, bodies, List.of(), List.of());
+		return new Universe(0, bodies, List.of(), List.of(), 0, 0);
 	}
 
 	/** A universe someone else worked out (what a client is sent). Its seed is unknown, so 0. */
 	public static Universe of(List<BodySpec> bodies, List<Belt> belts, List<OrbitingPlot> plots) {
-		return new Universe(0, bodies, belts, plots);
+		return new Universe(0, bodies, belts, plots, 0, 0);
+	}
+
+	/** Which galaxy of its world it is in: 0 for home's (Phase 7f). */
+	public int galaxy() {
+		return galaxy;
+	}
+
+	/** The seed every galaxy's shape in its world comes from (0 where it is not known: a tool's or a test's). */
+	public long shapeSeed() {
+		return shapeSeed;
+	}
+
+	/** What its galaxy is like: its kind, size, arms and stars (home's {@link dev.outercraft.galaxy.GalaxyShape#HOME}). */
+	public dev.outercraft.galaxy.GalaxyShape shape() {
+		return dev.outercraft.galaxy.GalaxyShape.of(shapeSeed, galaxy);
+	}
+
+	/**
+	 * Makes {@code universe} what {@link #layout()} gives on this thread until {@link #leave}: round a level's tick or a
+	 * chunk's making in another galaxy than the one being played (Phase 7f). Returns what it was, to give to {@link #leave}.
+	 */
+	public static @Nullable Universe enter(@Nullable Universe universe) {
+		Universe before = SCOPED.get();
+		SCOPED.set(universe);
+		return before;
+	}
+
+	/** Undoes {@link #enter}, with what it returned. */
+	public static void leave(@Nullable Universe before) {
+		SCOPED.set(before);
+	}
+
+	/** Works something out with {@code universe} as {@link #layout()} on this thread. */
+	public static <T> T within(@Nullable Universe universe, java.util.function.Supplier<T> work) {
+		Universe before = enter(universe);
+
+		try {
+			return work.get();
+		} finally {
+			leave(before);
+		}
 	}
 
 	/**
@@ -218,7 +291,21 @@ public final class Universe {
 	 * another world's.
 	 */
 	public static void setCurrent(@Nullable Universe universe) {
+		if (universe == null) {
+			serverHome = null;
+			serverThread = null;
+		}
+
 		Universe before = current;
+
+		// A client's copy of the server's own home (single player) is the server's.
+		Universe server = serverHome;
+
+		if (universe != null && server != null && server != universe && !universe.canMakeOthers() && server.bodies().equals(universe.bodies())
+				&& server.plots().equals(universe.plots())) {
+			current = server;
+			return;
+		}
 
 		if (universe != null && before != null && before != universe && before.canMakeOthers() && !universe.canMakeOthers()
 				&& before.bodies().equals(universe.bodies()) && before.plots().equals(universe.plots())) {
@@ -249,7 +336,7 @@ public final class Universe {
 
 	/** Keeps a system a client was sent, among the home system's others, for as long as it plays in this world. */
 	public static void register(Universe system) {
-		if (system.system() != 0) {
+		if (system.system() != 0 && system.galaxy() == layout().galaxy()) {
 			Universe home = layout(), known = home.others.get(system.system());
 
 			// The same as one made here already (a client in single player) keeps that one.
@@ -322,7 +409,7 @@ public final class Universe {
 		dev.outercraft.galaxy.Galaxy galaxy = dev.outercraft.galaxy.Galaxy.of(this);
 		dev.outercraft.galaxy.Galaxy.StarSystem star = galaxy.systems().get(number);
 		SystemGenerator.Generated made = SystemGenerator.otherSystem(seed, number, star, scale, orbits(), galaxy.seed());
-		Universe other = new Universe(0, number, galaxy.seed(), -1, star, made.bodies(), made.belts(), made.plots());
+		Universe other = new Universe(0, number, galaxy.seed(), -1, star, made.bodies(), made.belts(), made.plots(), this.galaxy, shapeSeed);
 		other.homeSystem = this;
 		return other;
 	}
@@ -383,8 +470,30 @@ public final class Universe {
 	 * planet, moon and star) are the same in every world, which is enough for tests and tools.
 	 */
 	public static Universe layout() {
-		Universe u = current;
-		return u != null ? u : forSeed(0);
+		Universe u = SCOPED.get();
+
+		if (u != null) {
+			return u;
+		}
+
+		Universe server = serverHome;
+
+		if (server != null && Thread.currentThread() == serverThread) {
+			return server;
+		}
+
+		u = current;
+		return u != null ? u : server != null ? server : forSeed(0);
+	}
+
+	/**
+	 * On a server, as its home galaxy's level starts: its universe, what {@link #layout()} gives on the server's thread
+	 * outside anything of another galaxy; and what the game plays in until a client is told otherwise.
+	 */
+	public static void setServerHome(@Nullable Universe universe, @Nullable Thread thread) {
+		serverHome = universe;
+		serverThread = thread;
+		current = universe;
 	}
 
 	public long seed() {

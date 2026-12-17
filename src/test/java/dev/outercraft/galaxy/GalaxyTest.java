@@ -97,7 +97,7 @@ class GalaxyTest {
 		Galaxy galaxy = Galaxy.of(7, 4000);
 		Galaxy.StarSystem home = galaxy.home();
 		double r = Math.hypot(home.x(), home.z());
-		assertEquals(Galaxy.HOME_RADIUS * Galaxy.RADIUS, r, 1e-6);
+		assertEquals(GalaxyShape.HOME.arrival() * Galaxy.RADIUS, r, 1e-6);
 		assertTrue(galaxy.armFactor(home.x(), home.z()) > 0.5, "home is on an arm");
 		assertEquals(Galaxy.Kind.YELLOW_DWARF, home.kind());
 		assertEquals(1, home.luminosity(), 1e-9);

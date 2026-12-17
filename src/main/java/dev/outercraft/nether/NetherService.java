@@ -110,8 +110,8 @@ public final class NetherService {
 
 		double ticks = ticks(level);
 		List<Runnable> moves = null;
-		NetherGateways gateways = level.getServer().overworld() == null || !dev.outercraft.universe.UniverseDimension.is(level.getServer().overworld()) ? null
-				: NetherGateways.of(dev.outercraft.universe.UniverseDimension.universe(level.getServer().overworld()));
+		dev.outercraft.universe.Universe galaxy = dev.outercraft.galaxy.Galaxies.universeOf(level);
+		NetherGateways gateways = galaxy == null ? null : NetherGateways.of(galaxy);
 		Vector3d place = new Vector3d();
 
 		// A copy, so that nothing joining or leaving the level as it is gone through can upset it.
@@ -133,6 +133,12 @@ public final class NetherService {
 
 		for (Entity entity : all) {
 			if (entity == null || entity.isRemoved()) {
+				continue;
+			}
+
+			// One that has gone on to another level (Phase 7f: several Nethers) is not this one's.
+			if (entity.level() != level) {
+				OuterCraft.LOGGER.warn("{} is listed in {} but is in {}", entity, level.dimension().identifier(), entity.level().dimension().identifier());
 				continue;
 			}
 

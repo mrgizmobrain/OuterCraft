@@ -403,7 +403,7 @@ public final class BlackHole {
 
 	/** Past the horizon: the living die, whatever protects them; anything else is gone. */
 	public static void swallow(ServerLevel level, Entity entity) {
-		if (entity instanceof Player player && player.isSpectator()) {
+		if (entity instanceof Player player && player.isSpectator() || entity.level() != level) {
 			return;
 		}
 

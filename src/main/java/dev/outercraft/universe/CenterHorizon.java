@@ -19,12 +19,18 @@ public final class CenterHorizon {
 	private static final double FASTEST = 50_000;
 
 	public static void tick(MinecraftServer server) {
-		ServerLevel level = server.overworld();
-
-		if (level == null || !UniverseDimension.is(level)) {
-			return;
+		// Every galaxy's (Phase 7f).
+		for (ServerLevel level : server.getAllLevels()) {
+			if (UniverseDimension.is(level)) {
+				Universe.within(UniverseDimension.universe(level), () -> {
+					tick(level);
+					return null;
+				});
+			}
 		}
+	}
 
+	private static void tick(ServerLevel level) {
 		Interstellar map = Interstellar.of(UniverseDimension.universe(level));
 		org.joml.Vector3dc hole = map.blackHole();
 		double horizon = GalacticCenter.HORIZON, reach = horizon + 64;

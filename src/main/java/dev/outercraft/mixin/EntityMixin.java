@@ -78,7 +78,7 @@ abstract class EntityMixin {
 		}
 
 		List<VoxelShape> extra = new ArrayList<>(0);
-		CrossFrameCollision.collect(level, Universe.layout(), boundingBox, extra);
+		CrossFrameCollision.collect(level, dev.outercraft.universe.UniverseDimension.of(level), boundingBox, extra);
 
 		if (!extra.isEmpty()) {
 			extra.addAll(cir.getReturnValue());

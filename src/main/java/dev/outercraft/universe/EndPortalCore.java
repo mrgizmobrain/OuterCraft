@@ -176,7 +176,13 @@ public final class EndPortalCore {
 	 * thrower is and wherever the moon is on its orbit. Null outside the universe's frames.
 	 */
 	public static @Nullable BlockPos eyeTarget(Level level, double x, double y, double z) {
-		Universe universe = Universe.layout();
+		// Its own galaxy's frame (Phase 7f).
+		Universe universe = dev.outercraft.galaxy.Galaxies.universeOf(level);
+
+		if (universe == null) {
+			return null;
+		}
+
 		Frame frame = universe.frameAt(x, y, z);
 		BodySpec moon = universe.bodies().stream().filter(EndPortalCore::holdsIt).findFirst().orElse(null);
 

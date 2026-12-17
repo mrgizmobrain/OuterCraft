@@ -421,6 +421,78 @@ public final class GalaxySky {
 	}
 
 	/** The Milky Way's light by galactic longitude (across) and the sine of latitude (up), as square roots, scaled so its brightest is 1. */
+	/** How far round other galaxies are shown as smudges in the sky (lattice cells each way, Phase 7f). */
+	private static final int OTHERS = 3;
+	/** How bright the nearest other galaxy's smudge is at its middle, as a share of the sky's brightest glow. */
+	private static final double SMUDGE = 0.05;
+
+	/**
+	 * Other galaxies, faint smudges in the sky (Phase 7f), each the way its place in the End is from this galaxy's, raised or
+	 * lowered by its number, smaller and fainter the farther it is, in its kind's color.
+	 */
+	static void otherGalaxies(float[] rgb, double top) {
+		Universe universe = Universe.layout();
+		long seed = universe.shapeSeed();
+		int here = universe.galaxy();
+		Vector3d from = here == 0 ? new Vector3d(0, dev.outercraft.galaxy.GalaxyPlaces.HEIGHT, 0)
+				: dev.outercraft.galaxy.GalaxyPlaces.place(seed, here, new Vector3d());
+		int ci = (int) Math.round(from.x / dev.outercraft.galaxy.GalaxyPlaces.APART), cj = (int) Math.round(from.z / dev.outercraft.galaxy.GalaxyPlaces.APART);
+		Vector3d place = new Vector3d(), dir = new Vector3d(), at = new Vector3d();
+
+		for (int i = ci - OTHERS; i <= ci + OTHERS; i++) {
+			for (int j = cj - OTHERS; j <= cj + OTHERS; j++) {
+				int number = dev.outercraft.galaxy.GalaxyPlaces.number(i, j);
+
+				if (number == here) {
+					continue;
+				}
+
+				if (number == 0) {
+					place.set(0, dev.outercraft.galaxy.GalaxyPlaces.HEIGHT, 0);
+				} else {
+					dev.outercraft.galaxy.GalaxyPlaces.place(seed, number, place);
+				}
+
+				double dx = place.x - from.x, dz = place.z - from.z, distance = Math.hypot(dx, dz);
+				long h = (number + 1) * 0xC2B2AE3D27D4EB4FL;
+				double elevation = (((h >>> 20) & 0xFFFF) / 65536.0 - 0.5) * 1.6;
+				dir.set(dx / distance * Math.cos(elevation), Math.sin(elevation), dz / distance * Math.cos(elevation));
+				double radius = Math.clamp(0.08 * dev.outercraft.galaxy.GalaxyPlaces.APART / distance, 0.015, 0.09);
+				double strength = SMUDGE * top * Math.min(1, dev.outercraft.galaxy.GalaxyPlaces.APART / distance);
+				dev.outercraft.galaxy.GalaxyShape shape = dev.outercraft.galaxy.GalaxyShape.of(seed, number);
+				float[] color = switch (shape.type()) {
+					case BARRED_SPIRAL, SPIRAL -> new float[] {0.85f, 0.88f, 1.0f};
+					case ELLIPTICAL -> new float[] {1.0f, 0.8f, 0.55f};
+					case IRREGULAR -> new float[] {0.6f, 0.75f, 1.0f};
+				};
+				// Its texels near it only.
+				int jFrom = Math.max(0, (int) Math.floor((Math.sin(Math.max(-1.5, Math.asin(dir.y) - 3 * radius)) + 1) / 2 * GLOW_HEIGHT) - 1);
+				int jTo = Math.min(GLOW_HEIGHT - 1, (int) Math.ceil((Math.sin(Math.min(1.5, Math.asin(dir.y) + 3 * radius)) + 1) / 2 * GLOW_HEIGHT) + 1);
+
+				for (int row = jFrom; row <= jTo; row++) {
+					double s = (row + 0.5) / GLOW_HEIGHT * 2 - 1, c = Math.sqrt(1 - s * s);
+
+					for (int col = 0; col < GLOW_WIDTH; col++) {
+						double lon = (col + 0.5) / GLOW_WIDTH * 2 * Math.PI;
+						at.set(c * Math.cos(lon), s, c * Math.sin(lon));
+						double angle = at.angle(dir);
+
+						if (angle > 3 * radius) {
+							continue;
+						}
+
+						double light = strength * Math.exp(-0.5 * (angle / radius) * (angle / radius));
+						int texel = (row * GLOW_WIDTH + col) * 3;
+
+						for (int k = 0; k < 3; k++) {
+							rgb[texel + k] += (float) (light * color[k]);
+						}
+					}
+				}
+			}
+		}
+	}
+
 	private static int[] bakeGlow(Galaxy galaxy, Vector3d from) {
 		float[] rgb = new float[GLOW_WIDTH * GLOW_HEIGHT * 3];
 		IntStream.range(0, GLOW_HEIGHT).parallel().forEach(j -> {
@@ -447,6 +519,7 @@ public final class GalaxySky {
 
 		Arrays.sort(brightest);
 		double top = Math.max(brightest[(int) (0.998 * (brightest.length - 1))], 1e-30);
+		otherGalaxies(rgb, top);
 		int[] texels = new int[GLOW_WIDTH * GLOW_HEIGHT];
 
 		for (int i = 0; i < texels.length; i++) {

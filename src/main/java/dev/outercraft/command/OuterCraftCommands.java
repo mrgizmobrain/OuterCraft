@@ -105,6 +105,7 @@ public final class OuterCraftCommands {
 								.suggests(STAR_NAMES)
 								.executes(context -> go(context.getSource(), StringArgumentType.getString(context, "star")))
 								.then(Commands.literal("outside").executes(context -> outside(context.getSource(), StringArgumentType.getString(context, "star"))))))
+				.then(GalaxyCommands.tree())
 				.then(Commands.literal("blackhole")
 						.requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
 						.executes(context -> blackHole(context.getSource(), 250))
@@ -415,22 +416,32 @@ public final class OuterCraftCommands {
 		return frame == null ? home : home.own(frame.body());
 	}
 
+	/** The home system of the galaxy the command's source is in (Phase 7f). */
 	private static Universe home(CommandSourceStack source) {
-		return UniverseDimension.universe(source.getServer().overworld());
+		ServerLevel level = galaxyLevel(source);
+		return UniverseDimension.universe(level != null ? level : source.getServer().overworld());
+	}
+
+	/** The universe level of the galaxy the command's source is in, or null in a world not OuterCraft's. */
+	private static @org.jspecify.annotations.Nullable ServerLevel galaxyLevel(CommandSourceStack source) {
+		return dev.outercraft.galaxy.GalaxyWorlds.level(source.getServer(), dev.outercraft.galaxy.Galaxies.number(source.getLevel()),
+				dev.outercraft.galaxy.Galaxies.Part.UNIVERSE);
 	}
 
 	/** Takes the player to another star's system (by its star's name), or home: to the top of its most temperate planet. */
 	/** To the Nether's band, so far from the black hole toward home's gateway, facing it. */
-	private static int blackHole(CommandSourceStack source, double distance) throws CommandSyntaxException {
+	static int blackHole(CommandSourceStack source, double distance) throws CommandSyntaxException {
 		ServerPlayer player = source.getPlayerOrException();
-		ServerLevel nether = source.getServer().getLevel(net.minecraft.world.level.Level.NETHER);
+		int galaxy = dev.outercraft.galaxy.Galaxies.number(source.getLevel());
+		ServerLevel nether = dev.outercraft.galaxy.GalaxyWorlds.level(source.getServer(), galaxy, dev.outercraft.galaxy.Galaxies.Part.NETHER);
+		ServerLevel stars = galaxyLevel(source);
 
-		if (nether == null || source.getServer().overworld() == null || !dev.outercraft.universe.UniverseDimension.is(source.getServer().overworld())) {
+		if (nether == null || stars == null || !dev.outercraft.universe.UniverseDimension.is(stars)) {
 			source.sendFailure(Component.literal("There is no Nether in this world."));
 			return 0;
 		}
 
-		dev.outercraft.nether.NetherGateways gateways = dev.outercraft.nether.NetherGateways.of(dev.outercraft.universe.UniverseDimension.universe(source.getServer().overworld()));
+		dev.outercraft.nether.NetherGateways gateways = dev.outercraft.nether.NetherGateways.of(dev.outercraft.universe.UniverseDimension.universe(stars));
 		org.joml.Vector3dc hole = gateways.blackHole();
 		Vector3d home = gateways.place(0, new Vector3d());
 		Vector3d back = new Vector3d(home.x - hole.x(), 0, home.z - hole.z()).normalize();
@@ -466,7 +477,7 @@ public final class OuterCraftCommands {
 		return 1;
 	}
 
-	private static int go(CommandSourceStack source, String name) throws CommandSyntaxException {
+	static int go(CommandSourceStack source, String name) throws CommandSyntaxException {
 		ServerPlayer player = source.getPlayerOrException();
 		ServerLevel level = universeLevel(source);
 
@@ -521,24 +532,7 @@ public final class OuterCraftCommands {
 	 * going outward from it (the middle if there is none).
 	 */
 	private static int[] dryLanding(BodySpec body) {
-		PlanetTerrain terrain = PlanetTerrain.of(body);
-		int r = body.halfWidth() - 8, step = Math.max(4, r / 64);
-
-		for (int ring = 0; ring * step < r; ring++) {
-			int d = ring * step;
-
-			for (int k = 0; k < Math.max(1, 8 * ring); k++) {
-				double angle = 2 * Math.PI * k / Math.max(1, 8 * ring);
-				int x = (int) Math.round(d * Math.cos(angle)), z = (int) Math.round(d * Math.sin(angle));
-				int ground = terrain.groundOffset(CubeFace.POS_Y, x, z);
-
-				if (ground != PlanetTerrain.NO_GROUND && (!terrain.hasSeas() || ground > PlanetTerrain.SEA_LEVEL_OFFSET)) {
-					return new int[] {x, z};
-				}
-			}
-		}
-
-		return new int[] {0, 0};
+		return dev.outercraft.galaxy.GalaxyArrival.dryLanding(body);
 	}
 
 	/**
@@ -634,7 +628,7 @@ public final class OuterCraftCommands {
 	}
 
 	/** The universe dimension, or {@code null} (after telling the player) if this world is not an OuterCraft one. */
-	private static ServerLevel universeLevel(CommandSourceStack source) {
+	static ServerLevel universeLevel(CommandSourceStack source) {
 		ServerLevel overworld = source.getServer().overworld();
 
 		if (!(overworld.getChunkSource().getGenerator() instanceof UniverseChunkGenerator)) {
@@ -642,7 +636,9 @@ public final class OuterCraftCommands {
 			return null;
 		}
 
-		return overworld;
+		// The galaxy's the source is in (Phase 7f).
+		ServerLevel own = galaxyLevel(source);
+		return own != null ? own : overworld;
 	}
 
 	/** The body named by the command's "body" argument, or {@code null} after telling the player it does not exist. */

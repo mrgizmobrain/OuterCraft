@@ -23,6 +23,18 @@ abstract class ServerChunkCacheMixin {
 	@Final
 	private ServerLevel level;
 
+	/** Chunks loaded and finished between ticks, with the universe of their level's galaxy (Phase 7f). */
+	@com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod(method = "pollTask")
+	private boolean outercraft$inItsGalaxy(com.llamalad7.mixinextras.injector.wrapoperation.Operation<Boolean> original) {
+		dev.outercraft.universe.Universe before = dev.outercraft.universe.Universe.enter(dev.outercraft.galaxy.Galaxies.universeOf(level));
+
+		try {
+			return original.call();
+		} finally {
+			dev.outercraft.universe.Universe.leave(before);
+		}
+	}
+
 	@ModifyVariable(method = "setViewDistance", at = @At("HEAD"), argsOnly = true)
 	private int outercraft$shorterViewInTallWorlds(int distance) {
 		return capped(distance);

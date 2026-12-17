@@ -36,6 +36,8 @@ public final class OuterCraftClient implements ClientModInitializer {
 		ClientTickEvents.END_CLIENT_TICK.register(dev.outercraft.client.nether.NetherRumble::tick);
 		net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry.attachElementBefore(net.fabricmc.fabric.api.client.rendering.v1.hud.VanillaHudElements.CHAT,
 				dev.outercraft.OuterCraft.id("interstellar_readout"), dev.outercraft.client.render.InterstellarStars::hud);
+		net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry.attachElementBefore(net.fabricmc.fabric.api.client.rendering.v1.hud.VanillaHudElements.CHAT,
+				dev.outercraft.OuterCraft.id("galaxy_readout"), dev.outercraft.client.render.GalaxyGlows::hud);
 		net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry.attachElementBefore(net.fabricmc.fabric.api.client.rendering.v1.hud.VanillaHudElements.MISC_OVERLAYS,
 				dev.outercraft.OuterCraft.id("star_glare"), dev.outercraft.client.render.StarGlare::hud);
 		dev.outercraft.physics.SpacePhysics.crashReporter = damage -> {
@@ -75,6 +77,8 @@ public final class OuterCraftClient implements ClientModInitializer {
 			dev.outercraft.client.compat.distanthorizons.DistantHorizonsOff.install();
 		}
 		ClientPlayNetworking.registerGlobalReceiver(UniversePayload.TYPE, (payload, context) -> context.client().execute(() -> DistantBodies.onUniverse(payload)));
+		ClientPlayNetworking.registerGlobalReceiver(dev.outercraft.galaxy.GalaxyGatePayload.TYPE,
+				(payload, context) -> context.client().execute(() -> dev.outercraft.client.render.GalaxyGlows.heard(payload)));
 		ClientPlayNetworking.registerGlobalReceiver(UniverseClockPayload.TYPE, (payload, context) -> context.client().execute(() -> UniverseClock.setSkipped(payload.skipped())));
 		ClientPlayNetworking.registerGlobalReceiver(dev.outercraft.environment.RoomAirPayload.TYPE,
 				(payload, context) -> context.client().execute(() -> dev.outercraft.environment.SealedRooms.heard(payload.air())));
@@ -105,6 +109,7 @@ public final class OuterCraftClient implements ClientModInitializer {
 		ClientPlayNetworking.registerGlobalReceiver(dev.outercraft.lod.RealGroundPayload.TYPE,
 				(payload, context) -> context.client().execute(() -> dev.outercraft.client.render.KnownGround.heard(payload)));
 		ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> client.execute(() -> {
+			dev.outercraft.client.render.GalaxyGlows.forget();
 			DistantBodies.reset();
 			ClientSystem.forget();
 			dev.outercraft.client.render.KnownGround.forget();

@@ -15,6 +15,8 @@ import net.minecraft.server.level.ServerPlayer;
  */
 public final class SystemsSent {
 	private static final Map<UUID, Set<Integer>> SENT = new ConcurrentHashMap<>();
+	/** Which galaxy's systems each player's client has been told of (Phase 7f): changing galaxy, it is told that one's home system afresh. */
+	private static final Map<UUID, Integer> GALAXY = new ConcurrentHashMap<>();
 
 	private SystemsSent() {
 	}
@@ -24,10 +26,45 @@ public final class SystemsSent {
 		Set<Integer> sent = ConcurrentHashMap.newKeySet();
 		sent.add(0);
 		SENT.put(player.getUUID(), sent);
+		GALAXY.put(player.getUUID(), dev.outercraft.galaxy.Galaxies.number(player.level()));
 	}
 
 	public static void left(ServerPlayer player) {
 		SENT.remove(player.getUUID());
+		GALAXY.remove(player.getUUID());
+	}
+
+	/** A player has changed level (and each tick, in case): come into another galaxy, their client is told of it. */
+	public static void changedLevel(ServerPlayer player) {
+		int galaxy = dev.outercraft.galaxy.Galaxies.number(player.level());
+		Integer before = GALAXY.put(player.getUUID(), galaxy);
+
+		if (before == null || before == galaxy) {
+			return;
+		}
+
+		Universe home = homeOf(player);
+
+		if (home == null) {
+			return;
+		}
+
+		Set<Integer> sent = ConcurrentHashMap.newKeySet();
+		sent.add(0);
+		SENT.put(player.getUUID(), sent);
+		net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking.send(player, new UniversePayload(home));
+
+		if (galaxy == 0) {
+			net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking.send(player, dev.outercraft.environment.Terraforming.everything());
+			dev.outercraft.lod.FarGround.everything().forEach(payload -> net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking.send(player, payload));
+		}
+	}
+
+	/** The home system of the galaxy a player is in (Phase 7f): what their client is told as they join or come into it. */
+	public static @org.jspecify.annotations.Nullable Universe homeOf(ServerPlayer player) {
+		int galaxy = dev.outercraft.galaxy.Galaxies.number(player.level());
+		net.minecraft.server.level.ServerLevel stars = dev.outercraft.galaxy.GalaxyWorlds.level(player.level().getServer(), galaxy, dev.outercraft.galaxy.Galaxies.Part.UNIVERSE);
+		return stars == null || !UniverseDimension.is(stars) ? null : UniverseDimension.universe(stars);
 	}
 
 	/** Tells a player's client of a system, unless it was told already. */
@@ -43,12 +80,27 @@ public final class SystemsSent {
 			return;
 		}
 
-		Universe home = UniverseDimension.universe(server.overworld());
+		// Come into another galaxy, however (Phase 7f): told its home system, and only of its systems from then on.
+		for (ServerPlayer player : server.getPlayerList().getPlayers()) {
+			changedLevel(player);
+		}
 
+		for (net.minecraft.server.level.ServerLevel level : server.getAllLevels()) {
+			if (UniverseDimension.is(level) && !level.players().isEmpty()) {
+				Universe home = UniverseDimension.universe(level);
+				Universe.within(home, () -> {
+					tick(level, home);
+					return null;
+				});
+			}
+		}
+	}
+
+	private static void tick(net.minecraft.server.level.ServerLevel level, Universe home) {
 		Interstellar map = Interstellar.of(home);
 		org.joml.Vector3d at = new org.joml.Vector3d();
 
-		for (ServerPlayer player : server.overworld().players()) {
+		for (ServerPlayer player : level.players()) {
 			Frame frame = home.frameAt(player.getX(), player.getY(), player.getZ());
 
 			// Every system near enough to be drawn from where the player is between the stars (Phase 7c.3: from inside a

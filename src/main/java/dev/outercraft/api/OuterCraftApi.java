@@ -48,7 +48,7 @@ public final class OuterCraftApi {
 
 	/** Which body a place is at, and on which face, in space or on an orbiting plot; empty outside the universe. */
 	public static Optional<Place> placeAt(Level level, Vec3 position) {
-		return isUniverse(level) ? placeAt(Universe.layout(), position) : Optional.empty();
+		return isUniverse(level) ? placeAt(UniverseDimension.of(level), position) : Optional.empty();
 	}
 
 	/**
@@ -57,7 +57,7 @@ public final class OuterCraftApi {
 	 * above it (as gravity does), and away from the body's center in its space.
 	 */
 	public static Vec3 up(Level level, Vec3 position) {
-		return isUniverse(level) ? up(Universe.layout(), position) : UP;
+		return isUniverse(level) ? up(UniverseDimension.of(level), position) : UP;
 	}
 
 	/**
@@ -66,7 +66,7 @@ public final class OuterCraftApi {
 	 * place is in a face's map.
 	 */
 	public static Optional<Crossing> across(Level level, Vec3 position) {
-		return isUniverse(level) ? across(Universe.layout(), position) : Optional.empty();
+		return isUniverse(level) ? across(UniverseDimension.of(level), position) : Optional.empty();
 	}
 
 	/**
@@ -75,7 +75,7 @@ public final class OuterCraftApi {
 	 * or not the ground is in the way: the sky is the body's own, see {@link #localTime}.
 	 */
 	public static Optional<Vec3> starDirection(Level level, Vec3 position) {
-		return isUniverse(level) ? starDirection(Universe.layout(), UniverseClock.time(level), position) : Optional.empty();
+		return isUniverse(level) ? starDirection(UniverseDimension.of(level), UniverseClock.time(level), position) : Optional.empty();
 	}
 
 	/**

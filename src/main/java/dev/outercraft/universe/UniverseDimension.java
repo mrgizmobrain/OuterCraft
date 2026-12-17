@@ -73,6 +73,14 @@ public final class UniverseDimension {
 				: Universe.layout();
 	}
 
+	/**
+	 * Whether a level is home galaxy's universe, the overworld (Phase 7f): what is kept of planets by their numbers
+	 * (terraforming, the far ground's tiles and summaries) is kept of home galaxy's only, for now.
+	 */
+	public static boolean isHome(@Nullable Level level) {
+		return level != null && level.dimension() == Level.OVERWORLD && is(level);
+	}
+
 	/** The universe a server's world is made of: the one its generator builds (seed and size). */
 	public static Universe universe(ServerLevel level) {
 		return level.getChunkSource().getGenerator() instanceof UniverseChunkGenerator generator ? generator.universe() : Universe.layout();

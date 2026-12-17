@@ -163,14 +163,14 @@ public final class RealGround {
 
 	/** A chunk has been loaded: summed up if new, or if it never was. */
 	public static void loaded(ServerLevel level, LevelChunk chunk, boolean generated) {
-		if (folder != null && UniverseDimension.is(level) && (generated || summary(chunk.getPos().pack()) == null)) {
+		if (folder != null && UniverseDimension.isHome(level) && (generated || summary(chunk.getPos().pack()) == null)) {
 			sumUp(level, chunk);
 		}
 	}
 
 	/** A chunk is leaving memory, or what is on top of it has changed: summed up again. */
 	public static void changed(ServerLevel level, LevelChunk chunk) {
-		if (folder != null && UniverseDimension.is(level)) {
+		if (folder != null && UniverseDimension.isHome(level)) {
 			sumUp(level, chunk);
 		}
 	}

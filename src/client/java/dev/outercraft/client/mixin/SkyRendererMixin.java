@@ -45,6 +45,14 @@ abstract class SkyRendererMixin {
 		DistantBodies.render(dev.outercraft.client.render.PackTargets.sky.apply(renderTarget));
 	}
 
+	/** Other galaxies' glows in home's End (Phase 7f), after its sky (which returns early). */
+	@Inject(method = "render", at = @At("RETURN"))
+	private void outercraft$drawGalaxies(GpuBufferSlice skyFog, SkyRenderState state, CallbackInfo ci) {
+		if (state.skybox == net.minecraft.world.level.dimension.DimensionType.Skybox.END) {
+			dev.outercraft.client.render.GalaxyGlows.render(dev.outercraft.client.render.PackTargets.sky.apply(renderTarget));
+		}
+	}
+
 	@WrapOperation(method = "renderSunMoonAndStars", at = @At(value = "INVOKE",
 			target = "Lnet/minecraft/client/renderer/SkyRenderer;renderStars(Lcom/mojang/renderpearl/api/commands/RenderPass;FLcom/mojang/blaze3d/vertex/PoseStack;)V"))
 	private void outercraft$starsStayPut(SkyRenderer self, RenderPass pass, float brightness, PoseStack pose, Operation<Void> original) {

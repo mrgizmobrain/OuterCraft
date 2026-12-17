@@ -52,7 +52,7 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 	 * {@code gradlew runClientGameTest -Ptests=survival,fixes}. With no {@code -Ptests}, all of them.
 	 * Starting the game and making the world (about a minute) happens either way.
 	 */
-	private static final String[] SECTIONS = {"faces", "edges", "climb", "terrain", "space", "speed", "system", "belt", "pack", "day", "eclipses", "fixes", "survival", "planets", "performance", "moon", "impacts", "clouds", "types", "frozen", "giants", "moons", "terraform", "structures", "rooms", "aliens", "core", "far", "seaedges", "stations", "reach", "server", "caverns", "hot", "oceans", "sizes", "memory", "bigworld", "mods", "orbit", "lod", "galaxy", "systems", "interstellar", "nether"};
+	private static final String[] SECTIONS = {"faces", "edges", "climb", "terrain", "space", "speed", "system", "belt", "pack", "day", "eclipses", "fixes", "survival", "planets", "performance", "moon", "impacts", "clouds", "types", "frozen", "giants", "moons", "terraform", "structures", "rooms", "aliens", "core", "far", "seaedges", "stations", "reach", "server", "caverns", "hot", "oceans", "sizes", "memory", "bigworld", "mods", "orbit", "lod", "galaxy", "systems", "interstellar", "nether", "galaxies"};
 
 	/** Sections too slow for every run: only when asked for by name. */
 	private static final java.util.Set<String> ONLY_WHEN_ASKED = java.util.Set.of("bigworld");
@@ -304,6 +304,10 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 				checkNetherStructures(server);
 				checkNetherLayers(context, server);
 			}
+
+			if (wanted("galaxies")) {
+				GalaxiesChecks.run(context, server, connection, universe);
+			}
 		}
 
 		// A second world, with a hothouse and an ocean world.
@@ -317,6 +321,10 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 
 		if (wanted("bigworld")) {
 			checkBiggestWorld(context);
+		}
+
+		if (wanted("galaxies")) {
+			GalaxiesChecks.checkReopened(context);
 		}
 
 		if (wanted("server")) {
@@ -4010,7 +4018,7 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 	}
 
 	/** A player using an item on a block's face, as a click does (the block first, then the item). */
-	private static void click(ServerPlayer player, ServerLevel level, net.minecraft.world.item.Item item, BlockPos on, net.minecraft.core.Direction face) {
+	static void click(ServerPlayer player, ServerLevel level, net.minecraft.world.item.Item item, BlockPos on, net.minecraft.core.Direction face) {
 		net.minecraft.world.item.ItemStack stack = new net.minecraft.world.item.ItemStack(item);
 		player.setItemInHand(InteractionHand.MAIN_HAND, stack);
 		net.minecraft.world.phys.Vec3 hit = net.minecraft.world.phys.Vec3.atCenterOf(on).add(face.getStepX() * 0.5, face.getStepY() * 0.5, face.getStepZ() * 0.5);
@@ -6285,7 +6293,7 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 	}
 
 	/** Lets the player fall (not flying) and waits until they stand on the ground, saying where they are if they do not. */
-	private static void waitToLand(ClientGameTestContext context, TestServerContext server, int ticks) {
+	static void waitToLand(ClientGameTestContext context, TestServerContext server, int ticks) {
 		server.runOnServer(s -> {
 			ServerPlayer player = s.getPlayerList().getPlayers().get(0);
 			player.getAbilities().flying = false;
@@ -11029,7 +11037,7 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 		return dev.outercraft.universe.Universe.layout().geometry().faceAt((int) Math.floor(x)).friendlyName() + (onGround ? " grounded" : " airborne") + " at " + x + " " + y + " " + z;
 	}
 
-	private static void useUniverseWorldType(WorldCreationUiState state) {
+	static void useUniverseWorldType(WorldCreationUiState state) {
 		Holder<WorldPreset> preset = state.getSettings().worldgenLoadContext()
 				.lookupOrThrow(Registries.WORLD_PRESET)
 				.getOrThrow(ResourceKey.create(Registries.WORLD_PRESET, OuterCraft.id("universe")));

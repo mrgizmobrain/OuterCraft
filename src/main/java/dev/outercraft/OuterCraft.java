@@ -155,20 +155,31 @@ public final class OuterCraft implements ModInitializer {
 		ServerTickEvents.START_SERVER_TICK.register(dev.outercraft.universe.SystemsSent::tick);
 		ServerTickEvents.END_SERVER_TICK.register(dev.outercraft.universe.CenterHorizon::tick);
 		ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> dev.outercraft.universe.SystemsSent.left(handler.player));
+		net.fabricmc.fabric.api.entity.event.v1.ServerEntityLevelChangeEvents.AFTER_PLAYER_CHANGE_LEVEL.register((player, from, to) -> {
+			dev.outercraft.universe.SystemsSent.changedLevel(player);
+			dev.outercraft.galaxy.EndCrossings.cameInto(player);
+		});
 		ServerTickEvents.END_LEVEL_TICK.register(dev.outercraft.environment.Herds::tick);
+		// Flying between galaxies in the End (Phase 7f).
+		ServerTickEvents.END_LEVEL_TICK.register(dev.outercraft.galaxy.EndCrossings::tick);
 
 		// Tell each arriving client what the bodies are, so it can draw the ones it has no chunks for,
 		// and how far the universe's clock has been fast-forwarded, so it puts them in the right place.
 		PayloadTypeRegistry.clientboundPlay().register(UniversePayload.TYPE, UniversePayload.CODEC);
 		PayloadTypeRegistry.clientboundPlay().register(UniverseClockPayload.TYPE, UniverseClockPayload.CODEC);
+		PayloadTypeRegistry.clientboundPlay().register(dev.outercraft.galaxy.GalaxyGatePayload.TYPE, dev.outercraft.galaxy.GalaxyGatePayload.CODEC);
 		ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> {
 			if (server.overworld().getChunkSource().getGenerator() instanceof UniverseChunkGenerator) {
-				sender.sendPacket(new UniversePayload(UniverseDimension.universe(server.overworld())));
+				Universe joinedIn = dev.outercraft.universe.SystemsSent.homeOf(handler.player);
+				sender.sendPacket(new UniversePayload(joinedIn != null ? joinedIn : UniverseDimension.universe(server.overworld())));
 				dev.outercraft.universe.OldWorlds.joined(handler.player);
 				dev.outercraft.universe.SystemsSent.joined(handler.player);
 				sender.sendPacket(new UniverseClockPayload(UniverseClock.skipped()));
 				sender.sendPacket(dev.outercraft.environment.Terraforming.everything());
-				dev.outercraft.lod.FarGround.everything().forEach(sender::sendPacket);
+
+				if (dev.outercraft.galaxy.Galaxies.number(handler.player.level()) == 0) {
+					dev.outercraft.lod.FarGround.everything().forEach(sender::sendPacket);
+				}
 			}
 		});
 		ServerLevelEvents.LOAD.register((server, level) -> {
@@ -177,11 +188,14 @@ public final class OuterCraft implements ModInitializer {
 			}
 		});
 		ServerLifecycleEvents.SERVER_STARTED.register(UniverseClock::load);
+		// Other galaxies made before, opened again (Phase 7f).
+		ServerLifecycleEvents.SERVER_STARTED.register(dev.outercraft.galaxy.GalaxyWorlds::reopen);
 		ServerLifecycleEvents.SERVER_STARTED.register(dev.outercraft.environment.Terraforming::load);
 		ServerLifecycleEvents.SERVER_STARTED.register(dev.outercraft.lod.FarGround::load);
 		ServerLifecycleEvents.SERVER_STARTED.register(dev.outercraft.lod.RealGround::load);
 		ServerLifecycleEvents.SERVER_STOPPED.register(server -> {
 			UniverseClock.setSkipped(0);
+			dev.outercraft.galaxy.GalaxyWorlds.forget();
 			dev.outercraft.environment.Terraforming.forget();
 			EclipseWatchers.clear();
 			dev.outercraft.environment.SealedRooms.forget();

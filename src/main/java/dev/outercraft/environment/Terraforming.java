@@ -138,6 +138,11 @@ public final class Terraforming {
 
 	/** How far along a body is, 0 to 1: 0 for one that cannot be terraformed. */
 	public static double progress(BodySpec body) {
+		// Home galaxy's planets only, for now (Phase 7f): another's are as they were made.
+		if (dev.outercraft.universe.Universe.layout().galaxy() != 0) {
+			return 0;
+		}
+
 		Double trees = GROWN.get(body.number());
 		return trees == null ? 0 : Math.min(1, trees / treesNeeded(body));
 	}
@@ -211,7 +216,7 @@ public final class Terraforming {
 
 	/** On the server: something grew at a place. It counts on a face of a world that can be terraformed. */
 	public static void grew(ServerLevel level, BlockPos pos, Growth growth) {
-		if (!UniverseDimension.is(level)) {
+		if (!UniverseDimension.isHome(level)) {
 			return;
 		}
 

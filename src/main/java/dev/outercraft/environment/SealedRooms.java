@@ -253,6 +253,18 @@ public final class SealedRooms {
 			}
 
 			Rooms rooms = LEVELS.computeIfAbsent(level, l -> new Rooms());
+			dev.outercraft.universe.Universe before = dev.outercraft.universe.Universe.enter(UniverseDimension.universe(level));
+
+			try {
+				tick(server, level, rooms, step, puffs);
+			} finally {
+				dev.outercraft.universe.Universe.leave(before);
+			}
+		}
+	}
+
+	private static void tick(MinecraftServer server, ServerLevel level, Rooms rooms, boolean step, boolean puffs) {
+		{
 
 			// Rooms broken open leak tick by tick (a small one empties in under a second).
 			for (Room room : List.copyOf(rooms.all)) {
@@ -276,7 +288,7 @@ public final class SealedRooms {
 			}
 
 			if (!step) {
-				continue;
+				return;
 			}
 
 			long now = level.getGameTime();

@@ -39,17 +39,11 @@ public final class NetherIslands {
 		this.noise = new SimplexNoise(RandomSource.create(seed ^ 0x6e65746865726c4cL));
 	}
 
-	private static volatile NetherIslands last;
+	/** By seed: one for each galaxy's Nether (Phase 7f), as several may be made at once. */
+	private static final java.util.Map<Long, NetherIslands> MADE = new java.util.concurrent.ConcurrentHashMap<>();
 
 	public static NetherIslands of(long seed) {
-		NetherIslands islands = last;
-
-		if (islands == null || islands.seed != seed) {
-			islands = new NetherIslands(seed);
-			last = islands;
-		}
-
-		return islands;
+		return MADE.computeIfAbsent(seed, NetherIslands::new);
 	}
 
 	/** One island: its center, radius and stretch along each axis. */

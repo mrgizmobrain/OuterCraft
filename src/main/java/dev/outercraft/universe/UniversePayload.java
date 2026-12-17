@@ -19,19 +19,19 @@ import dev.outercraft.OuterCraft;
  * @param system its number: 0 for home
  * @param galaxySeed the galaxy's (see {@link Universe#galaxySeed})
  */
-public record UniversePayload(int system, long galaxySeed, List<BodySpec> bodies, List<Belt> belts, List<OrbitingPlot> plots) implements CustomPacketPayload {
+public record UniversePayload(int system, long galaxySeed, List<BodySpec> bodies, List<Belt> belts, List<OrbitingPlot> plots, int galaxy, long shapeSeed) implements CustomPacketPayload {
 	public static final Type<UniversePayload> TYPE = new Type<>(OuterCraft.id("universe"));
 
 	public static final StreamCodec<FriendlyByteBuf, UniversePayload> CODEC = StreamCodec.ofMember(UniversePayload::write, UniversePayload::read);
 
 	/** Everything a universe holds. */
 	public UniversePayload(Universe universe) {
-		this(universe.system(), universe.galaxySeed(), universe.bodies(), universe.belts(), universe.plots());
+		this(universe.system(), universe.galaxySeed(), universe.bodies(), universe.belts(), universe.plots(), universe.galaxy(), universe.shapeSeed());
 	}
 
 	/** The system it describes, as the client keeps it. */
 	public Universe universe() {
-		return Universe.of(system, galaxySeed, bodies, belts, plots);
+		return Universe.of(system, galaxySeed, bodies, belts, plots, galaxy, shapeSeed);
 	}
 
 	private static UniversePayload read(FriendlyByteBuf buf) {
@@ -71,7 +71,8 @@ public record UniversePayload(int system, long galaxySeed, List<BodySpec> bodies
 			plots.add(new OrbitingPlot(index, name, kind, orbit, buf.readVarInt(), buf.readLong(), buf.readDouble(), system));
 		}
 
-		return new UniversePayload(system, galaxySeed, List.copyOf(bodies), List.copyOf(belts), List.copyOf(plots));
+		int galaxy = buf.readVarInt();
+		return new UniversePayload(system, galaxySeed, List.copyOf(bodies), List.copyOf(belts), List.copyOf(plots), galaxy, buf.readLong());
 	}
 
 	private void write(FriendlyByteBuf buf) {
@@ -118,6 +119,9 @@ public record UniversePayload(int system, long galaxySeed, List<BodySpec> bodies
 			buf.writeLong(plot.seed());
 			buf.writeDouble(plot.scale());
 		}
+
+		buf.writeVarInt(galaxy);
+		buf.writeLong(shapeSeed);
 	}
 
 	private static Orbit readOrbit(FriendlyByteBuf buf) {

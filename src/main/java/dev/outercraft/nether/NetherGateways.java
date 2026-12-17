@@ -153,8 +153,8 @@ public final class NetherGateways {
 		return net.minecraft.world.level.ChunkPos.pack((int) Math.floor(x / GRID), (int) Math.floor(z / GRID));
 	}
 
-	private static volatile NetherGateways last;
-	private static volatile Universe lastUniverse;
+	/** By home system (one for each galaxy, Phase 7f: several are played in at once); forgotten with the world's universes. */
+	private static final java.util.Map<Universe, NetherGateways> MADE = java.util.Collections.synchronizedMap(new java.util.WeakHashMap<>());
 
 	public static NetherGateways of(Universe universe) {
 		// One map for the whole world, whichever of its systems is asked from.
@@ -164,12 +164,11 @@ public final class NetherGateways {
 			universe = home;
 		}
 
-		NetherGateways gateways = last;
+		NetherGateways gateways = MADE.get(universe);
 
-		if (gateways == null || lastUniverse != universe) {
+		if (gateways == null) {
 			gateways = new NetherGateways(Interstellar.of(universe), universe.geometry().spaceRadius());
-			last = gateways;
-			lastUniverse = universe;
+			MADE.put(universe, gateways);
 		}
 
 		return gateways;

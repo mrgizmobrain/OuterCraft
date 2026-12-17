@@ -33,7 +33,8 @@ public final class StarCrossings {
 	/** Down out of a star's sea: out of its gateway's underside, drifting away from it. */
 	public static void toNether(Entity entity, BodySpec star) {
 		MinecraftServer server = entity.level().getServer();
-		ServerLevel nether = server == null ? null : server.getLevel(Level.NETHER);
+		// Its own galaxy's Nether (Phase 7f).
+		ServerLevel nether = server == null ? null : dev.outercraft.galaxy.GalaxyWorlds.level(server, dev.outercraft.galaxy.Galaxies.number(entity.level()), dev.outercraft.galaxy.Galaxies.Part.NETHER);
 
 		if (nether == null) {
 			return;
@@ -75,7 +76,8 @@ public final class StarCrossings {
 			SystemsSent.tell(player, universe);
 		}
 
-		entity.teleport(new TeleportTransition(server.overworld(), Vec3.atBottomCenterOf(stand), Vec3.ZERO, entity.getYRot(), 0, TeleportTransition.DO_NOTHING));
+		ServerLevel stars = dev.outercraft.galaxy.GalaxyWorlds.level(server, dev.outercraft.galaxy.Galaxies.number(entity.level()), dev.outercraft.galaxy.Galaxies.Part.UNIVERSE);
+		entity.teleport(new TeleportTransition(stars != null ? stars : server.overworld(), Vec3.atBottomCenterOf(stand), Vec3.ZERO, entity.getYRot(), 0, TeleportTransition.DO_NOTHING));
 		OuterCraft.LOGGER.debug("{} came out of {}'s gateway onto it at {}", entity.getName().getString(), star.name(), stand);
 	}
 

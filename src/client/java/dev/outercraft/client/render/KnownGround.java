@@ -106,7 +106,8 @@ public final class KnownGround implements GroundPatch.Known {
 	 * Render thread.
 	 */
 	public static void universe(Minecraft minecraft, Universe universe) {
-		String world = worldName(minecraft);
+		// Each galaxy's kept apart (Phase 7f).
+		String world = worldName(minecraft) + (universe.galaxy() == 0 ? "" : "-galaxy" + universe.galaxy());
 		BodySpec home = universe.home();
 		long made = home.seed() * 0x9E37_79B9_7F4A_7C15L + Double.doubleToLongBits(home.scale()) * 31 + Double.doubleToLongBits(universe.orbits());
 		Path all = minecraft.gameDirectory.toPath().resolve("outercraft").resolve("far_ground"), folder = all.resolve(world + "-" + Long.toHexString(made));
@@ -274,7 +275,25 @@ public final class KnownGround implements GroundPatch.Known {
 				}
 			}
 
-			Files.move(temporary, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+			// On Windows a file being read cannot be replaced: tried again a few times (as when coming back to a galaxy, its
+			// regions read again while the last ones are written).
+			for (int attempt = 0; ; attempt++) {
+				try {
+					Files.move(temporary, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+					break;
+				} catch (java.nio.file.AccessDeniedException e) {
+					if (attempt >= 4) {
+						throw e;
+					}
+
+					try {
+						Thread.sleep(20L << attempt);
+					} catch (InterruptedException stop) {
+						Thread.currentThread().interrupt();
+						throw e;
+					}
+				}
+			}
 		} catch (IOException e) {
 			OuterCraft.LOGGER.warn("Could not keep the far ground on disk", e);
 		}

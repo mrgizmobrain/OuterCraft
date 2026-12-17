@@ -43,7 +43,7 @@ public final class NetherLayers {
 
 	/** Whether a level is the Nether, laid out in layers. */
 	public static boolean is(@Nullable Level level) {
-		return level != null && level.dimension() == Level.NETHER;
+		return dev.outercraft.galaxy.Galaxies.isNether(level);
 	}
 
 	/** The layer whose area a column of the map is in. */

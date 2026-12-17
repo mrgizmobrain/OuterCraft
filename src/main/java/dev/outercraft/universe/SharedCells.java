@@ -138,7 +138,7 @@ public final class SharedCells {
 
 	/** A chunk loaded in the universe dimension: its shared cells to be put in step soon. */
 	public static void loaded(ServerLevel level, LevelChunk chunk) {
-		if (UniverseDimension.is(level) && Universe.layout().bodyAt(chunk.getPos().getMinBlockX(), chunk.getPos().getMinBlockZ()) != null) {
+		if (UniverseDimension.is(level) && UniverseDimension.universe(level).bodyAt(chunk.getPos().getMinBlockX(), chunk.getPos().getMinBlockZ()) != null) {
 			LOADED.computeIfAbsent(level, l -> new ArrayDeque<>()).add(chunk.getPos());
 		}
 	}
@@ -152,7 +152,10 @@ public final class SharedCells {
 				ChunkPos chunk = queue.poll();
 
 				if (level.getChunkSource().getChunkNow(chunk.x(), chunk.z()) != null) {
-					inStep(level, chunk);
+					Universe.within(UniverseDimension.universe(level), () -> {
+						inStep(level, chunk);
+						return null;
+					});
 				}
 			}
 		}

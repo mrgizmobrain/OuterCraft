@@ -10,6 +10,11 @@ repositories {
 		forRepository { maven { url = "https://api.modrinth.com/maven" } }
 		filter { includeGroup "maven.modrinth" }
 	}
+	exclusiveContent {
+		// Fantasy, for other galaxies' dimensions, made as they are reached (Phase 7f).
+		forRepository { maven { url = "https://maven.nucleoid.xyz/" } }
+		filter { includeGroup "xyz.nucleoid" }
+	}
 }
 
 loom {
@@ -136,6 +141,11 @@ dependencies {
 	minecraft "com.mojang:minecraft:${project.minecraft_version}"
 	implementation "net.fabricmc:fabric-loader:${project.loader_version}"
 	implementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
+
+	// Other galaxies' dimensions are made while the game runs, the first time someone reaches one (Phase 7f), and
+	// opened again with the world: NucleoidMC's Fantasy, carried inside OuterCraft's jar.
+	implementation "xyz.nucleoid:fantasy:${project.fantasy_version}"
+	include "xyz.nucleoid:fantasy:${project.fantasy_version}"
 
 	// Sodium replaces the game's chunk section builder, so edges need hooks into its own. Built
 	// against always; in the game only with -Psodium (gradlew runClient -Psodium, or the in-game tests).

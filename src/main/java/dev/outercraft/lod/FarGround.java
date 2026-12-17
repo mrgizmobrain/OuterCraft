@@ -122,7 +122,7 @@ public final class FarGround {
 	 * first. Called for every block set, so quick when it is nothing of the kind.
 	 */
 	public static void changing(Level level, BlockPos pos) {
-		if (!(level instanceof ServerLevel server) || saved == null || !UniverseDimension.is(level) || level.isOutsideBuildHeight(pos)) {
+		if (!(level instanceof ServerLevel server) || saved == null || !UniverseDimension.isHome(level) || level.isOutsideBuildHeight(pos)) {
 			return;
 		}
 
@@ -200,7 +200,10 @@ public final class FarGround {
 			FarGroundPayload payload = payload(body);
 
 			for (ServerPlayer player : server.getPlayerList().getPlayers()) {
-				ServerPlayNetworking.send(player, payload);
+				// Home galaxy's tiles, to those in it (Phase 7f).
+				if (dev.outercraft.galaxy.Galaxies.number(player.level()) == 0) {
+					ServerPlayNetworking.send(player, payload);
+				}
 			}
 		}
 

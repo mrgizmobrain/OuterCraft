@@ -206,7 +206,30 @@ public final class SystemGenerator {
 
 	/** {@link #system(long, double, double)} by a given set of generation rules ({@link #RULES_CURRENT}). */
 	public static Generated system(long worldSeed, double scale, double orbits, int rules) {
+		return system(worldSeed, scale, orbits, rules, 0);
+	}
+
+	/**
+	 * {@link #system(long, double, double, int)} for galaxy {@code galaxy} of the world (Phase 7f): its arrival system,
+	 * made as home's is, from its own seed: a living world like Cradle (where its End's exit portal brings one) and a
+	 * moon like Pebble (with the frame back to its End in its core), but with names of their own.
+	 */
+	public static Generated system(long worldSeed, double scale, double orbits, int rules, int galaxy) {
 		List<BodySpec> bodies = generate(worldSeed, scale, orbits, rules);
+
+		if (galaxy != 0) {
+			Random random = new Random(worldSeed ^ 0x6172726976616CL * (galaxy + 1));
+			Set<String> taken = new HashSet<>();
+			bodies.forEach(body -> taken.add(body.name().toLowerCase(Locale.ROOT)));
+			bodies = new ArrayList<>(bodies);
+
+			for (int index : new int[] {STAR, HOME, HOME_MOON}) {
+				bodies.set(index, bodies.get(index).named(name(random, taken)));
+			}
+
+			bodies = List.copyOf(bodies);
+		}
+
 		return withBelt(bodies, bodies.get(STAR), worldSeed, scale, orbits, INNERMOST, HOME);
 	}
 

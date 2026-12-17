@@ -58,7 +58,7 @@ public final class CompassAim {
 	public static @Nullable BlockPos toward(ClientLevel level, Vec3 holder, GlobalPos target) {
 		boolean nether = NetherLayers.is(level);
 
-		if (!nether && !UniverseDimension.is(level) || !known(target.dimension())) {
+		if (!nether && !UniverseDimension.is(level) || !known(level, target.dimension())) {
 			return null;
 		}
 
@@ -78,7 +78,7 @@ public final class CompassAim {
 			return aimAlong(holder, there.sub(holder.x, holder.y, holder.z));
 		}
 
-		Vector3d from = betweenStars(level, Level.OVERWORLD, holder, ticks), to = betweenStars(level, target.dimension(), at, ticks);
+		Vector3d from = betweenStars(level, level.dimension(), holder, ticks), to = betweenStars(level, target.dimension(), at, ticks);
 
 		if (from == null || to == null) {
 			return null;
@@ -95,8 +95,15 @@ public final class CompassAim {
 		return aimAlong(holder, way);
 	}
 
-	private static boolean known(ResourceKey<Level> dimension) {
-		return dimension == Level.OVERWORLD || dimension == Level.NETHER;
+	/** Whether a place's dimension is the holder's galaxy's universe or Nether (Phase 7f: not another galaxy's, nor any End). */
+	private static boolean known(ClientLevel level, ResourceKey<Level> dimension) {
+		dev.outercraft.galaxy.Galaxies.Place place = dev.outercraft.galaxy.Galaxies.place(dimension);
+		return place != null && place.part() != dev.outercraft.galaxy.Galaxies.Part.END && place.galaxy() == dev.outercraft.galaxy.Galaxies.number(level);
+	}
+
+	private static boolean isNether(ResourceKey<Level> dimension) {
+		dev.outercraft.galaxy.Galaxies.Place place = dev.outercraft.galaxy.Galaxies.place(dimension);
+		return place != null && place.part() == dev.outercraft.galaxy.Galaxies.Part.NETHER;
 	}
 
 	/** Out from the holder along {@code way}, across its map (the needle turns about the map's up). */
@@ -112,7 +119,7 @@ public final class CompassAim {
 
 	/** A place, as a place in the world's circle between the stars; null where that is not known. */
 	private static @Nullable Vector3d betweenStars(ClientLevel level, ResourceKey<Level> dimension, Vec3 at, double ticks) {
-		if (dimension == Level.NETHER) {
+		if (isNether(dimension)) {
 			Vector3d space = NetherLayers.toSpace(NetherLayers.layerAt(at.z), at.x, at.y, at.z, ticks, new Vector3d());
 			return gateways().fromBand(space, new Vector3d());
 		}
@@ -144,7 +151,7 @@ public final class CompassAim {
 
 	/** A place, in the Nether's own space (its band's map); null where that is not known. */
 	private static @Nullable Vector3d netherSpace(ClientLevel level, ResourceKey<Level> dimension, Vec3 at, double ticks) {
-		if (dimension == Level.NETHER) {
+		if (isNether(dimension)) {
 			return NetherLayers.toSpace(NetherLayers.layerAt(at.z), at.x, at.y, at.z, ticks, new Vector3d());
 		}
 

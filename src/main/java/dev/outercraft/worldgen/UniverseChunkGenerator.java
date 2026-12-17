@@ -94,7 +94,8 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 					Codec.doubleRange(WorldScale.MIN, WorldScale.MAX).optionalFieldOf("scale", 1.0).forGetter(UniverseChunkGenerator::scale),
 					Codec.doubleRange(WorldScale.ORBITS_MIN, WorldScale.ORBITS_MAX).optionalFieldOf("orbits", WorldScale.ORBITS_DEFAULT).forGetter(UniverseChunkGenerator::orbits),
 					Codec.INT.optionalFieldOf("rules", SystemGenerator.RULES_ORIGINAL).forGetter(UniverseChunkGenerator::rules),
-					Codec.INT.optionalFieldOf("layout", 0).forGetter(UniverseChunkGenerator::layout))
+					Codec.INT.optionalFieldOf("layout", 0).forGetter(UniverseChunkGenerator::layout),
+					Codec.INT.optionalFieldOf("galaxy", 0).forGetter(UniverseChunkGenerator::galaxy))
 					.apply(i, i.stable(UniverseChunkGenerator::new)));
 
 	/** The layout of worlds made before Phase 7c.4: four quarters round (0, 0), between the stars in one of them. */
@@ -150,6 +151,9 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 	/** The layout it was made with, saved with the world (see {@link #LAYOUT_CURRENT}). */
 	private final int layout;
 
+	/** Which galaxy of the world it makes (Phase 7f): 0 for home's, the world's own overworld; another's in a dimension of its own. */
+	private final int galaxy;
+
 	public UniverseChunkGenerator(HolderGetter<Biome> biomes, double scale) {
 		this(biomes, scale, WorldScale.ORBITS_DEFAULT);
 	}
@@ -165,11 +169,22 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 	}
 
 	public UniverseChunkGenerator(HolderGetter<Biome> biomes, double scale, double orbits, int rules, int layout) {
+		this(biomes, scale, orbits, rules, layout, 0);
+	}
+
+	/** Galaxy {@code galaxy}'s (Phase 7f): laid out as now, in a dimension of its own. */
+	public UniverseChunkGenerator(HolderGetter<Biome> biomes, double scale, double orbits, int rules, int layout, int galaxy) {
 		super(new PlanetBiomeSource(biomes));
 		this.scale = scale;
 		this.orbits = orbits;
 		this.rules = rules;
 		this.layout = layout;
+		this.galaxy = galaxy;
+	}
+
+	/** Which galaxy of the world it makes: 0 for home's. */
+	public int galaxy() {
+		return galaxy;
 	}
 
 	/** The layout it was made with (see {@link #LAYOUT_CURRENT}). */
@@ -936,8 +951,14 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 		};
 	}
 
+	/** Run with this generator's universe as {@link Universe#layout()} (Phase 7f: other galaxies are made on the same threads). */
 	@Override
-	public CompletableFuture<ChunkAccess> buildTerrain(
+	public CompletableFuture<ChunkAccess> buildTerrain(ChunkAccess chunk, Blender blender, RandomState randomState, StructureManager structureManager, BiomeManager biomeManager,
+			@Nullable WorldGenRegion carverBiomeRegion, Set<Holder<Biome>> possibleBiomes) {
+		return Universe.within(universe(randomState), () -> buildTerrainIn(chunk, blender, randomState, structureManager, biomeManager, carverBiomeRegion, possibleBiomes));
+	}
+
+	private CompletableFuture<ChunkAccess> buildTerrainIn(
 			ChunkAccess chunk,
 			Blender blender,
 			RandomState randomState,
@@ -1374,8 +1395,13 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 		return column.underground.noCavernIn(Math.min(a.x, b.x), Math.min(a.y, b.y), Math.min(a.z, b.z), Math.max(a.x, b.x), Math.max(a.y, b.y), Math.max(a.z, b.z));
 	}
 
+	/** Run with this generator's universe as {@link Universe#layout()} (Phase 7f: other galaxies are made on the same threads). */
 	@Override
 	public int getBaseHeight(int x, int z, Heightmap.Types type, LevelHeightAccessor heightAccessor, RandomState randomState) {
+		return Universe.within(universe(randomState), () -> getBaseHeightIn(x, z, type, heightAccessor, randomState));
+	}
+
+	private int getBaseHeightIn(int x, int z, Heightmap.Types type, LevelHeightAccessor heightAccessor, RandomState randomState) {
 		Column column = Column.at(universe(randomState), x, z);
 
 		if (column == null) {
@@ -1415,8 +1441,13 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 		return column.transform.originY() + column.body.halfWidth() + offset;
 	}
 
+	/** Run with this generator's universe as {@link Universe#layout()} (Phase 7f: other galaxies are made on the same threads). */
 	@Override
 	public NoiseColumn getBaseColumn(int x, int z, LevelHeightAccessor heightAccessor, RandomState randomState) {
+		return Universe.within(universe(randomState), () -> getBaseColumnIn(x, z, heightAccessor, randomState));
+	}
+
+	private NoiseColumn getBaseColumnIn(int x, int z, LevelHeightAccessor heightAccessor, RandomState randomState) {
 		BlockState[] states = new BlockState[heightAccessor.getHeight()];
 		Column column = Column.at(universe(randomState), x, z);
 		int ground = column == null ? PlanetTerrain.NO_GROUND : column.groundOffset(x, z);
@@ -1453,8 +1484,13 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 	 */
 	@Override
 	public ChunkGeneratorStructureState createState(HolderLookup<StructureSet> structureSets, RandomState randomState, long levelSeed) {
-		this.universe = Universe.forSeed(levelSeed, scale, orbits, rules);
-		Universe.setCurrent(this.universe);
+		this.universe = Universe.forSeed(levelSeed, scale, orbits, rules, galaxy);
+
+		// Only home's galaxy is the one played in when nothing else is said (another's is only round its own levels and chunks).
+		if (galaxy == 0) {
+			Universe.setServerHome(this.universe, Thread.currentThread());
+		}
+
 		((PlanetBiomeSource) biomeSource).setUniverse(this.universe);
 		return ChunkGeneratorStructureState.createForFlat(randomState, levelSeed, getOrigin(randomState), biomeSource, FacedStructures.sets(structureSets));
 	}
@@ -1530,8 +1566,16 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 	}
 
 	/** Animals that come with new land (as the game's own generator does): whatever each biome lists. */
+	/** Run with this generator's universe as {@link Universe#layout()} (Phase 7f: other galaxies are made on the same threads). */
 	@Override
 	public void spawnOriginalMobs(WorldGenRegion region) {
+		Universe.within(universe(), () -> {
+			spawnOriginalMobsIn(region);
+			return null;
+		});
+	}
+
+	private void spawnOriginalMobsIn(WorldGenRegion region) {
 		ChunkPos center = region.getCenter();
 		BlockPos source = center.getWorldPosition().atY(region.getMaxY());
 		WorldgenRandom random = new WorldgenRandom(new LegacyRandomSource(RandomSupport.generateUniqueSeed()));
@@ -1561,8 +1605,16 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 	private static final int TREE_ROOM = 7, AZALEA_ROOM = 9, TALL_TREE_ROOM = 14;
 
 	/** The game's own decoration, then trees on the floors of a frozen world's caverns, and its buried sea's reef and treasure. */
+	/** Run with this generator's universe as {@link Universe#layout()} (Phase 7f: other galaxies are made on the same threads). */
 	@Override
 	public void applyBiomeDecoration(WorldGenLevel level, ChunkAccess chunk, StructureManager structureManager) {
+		Universe.within(universe(), () -> {
+			applyBiomeDecorationIn(level, chunk, structureManager);
+			return null;
+		});
+	}
+
+	private void applyBiomeDecorationIn(WorldGenLevel level, ChunkAccess chunk, StructureManager structureManager) {
 		super.applyBiomeDecoration(level, chunk, structureManager);
 		ChunkPos chunkPos = chunk.getPos();
 		Column column = Column.at(universe(), chunkPos.getMinBlockX(), chunkPos.getMinBlockZ());
@@ -1590,8 +1642,18 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 	 * ocean worlds' open seas (see {@link BuriedMonuments}): a monument's start goes in the chunk holding its middle, made as
 	 * the game makes one there, so it is made the same again if reloaded before it is finished.
 	 */
+	/** Run with this generator's universe as {@link Universe#layout()} (Phase 7f: other galaxies are made on the same threads). */
 	@Override
 	public void createStructures(net.minecraft.core.RegistryAccess registryAccess, ChunkGeneratorStructureState state, StructureManager structureManager, ChunkAccess chunk,
+			net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplateManager templates,
+			net.minecraft.resources.ResourceKey<net.minecraft.world.level.Level> dimension) {
+		Universe.within(universe(), () -> {
+			createStructuresIn(registryAccess, state, structureManager, chunk, templates, dimension);
+			return null;
+		});
+	}
+
+	private void createStructuresIn(net.minecraft.core.RegistryAccess registryAccess, ChunkGeneratorStructureState state, StructureManager structureManager, ChunkAccess chunk,
 			net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplateManager templates,
 			net.minecraft.resources.ResourceKey<net.minecraft.world.level.Level> dimension) {
 		super.createStructures(registryAccess, state, structureManager, chunk, templates, dimension);

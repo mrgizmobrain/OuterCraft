@@ -27,8 +27,8 @@ abstract class NetherTerrainMixin {
 	private void outercraft$noTerrainInTheBand(ChunkAccess chunk, Blender blender, RandomState random, StructureManager structures, BiomeManager biomes, WorldGenRegion region,
 			Set<Holder<Biome>> biomesThere, CallbackInfoReturnable<CompletableFuture<ChunkAccess>> cir) {
 		if (NetherGeneration.leftAlone((NoiseBasedChunkGenerator) (Object) this, chunk)) {
-			net.minecraft.server.level.ServerLevel overworld = region.getServer() == null ? null : region.getServer().overworld();
-			dev.outercraft.universe.Universe universe = overworld == null ? null : dev.outercraft.universe.UniverseDimension.of(overworld);
+			// Its own galaxy's (Phase 7f).
+			dev.outercraft.universe.Universe universe = dev.outercraft.galaxy.Galaxies.universeOf(region.getLevel());
 			dev.outercraft.nether.NetherIslands.of(region.getSeed()).fill(chunk, universe == null ? null : dev.outercraft.nether.NetherGateways.of(universe));
 			cir.setReturnValue(CompletableFuture.completedFuture(chunk));
 		}

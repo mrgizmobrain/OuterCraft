@@ -34,24 +34,11 @@ import dev.outercraft.universe.Universe;
  * systems fit (bigger worlds' systems take more room, so fewer do).
  */
 public final class Galaxy {
-	/** How far the disk reaches from the center, in parsecs. */
+	/**
+	 * How far home's disk reaches from the center, in parsecs (every galaxy's world is laid out for this, and a galaxy
+	 * of another size has as many more blocks to a parsec as it is smaller: {@link GalaxyShape}).
+	 */
 	public static final double RADIUS = 15_000;
-	/** How quickly the disk thins out going out from the center (its scale length). */
-	static final double DISK_SCALE = 0.3 * RADIUS;
-	/** How thick the disk of stars is (its scale height). */
-	static final double THICKNESS = 0.012 * RADIUS;
-	/** The dust lies in a thinner layer than the stars, so it shows as a dark lane along the band. */
-	static final double DUST_THICKNESS = 0.35 * THICKNESS;
-	/** Half the length of the central bar, and how far out the arms leave it. */
-	static final double BAR = 0.2 * RADIUS;
-	/** How tightly the arms wind (the angle between an arm and a circle round the center). */
-	static final double PITCH = Math.toRadians(13);
-	/** How wide an arm is, across. */
-	static final double ARM_WIDTH = 0.045 * RADIUS;
-	/** The arms, two strong ones from the ends of the bar and two weaker ones between them. */
-	static final double[] ARM_STRENGTH = {1, 0.55, 1, 0.55};
-	/** How far from the center home is, as a share of the radius. */
-	static final double HOME_RADIUS = 0.53;
 	/** How much the dust dims the core seen from home, along the plane (in optical depths: e to the minus this). */
 	static final double CORE_DEPTH = 3.2;
 	/**
@@ -145,14 +132,18 @@ public final class Galaxy {
 	public record SkyStar(StarSystem system, Vector3dc direction, double distance, double flux) {
 	}
 
-	private record Key(long seed, double edge, double perParsec, int target) {
+	private record Key(long seed, double edge, double perParsec, int target, GalaxyShape shape) {
 	}
 
 	private static final Map<Key, Galaxy> CACHE = new ConcurrentHashMap<>();
 
 	private final long seed;
+	/** What it is like: its kind, size, disk, arms and stars (since Phase 7f; home's is {@link GalaxyShape#HOME}). */
+	private final GalaxyShape shape;
 	private final double barAngle;
-	private final double[] armPhase = new double[ARM_STRENGTH.length];
+	private final double[] armPhase;
+	/** How far a line of sight is followed (across the whole galaxy, from anywhere in it), and how far out the dust is mapped and how finely. */
+	private final double reach, dustOut, dustCell;
 	private final List<StarSystem> systems;
 	private final Matrix3d toSpace;
 	/** Dust's optical depth per parsec at a dust density of 1. */
@@ -167,22 +158,25 @@ public final class Galaxy {
 	/** How far above and below the disk's middle its systems are (parsecs), at most. */
 	private final double thickness;
 
-	private Galaxy(long seed, double edge, double perParsec, int target) {
+	private Galaxy(long seed, double edge, double perParsec, int target, GalaxyShape shape) {
+		this.shape = shape;
 		this.apart = (2 * edge + GAP) / perParsec;
 		this.edge = edge;
 		this.perParsec = perParsec;
 		this.seed = seed;
+		reach = 2.3 * shape.radius();
+		dustOut = 1.4 * shape.radius();
+		dustCell = 40 * shape.radius() / RADIUS;
 		Random random = new Random(seed);
 		barAngle = random.nextDouble() * Math.PI;
+		armPhase = new double[shape.arms().length];
 
 		for (int k = 0; k < armPhase.length; k++) {
-			armPhase[k] = barAngle + k * Math.PI / 2;
+			armPhase[k] = barAngle + k * 2 * Math.PI / armPhase.length;
 		}
 
 		toSpace = orientation(random);
-		// Home: partway out along a strong arm, a little above the middle of the disk, a sun.
-		double r = HOME_RADIUS * RADIUS, theta = armAngle(0, r) + 0.6 * ARM_WIDTH / r;
-		StarSystem home = new StarSystem(0, r * Math.cos(theta), 0.0015 * RADIUS, r * Math.sin(theta), Kind.YELLOW_DWARF, 5772, 1, 1);
+		StarSystem home = first(shape);
 		Fill fill = fill(home, target, random);
 		thickness = fill.thickness();
 		List<StarSystem> list = fill.systems();
@@ -208,7 +202,33 @@ public final class Galaxy {
 
 		systems = List.copyOf(numbered);
 		Vector3d at = home.position(new Vector3d());
-		dustScale = CORE_DEPTH / dustAlong(at, new Vector3d(at).negate().normalize(), at.length());
+		// Home's core is dimmed by CORE_DEPTH seen from home; another galaxy's from its arrival by as much more or less as it is dustier.
+		double along = dustAlong(at, new Vector3d(at).negate().normalize(), at.length());
+		dustScale = along > 0 ? CORE_DEPTH * shape.dustiness() / along : 0;
+	}
+
+	/**
+	 * System 0, a sun: home's partway out along a strong arm, a little above the middle of the disk; in another galaxy,
+	 * its arrival (Phase 7f) as far out as its shape says, in the middle plane, in a spiral's on an arm, in an irregular's
+	 * biggest lump.
+	 */
+	private StarSystem first(GalaxyShape shape) {
+		double r = shape.arrival() * shape.radius(), x, z;
+
+		if (shape.type().spiral()) {
+			double theta = armAngle(0, r) + 0.6 * shape.armWidth() / r;
+			x = r * Math.cos(theta);
+			z = r * Math.sin(theta);
+		} else if (shape.type() == GalaxyShape.Type.IRREGULAR) {
+			double[] lump = shape.biggestClump();
+			x = lump[0];
+			z = lump[1];
+		} else {
+			x = r * Math.cos(barAngle);
+			z = r * Math.sin(barAngle);
+		}
+
+		return new StarSystem(0, x, 0.0015 * shape.radius(), z, Kind.YELLOW_DWARF, 5772, 1, 1);
 	}
 
 	private record Fill(List<StarSystem> systems, double thickness) {
@@ -224,11 +244,13 @@ public final class Galaxy {
 	 * is more than the disk's, young ones only along the arms.
 	 */
 	private Fill fill(StarSystem home, int target, Random random) {
+		double radius = shape.radius();
 		double hole = (HOLE_CLEARING + edge) / perParsec, most = Math.max(apart, (dev.outercraft.universe.Interstellar.TOP - edge) / perParsec);
-		double area = Math.PI * (RADIUS * RADIUS - hole * hole);
-		// A first guess at the slab: as thick as the systems wanted fill, packed.
-		double slab = Math.clamp(target / (PACKED / (apart * apart * apart) * area) / 2, apart, most);
-		int across = (int) Math.ceil(2 * RADIUS / apart) + 3, up = (int) Math.ceil(2 * most / apart) + 3;
+		double area = Math.PI * (radius * radius - hole * hole);
+		// A first guess at the slab: as thick as the systems wanted fill, packed (an elliptical's as thick as it is, or as the world allows).
+		double slab = shape.type() == GalaxyShape.Type.ELLIPTICAL ? Math.clamp(shape.flattening() * radius, apart, most)
+				: Math.clamp(target / (PACKED / (apart * apart * apart) * area) / 2, apart, most);
+		int across = (int) Math.ceil(2 * radius / apart) + 3, up = (int) Math.ceil(2 * most / apart) + 3;
 		// The systems by cell of a grid apart across: each cell's first, and each system's next in its cell.
 		int[] first = new int[across * across * up];
 		java.util.Arrays.fill(first, -1);
@@ -240,14 +262,14 @@ public final class Galaxy {
 
 		while (count < target) {
 			if (count > 0) {
-				double r = RADIUS * Math.sqrt(random.nextDouble()), theta = random.nextDouble() * 2 * Math.PI;
+				double r = radius * Math.sqrt(random.nextDouble()), theta = random.nextDouble() * 2 * Math.PI;
 				x = r * Math.cos(theta);
 				y = (2 * random.nextDouble() - 1) * slab;
 				z = r * Math.sin(theta);
 			}
 
-			int cx = (int) Math.floor((x + RADIUS) / apart) + 1, cy = (int) Math.floor((y + most) / apart) + 1, cz = (int) Math.floor((z + RADIUS) / apart) + 1;
-			boolean clear = count == 0 || x * x + y * y + z * z > hole * hole;
+			int cx = (int) Math.floor((x + radius) / apart) + 1, cy = (int) Math.floor((y + most) / apart) + 1, cz = (int) Math.floor((z + radius) / apart) + 1;
+			boolean clear = count == 0 || x * x + y * y + z * z > hole * hole && within(x, y, z, slab);
 
 			for (int dy = -1; dy <= 1 && clear; dy++) {
 				for (int dz = -1; dz <= 1 && clear; dz++) {
@@ -297,11 +319,26 @@ public final class Galaxy {
 		return new Fill(list, thickest);
 	}
 
-	/** A star's kind for where it is: the bulge's old stars where its light is more than the disk's; young stars only along the arms. */
+	/**
+	 * Whether a place may hold a system, besides being in the disk's circle: anywhere in a spiral's slab; within an
+	 * elliptical's ellipsoid (its height as much of the slab as it may be); in an irregular's lumps.
+	 */
+	private boolean within(double x, double y, double z, double slab) {
+		return switch (shape.type()) {
+			case BARRED_SPIRAL, SPIRAL -> true;
+			case ELLIPTICAL -> {
+				double r = shape.radius(), h = Math.min(slab, shape.flattening() * r);
+				yield (x * x + z * z) / (r * r) + y * y / (h * h) <= 1;
+			}
+			case IRREGULAR -> shape.clumping(x, z) > 0.15;
+		};
+	}
+
+	/** A star's kind for where it is: the bulge's old stars where its light is more than the disk's; young stars only along the arms (an irregular's lumps). */
 	private Kind kindAt(double x, double y, double z, Random random) {
 		double arm = armFactor(x, z);
 		boolean bulge = bulgeLight(x, y, z) > diskLight(x, y, z, arm);
-		return pick(random, !bulge && arm > 0.5, bulge);
+		return pick(random, !bulge && arm > 0.5, bulge, shape.youngness());
 	}
 
 	/**
@@ -317,7 +354,12 @@ public final class Galaxy {
 	 * parsec between the stars, and with this many systems at most. Cached; safe from any thread.
 	 */
 	public static Galaxy of(long seed, double edge, double perParsec, int target) {
-		return CACHE.computeIfAbsent(new Key(seed, edge, perParsec, target), k -> new Galaxy(k.seed(), k.edge(), k.perParsec(), k.target()));
+		return of(seed, edge, perParsec, target, GalaxyShape.HOME);
+	}
+
+	/** {@link #of(long, double, double, int)} for a galaxy of this shape. */
+	public static Galaxy of(long seed, double edge, double perParsec, int target, GalaxyShape shape) {
+		return CACHE.computeIfAbsent(new Key(seed, edge, perParsec, target, shape), k -> new Galaxy(k.seed(), k.edge(), k.perParsec(), k.target(), k.shape()));
 	}
 
 	/**
@@ -325,13 +367,31 @@ public final class Galaxy {
 	 * {@link #TARGET}, and as many as the world has room for the blocks and spaces of.
 	 */
 	public static Galaxy of(long seed, double scale, double orbits) {
+		return of(seed, scale, orbits, GalaxyShape.HOME);
+	}
+
+	/**
+	 * {@link #of(long, double, double)} for a galaxy of this shape (Phase 7f): filling its world as home's does, so with
+	 * as many more blocks to a parsec as it is smaller, and as many systems as its shape has at most.
+	 */
+	public static Galaxy of(long seed, double scale, double orbits, GalaxyShape shape) {
 		dev.outercraft.universe.PlotLayout.Geometry geometry = dev.outercraft.universe.PlotLayout.Geometry.of(scale, orbits);
-		return of(seed, geometry.spaceRadius(), geometry.blocksPerParsec(), Math.min(TARGET, geometry.systemRoom()));
+		return of(seed, geometry.spaceRadius(), geometry.blocksPerParsec() * RADIUS / shape.radius(), Math.min(shape.target(), geometry.systemRoom()), shape);
+	}
+
+	/** What it is like: its kind, size, arms and stars. */
+	public GalaxyShape shape() {
+		return shape;
+	}
+
+	/** How far its stars reach from its center, parsecs. */
+	public double radius() {
+		return shape.radius();
 	}
 
 	/** The galaxy a star system is in: the same for every system of a world (see {@link Universe#galaxySeed}). */
 	public static Galaxy of(Universe universe) {
-		return of(universe.galaxySeed(), universe.scale(), universe.orbits());
+		return of(universe.galaxySeed(), universe.scale(), universe.orbits(), universe.shape());
 	}
 
 	/** How far its systems' edges are from their stars, blocks. */
@@ -427,17 +487,17 @@ public final class Galaxy {
 		return new Matrix3d(x, north, z);
 	}
 
-	private static Kind pick(Random random, boolean onArm, boolean bulge) {
+	private static Kind pick(Random random, boolean onArm, boolean bulge, double youngness) {
 		double total = 0;
 
 		for (Kind kind : Kind.values()) {
-			total += share(kind, onArm, bulge);
+			total += share(kind, onArm, bulge, youngness);
 		}
 
 		double at = random.nextDouble() * total;
 
 		for (Kind kind : Kind.values()) {
-			at -= share(kind, onArm, bulge);
+			at -= share(kind, onArm, bulge, youngness);
 
 			if (at < 0) {
 				return kind;
@@ -448,12 +508,12 @@ public final class Galaxy {
 	}
 
 	/** How common a kind is in a place: young stars only along the arms (where they are three times as common as on average). */
-	private static double share(Kind kind, boolean onArm, boolean bulge) {
+	private static double share(Kind kind, boolean onArm, boolean bulge, double youngness) {
 		if (bulge) {
 			return kind.bulgeShare;
 		}
 
-		return kind.young() ? onArm ? kind.diskShare / ARM_SHARE : 0 : kind.diskShare;
+		return kind.young() ? onArm ? kind.diskShare / ARM_SHARE * youngness : 0 : kind.diskShare;
 	}
 
 	private static StarSystem make(int index, double x, double y, double z, Kind kind, Random random) {
@@ -466,56 +526,85 @@ public final class Galaxy {
 
 	/** The angle round the center at which an arm passes a distance from it (a logarithmic spiral from the bar's end). */
 	double armAngle(int arm, double r) {
-		return armPhase[arm] + Math.log(Math.max(r, BAR) / BAR) / Math.tan(PITCH);
+		double bar = shape.bar();
+		return armPhase[arm] + Math.log(Math.max(r, bar) / bar) / Math.tan(shape.pitch());
 	}
 
-	/** How much a place in the disk is on an arm: 1 in the middle of a strong one, falling off across it. */
+	/**
+	 * How much a place in the disk is on an arm: 1 in the middle of a strong one, falling off across it. An irregular's
+	 * lumps are its arms (where its young stars are); an elliptical has none.
+	 */
 	double armFactor(double x, double z) {
-		double r = Math.sqrt(x * x + z * z);
+		if (shape.type() == GalaxyShape.Type.IRREGULAR) {
+			return Math.min(1, shape.clumping(x, z));
+		}
 
-		if (r < 0.7 * BAR) {
+		double r = Math.sqrt(x * x + z * z), bar = shape.bar();
+
+		if (armPhase.length == 0 || r < 0.7 * bar) {
 			return 0;
 		}
 
 		double theta = Math.atan2(z, x), f = 0;
+		double[] strength = shape.arms();
 
 		for (int k = 0; k < armPhase.length; k++) {
 			double d = theta - armAngle(k, r);
 			d -= 2 * Math.PI * Math.floor(d / (2 * Math.PI) + 0.5);
-			double across = d * r / ARM_WIDTH;
-			f += ARM_STRENGTH[k] * Math.exp(-0.5 * across * across);
+			double across = d * r / shape.armWidth();
+			f += strength[k] * Math.exp(-0.5 * across * across);
 		}
 
-		return Math.min(f, 1) * Math.min(1, (r - 0.7 * BAR) / (0.3 * BAR));
+		return Math.min(f, 1) * Math.min(1, (r - 0.7 * bar) / (0.3 * bar));
 	}
 
-	/** How dense the disk's light is at a place (1 at the center of the disk's plane, without the arms). */
+	/** How far past its edge its light fades, at 1/e. */
+	private double edgeFade(double r) {
+		double radius = shape.radius();
+		return r > radius ? Math.exp(-(r - radius) / (0.05 * radius)) : 1;
+	}
+
+	/** How dense the disk's light is at a place (1 at the center of the disk's plane, without the arms; none in an elliptical). */
 	double diskLight(double x, double y, double z, double arm) {
+		if (shape.type() == GalaxyShape.Type.ELLIPTICAL) {
+			return 0;
+		}
+
 		double r = Math.sqrt(x * x + z * z);
-		double edge = r > RADIUS ? Math.exp(-(r - RADIUS) / (0.05 * RADIUS)) : 1;
-		return Math.exp(-r / DISK_SCALE - Math.abs(y) / THICKNESS) * (0.3 + 0.7 * arm) * edge;
+		double lumps = shape.type() == GalaxyShape.Type.IRREGULAR ? 0.2 + shape.clumping(x, z) : 1;
+		return Math.exp(-r / shape.diskScale() - Math.abs(y) / shape.thickness()) * (0.3 + 0.7 * arm) * edgeFade(r) * lumps;
 	}
 
-	/** How dense the bulge and bar's light is at a place. */
+	/** How dense the bulge and bar's light is at a place (a barred spiral's bar; another spiral's round bulge; all of an elliptical). */
 	double bulgeLight(double x, double y, double z) {
-		double along = x * Math.cos(barAngle) + z * Math.sin(barAngle), across = -x * Math.sin(barAngle) + z * Math.cos(barAngle);
-		double a = along / BAR, b = across / (0.4 * BAR), c = y / (0.3 * BAR);
-		return 2.2 * Math.exp(-(a * a + b * b + c * c));
+		double bar = shape.bar();
+
+		return switch (shape.type()) {
+			case BARRED_SPIRAL -> {
+				double along = x * Math.cos(barAngle) + z * Math.sin(barAngle), across = -x * Math.sin(barAngle) + z * Math.cos(barAngle);
+				double a = along / bar, b = across / (0.4 * bar), c = y / (0.3 * bar);
+				yield 2.2 * Math.exp(-(a * a + b * b + c * c));
+			}
+			case SPIRAL -> {
+				double a = x / (0.6 * bar), b = z / (0.6 * bar), c = y / (0.4 * bar);
+				yield 2.2 * Math.exp(-(a * a + b * b + c * c));
+			}
+			case ELLIPTICAL -> {
+				// As an elliptical's light falls off (de Vaucouleurs' law, near enough), over an ellipsoid so flattened.
+				double h = shape.flattening() * shape.radius();
+				double m = Math.sqrt((x * x + z * z) / (bar * bar) + y * y / (h * h * bar * bar / (shape.radius() * shape.radius())));
+				yield 6 * Math.exp(-3 * Math.sqrt(m)) * edgeFade(Math.sqrt(x * x + z * z + y * y / (shape.flattening() * shape.flattening())));
+			}
+			case IRREGULAR -> 0;
+		};
 	}
 
 	/** How dense the dust is at a place: in a thin layer along the arms, thinning out toward the center (cleared by the bulge). */
 	double dust(double x, double y, double z, double arm) {
 		double r = Math.sqrt(x * x + z * z);
-		double inner = Math.min(1, r / (0.5 * BAR));
-		double edge = r > RADIUS ? Math.exp(-(r - RADIUS) / (0.05 * RADIUS)) : 1;
-		return Math.exp(-r / (1.4 * DISK_SCALE) - Math.abs(y) / DUST_THICKNESS) * (0.2 + 0.8 * arm) * inner * edge;
+		double inner = shape.type() == GalaxyShape.Type.IRREGULAR ? 1 : Math.min(1, r / (0.5 * shape.bar()));
+		return shape.dustiness() * Math.exp(-r / (1.4 * shape.diskScale()) - Math.abs(y) / shape.dustThickness()) * (0.2 + 0.8 * arm) * inner * edgeFade(r);
 	}
-
-	/** How far a line of sight is followed: across the whole galaxy, from anywhere in it. */
-	private static final double REACH = 2.3 * RADIUS;
-
-	/** Across, how far apart (parsecs) the dust is looked up ({@link #dustQuickly}), and how far out from the center. */
-	private static final double DUST_CELL = 40, DUST_OUT = 1.4 * RADIUS;
 	/** The dust in the disk's middle plane, by cell {@link #DUST_CELL} across: worked out once, the first time it is needed. */
 	private volatile float @Nullable [] dustMap;
 
@@ -525,14 +614,14 @@ public final class Galaxy {
 	 */
 	private double dustQuickly(double x, double y, double z) {
 		float[] map = dustMap;
-		int n = (int) Math.ceil(2 * DUST_OUT / DUST_CELL) + 1;
+		int n = (int) Math.ceil(2 * dustOut / dustCell) + 1;
 
 		if (map == null) {
 			map = new float[n * n];
 
 			for (int j = 0; j < n; j++) {
 				for (int i = 0; i < n; i++) {
-					double px = -DUST_OUT + i * DUST_CELL, pz = -DUST_OUT + j * DUST_CELL;
+					double px = -dustOut + i * dustCell, pz = -dustOut + j * dustCell;
 					map[j * n + i] = (float) dust(px, 0, pz, armFactor(px, pz));
 				}
 			}
@@ -540,7 +629,7 @@ public final class Galaxy {
 			dustMap = map;
 		}
 
-		double fx = (x + DUST_OUT) / DUST_CELL, fz = (z + DUST_OUT) / DUST_CELL;
+		double fx = (x + dustOut) / dustCell, fz = (z + dustOut) / dustCell;
 		int i = (int) Math.floor(fx), j = (int) Math.floor(fz);
 
 		if (i < 0 || j < 0 || i >= n - 1 || j >= n - 1) {
@@ -549,7 +638,7 @@ public final class Galaxy {
 
 		double u = fx - i, v = fz - j;
 		double plane = (map[j * n + i] * (1 - u) + map[j * n + i + 1] * u) * (1 - v) + (map[(j + 1) * n + i] * (1 - u) + map[(j + 1) * n + i + 1] * u) * v;
-		return plane * Math.exp(-Math.abs(y) / DUST_THICKNESS);
+		return plane * Math.exp(-Math.abs(y) / shape.dustThickness());
 	}
 
 	/** The dust along a line, as a sum of density times length (parsecs). */
@@ -671,7 +760,7 @@ public final class Galaxy {
 		double depth = 0, before = 0;
 
 		for (int i = 1; i <= steps; i++) {
-			double f = (double) i / steps, t = REACH * f * f, mid = 0.5 * (before + t), ds = t - before;
+			double f = (double) i / steps, t = reach * f * f, mid = 0.5 * (before + t), ds = t - before;
 			double x = observer.x() + dir.x() * mid, y = observer.y() + dir.y() * mid, z = observer.z() + dir.z() * mid;
 			double arm = armFactor(x, z);
 			double disk = diskLight(x, y, z, arm), bulge = bulgeLight(x, y, z);
