@@ -52,7 +52,7 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 	 * {@code gradlew runClientGameTest -Ptests=survival,fixes}. With no {@code -Ptests}, all of them.
 	 * Starting the game and making the world (about a minute) happens either way.
 	 */
-	private static final String[] SECTIONS = {"faces", "edges", "climb", "terrain", "space", "speed", "system", "belt", "pack", "day", "eclipses", "fixes", "survival", "planets", "performance", "moon", "impacts", "clouds", "types", "frozen", "giants", "moons", "terraform", "structures", "rooms", "aliens", "core", "far", "seaedges", "stations", "reach", "server", "caverns", "hot", "oceans", "sizes", "memory", "bigworld", "mods", "orbit", "lod", "galaxy", "systems", "interstellar", "nether", "galaxies"};
+	private static final String[] SECTIONS = {"faces", "edges", "climb", "terrain", "space", "speed", "system", "belt", "pack", "day", "eclipses", "fixes", "survival", "planets", "performance", "moon", "impacts", "clouds", "types", "frozen", "giants", "moons", "terraform", "structures", "rooms", "aliens", "core", "far", "seaedges", "stations", "reach", "server", "caverns", "hot", "oceans", "sizes", "memory", "bigworld", "mods", "orbit", "lod", "galaxy", "systems", "interstellar", "nether", "galaxies", "ground", "worlds"};
 
 	/** Sections too slow for every run: only when asked for by name. */
 	private static final java.util.Set<String> ONLY_WHEN_ASKED = java.util.Set.of("bigworld");
@@ -321,6 +321,16 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 
 		if (wanted("bigworld")) {
 			checkBiggestWorld(context);
+		}
+
+		// Phase 8b: a world by the rules of Phase 8, its Cradle's ground in 3D.
+		if (wanted("ground")) {
+			GroundChecks.run(context);
+		}
+
+		// Phase 8e to 8g: worlds made by the generator, visited.
+		if (wanted("worlds")) {
+			WorldsChecks.run(context);
 		}
 
 		if (wanted("galaxies")) {
@@ -1506,13 +1516,20 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 		context.waitTicks(10);
 		context.takeScreenshot("phase6c4-frozen-shards-" + body.name().toLowerCase(java.util.Locale.ROOT));
 
-		// Down into a cavern: the nearest grass or moss floor with room over it, below the middle of the face.
+		// Down into a cavern: the greenest grass or moss floor with room over it near the middle of the face. (Room
+		// that vines and plants hang or stand in counts. Not just the first floor found: the game's own lush cave
+		// decoration lands elsewhere whenever the game's biomes change, and the first can be a bare pocket by the
+		// buried sea.)
 		dev.outercraft.worldgen.FrozenCaverns caverns = dev.outercraft.worldgen.FrozenCaverns.of(body);
 		int highest = top.originY() + caverns.highestCell(), lowest = top.originY() + caverns.lowestCell();
 		BlockPos floor = server.computeOnServer(s -> {
 			ServerLevel level = s.overworld();
+			java.util.function.Predicate<BlockPos> open = at -> level.getBlockState(at).getCollisionShape(level, at).isEmpty();
+			java.util.function.Predicate<BlockState> green = state -> state.is(Blocks.GRASS_BLOCK) || state.is(Blocks.MOSS_BLOCK);
+			BlockPos best = null;
+			int bestGreen = -1;
 
-			for (int ring = 0; ring < 64; ring += 4) {
+			for (int ring = 0; ring < 64 && (best == null || ring <= 16); ring += 4) {
 				for (int dx = -ring; dx <= ring; dx += 4) {
 					for (int dz = -ring; dz <= ring; dz += 4) {
 						if (Math.max(Math.abs(dx), Math.abs(dz)) != ring) {
@@ -1523,18 +1540,33 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 						level.getChunk(x >> 4, z >> 4);
 
 						for (int y = highest; y > lowest; y--) {
-							BlockState state = level.getBlockState(new BlockPos(x, y, z));
-
-							if ((state.is(Blocks.GRASS_BLOCK) || state.is(Blocks.MOSS_BLOCK)) && level.getBlockState(new BlockPos(x, y + 3, z)).isAir()
-									&& level.getBlockState(new BlockPos(x, y + 6, z)).isAir()) {
-								return new BlockPos(x, y + 1, z);
+							if (!green.test(level.getBlockState(new BlockPos(x, y, z))) || !open.test(new BlockPos(x, y + 1, z)) || !open.test(new BlockPos(x, y + 2, z))
+									|| !open.test(new BlockPos(x, y + 3, z)) || !open.test(new BlockPos(x, y + 6, z))) {
+								continue;
 							}
+
+							int around = 0;
+
+							for (int ax = -6; ax <= 6; ax++) {
+								for (int az = -6; az <= 6; az++) {
+									for (int ay = -2; ay <= 2; ay++) {
+										around += green.test(level.getBlockState(new BlockPos(x + ax, y + ay, z + az))) ? 1 : 0;
+									}
+								}
+							}
+
+							if (around > bestGreen) {
+								best = new BlockPos(x, y + 1, z);
+								bestGreen = around;
+							}
+
+							break;
 						}
 					}
 				}
 			}
 
-			return null;
+			return best;
 		});
 		check(floor != null, body.name() + " should have a cavern floor of grass or moss near the middle of its top face");
 
@@ -8233,13 +8265,14 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 			FaceTransform map = home.faceTransform(peakFace);
 			BlockPos top = new BlockPos(map.originX() + peakX, map.originY() + r + height - 1, map.originZ() + peakZ);
 			int limit = map.originY() + (int) Math.floor(home.buildRadius());
-			return new String[] {level.getBiome(top.above()).getRegisteredName(), String.valueOf(level.getBlockState(top).isSolid()), String.valueOf(level.getBlockState(top.above(2)).isAir()),
-					level.getBlockState(top).toString(), String.valueOf(top.getY()), String.valueOf(limit)};
+			return new String[] {level.getBiome(top.above()).getRegisteredName(), String.valueOf(level.getBlockState(top).isSolid()), String.valueOf(!level.getBlockState(top.above()).isSolid() && (level.getBlockState(top.above(2)).isAir() || level.getBlockState(top.above(2)).is(net.minecraft.tags.BlockTags.LEAVES))),
+					level.getBlockState(top).toString(), String.valueOf(top.getY()), String.valueOf(limit), level.getBlockState(top.above()) + " " + level.getBlockState(top.above(2)) + " " + level.getBlockState(top.above(3))};
 		});
-		OuterCraft.LOGGER.info("On the peak: biome {}, top block {} at y {} (solid {}, open above {}), build limit y {}", there[0], there[3], there[4], there[1], there[2], there[5]);
+		OuterCraft.LOGGER.info("On the peak: biome {}, top block {} at y {} (solid {}, open above {}; above it {}), build limit y {}", there[0], there[3], there[4], there[1], there[2], there[6], there[5]);
 		check(java.util.Set.of("minecraft:frozen_peaks", "minecraft:jagged_peaks", "minecraft:stony_peaks", "minecraft:snowy_slopes").contains(there[0]),
 				"the highest peak should be a peak biome, not " + there[0]);
-		check(there[1].equals("true") && there[2].equals("true"), "the peak's top should be solid ground at the height the ground's math says, open above: " + there[3]);
+		// (Open above, but for a tree's crown hanging over it: the game's own azaleas grow from lush caves below, anywhere on Cradle.)
+		check(there[1].equals("true") && there[2].equals("true"), "the peak's top should be solid ground at the height the ground's math says, open above: " + there[3] + " under " + there[6]);
 		check(Integer.parseInt(there[4]) < Integer.parseInt(there[5]), "the peak should be under the build limit");
 
 		// The range, from a little lower down and some way off, in whichever direction the ground falls away most.

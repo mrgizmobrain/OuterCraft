@@ -12,6 +12,7 @@ import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.material.FluidState;
 
 import dev.outercraft.universe.Frame;
+import dev.outercraft.universe.PlanetTraits;
 import dev.outercraft.universe.PlanetType;
 import dev.outercraft.universe.Universe;
 import dev.outercraft.universe.UniverseDimension;
@@ -37,7 +38,7 @@ public final class OpenSkyFreeze {
 		Frame frame = Universe.layout().frameAt(pos.getX(), pos.getY(), pos.getZ());
 
 		// Once a frozen world is terraformed all the way, it is warm enough for water to stay water.
-		if (frame == null || !frame.isFace() || PlanetType.of(frame.body()) != PlanetType.FROZEN || Terraforming.cold(Terraforming.progress(frame.body())) <= 0
+		if (frame == null || !frame.isFace() || !PlanetTraits.is(frame.body(), PlanetTraits::frozen) || Terraforming.cold(Terraforming.progress(frame.body())) <= 0
 				|| !underOpenSky(level, pos)) {
 			return null;
 		}
@@ -52,7 +53,7 @@ public final class OpenSkyFreeze {
 	/** Whether a place is on a frozen world terraformed all the way: warm enough for water to stay water anywhere. */
 	public static boolean warmed(BlockPos pos) {
 		Frame frame = Universe.layout().groundFrameAt(pos.getX(), pos.getZ());
-		return frame != null && frame.isFace() && PlanetType.of(frame.body()) == PlanetType.FROZEN && Terraforming.cold(Terraforming.progress(frame.body())) <= 0;
+		return frame != null && frame.isFace() && PlanetTraits.is(frame.body(), PlanetTraits::frozen) && Terraforming.cold(Terraforming.progress(frame.body())) <= 0;
 	}
 
 	/** Whether nothing is over a block: it is the highest block of its column that is not air. */

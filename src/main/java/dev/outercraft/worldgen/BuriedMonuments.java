@@ -15,6 +15,7 @@ import net.minecraft.world.level.levelgen.structure.structures.OceanMonumentPiec
 import dev.outercraft.math.CubeFace;
 import dev.outercraft.universe.BodySpec;
 import dev.outercraft.universe.Frame;
+import dev.outercraft.universe.PlanetTraits;
 import dev.outercraft.universe.PlanetType;
 import dev.outercraft.universe.PlotLayout;
 import dev.outercraft.universe.Universe;
@@ -277,7 +278,7 @@ public final class BuriedMonuments {
 	public static @Nullable Integer seaLevel(int blockX, int blockZ) {
 		Frame frame = Universe.layout().groundFrameAt(blockX + 0.5, blockZ + 0.5);
 
-		if (frame == null || !frame.isFace() || PlanetType.of(frame.body()) != PlanetType.FROZEN) {
+		if (frame == null || !frame.isFace() || !PlanetTraits.is(frame.body(), PlanetTraits::frozen)) {
 			return null;
 		}
 

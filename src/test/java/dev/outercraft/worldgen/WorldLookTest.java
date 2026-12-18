@@ -1,0 +1,131 @@
+package dev.outercraft.worldgen;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.util.EnumMap;
+import java.util.Map;
+
+import net.minecraft.SharedConstants;
+import net.minecraft.server.Bootstrap;
+import net.minecraft.world.level.block.Blocks;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+
+import dev.outercraft.galaxy.Galaxy;
+import dev.outercraft.universe.BodySpec;
+import dev.outercraft.universe.PlanetTraits;
+import dev.outercraft.universe.SystemGenerator;
+import dev.outercraft.universe.Universe;
+
+/** Phase 8e: how worlds look, by their stars and traits. */
+class WorldLookTest {
+	private static final long WORLD = 4_242_424L;
+	private static final int SYSTEMS = 300;
+	/** The game's usual grass. */
+	private static final int GRASS = 0x91BD59;
+
+	@BeforeAll
+	static void bootstrap() {
+		SharedConstants.tryDetectVersion();
+		Bootstrap.bootStrap();
+	}
+
+	@Test
+	void worldsMadeBeforeAndHomesOwnTwoLookAsTheGamesDo() {
+		for (int rules : new int[] {SystemGenerator.RULES_ORIGINAL, SystemGenerator.RULES_SHRINK}) {
+			Universe home = Universe.forSeed(WORLD, 1, 1, rules);
+
+			for (int n = 0; n <= 20; n++) {
+				Universe system = home.systemFor(n);
+
+				for (BodySpec body : system.bodies()) {
+					assertEquals(WorldLook.NATURAL, system.look(body), body.name() + " by rules " + rules);
+				}
+			}
+		}
+
+		Universe now = Universe.forSeed(WORLD, 1, 1, SystemGenerator.RULES_TRAITS);
+
+		for (BodySpec body : now.bodies()) {
+			if (body.isCradle() || body.isPebble() || body.isStar()) {
+				assertEquals(WorldLook.NATURAL, now.look(body), body.name());
+			}
+		}
+	}
+
+	@Test
+	void plantsFollowTheirStarAndEveryPaletteOccurs() {
+		Universe home = Universe.forSeed(WORLD, 1, 1, SystemGenerator.RULES_TRAITS);
+		Map<WorldLook.Palette, Integer> palettes = new EnumMap<>(WorldLook.Palette.class);
+		int red = 0, blue = 0;
+		double warmest = 0, coldest = 9, warmestLuma = 0, coldestLuma = 0;
+
+		for (int n = 1; n <= SYSTEMS; n++) {
+			Universe system = home.systemFor(n);
+			Galaxy.Kind kind = system.systemTraits().kind();
+
+			for (BodySpec body : system.bodies()) {
+				if (body.isStar()) {
+					continue;
+				}
+
+				PlanetTraits world = system.traits(body);
+				WorldLook look = system.look(body);
+				palettes.merge(look.palette(), 1, Integer::sum);
+
+				// Round a red dwarf plants are dark; round a hot white or blue star, pale and bluish.
+				if (kind == Galaxy.Kind.RED_DWARF && world.toxicity() == 0 && !world.giant()) {
+					int plant = look.plant(GRASS);
+					assertTrue(WorldLook.luma(plant) < 0.35, body.name() + " round a red dwarf: plants " + Integer.toHexString(plant));
+					red++;
+				}
+
+				if ((kind == Galaxy.Kind.BLUE_WHITE || kind == Galaxy.Kind.BLUE_GIANT) && world.toxicity() == 0 && !world.giant()) {
+					int plant = look.plant(GRASS);
+					assertTrue((plant & 0xFF) > (GRASS & 0xFF) + 30, body.name() + " round a hot star: plants " + Integer.toHexString(plant));
+					blue++;
+				}
+
+				// Gas giants: dark close in, pale far out.
+				if (world.giant()) {
+					double l = WorldLook.luma(look.cloud(0xF0F0F0));
+
+					if (world.warmth() > warmest) {
+						warmest = world.warmth();
+						warmestLuma = l;
+					}
+
+					if (world.warmth() < coldest) {
+						coldest = world.warmth();
+						coldestLuma = l;
+					}
+				}
+
+				// A world's ground blocks are of its palette.
+				if (look.palette() == WorldLook.Palette.BLACK) {
+					assertEquals(Blocks.BLACKSTONE, look.swap(Blocks.STONE.defaultBlockState()).getBlock());
+				}
+			}
+		}
+
+		for (WorldLook.Palette palette : WorldLook.Palette.values()) {
+			assertTrue(palettes.getOrDefault(palette, 0) > 0, palette + " never occurs: " + palettes);
+		}
+
+		assertTrue(red > 0 && blue > 0, red + " round red dwarfs, " + blue + " round hot stars");
+		assertTrue(warmest > 0.55 && coldest < 0.3 && warmestLuma < coldestLuma, "the warmest giant (" + warmest + ") " + warmestLuma + ", the coldest (" + coldest + ") " + coldestLuma);
+	}
+
+	@Test
+	void hueTurnsKeepColorsInRange() {
+		for (int rgb : new int[] {GRASS, 0x1E1226, 0xA4CCE6, 0x000000, 0xFFFFFF, 0xFF0000}) {
+			for (double turn = -0.5; turn <= 0.5; turn += 0.125) {
+				int out = WorldLook.turnHue(rgb, turn);
+				assertTrue((out & 0xFF000000) == 0, Integer.toHexString(out));
+			}
+
+			assertEquals(rgb, WorldLook.turnHue(rgb, 0) & 0xFFFFFF);
+		}
+	}
+}

@@ -8,7 +8,7 @@ import org.jspecify.annotations.Nullable;
 
 import dev.outercraft.math.Noise3;
 import dev.outercraft.universe.BodySpec;
-import dev.outercraft.universe.PlanetType;
+import dev.outercraft.universe.PlanetTraits;
 
 /**
  * What is inside a planet, as pure math in the body's own coordinates: caves, ores and patches of
@@ -110,12 +110,12 @@ public final class PlanetUnderground {
 
 	PlanetUnderground(BodySpec body) {
 		this.body = body;
-		PlanetType type = body.kind() == BodySpec.Kind.PLANET ? PlanetType.of(body) : null;
-		this.flooded = type == PlanetType.OCEAN;
+		PlanetTraits world = body.kind() == BodySpec.Kind.PLANET ? PlanetTraits.of(body) : null;
+		this.flooded = world != null && world.oceanWorld();
 		this.chances = new double[Ore.values().length];
 
 		for (Ore ore : Ore.values()) {
-			chances[ore.ordinal()] = chance(ore, type);
+			chances[ore.ordinal()] = chance(ore, world);
 		}
 
 		this.cheese = new Noise3(body.seed() ^ 0x0C4E_E5E0L);
@@ -378,23 +378,25 @@ public final class PlanetUnderground {
 	}
 
 	/**
-	 * The chance one ore cube holds a blob of an ore, within its range of depths, on a planet of a
-	 * type (null for moons): as {@link Ore#chance}, but a scorched world, whose iron core is a big share
-	 * of it, has twice the iron, gold and copper, and ancient debris deep down; a desert more gold and
-	 * iron; and a gas giant (whose rocky core is of metal, see {@link GiantClouds#RICH_LAYER}) twice the
-	 * iron and gold, three times the diamonds, and ancient debris. Elsewhere there is no ancient debris.
+	 * The chance one ore cube holds a blob of an ore, within its range of depths, on a planet (null for
+	 * moons): as {@link Ore#chance}, but the richer in metal a world is ({@link PlanetTraits#metals}), the
+	 * more iron, gold and copper it has, and past Cradle's richness ancient debris deep down (a scorched
+	 * world, whose iron core is a big share of it, twice the metals and all the debris); a dry world more
+	 * gold and iron; and a gas giant (whose rocky core is of metal, see {@link GiantClouds#RICH_LAYER})
+	 * twice the iron and gold, three times the diamonds, and ancient debris. Elsewhere there is no ancient
+	 * debris.
 	 */
-	static double chance(Ore ore, @Nullable PlanetType type) {
-		if (type == PlanetType.DESERT) {
-			// Dry, rusty worlds: gold washed together where water once ran, iron that reddens the ground.
-			return switch (ore) {
-				case GOLD -> ore.chance * DESERT_GOLD;
-				case IRON -> ore.chance * DESERT_IRON;
-				default -> ore.chance;
-			};
+	static double chance(Ore ore, dev.outercraft.universe.@Nullable PlanetType type) {
+		return chance(ore, type == null ? null : type.traits());
+	}
+
+	/** {@link #chance(Ore, PlanetType)} on a world, by its traits. */
+	static double chance(Ore ore, @Nullable PlanetTraits world) {
+		if (world == null) {
+			return ore.chance;
 		}
 
-		if (type == PlanetType.GAS_GIANT) {
+		if (world.giant()) {
 			// A giant's rocky core, as a real one's of metal (see GiantClouds#RICH_LAYER).
 			return switch (ore) {
 				case IRON, GOLD -> ore.chance * GIANT_METALS;
@@ -404,13 +406,13 @@ public final class PlanetUnderground {
 			};
 		}
 
-		if (type != PlanetType.SCORCHED) {
-			return ore.chance;
-		}
-
+		// Dry, rusty worlds: gold washed together where water once ran, iron that reddens the ground.
+		double metals = world.metals(), dry = world.dryness();
 		return switch (ore) {
-			case IRON, GOLD, COPPER -> ore.chance * SCORCHED_METALS;
-			case ANCIENT_DEBRIS -> SCORCHED_DEBRIS;
+			case IRON -> ore.chance * metals * (1 + (DESERT_IRON - 1) * dry);
+			case GOLD -> ore.chance * metals * (1 + (DESERT_GOLD - 1) * dry);
+			case COPPER -> ore.chance * metals;
+			case ANCIENT_DEBRIS -> metals > 1 ? SCORCHED_DEBRIS * Math.min(1, (metals - 1) / (SCORCHED_METALS - 1)) : ore.chance;
 			default -> ore.chance;
 		};
 	}

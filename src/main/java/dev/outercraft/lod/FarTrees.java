@@ -37,7 +37,12 @@ final class FarTrees {
 		SPRUCE(() -> Blocks.SPRUCE_LOG, () -> Blocks.SPRUCE_LEAVES, 6, 4, 2, 7),
 		JUNGLE(() -> Blocks.JUNGLE_LOG, () -> Blocks.JUNGLE_LEAVES, 8, 6, 3, 4),
 		ACACIA(() -> Blocks.ACACIA_LOG, () -> Blocks.ACACIA_LEAVES, 5, 3, 3, 2),
-		DARK_OAK(() -> Blocks.DARK_OAK_LOG, () -> Blocks.DARK_OAK_LEAVES, 6, 3, 3, 4);
+		DARK_OAK(() -> Blocks.DARK_OAK_LOG, () -> Blocks.DARK_OAK_LEAVES, 6, 3, 3, 4),
+		/** Phase 8f: a fungal world's huge fungi and giant mushrooms (their hats and caps as the crown). */
+		CRIMSON(() -> Blocks.CRIMSON_STEM, () -> Blocks.NETHER_WART_BLOCK, 5, 6, 3, 3),
+		WARPED(() -> Blocks.WARPED_STEM, () -> Blocks.WARPED_WART_BLOCK, 5, 6, 3, 3),
+		RED_MUSHROOM(() -> Blocks.MUSHROOM_STEM, () -> Blocks.RED_MUSHROOM_BLOCK, 5, 2, 2, 3),
+		BROWN_MUSHROOM(() -> Blocks.MUSHROOM_STEM, () -> Blocks.BROWN_MUSHROOM_BLOCK, 5, 2, 3, 1);
 
 		final Supplier<Block> log, leaves;
 		final int trunkMin, trunkRange, radius, crown;
@@ -80,6 +85,18 @@ final class FarTrees {
 		PLANTINGS.put(PlanetBiome.SPARSE_JUNGLE, new Planting(0.015, Kind.JUNGLE, Kind.OAK, 0.5, false));
 		PLANTINGS.put(PlanetBiome.JUNGLE, new Planting(0.08, Kind.JUNGLE, Kind.OAK, 0.4, false));
 		PLANTINGS.put(PlanetBiome.SWAMP, new Planting(0.01, Kind.OAK, null, 0, false));
+		PLANTINGS.put(PlanetBiome.OLD_GROWTH_BIRCH_FOREST, new Planting(0.045, Kind.BIRCH, null, 0, false));
+		PLANTINGS.put(PlanetBiome.OLD_GROWTH_PINE_TAIGA, new Planting(0.045, Kind.SPRUCE, null, 0, false));
+		PLANTINGS.put(PlanetBiome.WINDSWEPT_FOREST, new Planting(0.03, Kind.SPRUCE, Kind.OAK, 0.4, false));
+		PLANTINGS.put(PlanetBiome.DAPPLED_FOREST, new Planting(0.04, Kind.OAK, Kind.BIRCH, 0.3, false));
+		PLANTINGS.put(PlanetBiome.PALE_GARDEN, new Planting(0.06, Kind.DARK_OAK, null, 0, false));
+		PLANTINGS.put(PlanetBiome.BAMBOO_JUNGLE, new Planting(0.03, Kind.JUNGLE, Kind.OAK, 0.3, false));
+		PLANTINGS.put(PlanetBiome.SAVANNA_PLATEAU, new Planting(0.006, Kind.ACACIA, Kind.OAK, 0.2, false));
+		PLANTINGS.put(PlanetBiome.WINDSWEPT_SAVANNA, new Planting(0.004, Kind.ACACIA, null, 0, false));
+		PLANTINGS.put(PlanetBiome.WOODED_BADLANDS, new Planting(0.01, Kind.OAK, null, 0, false));
+		PLANTINGS.put(PlanetBiome.MANGROVE_SWAMP, new Planting(0.03, Kind.OAK, null, 0, false));
+		PLANTINGS.put(PlanetBiome.FUNGAL_FOREST, new Planting(0.04, Kind.CRIMSON, Kind.WARPED, 0.45, false));
+		PLANTINGS.put(PlanetBiome.MUSHROOM_FIELDS, new Planting(0.004, Kind.RED_MUSHROOM, Kind.BROWN_MUSHROOM, 0.5, false));
 	}
 
 	/**

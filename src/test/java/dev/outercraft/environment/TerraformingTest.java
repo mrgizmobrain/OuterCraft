@@ -44,7 +44,7 @@ class TerraformingTest {
 			assertEquals(!likeCradle && type != PlanetType.GAS_GIANT, Terraforming.terraformable(type), type.name());
 		}
 
-		assertFalse(Terraforming.terraformable(null), "not the star");
+		assertFalse(Terraforming.terraformable((PlanetType) null), "not the star");
 	}
 
 	@Test

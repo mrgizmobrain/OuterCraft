@@ -33,5 +33,6 @@ class UniversePayloadTest {
 		Universe rebuilt = received.universe();
 		assertEquals(universe.plots(), rebuilt.plots());
 		assertEquals(universe.plotsAround(universe.star()), rebuilt.plotsAround(rebuilt.star()));
+		assertEquals(universe.rules(), rebuilt.rules());
 	}
 }

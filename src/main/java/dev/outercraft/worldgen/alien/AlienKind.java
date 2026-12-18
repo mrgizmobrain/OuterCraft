@@ -6,6 +6,7 @@ import com.mojang.serialization.Codec;
 
 import net.minecraft.util.StringRepresentable;
 
+import dev.outercraft.universe.PlanetTraits;
 import dev.outercraft.universe.PlanetType;
 
 /**
@@ -34,20 +35,29 @@ public enum AlienKind implements StringRepresentable {
 		return name;
 	}
 
-	/** The chance a placement of this kind is kept on a world of this type (null for the star): none on gas giants. */
-	public double chance(@Nullable PlanetType type) {
-		if (type == null || type == PlanetType.GAS_GIANT) {
+	/**
+	 * The chance a placement of this kind is kept on a world (null for the star): none on gas giants; outposts only where
+	 * there is no air; the others rarest under air like Cradle's, commoner under thin air, commonest where none can be
+	 * breathed.
+	 */
+	public double chance(@Nullable PlanetTraits world) {
+		if (world == null || world.giant()) {
 			return 0;
 		}
 
 		if (this == OUTPOST) {
-			return type.air() == PlanetType.Air.NONE ? 0.7 : 0;
+			return world.air() == PlanetType.Air.NONE ? 0.7 : 0;
 		}
 
-		return switch (type) {
-			case TEMPERATE, OCEAN -> 0.1;
-			case DESERT, FROZEN -> 0.4;
+		return switch (world.air()) {
+			case BREATHABLE -> 0.1;
+			case THIN -> 0.4;
 			default -> 0.6;
 		};
+	}
+
+	/** {@link #chance(PlanetTraits)} on a kind of world. */
+	public double chance(@Nullable PlanetType type) {
+		return chance(type == null ? null : type.traits());
 	}
 }

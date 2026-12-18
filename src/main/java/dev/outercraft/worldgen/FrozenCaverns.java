@@ -8,6 +8,7 @@ import org.jspecify.annotations.Nullable;
 import dev.outercraft.math.CubeFace;
 import dev.outercraft.math.Noise3;
 import dev.outercraft.universe.BodySpec;
+import dev.outercraft.universe.PlanetTraits;
 
 /**
  * The warm caverns under a frozen world's crust, as pure math in the body's own coordinates, so they
@@ -27,6 +28,9 @@ import dev.outercraft.universe.BodySpec;
  * <p>The layer's shape is read in the direction of each cell from the center, but a face's block
  * columns do not point straight out from it, so what is over a cell is found by asking about the cell
  * over it: floors, ceilings and hanging vines always line up with the blocks.
+ *
+ * <p>A hollow world's caverns (Phase 8f, {@link dev.outercraft.universe.PlanetTraits.Feature#HOLLOW}) are the same layer grown
+ * {@link #HOLLOW_GROW} times taller and open nearly everywhere, under a crust about {@link #HOLLOW_CRUST} blocks thick.
  */
 public final class FrozenCaverns {
 	/** What a cell of the cavern layer is. */
@@ -46,7 +50,7 @@ public final class FrozenCaverns {
 	}
 
 	/** The roof over any cavern is at least this many blocks thick, measured down from the ground over it. */
-	static final int ROOF = 14;
+	public static final int ROOF = 14;
 	/** How high over the layer's middle the ceiling reaches, and how far below it the floor dips: a base and how much it varies. */
 	private static final double UP_BASE = 11, UP_VARIES = 9, DOWN_BASE = 4, DOWN_VARIES = 7;
 	/** Below this far under the layer's middle, open space is lake. */
@@ -74,12 +78,25 @@ public final class FrozenCaverns {
 	 * always a monument there (see {@link BuriedMonuments}).
 	 */
 	private static final double BASIN_FULL = 60, BASIN_EDGE = 100;
-	/** How far above and below the layer's middle anything of a cavern reaches, with room to spare. */
-	private static final double REACH_DOWN = DOWN_BASE + DOWN_VARIES + SEA_DEPTH + 2, REACH_UP = UP_BASE + UP_VARIES + SEA_ROOM + 2;
+
+	/** A hollow world's caverns: how many times taller, where they are by the slow noise, and about how thick the crust over them. */
+	static final double HOLLOW_GROW = 2.5, HOLLOW_FROM = -0.55, HOLLOW_FULL = -0.25, HOLLOW_CRUST = 20;
+	/** A hollow world's layer is never deeper than this share of the way to the core. */
+	private static final double HOLLOW_DEPTH_SHARE = 0.55;
 
 	private static final int SOLID = 0, AIR = 1, LAKE_WATER = 2;
 
-	private static final Map<BodySpec, FrozenCaverns> CACHE = new ConcurrentHashMap<>();
+	private record Key(BodySpec body, boolean hollow) {
+	}
+
+	private static final Map<Key, FrozenCaverns> CACHE = new ConcurrentHashMap<>();
+
+	private final boolean hollow;
+	/**
+	 * {@link #UP_BASE} and the rest, grown on a hollow world; and how far above and below the layer's middle anything of a
+	 * cavern reaches, with room to spare.
+	 */
+	private final double upBase, upVaries, downBase, downVaries, reachUp, reachDown, from, full;
 
 	private final int r;
 	private final double middle, presenceScale, shapeScale, seaScale, islandScale, deepest;
@@ -88,13 +105,33 @@ public final class FrozenCaverns {
 	/** The middle of {@link #basinFace} on the cube's surface (body coordinates). */
 	private final double basinX, basinY, basinZ;
 
+	/** A body's caverns: grown, if it is a hollow world. */
 	public static FrozenCaverns of(BodySpec body) {
-		return CACHE.computeIfAbsent(body, FrozenCaverns::new);
+		return of(body, PlanetTraits.is(body, world -> world.has(PlanetTraits.Feature.HOLLOW)));
+	}
+
+	public static FrozenCaverns of(BodySpec body, boolean hollow) {
+		return CACHE.computeIfAbsent(new Key(body, hollow), key -> new FrozenCaverns(key.body(), key.hollow()));
 	}
 
 	FrozenCaverns(BodySpec body) {
+		this(body, false);
+	}
+
+	FrozenCaverns(BodySpec body, boolean hollow) {
 		this.r = body.halfWidth();
-		this.middle = Math.clamp(DEPTH_SHARE * (r - body.coreHalfWidth()), SHALLOWEST, DEEPEST);
+		this.hollow = hollow;
+		double grow = hollow ? HOLLOW_GROW : 1;
+		this.upBase = UP_BASE * grow;
+		this.upVaries = UP_VARIES * grow;
+		this.downBase = DOWN_BASE * grow;
+		this.downVaries = DOWN_VARIES * grow;
+		this.reachUp = upBase + upVaries + SEA_ROOM + 2;
+		this.reachDown = downBase + downVaries + SEA_DEPTH + 2;
+		this.from = hollow ? HOLLOW_FROM : FROM;
+		this.full = hollow ? HOLLOW_FULL : FULL;
+		this.middle = hollow ? Math.min(HOLLOW_CRUST + upBase + 0.6 * upVaries, HOLLOW_DEPTH_SHARE * (r - body.coreHalfWidth()))
+				: Math.clamp(DEPTH_SHARE * (r - body.coreHalfWidth()), SHALLOWEST, DEEPEST);
 		this.deepest = r - body.coreHalfWidth() - CORE_SHELL;
 		double size = Math.sqrt(body.scale());
 		this.presenceScale = PRESENCE_SCALE * size;
@@ -111,6 +148,11 @@ public final class FrozenCaverns {
 		this.basinX = middle.x;
 		this.basinY = middle.y;
 		this.basinZ = middle.z;
+	}
+
+	/** Whether these are a hollow world's caverns, grown. */
+	public boolean hollow() {
+		return hollow;
 	}
 
 	/** The face round whose middle the buried sea always has a deep basin with a monument in it. */
@@ -161,7 +203,7 @@ public final class FrozenCaverns {
 	 * islands; never closer to the core than {@link #CORE_SHELL}.
 	 */
 	private double floor(double sx, double sy, double sz, double where, double sea) {
-		double floor = middle + where * Math.max(0, DOWN_BASE + DOWN_VARIES * down.fbm(sx / shapeScale, sy / shapeScale, sz / shapeScale, 2));
+		double floor = middle + where * Math.max(0, downBase + downVaries * down.fbm(sx / shapeScale, sy / shapeScale, sz / shapeScale, 2));
 
 		if (sea > 0) {
 			double island = smoothstep(ISLAND_FROM, ISLAND_FULL, islands.fbm(sx / islandScale, sy / islandScale, sz / islandScale, 2)) * (1 - basinAt(sx, sy, sz));
@@ -181,16 +223,16 @@ public final class FrozenCaverns {
 	 * cavern's ceiling can be, and never less than a roof's thickness. Above it is the frozen crust.
 	 */
 	public double warmBelow() {
-		return Math.max(ROOF, middle - (UP_BASE + UP_VARIES + SEA_ROOM));
+		return Math.max(ROOF, middle - (upBase + upVaries + SEA_ROOM));
 	}
 
 	/** The highest and lowest cells (height above the center on a face) that can be part of the layer. */
 	public int highestCell() {
-		return (int) Math.ceil(r - middle + REACH_UP);
+		return (int) Math.ceil(r - middle + reachUp);
 	}
 
 	public int lowestCell() {
-		return (int) Math.floor(r - middle - REACH_DOWN);
+		return (int) Math.floor(r - middle - reachDown);
 	}
 
 	/**
@@ -253,27 +295,27 @@ public final class FrozenCaverns {
 
 	private boolean outside(int ly) {
 		double depth = r - (ly + 0.5);
-		return depth < middle - REACH_UP || depth > Math.min(middle + REACH_DOWN, deepest);
+		return depth < middle - reachUp || depth > Math.min(middle + reachDown, deepest);
 	}
 
 	/** Whether a cell (its middle in body coordinates) is rock, open air or lake. */
 	private int fill(double px, double py, double pz, int ly, int groundDepth) {
 		double depth = r - (ly + 0.5);
 
-		if (depth < middle - REACH_UP || depth > Math.min(middle + REACH_DOWN, deepest) || groundDepth < ROOF) {
+		if (depth < middle - reachUp || depth > Math.min(middle + reachDown, deepest) || groundDepth < ROOF) {
 			return SOLID;
 		}
 
 		// Its direction from the center, on the cube's surface: where the layer's shape is read.
 		double k = r / CubeFace.height(px, py, pz), sx = px * k, sy = py * k, sz = pz * k;
 		double sea = seaAt(sx, sy, sz);
-		double where = Math.max(sea, smoothstep(FROM, FULL, presence.fbm(sx / presenceScale, sy / presenceScale, sz / presenceScale, 2)));
+		double where = Math.max(sea, smoothstep(from, full, presence.fbm(sx / presenceScale, sy / presenceScale, sz / presenceScale, 2)));
 
 		if (where <= 0) {
 			return SOLID;
 		}
 
-		double ceiling = middle - where * Math.max(0, UP_BASE + UP_VARIES * up.fbm(sx / shapeScale, sy / shapeScale, sz / shapeScale, 2)) - sea * SEA_ROOM;
+		double ceiling = middle - where * Math.max(0, upBase + upVaries * up.fbm(sx / shapeScale, sy / shapeScale, sz / shapeScale, 2)) - sea * SEA_ROOM;
 		double floor = floor(sx, sy, sz, where, sea);
 
 		// Too low to stand in: rock.
@@ -288,19 +330,19 @@ public final class FrozenCaverns {
 	public boolean isCavernZone(double px, double py, double pz) {
 		double height = CubeFace.height(px, py, pz), depth = r - height;
 
-		if (depth < middle - REACH_UP || depth > Math.min(middle + REACH_DOWN, deepest)) {
+		if (depth < middle - reachUp || depth > Math.min(middle + reachDown, deepest)) {
 			return false;
 		}
 
 		double k = r / height;
-		return presence.fbm(px * k / presenceScale, py * k / presenceScale, pz * k / presenceScale, 2) > FROM || seaAt(px * k, py * k, pz * k) > 0;
+		return presence.fbm(px * k / presenceScale, py * k / presenceScale, pz * k / presenceScale, 2) > from || seaAt(px * k, py * k, pz * k) > 0;
 	}
 
 	/** Whether a point (body coordinates) is in the layer over the buried sea proper (past its shores), for the warm ocean biome there. */
 	public boolean isSeaZone(double px, double py, double pz) {
 		double height = CubeFace.height(px, py, pz), depth = r - height;
 
-		if (depth < middle - REACH_UP || depth > Math.min(middle + REACH_DOWN, deepest)) {
+		if (depth < middle - reachUp || depth > Math.min(middle + reachDown, deepest)) {
 			return false;
 		}
 

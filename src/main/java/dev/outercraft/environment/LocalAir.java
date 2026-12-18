@@ -16,13 +16,13 @@ import net.minecraft.world.level.Level;
 import dev.outercraft.OuterCraft;
 import dev.outercraft.universe.BodySpec;
 import dev.outercraft.universe.Frame;
-import dev.outercraft.universe.PlanetType;
+import dev.outercraft.universe.PlanetTraits;
 import dev.outercraft.universe.PlanetType.Air;
 import dev.outercraft.universe.Universe;
 import dev.outercraft.universe.UniverseDimension;
 
 /**
- * What air there is where, by each body's {@link PlanetType} and how far it has been terraformed
+ * What air there is where, by each body's {@link PlanetTraits} and how far it has been terraformed
  * ({@link Terraforming}): on and above the faces of planets whatever their type has, none in space or
  * on moons (until life is grown there).
  *
@@ -44,14 +44,14 @@ public final class LocalAir {
 
 	/** A body's air: its type's as far as it has been terraformed, none for the star. */
 	public static Air air(BodySpec body) {
-		PlanetType type = PlanetType.of(body);
-		return type == null ? Air.NONE : Terraforming.air(type, Terraforming.progress(body));
+		PlanetTraits world = PlanetTraits.of(body);
+		return world == null ? Air.NONE : Terraforming.air(world, Terraforming.progress(body));
 	}
 
 	/** How dense a body's air is (see {@link Air#density}), as far as it has been terraformed: 0 for none. */
 	public static double density(BodySpec body) {
-		PlanetType type = PlanetType.of(body);
-		return type == null ? 0 : Terraforming.density(type, Terraforming.progress(body));
+		PlanetTraits world = PlanetTraits.of(body);
+		return world == null ? 0 : Terraforming.density(world, Terraforming.progress(body));
 	}
 
 	/** Whether a body has any air at all. */

@@ -58,7 +58,31 @@ public enum PlanetBiome {
 	/** Frozen worlds' surface: snow and ice, nothing living (their life is in the caverns below). */
 	FROZEN_WASTE("outercraft:frozen_waste", Surface.FROST, 0xE3EBF3),
 	/** Gas giants: banks of cloud, nothing living. */
-	CLOUD_DECK("outercraft:cloud_deck", Surface.CLOUD, 0xEDE6D6);
+	CLOUD_DECK("outercraft:cloud_deck", Surface.CLOUD, 0xEDE6D6),
+	// The rest of the game's overworld biomes of the surface, for land shaped by its own recipe (Phase 8b: VanillaShape).
+	// (Last, so the biomes before keep their numbers.)
+	RIVER("minecraft:river", Surface.GRASS, 0x3F76E4),
+	FROZEN_RIVER("minecraft:frozen_river", Surface.SNOW, 0xA9C3E6),
+	BEACH("minecraft:beach", Surface.SAND, 0xE4D8A6),
+	SNOWY_BEACH("minecraft:snowy_beach", Surface.SAND, 0xEEEADC),
+	/** Bare rock where mountains meet the sea. */
+	STONY_SHORE("minecraft:stony_shore", Surface.ROCK, 0x8A8884),
+	MUSHROOM_FIELDS("minecraft:mushroom_fields", Surface.MYCELIUM, 0x8E7C8E),
+	MANGROVE_SWAMP("minecraft:mangrove_swamp", Surface.GRASS, 0x4E6A35),
+	OLD_GROWTH_BIRCH_FOREST("minecraft:old_growth_birch_forest", Surface.GRASS, 0x6FA050),
+	OLD_GROWTH_PINE_TAIGA("minecraft:old_growth_pine_taiga", Surface.PODZOL, 0x5A7550),
+	PALE_GARDEN("minecraft:pale_garden", Surface.GRASS, 0x9AA29A),
+	DAPPLED_FOREST("minecraft:dappled_forest", Surface.GRASS, 0x6E9E48),
+	CHERRY_GROVE("minecraft:cherry_grove", Surface.GRASS, 0xD6A8BA),
+	SAVANNA_PLATEAU("minecraft:savanna_plateau", Surface.GRASS, 0xA9A058),
+	WINDSWEPT_SAVANNA("minecraft:windswept_savanna", Surface.GRASS, 0x9E9A5E),
+	WINDSWEPT_FOREST("minecraft:windswept_forest", Surface.GRASS, 0x5E7E58),
+	WINDSWEPT_GRAVELLY_HILLS("minecraft:windswept_gravelly_hills", Surface.GRAVEL, 0x88857F),
+	BAMBOO_JUNGLE("minecraft:bamboo_jungle", Surface.GRASS, 0x4CA030),
+	ERODED_BADLANDS("minecraft:eroded_badlands", Surface.RED_SAND, 0xC0703A),
+	WOODED_BADLANDS("minecraft:wooded_badlands", Surface.RED_SAND, 0xA8703A),
+	/** Phase 8f: a fungal world's forests: huge crimson and warped fungi on nylium, giant mushrooms on mycelium, spores in the air. */
+	FUNGAL_FOREST("outercraft:fungal_forest", Surface.NYLIUM, 0x7A3A52);
 
 	/** What a column's top few blocks are made of. */
 	public enum Surface {
@@ -76,6 +100,10 @@ public enum PlanetBiome {
 		RED_DUST,
 		/** Rusty red sand strewn with gravel and dark rock, cliffs in bands of basalt and red stone (cold deserts). */
 		RUST,
+		/** Mycelium over dirt (mushroom fields). */
+		MYCELIUM,
+		/** Crimson and warped nylium in patches, with mycelium between, over netherrack (fungal forests). */
+		NYLIUM,
 		/** Snow and wind-scoured ice (frozen worlds). */
 		FROST,
 		/** Cloud, as snow blocks (gas giants). */

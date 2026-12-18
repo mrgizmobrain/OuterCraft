@@ -184,6 +184,8 @@ public record GroundPatch(CubeFace face, int level, int i, int j, float[] positi
 	public static GroundPatch build(Universe universe, PlanetTerrain terrain, @Nullable PlanetClimate climate, @Nullable Palette palette, @Nullable Known known,
 			CubeFace face, int level, int i, int j, @Nullable Edits edits) {
 		BodySpec body = terrain.body();
+		// As the world looks: its blocks and tints (Phase 8e).
+		palette = palette == null ? null : LookedPalette.of(palette, universe.look(body));
 		int c = 1 << level, e = extent(terrain), r = body.halfWidth();
 		int x0 = -e + i * size(level), z0 = -e + j * size(level);
 		FaceTransform map = body.faceTransform(face);

@@ -5,7 +5,8 @@ import org.jspecify.annotations.Nullable;
 import dev.outercraft.physics.GravityField;
 
 /**
- * What kind of world a body is, worked out from physics alone (so server and client, knowing the
+ * What a world is called (Phase 8: the named point nearest its {@link PlanetTraits}, which every question about it
+ * asks), and before Phase 8 what kind of world a body was, worked out from physics alone (so server and client, knowing the
  * same bodies, always agree): how warm it is (from its distance to the star, against Cradle's), and
  * how big (a strong pull holds on to air, warmth drives it off). Close in, small worlds are scorched
  * bare (airless, cratered, rich in metal) and big ones smother in thick toxic haze (a red waste under
@@ -107,32 +108,34 @@ public enum PlanetType {
 		return air;
 	}
 
+	/** Its own traits ({@link PlanetTraits#of(PlanetType)}): what worlds of this type were like before Phase 8. */
+	public PlanetTraits traits() {
+		return PlanetTraits.of(this);
+	}
+
 	/** Whether its seas are water (frozen over on cold worlds); scorched worlds, hothouses and gas giants have none. */
 	public boolean hasWater() {
-		return this == TEMPERATE || this == OCEAN || this == DESERT || this == FROZEN;
+		return traits().hasWater();
 	}
 
 	/** Whether its seas are lava: a hothouse's basins. */
 	public boolean hasLavaSeas() {
-		return this == HOTHOUSE;
+		return traits().hasLavaSeas();
 	}
 
 	/** Whether its basins hold a sea, of water or lava. */
 	public boolean hasSeas() {
-		return hasWater() || hasLavaSeas();
+		return traits().hasSeas();
 	}
 
 	/** Whether the game's own sulfur caves lie under it: a hothouse's, most of its deep ground. */
 	public boolean hasSulfurCaves() {
-		return this == HOTHOUSE;
+		return traits().has(PlanetTraits.Feature.SULFUR_CAVES);
 	}
 
-	/**
-	 * Whether a planet of this type keeps the craters it is hit by, as moons do: with no air to burn
-	 * meteors up and no weather to wear craters down, scorched worlds are pocked all over.
-	 */
+	/** Whether it keeps the craters it is hit by, as moons do: scorched worlds are pocked all over. */
 	public boolean cratered() {
-		return this == SCORCHED;
+		return traits().cratered();
 	}
 
 	public boolean isMoon() {
@@ -140,17 +143,16 @@ public enum PlanetType {
 	}
 
 	/**
-	 * Whether nothing lives on its surface: its own biomes carry no animals or plants. Every world
-	 * with toxic air or none is lifeless, and so are gas giants and frozen worlds (whose life is all
-	 * in their caverns, see {@link #livesBelow}).
+	 * Whether nothing lives on its surface: every world with toxic air or none is lifeless, and so are gas giants and
+	 * frozen worlds (whose life is all in their caverns, see {@link #livesBelow}).
 	 */
 	public boolean lifeless() {
-		return !air.breathable() || this == FROZEN;
+		return traits().lifeless();
 	}
 
 	/** Whether its life is deep below a lifeless surface: frozen worlds' warm caverns. */
 	public boolean livesBelow() {
-		return this == FROZEN;
+		return traits().livesBelow();
 	}
 
 	/** A body's type, finding a moon's planet in the universe; null for the star. */

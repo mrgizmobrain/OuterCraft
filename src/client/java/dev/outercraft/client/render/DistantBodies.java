@@ -1752,6 +1752,13 @@ public final class DistantBodies {
 		state.rainBrightness = 0;
 		float s = spaceness(level, camera);
 
+		// The world's own sky: leaned to its star's light, hazed by toxic air (Phase 8e).
+		if (state.skyColor != null) {
+			Vector3f sky = new Vector3f(state.skyColor);
+			Haze.worldTint(level, camera, sky);
+			state.skyColor = sky;
+		}
+
 		// A desert world's dust storm: the sky dusty overhead, and thin air's dark sky veiled by it.
 		float veil = Haze.veil(level, camera);
 

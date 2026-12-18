@@ -21,7 +21,7 @@ class AlienKindTest {
 	void noneOnGasGiantsOrTheStar() {
 		for (AlienKind kind : AlienKind.values()) {
 			assertEquals(0, kind.chance(PlanetType.GAS_GIANT));
-			assertEquals(0, kind.chance(null));
+			assertEquals(0, kind.chance((PlanetType) null));
 		}
 	}
 

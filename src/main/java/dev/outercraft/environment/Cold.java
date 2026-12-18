@@ -22,6 +22,7 @@ import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import dev.outercraft.OuterCraft;
 import dev.outercraft.math.CubeFace;
 import dev.outercraft.universe.Frame;
+import dev.outercraft.universe.PlanetTraits;
 import dev.outercraft.universe.PlanetType;
 import dev.outercraft.universe.Universe;
 import dev.outercraft.universe.UniverseDimension;
@@ -110,7 +111,7 @@ public final class Cold {
 
 		Frame frame = Universe.layout().frameAt(player.getX(), player.getY(), player.getZ());
 
-		if (frame == null || !frame.isFace() || PlanetType.of(frame.body()) != PlanetType.FROZEN) {
+		if (frame == null || !frame.isFace() || !PlanetTraits.is(frame.body(), PlanetTraits::frozen)) {
 			return 0;
 		}
 

@@ -778,6 +778,67 @@ public final class Galaxy {
 		return light;
 	}
 
+	// ---- What a star's place gives it (Phase 8) ----
+
+	/** Home's star's age, billions of years: the sun's. */
+	public static final double HOME_AGE = 4.6;
+	/** How fast a spiral's metals fall off outward: tenfold over this share of its radius (as the Milky Way's). */
+	private static final double METAL_FALL = 1.25;
+
+	/**
+	 * How rich in metals a system is, home's star's being 1 (Phase 8): a spiral's highest near its core and falling off
+	 * toward its rim, an elliptical's rich all over, an irregular's poor; each star a little more or less than its place
+	 * gives (the arrival systems' suns, number 0, none). Worked out from the catalog alone, so it changes no star.
+	 */
+	public static double metals(GalaxyShape shape, StarSystem star) {
+		double out = star.index() == 0 ? arrivalShare(shape) : Math.hypot(star.x(), star.z()) / shape.radius();
+		double spread = star.index() == 0 ? 0 : 0.12 * (2 * unit(star, 1) - 1);
+		double byPlace = switch (shape.type()) {
+			// Anchored so home's arrival (its share out of the home galaxy) is 1.
+			case BARRED_SPIRAL, SPIRAL -> Math.pow(10, -(out - GalaxyShape.HOME.arrival()) / METAL_FALL);
+			case ELLIPTICAL -> 1.6 * Math.pow(10, -0.3 * out);
+			case IRREGULAR -> 0.35 * Math.pow(10, -0.3 * (out - 0.3));
+		};
+		return Math.clamp(byPlace * Math.pow(10, spread), 0.1, 3);
+	}
+
+	/**
+	 * How old a system's star is, billions of years (Phase 8): blue giants and blue-white stars young (they keep to the
+	 * arms, where stars form), white stars middling, red giants old; dwarfs old in a bulge or an elliptical, young in an
+	 * irregular, of any age in a spiral's disk. The arrival systems' suns are as old as home's ({@link #HOME_AGE}).
+	 */
+	public static double age(GalaxyShape shape, StarSystem star) {
+		if (star.index() == 0) {
+			return HOME_AGE;
+		}
+
+		double u = unit(star, 2), out = Math.hypot(star.x(), star.z());
+		boolean bulge = shape.type() == GalaxyShape.Type.ELLIPTICAL || shape.type().spiral() && out < 0.8 * shape.bar();
+		return switch (star.kind()) {
+			case BLUE_GIANT -> 0.005 + 0.045 * u;
+			case BLUE_WHITE -> 0.05 + 0.75 * u;
+			case WHITE -> 0.3 + 2.7 * u;
+			case RED_GIANT -> 4 + 8 * u;
+			default -> bulge ? 8 + 4.5 * u : shape.type() == GalaxyShape.Type.IRREGULAR ? 0.3 + 4.7 * u : 0.5 + 10.5 * u;
+		};
+	}
+
+	/** How far out a galaxy's arrival system is, as a share of its radius. */
+	private static double arrivalShare(GalaxyShape shape) {
+		if (shape.type() == GalaxyShape.Type.IRREGULAR) {
+			double[] lump = shape.biggestClump();
+			return Math.hypot(lump[0], lump[1]) / shape.radius();
+		}
+
+		return shape.arrival();
+	}
+
+	/** A number from 0 to 1 of a star's own, for one thing about it ({@code which}): from where it is and its number, so the same on every side. */
+	private static double unit(StarSystem star, int which) {
+		long h = mix(Double.doubleToLongBits(star.x()) * 31 + Double.doubleToLongBits(star.z()) * 17 + star.index() * 0x9E3779B97F4A7C15L + which);
+		return (h >>> 11) * 0x1.0p-53;
+	}
+
 	/** A seed of the galaxy's own from the home star's (so it is not the star's). */
 	private static long mix(long seed) {
 		long z = seed ^ 0x6A09E667F3BCC909L;

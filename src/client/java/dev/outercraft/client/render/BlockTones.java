@@ -388,7 +388,8 @@ final class BlockTones implements GroundPatch.Palette {
 
 		@Override
 		public int getBlockTint(BlockPos pos, ColorResolver color) {
-			return biome == null ? -1 : color.getColor(biome, pos.getX(), pos.getZ());
+			// (The game's own colors: the far ground tints them by the world it draws.)
+			return biome == null ? -1 : PlanetTints.unwrapped(color).getColor(biome, pos.getX(), pos.getZ());
 		}
 
 		@Override

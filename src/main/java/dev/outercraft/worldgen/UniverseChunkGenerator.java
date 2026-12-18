@@ -14,6 +14,7 @@ import org.joml.Vector3i;
 import org.jspecify.annotations.Nullable;
 
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.core.Holder;
 import net.minecraft.core.HolderGetter;
 import net.minecraft.core.HolderLookup;
@@ -35,6 +36,7 @@ import net.minecraft.world.level.NaturalSpawner;
 import net.minecraft.world.level.levelgen.WorldgenRandom;
 import net.minecraft.world.level.levelgen.LegacyRandomSource;
 import net.minecraft.world.level.levelgen.RandomSupport;
+import net.minecraft.world.level.block.AmethystClusterBlock;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.BubbleColumnBlock;
@@ -60,7 +62,7 @@ import dev.outercraft.math.CubeFace;
 import dev.outercraft.math.FaceTransform;
 import dev.outercraft.universe.BodySpec;
 import dev.outercraft.universe.OrbitingPlot;
-import dev.outercraft.universe.PlanetType;
+import dev.outercraft.universe.PlanetTraits;
 import dev.outercraft.universe.PlotLayout;
 import dev.outercraft.universe.SystemGenerator;
 import dev.outercraft.universe.Universe;
@@ -228,10 +230,11 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 	 * One face of one body as seen from a block column, or {@code null} when the column is empty space.
 	 *
 	 * @param moon the cratered crust of a moon or a scorched world, else null
+	 * @param look how the world looks: its ground's blocks (Phase 8e)
 	 */
 	private record Column(BodySpec body, CubeFace face, FaceTransform transform, PlanetTerrain terrain, PlanetClimate climate, PlanetUnderground underground,
-			@Nullable MoonGround moon, @Nullable PlanetType type, @Nullable FrozenCaverns caverns, @Nullable GiantClouds clouds, @Nullable SulfurCaves sulfur,
-			int ux, int uy, int uz) {
+			@Nullable MoonGround moon, @Nullable PlanetTraits world, @Nullable FrozenCaverns caverns, @Nullable GiantClouds clouds, @Nullable SulfurCaves sulfur,
+			int ux, int uy, int uz, WorldLook look) {
 		static @Nullable Column at(Universe universe, int blockX, int blockZ) {
 			BodySpec body = universe.bodyAt(blockX, blockZ);
 
@@ -241,17 +244,18 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 			}
 
 			CubeFace face = body.geometry().faceAt(blockX);
-			PlanetType type = body.kind() == BodySpec.Kind.PLANET ? PlanetType.of(universe, body) : null;
+			PlanetTraits world = body.kind() == BodySpec.Kind.PLANET ? PlanetTraits.of(universe, body) : null;
 			return new Column(body, face, body.faceTransform(face), PlanetTerrain.of(body), PlanetClimate.of(universe, body), PlanetUnderground.of(body),
-					body.kind() == BodySpec.Kind.MOON || type != null && type.cratered() ? MoonGround.of(body) : null, type,
-					type != null && type.livesBelow() ? FrozenCaverns.of(body) : null, type == PlanetType.GAS_GIANT ? GiantClouds.of(body) : null,
-					type != null && type.hasSulfurCaves() ? SulfurCaves.of(body) : null, (int) Math.round(face.localToBody().applyX(0, 1, 0)),
-					(int) Math.round(face.localToBody().applyY(0, 1, 0)), (int) Math.round(face.localToBody().applyZ(0, 1, 0)));
+					body.kind() == BodySpec.Kind.MOON || world != null && world.cratered() ? MoonGround.of(body) : null, world,
+					world != null && world.has(PlanetTraits.Feature.FROZEN_CAVERNS) ? FrozenCaverns.of(body, world.has(PlanetTraits.Feature.HOLLOW)) : null,
+					world != null && world.giant() ? GiantClouds.of(body) : null,
+					world != null && world.has(PlanetTraits.Feature.SULFUR_CAVES) ? SulfurCaves.of(body) : null, (int) Math.round(face.localToBody().applyX(0, 1, 0)),
+					(int) Math.round(face.localToBody().applyY(0, 1, 0)), (int) Math.round(face.localToBody().applyZ(0, 1, 0)), universe.look(body));
 		}
 
 		/** Whether this is a frozen world, where water under the open sky is ice. */
 		boolean frozen() {
-			return type == PlanetType.FROZEN;
+			return world != null && world.frozen();
 		}
 
 		/**
@@ -261,16 +265,23 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 		Surface surfaceOf(int blockX, int blockZ, int groundOffset, org.joml.Vector3d scratch) {
 			VolcanoField volcanoes = terrain.volcanoes();
 
-			if (moon == null && volcanoes == null) {
+			boolean grounds = terrain.hasGrounds();
+
+			if (moon == null && volcanoes == null && !grounds) {
 				return Surface.PLAIN;
 			}
 
 			int lx = localX(blockX), lz = localZ(blockZ);
 			terrain.surfacePoint(face, lx, lz, groundOffset, scratch);
+			PlanetTerrain.Ground ground = grounds ? terrain.groundAt(scratch.x, scratch.y, scratch.z) : PlanetTerrain.Ground.PLAIN;
+
+			if (moon == null && volcanoes == null) {
+				return ground == PlanetTerrain.Ground.PLAIN ? Surface.PLAIN : new Surface(null, null, PlanetTerrain.NO_GROUND, ground);
+			}
 			MoonGround.Column moonColumn = moon == null ? null : moon.column(face, lx, lz, scratch.x, scratch.y, scratch.z);
 			int lavaTop = terrain.lavaTop(face, lx, lz, groundOffset);
 			VolcanoField.Spot volcano = volcanoes == null ? null : volcanoes.spotAt(scratch.x, scratch.y, scratch.z, lavaTop != PlanetTerrain.NO_GROUND && groundOffset < lavaTop);
-			return new Surface(moonColumn, volcano, lavaTop);
+			return new Surface(moonColumn, volcano, lavaTop, ground);
 		}
 
 		int localX(int blockX) {
@@ -289,18 +300,24 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 			return terrain.groundOffset(face, localX(blockX), localZ(blockZ));
 		}
 
+		/** The column's ground in 3D ({@link PlanetTerrain#column}), else null. */
+		int @Nullable [] runs(int blockX, int blockZ) {
+			return terrain.column(face, localX(blockX), localZ(blockZ));
+		}
+
 		PlanetBiome surfaceBiome(int blockX, int blockZ, int groundOffset) {
 			return climate.surfaceBiome(face, localX(blockX), localZ(blockZ), groundOffset);
 		}
 
-		BlockState stateAt(int blockX, int blockY, int blockZ, int groundOffset, PlanetBiome biome, boolean steep, Surface surface, Vector3i scratch) {
+		/** @param runs the column's ground in 3D ({@link PlanetTerrain#column}), else null for one height per column */
+		BlockState stateAt(int blockX, int blockY, int blockZ, int groundOffset, int @Nullable [] runs, PlanetBiome biome, boolean steep, Surface surface, Vector3i scratch) {
 			int ly = localY(blockY);
 
 			if (ly < 0 || !transform.holdsPlotCell(blockX, blockY, blockZ)) {
 				return AIR;
 			}
 
-			Material material = terrain.materialAt(localX(blockX), ly, localZ(blockZ), groundOffset);
+			Material material = terrain.materialAt(runs, localX(blockX), ly, localZ(blockZ), groundOffset);
 
 			switch (material) {
 				case AIR:
@@ -338,7 +355,7 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 					break;
 			}
 
-			int depth = body.halfWidth() + groundOffset - 1 - ly;
+			int depth = terrain.depthBelow(runs, ly, groundOffset);
 			boolean underWater = terrain.hasSeas() && groundOffset < PlanetTerrain.SEA_LEVEL_OFFSET;
 			Vector3i b = transform.plotCellToBody(blockX, blockY, blockZ, scratch);
 
@@ -403,7 +420,7 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 				return sulfurRock(b, ly, blockY);
 			}
 
-			return material == Material.ROCK ? rock(b, ly, blockY) : surface(biome.surface(), material, steep, depth, blockY, b, groundOffset);
+			return material == Material.ROCK ? rock(b, ly, blockY) : look.swap(surface(biome.surface(), material, steep, depth, blockY, b, groundOffset, surface.ground()));
 		}
 
 		/** Rock in a hothouse's sulfur caves: any ore, else a band of sulfur or cinnabar, else the usual rock. */
@@ -623,10 +640,24 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 				}
 			}
 
-			return deep ? Blocks.DEEPSLATE.defaultBlockState() : Blocks.STONE.defaultBlockState();
+			return deep ? Blocks.DEEPSLATE.defaultBlockState() : look.swap(Blocks.STONE.defaultBlockState());
 		}
 
-		private BlockState surface(PlanetBiome.Surface surface, Material material, boolean steep, int depth, int blockY, Vector3i b, int groundOffset) {
+		private BlockState surface(PlanetBiome.Surface surface, Material material, boolean steep, int depth, int blockY, Vector3i b, int groundOffset,
+				PlanetTerrain.Ground ground) {
+			// Phase 8d's landforms: salt plains white (a crust over calcite), the hills in them dark, mesas' walls banded.
+			if (ground == PlanetTerrain.Ground.SALT && material != Material.SHORE) {
+				return material == Material.TOP && !steep ? Blocks.CONCRETE_POWDER.pick(net.minecraft.world.item.DyeColor.WHITE).defaultBlockState() : Blocks.CALCITE.defaultBlockState();
+			}
+
+			if (ground == PlanetTerrain.Ground.DARK_HILL && material != Material.SHORE) {
+				return steep ? Blocks.BASALT.defaultBlockState() : Blocks.TUFF.defaultBlockState();
+			}
+
+			if (ground == PlanetTerrain.Ground.MESA && steep && material != Material.SHORE) {
+				return BADLANDS_BANDS[Math.floorMod(blockY, BADLANDS_BANDS.length)];
+			}
+
 			// A hothouse: the beds of its lava seas are dark rock, and sulfur crusts its shores and vents.
 			if (sulfur != null && surface == PlanetBiome.Surface.RED_DUST) {
 				if (material == Material.SHORE && groundOffset < PlanetTerrain.SEA_LEVEL_OFFSET) {
@@ -647,7 +678,7 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 			}
 
 			// An ocean world's deep sea floor, with nodules of ore in its top two blocks.
-			if (type == PlanetType.OCEAN && material == Material.SHORE && depth <= 1 && groundOffset < -PlanetClimate.DEEP_SEA * body.terrainAmplitude()) {
+			if (world != null && world.oceanWorld() && material == Material.SHORE && depth <= 1 && groundOffset < -PlanetClimate.DEEP_SEA * body.terrainAmplitude()) {
 				BlockState nodule = nodule(b);
 
 				if (nodule != null) {
@@ -683,9 +714,12 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 					case RED_DUST -> redDust(b);
 					case RUST -> rust(b);
 					case FROST -> frost(b);
+					case MYCELIUM -> Blocks.MYCELIUM.defaultBlockState();
+					case NYLIUM -> nylium(b);
 				};
 				case FILLER -> switch (surface) {
-					case GRASS, PODZOL, SNOW -> Blocks.DIRT.defaultBlockState();
+					case GRASS, PODZOL, SNOW, MYCELIUM -> Blocks.DIRT.defaultBlockState();
+					case NYLIUM -> depth <= 2 && nylium(b).getBlock() != Blocks.MYCELIUM ? Blocks.NETHERRACK.defaultBlockState() : Blocks.DIRT.defaultBlockState();
 					case SAND -> depth <= 2 ? Blocks.SAND.defaultBlockState() : Blocks.SANDSTONE.defaultBlockState();
 					case RED_SAND -> BADLANDS_BANDS[Math.floorMod(blockY, BADLANDS_BANDS.length)];
 					case GRAVEL -> Blocks.GRAVEL.defaultBlockState();
@@ -703,6 +737,12 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 					default -> Blocks.SAND.defaultBlockState();
 				};
 			};
+		}
+
+		/** A fungal forest's ground: crimson and warped nylium in wide patches, mycelium between them (where giant mushrooms grow). */
+		private BlockState nylium(Vector3i b) {
+			double roll = PlanetUnderground.unit(PlanetUnderground.hash(body.seed() + 7, b.x >> 3, b.y >> 3, b.z >> 3));
+			return roll < 0.42 ? Blocks.CRIMSON_NYLIUM.defaultBlockState() : roll < 0.8 ? Blocks.WARPED_NYLIUM.defaultBlockState() : Blocks.MYCELIUM.defaultBlockState();
 		}
 
 		/** Bare mountain rock: stone, with clumps of andesite and a little calcite. */
@@ -776,9 +816,19 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 						? Blocks.MOSS_BLOCK.defaultBlockState() : Blocks.GRASS_BLOCK.defaultBlockState();
 				case LAKE_BED -> caverns.seaToward(b.x + 0.5, b.y + 0.5, b.z + 0.5) > 0.5 ? seaBed(b, seed)
 						: PlanetUnderground.unit(PlanetUnderground.hash(seed + 2, b.x, b.y, b.z)) < 0.6 ? Blocks.CLAY.defaultBlockState() : Blocks.GRAVEL.defaultBlockState();
-				// Warm lights in the ceiling, in clumps.
-				case CEILING -> PlanetUnderground.unit(PlanetUnderground.hash(seed + 3, b.x >> 1, b.y >> 1, b.z >> 1)) < 0.06 ? Blocks.SHROOMLIGHT.defaultBlockState() : null;
+				// Warm lights in the ceiling, in clumps: on a hollow world more of them, froglights among them, to light its great caverns.
+				case CEILING -> ceilingLight(caverns.hollow(), PlanetUnderground.unit(PlanetUnderground.hash(seed + 3, b.x >> 1, b.y >> 1, b.z >> 1)));
 			};
+		}
+
+		/** A cavern ceiling's light for a roll of its clump, or null for plain rock. */
+		private static @Nullable BlockState ceilingLight(boolean hollow, double roll) {
+			if (!hollow) {
+				return roll < 0.06 ? Blocks.SHROOMLIGHT.defaultBlockState() : null;
+			}
+
+			return roll < 0.07 ? Blocks.SHROOMLIGHT.defaultBlockState() : roll < 0.095 ? Blocks.OCHRE_FROGLIGHT.defaultBlockState()
+					: roll < 0.12 ? Blocks.VERDANT_FROGLIGHT.defaultBlockState() : roll < 0.14 ? Blocks.PEARLESCENT_FROGLIGHT.defaultBlockState() : null;
 		}
 
 		/** The buried sea's floor: sand, with patches of gravel and clay. */
@@ -806,11 +856,11 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 		private BlockState vine(FrozenCaverns caverns, Vector3i b, int ly, int depth, int blockX, int blockZ, long seed) {
 			long vine = PlanetUnderground.hash(seed + 5, blockX, 0, blockZ);
 
-			if (PlanetUnderground.unit(vine) >= 0.06) {
+			if (PlanetUnderground.unit(vine) >= (caverns.hollow() ? 0.1 : 0.06)) {
 				return CAVE_AIR;
 			}
 
-			int length = 1 + (int) ((LONGEST_VINE - 1) * PlanetUnderground.unit(vine * 3 + 1));
+			int length = 1 + (int) (((caverns.hollow() ? 2 : 1) * LONGEST_VINE - 1) * PlanetUnderground.unit(vine * 3 + 1));
 			double x = b.x + 0.5, y = b.y + 0.5, z = b.z + 0.5;
 			// How far below the ceiling this cell is.
 			int down = caverns.openAbove(x, y, z, ux, uy, uz, ly, depth, length);
@@ -888,8 +938,8 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 	 * among the craters and seas (see {@link MoonGround}); on a volcano where on it, and the top of the
 	 * lava in its crater ({@link PlanetTerrain#lavaTop}, or {@link PlanetTerrain#NO_GROUND}).
 	 */
-	record Surface(MoonGround.@Nullable Column moon, VolcanoField.@Nullable Spot volcano, int lavaTop) {
-		static final Surface PLAIN = new Surface(null, null, PlanetTerrain.NO_GROUND);
+	record Surface(MoonGround.@Nullable Column moon, VolcanoField.@Nullable Spot volcano, int lavaTop, PlanetTerrain.Ground ground) {
+		static final Surface PLAIN = new Surface(null, null, PlanetTerrain.NO_GROUND, PlanetTerrain.Ground.PLAIN);
 
 		/**
 		 * Whether caves may open in this column: not in or round a volcano's crater, so its lava stays in
@@ -1020,9 +1070,11 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 			}
 		}
 
+		// Ground in 3D: what it is before the game's structures settle it (a settled column is one height, as the hand-made ground's).
+		int[] natural = column.terrain.density() == null ? null : grounds.clone();
 		settleUnderStructures(structureManager, chunkPos, column, x0, z0, grounds);
 
-		boolean[] plain = fillPlainSections(chunk, column, x0, z0, grounds);
+		boolean[] plain = fillPlainSections(chunk, column, x0, z0, grounds, natural);
 		// Written straight into the sub-chunks, each locked once (as the game's own terrain is made), with
 		// the heightmaps worked out once at the end rather than block by block.
 		LevelChunkSection[] sections = chunk.getSections();
@@ -1032,7 +1084,7 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 		}
 
 		try {
-			fillColumns(chunk, column, x0, z0, grounds, plain, sections);
+			fillColumns(chunk, column, x0, z0, grounds, natural, plain, sections);
 		} finally {
 			for (LevelChunkSection section : sections) {
 				section.release();
@@ -1043,6 +1095,10 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 
 		if (column.frozen()) {
 			addShards(chunk, column, x0, z0, grounds);
+		}
+
+		if (column.world() != null && column.world().has(PlanetTraits.Feature.CRYSTALS)) {
+			addCrystals(chunk, column, x0, z0, grounds);
 		}
 
 		return CompletableFuture.completedFuture(chunk);
@@ -1117,7 +1173,7 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 	}
 
 	/** Every column of a chunk on a face, from the lowest cell it holds to the top of its ground (or sea), but for its plain sub-chunks. */
-	private static void fillColumns(ChunkAccess chunk, Column column, int x0, int z0, int[] grounds, boolean[] plain, LevelChunkSection[] sections) {
+	private static void fillColumns(ChunkAccess chunk, Column column, int x0, int z0, int[] grounds, int @Nullable [] natural, boolean[] plain, LevelChunkSection[] sections) {
 		Vector3i scratch = new Vector3i();
 		org.joml.Vector3d point = new org.joml.Vector3d();
 		int r = column.body.halfWidth(), originY = column.transform.originY();
@@ -1134,8 +1190,10 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 				PlanetBiome biome = column.surfaceBiome(x, z, ground);
 				boolean steep = steep(grounds, dx + 1, dz + 1);
 				Surface surface = column.surfaceOf(x, z, ground, point);
-				// Highest cell that can hold anything: the ground surface, the water surface, or lava in a crater.
-				int topY = originY + r + surface.top(column.terrain.hasSeas() ? Math.max(ground, PlanetTerrain.SEA_LEVEL_OFFSET) : ground) - 1;
+				int[] runs = natural == null || natural[(dx + 1) * RING + dz + 1] != ground ? null : column.runs(x, z);
+				int top = column.terrain.columnTop(runs, ground);
+				// Highest cell that can hold anything: the ground surface (or a ledge over it), the water surface, or lava in a crater.
+				int topY = originY + r + surface.top(column.terrain.hasSeas() ? Math.max(top, PlanetTerrain.SEA_LEVEL_OFFSET) : top) - 1;
 				// The column's cells below the lowest it can hold are a neighboring face's.
 				int fromY = originY + Math.max(0, PlanetTerrain.lowestHeld(column.localX(x), column.localZ(z)) - 1);
 
@@ -1147,7 +1205,7 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 						continue;
 					}
 
-					BlockState state = column.stateAt(x, y, z, ground, biome, steep, surface, scratch);
+					BlockState state = column.stateAt(x, y, z, ground, runs, biome, steep, surface, scratch);
 
 					// The chunk starts as plain air; caves are written as the game's own cave air.
 					if (state != AIR) {
@@ -1214,6 +1272,79 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 		}
 	}
 
+	/**
+	 * A metal-rich world's crystal fields (Phase 8f, see {@link CrystalField}), where they are in this chunk: the field's ground
+	 * calcite, amethyst and budding amethyst; spires of crystal standing in it, an amethyst spire tipped with a cluster; glowing
+	 * clusters strewn on its ground. Only on dry ground open to the sky (not under a sea, lava, or a ledge).
+	 */
+	private static void addCrystals(ChunkAccess chunk, Column column, int x0, int z0, int[] grounds) {
+		CrystalField field = CrystalField.of(column.body, column.world());
+		int r = column.body.halfWidth(), originY = column.transform.originY();
+		BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
+		org.joml.Vector3d point = new org.joml.Vector3d();
+		Direction up = Direction.UP;
+
+		for (int dx = 0; dx < 16; dx++) {
+			for (int dz = 0; dz < 16; dz++) {
+				int x = x0 + dx, z = z0 + dz, ground = grounds[(dx + 1) * RING + dz + 1];
+
+				if (ground == PlanetTerrain.NO_GROUND || column.terrain.hasSeas() && ground < PlanetTerrain.SEA_LEVEL_OFFSET) {
+					continue;
+				}
+
+				column.terrain.surfacePoint(column.face, column.localX(x), column.localZ(z), ground, point);
+				CrystalField.Spot spot = field.spotAt(point.x, point.y, point.z);
+
+				if (spot == null) {
+					continue;
+				}
+
+				int top = originY + r + ground - 1;
+
+				if (!column.transform.holdsPlotCell(x, top, z) || !column.transform.holdsPlotCell(x, top + 1, z)
+						|| !chunk.getBlockState(pos.set(x, top + 1, z)).isAir() || chunk.getBlockState(pos.set(x, top, z)).isAir()
+						|| !chunk.getBlockState(pos).getFluidState().isEmpty()) {
+					continue;
+				}
+
+				double groundRoll = CrystalField.roll(spot, x, top, z, 1);
+				BlockState floor = groundRoll < 0.04 ? Blocks.BUDDING_AMETHYST.defaultBlockState() : groundRoll < 0.45 ? Blocks.AMETHYST_BLOCK.defaultBlockState()
+						: groundRoll < 0.8 ? Blocks.CALCITE.defaultBlockState() : Blocks.SMOOTH_BASALT.defaultBlockState();
+				chunk.setBlockState(pos.set(x, top, z), floor);
+				CrystalField.Spire spire = field.spireAt(spot, point.x, point.y, point.z);
+				int height = spire.height();
+
+				for (int i = 1; i <= height; i++) {
+					if (!column.transform.holdsPlotCell(x, top + i, z) || !chunk.getBlockState(pos.set(x, top + i, z)).isAir()) {
+						height = i - 1;
+						break;
+					}
+
+					chunk.setBlockState(pos, crystal(spire.crystal()));
+				}
+
+				// A cluster: atop an amethyst spire, or strewn on the field's ground.
+				boolean tip = height > 0 && spire.crystal() == CrystalField.Crystal.AMETHYST;
+				boolean strewn = height == 0 && CrystalField.roll(spot, x, top, z, 2) < CrystalField.CLUSTERS * (0.4 + spot.inside(point.x, point.y, point.z));
+				int over = top + height + 1;
+
+				if ((tip || strewn) && column.transform.holdsPlotCell(x, over, z) && chunk.getBlockState(pos.set(x, over, z)).isAir()) {
+					chunk.setBlockState(pos, Blocks.AMETHYST_CLUSTER.defaultBlockState().setValue(AmethystClusterBlock.FACING, up));
+				}
+			}
+		}
+	}
+
+	/** The block a crystal spire is made of. */
+	private static BlockState crystal(CrystalField.Crystal crystal) {
+		return switch (crystal) {
+			case AMETHYST -> Blocks.AMETHYST_BLOCK.defaultBlockState();
+			case QUARTZ -> Blocks.QUARTZ_BLOCK.defaultBlockState();
+			case CALCITE -> Blocks.CALCITE.defaultBlockState();
+			case TINTED_GLASS -> Blocks.TINTED_GLASS.defaultBlockState();
+		};
+	}
+
 	/** A chunk's columns and the ring round them, along each side. */
 	private static final int RING = 18;
 	/** Dry ground rising or falling at least this much across the two columns either side is a crag: bare rock. */
@@ -1244,7 +1375,7 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 		Vector3i scratch = new Vector3i();
 
 		for (int down = 0; down < 8; down++) {
-			BlockState state = column.stateAt(x, y - down, z, groundOffset, biome, steep, surface, scratch);
+			BlockState state = column.stateAt(x, y - down, z, groundOffset, column.runs(x, z), biome, steep, surface, scratch);
 
 			if (!state.isAir()) {
 				return state;
@@ -1341,7 +1472,7 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 	 * 4096 blocks: on a big planet in a big world most of every chunk column is like this, and stored
 	 * block by block it would not fit in memory. Returns which sub-chunks it filled.
 	 */
-	private static boolean[] fillPlainSections(ChunkAccess chunk, Column column, int x0, int z0, int[] grounds) {
+	private static boolean[] fillPlainSections(ChunkAccess chunk, Column column, int x0, int z0, int[] grounds, int @Nullable [] natural) {
 		LevelChunkSection[] sections = chunk.getSections();
 		boolean[] filled = new boolean[sections.length];
 		int r = column.body.halfWidth(), lx0 = column.localX(x0), lz0 = column.localZ(z0);
@@ -1355,7 +1486,9 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 
 		for (int dx = 0; dx < 16; dx++) {
 			for (int dz = 0; dz < 16; dz++) {
-				lowestGround = Math.min(lowestGround, grounds[(dx + 1) * RING + dz + 1]);
+				int ground = grounds[(dx + 1) * RING + dz + 1];
+				// (Ground in 3D is all ground only up to under its lowest overhang.)
+				lowestGround = Math.min(lowestGround, natural == null ? ground : Math.min(ground, column.terrain.solidTop(column.runs(x0 + dx, z0 + dz), natural[(dx + 1) * RING + dz + 1])));
 			}
 		}
 
@@ -1453,10 +1586,11 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 		int ground = column == null ? PlanetTerrain.NO_GROUND : column.groundOffset(x, z);
 		PlanetBiome biome = ground == PlanetTerrain.NO_GROUND ? null : column.surfaceBiome(x, z, ground);
 		Surface surface = biome == null ? Surface.PLAIN : column.surfaceOf(x, z, ground, new org.joml.Vector3d());
+		int[] runs = biome == null ? null : column.runs(x, z);
 		Vector3i scratch = new Vector3i();
 
 		for (int i = 0; i < states.length; i++) {
-			states[i] = biome == null ? AIR : column.stateAt(x, heightAccessor.getMinY() + i, z, ground, biome, false, surface, scratch);
+			states[i] = biome == null ? AIR : column.stateAt(x, heightAccessor.getMinY() + i, z, ground, runs, biome, false, surface, scratch);
 		}
 
 		return new NoiseColumn(heightAccessor.getMinY(), states);
@@ -1501,7 +1635,7 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 	 */
 	public boolean mayStartStructure(Holder<net.minecraft.world.level.levelgen.structure.Structure> structure, ChunkPos chunkPos) {
 		BodySpec body = universe().bodyAt(chunkPos.getMiddleBlockX(), chunkPos.getMiddleBlockZ());
-		return body != null && !body.isStar() && FacedStructures.allows(structure, PlanetType.of(universe(), body), scale);
+		return body != null && !body.isStar() && FacedStructures.allows(structure, PlanetTraits.of(universe(), body), scale);
 	}
 
 	/** Where a structure the game puts at a fixed height starts in this chunk's body (see {@link FacedStructures#deepStart}). */
@@ -1592,7 +1726,7 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 	public boolean skipsFeature(PlacedFeature feature, BlockPos origin) {
 		if (feature.feature().value() instanceof RootSystemFeature) {
 			Column column = Column.at(universe(), origin.getX(), origin.getZ());
-			return column != null && (column.frozen() || column.type() == PlanetType.DESERT);
+			return column != null && (column.frozen() || column.world() != null && column.world().dry());
 		}
 
 		return isOre(feature);
@@ -1660,7 +1794,7 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 		ChunkPos chunkPos = chunk.getPos();
 		Column column = Column.at(universe(), chunkPos.getMinBlockX() + 8, chunkPos.getMinBlockZ() + 8);
 
-		if (column == null || column.caverns == null && column.type() != PlanetType.OCEAN) {
+		if (column == null || column.caverns == null && (column.world() == null || !column.world().oceanWorld())) {
 			return;
 		}
 

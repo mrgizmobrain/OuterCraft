@@ -9,6 +9,7 @@ import org.jspecify.annotations.Nullable;
 import dev.outercraft.math.CubeFace;
 import dev.outercraft.math.Noise3;
 import dev.outercraft.universe.BodySpec;
+import dev.outercraft.universe.PlanetTraits;
 import dev.outercraft.universe.PlanetType;
 import dev.outercraft.universe.Universe;
 
@@ -18,7 +19,7 @@ import dev.outercraft.universe.Universe;
  *
  * <p>Like the ground's shape, temperature and humidity come from noise sampled in the body's own 3D
  * space, so biomes run on over cube edges. A planet's overall warmth and wetness come from its
- * {@link PlanetType}: temperate and ocean worlds are mild (a little warmer or cooler by their distance
+ * {@link PlanetTraits}: living worlds are mild (a little warmer or cooler by their distance
  * to the star, wetter or drier by their seed), deserts dry and, by their warmth, mostly cold and rusty
  * ({@link #desertTemperature}), frozen worlds cold; high ground is colder. Desert and ocean worlds have
  * poles ({@link #latitudeShift}): warm round the equator, capped with ice or frozen seas at the poles.
@@ -76,18 +77,39 @@ public final class PlanetClimate {
 	/** Frozen worlds' overall temperature: snow and ice nearly everywhere. */
 	static final double FROZEN_WARMTH = -0.95;
 
-	private static final Map<BodySpec, PlanetClimate> CACHE = new ConcurrentHashMap<>();
+	/** Shared climate, by body and terrain recipe (Cradle's body is the same whether its world's rules give it one or not). */
+	private record Key(BodySpec body, @Nullable TerrainRecipe recipe) {
+	}
+
+	private static final Map<Key, PlanetClimate> CACHE = new ConcurrentHashMap<>();
 
 	private final BodySpec body;
 	private final PlanetTerrain terrain;
+	/** Land shaped by the game's own recipe (Phase 8b), whose biomes are the game's own table's, from the same climate; else null. */
+	private final @Nullable GroundDensity vanilla;
 	private final Noise3 temperatureNoise, humidityNoise, caveNoise;
 	/** For biome mods ({@link ModdedBiomes}): the game's "weirdness" (which variant of a biome), and which region of their table. */
 	private final Noise3 oddNoise, regionNoise;
 	private final double baseTemperature, baseHumidity;
-	/** A planet's type; null for moons. */
-	private final @Nullable PlanetType type;
+	/** What the planet is like; null for moons and the star. */
+	private final @Nullable PlanetTraits world;
+	/** A desert's climate ({@link PlanetTraits#dry}); an ocean world's ({@link PlanetTraits#oceanWorld}). */
+	private final boolean dry, oceanWorld;
 	/** The lifeless ground of moons and lifeless types of planet (see {@link #wasteOf}), or null for living worlds. */
 	private final @Nullable PlanetBiome waste;
+	/**
+	 * A locked world's way to its star (Phase 8f, {@link PlanetTraits.Feature#LOCKED}), a unit vector in body coordinates: the
+	 * middle of its day side, scorched, the far side frozen, a livable ring between; null for worlds that turn.
+	 */
+	private final @Nullable Vector3d sunward;
+	/**
+	 * How thick its life is (Phase 8g): by its traits' life where thinner or richer than Cradle's, the share of its land where
+	 * woods are thinned (negative) or thickened (positive), by {@link #lifeNoise}; 0 for worlds as lively as Cradle.
+	 */
+	private final double liveliness;
+	private final Noise3 lifeNoise;
+	/** Whether its woods are fungi (Phase 8f, {@link PlanetTraits.Feature#FUNGAL}). */
+	private final boolean fungal;
 	/** A frozen world's caverns, else null. */
 	private final @Nullable FrozenCaverns caverns;
 	/** A hothouse's sulfur caves, else null. */
@@ -101,7 +123,8 @@ public final class PlanetClimate {
 
 	/** Shared, thread-safe climate for a body. */
 	public static PlanetClimate of(Universe universe, BodySpec body) {
-		return CACHE.computeIfAbsent(body, b -> new PlanetClimate(b, starDistance(universe, b)));
+		PlanetTraits world = body.kind() == BodySpec.Kind.PLANET ? universe.traits(body) : null;
+		return CACHE.computeIfAbsent(new Key(body, world == null ? null : world.terrain()), key -> new PlanetClimate(key.body(), starDistance(universe, key.body())));
 	}
 
 	/** How far the body (or, for a moon, its planet) is from the star on average. */
@@ -124,40 +147,43 @@ public final class PlanetClimate {
 	PlanetClimate(BodySpec body, double starDistance) {
 		this.body = body;
 		this.terrain = PlanetTerrain.of(body);
+		this.vanilla = terrain.density() != null && terrain.density().isVanilla() ? terrain.density() : null;
 		this.temperatureNoise = new Noise3(body.seed() ^ 0x7E3F_A11CL);
 		this.humidityNoise = new Noise3(body.seed() ^ 0x4D1D_17E5L);
 		this.caveNoise = new Noise3(body.seed() ^ 0x0CA7_E5B1L);
 		this.oddNoise = new Noise3(body.seed() ^ 0x0DD5_3A17L);
 		this.regionNoise = new Noise3(body.seed() ^ 0x2E61_0B5DL);
-		this.type = body.kind() == BodySpec.Kind.PLANET ? PlanetType.of(body) : null;
+		this.world = body.kind() == BodySpec.Kind.PLANET ? PlanetTraits.of(body) : null;
+		this.dry = world != null && world.dry();
+		this.fungal = world != null && world.has(PlanetTraits.Feature.FUNGAL);
+		this.lifeNoise = new Noise3(body.seed() ^ 0x11FE_5EEDL);
+		double life = world == null || world.lifeless() || body.isCradle() ? (THIN_LIFE + RICH_LIFE) / 2 : world.life();
+		this.liveliness = life < THIN_LIFE ? -Math.min(1, (THIN_LIFE - life) / LIFE_SPREAD) : life > RICH_LIFE ? Math.min(1, (life - RICH_LIFE) / LIFE_SPREAD) : 0;
+		this.sunward = world != null && world.has(PlanetTraits.Feature.LOCKED) ? sunward(body) : null;
+		this.oceanWorld = world != null && world.oceanWorld();
 		double byDistance = 0.15 + 0.9 * Math.log(MILD_DISTANCE * body.scale() * body.orbits() / Math.max(1, starDistance));
 		// Each planet a little wetter or drier than the next; the home planet exactly in between.
 		double bySeed = body.isCradle() ? 0 : (((body.seed() >>> 20) & 0xFF) / 255.0 - 0.5) * 0.6;
 
-		if (type == null) {
+		if (world == null) {
 			this.baseTemperature = byDistance;
 			this.baseHumidity = bySeed;
 		} else {
-			// Temperate and ocean worlds are mild, a little warmer or cooler by distance; deserts by their warmth, frozen worlds cold.
-			this.baseTemperature = switch (type) {
-				case DESERT -> desertTemperature(body.orbit() == null ? 1 : PlanetType.warmth(body));
-				case FROZEN -> FROZEN_WARMTH;
-				case TEMPERATE, OCEAN -> 0.15 + 0.5 * (byDistance - 0.15);
-				default -> byDistance;
-			};
-			this.baseHumidity = switch (type) {
-				case DESERT -> DESERT_HUMIDITY;
-				case OCEAN -> bySeed + 0.2;
-				default -> bySeed;
-			};
+			// Living worlds are mild, a little warmer or cooler by distance; deserts by their warmth, frozen worlds cold. A world
+			// between (Phase 8) is between: so much a desert's, so much a frozen world's, the rest a living or a dead one's.
+			double rest = Math.max(0, 1 - world.dryness() - world.ice());
+			double other = !world.lifeless() ? 0.15 + 0.5 * (byDistance - 0.15) : byDistance;
+			this.baseTemperature = world.dryness() * desertTemperature(body.orbit() == null ? 1 : world.warmth()) + world.ice() * FROZEN_WARMTH + rest * other;
+			this.baseHumidity = world.dryness() * DESERT_HUMIDITY + (1 - world.dryness()) * (bySeed + 0.2 * world.oceanic());
 		}
 
-		this.waste = body.kind() == BodySpec.Kind.MOON ? PlanetBiome.BARREN : wasteOf(type);
-		this.caverns = type != null && type.livesBelow() ? FrozenCaverns.of(body) : null;
-		this.sulfur = type != null && type.hasSulfurCaves() ? SulfurCaves.of(body) : null;
+		this.waste = body.kind() == BodySpec.Kind.MOON ? PlanetBiome.BARREN : wasteOf(world);
+		this.caverns = world != null && world.has(PlanetTraits.Feature.FROZEN_CAVERNS) ? FrozenCaverns.of(body, world.has(PlanetTraits.Feature.HOLLOW)) : null;
+		this.sulfur = world != null && world.has(PlanetTraits.Feature.SULFUR_CAVES) ? SulfurCaves.of(body) : null;
 		this.climateScale = CLIMATE_SCALE * Math.sqrt(body.scale());
-		this.polarCold = type == PlanetType.DESERT ? DESERT_POLAR_COLD : type == PlanetType.OCEAN ? OCEAN_POLAR_COLD : 0;
-		this.temperatureSpread = type == PlanetType.OCEAN ? OCEAN_SPREAD : SPREAD;
+		double dryness = world == null ? 0 : world.dryness(), oceanic = world == null ? 0 : world.oceanic();
+		this.polarCold = dryness * DESERT_POLAR_COLD + (1 - dryness) * oceanic * OCEAN_POLAR_COLD;
+		this.temperatureSpread = oceanic * OCEAN_SPREAD + (1 - oceanic) * SPREAD;
 	}
 
 	/** A desert world's overall temperature, by its warmth (see {@link #DESERT_MILD}). */
@@ -165,8 +191,49 @@ public final class PlanetClimate {
 		return Math.clamp((warmth - DESERT_MILD) * DESERT_SLOPE, DESERT_COLDEST, DESERT_HOTTEST);
 	}
 
-	/** How much warmer (or colder, negative) a point of the surface is for its latitude: none on worlds without poles in their climate. */
+	/**
+	 * A locked world's day side is hotter by up to the first value at the point under its star, its night side colder by up to
+	 * the second at the far point; the ring between, from the given cosines of the angle from the star on, is as warm as the
+	 * world is.
+	 */
+	static final double LOCKED_DAY = 1.3, LOCKED_NIGHT = 1.6, LOCKED_DAY_FROM = 0.25, LOCKED_NIGHT_FROM = 0.1;
+	/** How much of {@link #lockedShift} a vanilla-shaped world's temperature (the game's own, -1 to 1) takes. */
+	static final double LOCKED_VANILLA = 0.7;
+
+	/** The way from a locked world's middle to the point under its star, as its spin keeps {@link dev.outercraft.universe.PlanetGenerator#lockedFace} toward it. */
+	public static Vector3d sunward(BodySpec body) {
+		dev.outercraft.math.CubeFace face = dev.outercraft.universe.PlanetGenerator.lockedFace(body);
+		Vector3d n = new Vector3d(face.normalX(), face.normalY(), face.normalZ());
+		org.joml.Vector3dc axis = dev.outercraft.universe.Spin.AXIS;
+		return n.fma(-n.dot(axis), axis).normalize();
+	}
+
+	/** The cosine of the angle between a point of a locked world's surface and the point under its star: 1 there, -1 at the far point. */
+	private double towardStar(double sx, double sy, double sz) {
+		double length = Math.sqrt(sx * sx + sy * sy + sz * sz);
+		return length == 0 ? 0 : (sx * sunward.x + sy * sunward.y + sz * sunward.z) / length;
+	}
+
+	/** How much warmer (or colder, negative) a point of a locked world is for how near under its star it is. */
+	private double lockedShift(double sx, double sy, double sz) {
+		double c = towardStar(sx, sy, sz);
+		return LOCKED_DAY * smoothstep(LOCKED_DAY_FROM, 1, c) - LOCKED_NIGHT * smoothstep(LOCKED_NIGHT_FROM, 1, -c);
+	}
+
+	/** Whether it is a locked world (Phase 8f): one face always to its star. */
+	public boolean locked() {
+		return sunward != null;
+	}
+
+	/**
+	 * How much warmer (or colder, negative) a point of the surface is for its latitude: none on worlds without poles in their
+	 * climate. On a locked world, for how near under its star it is.
+	 */
 	double latitudeShift(double sx, double sy, double sz) {
+		if (sunward != null) {
+			return lockedShift(sx, sy, sz);
+		}
+
 		if (polarCold == 0) {
 			return 0;
 		}
@@ -183,7 +250,9 @@ public final class PlanetClimate {
 		double coldness = Math.clamp((baseTemperature - DESERT_COLDEST) / (DESERT_HOTTEST - DESERT_COLDEST), 0, 1);
 		double edge = CAP_COLDEST + (CAP_HOTTEST - CAP_COLDEST) * coldness;
 		double wander = CAP_WANDERS * 2 * temperatureNoise.fbm(sx / climateScale, sy / climateScale, sz / climateScale, 2);
-		return PlanetTerrain.latitude(sx, sy, sz) > edge + wander;
+		// A locked desert's one cap is round the point farthest from its star.
+		double s = sunward != null ? (1 - towardStar(sx, sy, sz)) / 2 : PlanetTerrain.latitude(sx, sy, sz);
+		return s > edge + wander;
 	}
 
 	private static double smoothstep(double from, double to, double x) {
@@ -192,20 +261,20 @@ public final class PlanetClimate {
 	}
 
 	/**
-	 * The ground of a lifeless type of planet, where nothing lives: hothouses red dust and rock,
+	 * The ground of a lifeless planet, where nothing lives: under poisonous haze red dust and rock,
 	 * frozen worlds snow and ice, gas giants cloud, the rest bare rock; null for living worlds.
 	 */
-	public static @Nullable PlanetBiome wasteOf(@Nullable PlanetType type) {
-		if (type == null || !type.lifeless()) {
+	public static @Nullable PlanetBiome wasteOf(@Nullable PlanetTraits world) {
+		if (world == null || !world.lifeless()) {
 			return null;
 		}
 
-		return switch (type) {
-			case HOTHOUSE -> PlanetBiome.RED_WASTE;
-			case FROZEN -> PlanetBiome.FROZEN_WASTE;
-			case GAS_GIANT -> PlanetBiome.CLOUD_DECK;
-			default -> PlanetBiome.BARREN;
-		};
+		return world.hazy() ? PlanetBiome.RED_WASTE : world.frozen() ? PlanetBiome.FROZEN_WASTE : world.giant() ? PlanetBiome.CLOUD_DECK : PlanetBiome.BARREN;
+	}
+
+	/** {@link #wasteOf(PlanetTraits)} of a kind of world. */
+	public static @Nullable PlanetBiome wasteOf(@Nullable PlanetType type) {
+		return wasteOf(type == null ? null : type.traits());
 	}
 
 	public BodySpec body() {
@@ -224,7 +293,7 @@ public final class PlanetClimate {
 
 	double humidity(double sx, double sy, double sz) {
 		double h = baseHumidity + 1.6 * humidityNoise.fbm(sx / climateScale, sy / climateScale, sz / climateScale, 2);
-		return type == PlanetType.DESERT ? Math.min(h, DESERT_WETTEST) : h;
+		return dry ? Math.min(h, DESERT_WETTEST) : h;
 	}
 
 	/**
@@ -250,18 +319,97 @@ public final class PlanetClimate {
 			return waste;
 		}
 
+		if (vanilla != null) {
+			return living(vanillaBiome(sx, sy, sz), sx, sy, sz);
+		}
+
 		double t = temperature(sx, sy, sz) - COOLING_PER_BLOCK / body.scale() * Math.max(0, ground);
 		int amplitude = body.terrainAmplitude();
 		// Only mountainsides ask how steep they are: it takes a few more samples of the ground.
 		boolean steep = amplitude > 0 && ground >= SLOPES * amplitude && terrain.steepness(sx, sy, sz) >= STEEP;
 
-		if (type == PlanetType.DESERT) {
+		if (dry) {
 			return chooseDesert(t, humidity(sx, sy, sz), ground, amplitude, steep, capped(sx, sy, sz));
 		}
 
 		PlanetBiome biome = choose(t, humidity(sx, sy, sz), ground, amplitude, steep);
 		// An ocean world's deep seas are the game's deep oceans.
-		return type == PlanetType.OCEAN && ground < -DEEP_SEA * amplitude ? deep(biome) : biome;
+		biome = oceanWorld && ground < -DEEP_SEA * amplitude ? deep(biome) : biome;
+		return living(biome, sx, sy, sz);
+	}
+
+	/** The biome the game's own table puts at a point of the cube's surface, from the climate its land is shaped by. */
+	private PlanetBiome vanillaBiome(double sx, double sy, double sz) {
+		float[] climate = vanilla.climateAt(sx, sy, sz);
+		// A locked world's day side is hot and its night side frozen, whatever its land.
+		float temperature = climate[GroundDensity.TEMPERATURE] + (sunward == null ? 0 : (float) (LOCKED_VANILLA * lockedShift(sx, sy, sz)));
+		var key = VanillaShape.biome(temperature, climate[GroundDensity.VEGETATION], climate[GroundDensity.CONTINENTS],
+				climate[GroundDensity.EROSION], climate[GroundDensity.RIDGES]);
+		PlanetBiome biome = PlanetBiome.byKey(key.identifier().toString());
+		return biome != null ? biome : PlanetBiome.PLAINS;
+	}
+
+	/** Life thinner than the first value thins a world's woods, richer than the second thickens them, fully this much past it (Phase 8g). */
+	static final double THIN_LIFE = 0.75, RICH_LIFE = 1.15, LIFE_SPREAD = 0.35;
+
+	/** A biome as its world's life has it: woods thinned or thickened in places (Phase 8g), then fungi for trees on a fungal world. */
+	private PlanetBiome living(PlanetBiome biome, double sx, double sy, double sz) {
+		if (liveliness != 0) {
+			double scale = 1.5 * climateScale, here = Math.clamp(0.5 + 0.8 * lifeNoise.fbm(sx / scale, sy / scale, sz / scale, 2), 0, 1);
+
+			if (here <= Math.abs(liveliness)) {
+				biome = liveliness < 0 ? thinned(biome) : thickened(biome);
+			}
+		}
+
+		return fungal ? fungal(biome) : biome;
+	}
+
+	/** Where a world's life is thin: fewer trees, plains for woods, sparse jungle for jungle. */
+	static PlanetBiome thinned(PlanetBiome biome) {
+		return switch (biome) {
+			case FOREST, BIRCH_FOREST, FLOWER_FOREST, TAIGA, SUNFLOWER_PLAINS -> PlanetBiome.PLAINS;
+			case DARK_FOREST, PALE_GARDEN, DAPPLED_FOREST -> PlanetBiome.FOREST;
+			case OLD_GROWTH_BIRCH_FOREST -> PlanetBiome.BIRCH_FOREST;
+			case OLD_GROWTH_SPRUCE_TAIGA, OLD_GROWTH_PINE_TAIGA -> PlanetBiome.TAIGA;
+			case SNOWY_TAIGA, GROVE -> PlanetBiome.SNOWY_PLAINS;
+			case JUNGLE, BAMBOO_JUNGLE -> PlanetBiome.SPARSE_JUNGLE;
+			case SPARSE_JUNGLE -> PlanetBiome.SAVANNA;
+			case CHERRY_GROVE, WINDSWEPT_FOREST -> PlanetBiome.MEADOW;
+			case MANGROVE_SWAMP -> PlanetBiome.SWAMP;
+			default -> biome;
+		};
+	}
+
+	/** Where a world's life is rich: old-growth woods, jungle for sparse jungle, flowers and cherry groves. */
+	static PlanetBiome thickened(PlanetBiome biome) {
+		return switch (biome) {
+			case PLAINS -> PlanetBiome.FOREST;
+			case SUNFLOWER_PLAINS -> PlanetBiome.FLOWER_FOREST;
+			case FOREST -> PlanetBiome.DARK_FOREST;
+			case BIRCH_FOREST -> PlanetBiome.OLD_GROWTH_BIRCH_FOREST;
+			case TAIGA -> PlanetBiome.OLD_GROWTH_SPRUCE_TAIGA;
+			case SNOWY_PLAINS -> PlanetBiome.SNOWY_TAIGA;
+			case SPARSE_JUNGLE -> PlanetBiome.JUNGLE;
+			case JUNGLE -> PlanetBiome.BAMBOO_JUNGLE;
+			case MEADOW -> PlanetBiome.CHERRY_GROVE;
+			case SWAMP -> PlanetBiome.MANGROVE_SWAMP;
+			default -> biome;
+		};
+	}
+
+	/**
+	 * What a biome is on a fungal world (Phase 8f): its woods are fungal forests, its open grassland mushroom fields; snow,
+	 * sand, rock and water stay as they are.
+	 */
+	static PlanetBiome fungal(PlanetBiome biome) {
+		return switch (biome) {
+			case FOREST, FLOWER_FOREST, BIRCH_FOREST, OLD_GROWTH_BIRCH_FOREST, DARK_FOREST, PALE_GARDEN, DAPPLED_FOREST, CHERRY_GROVE, TAIGA,
+					OLD_GROWTH_SPRUCE_TAIGA, OLD_GROWTH_PINE_TAIGA, WINDSWEPT_FOREST, JUNGLE, SPARSE_JUNGLE, BAMBOO_JUNGLE, SWAMP, MANGROVE_SWAMP ->
+				PlanetBiome.FUNGAL_FOREST;
+			case PLAINS, SUNFLOWER_PLAINS, MEADOW, SAVANNA, SAVANNA_PLATEAU, WINDSWEPT_SAVANNA -> PlanetBiome.MUSHROOM_FIELDS;
+			default -> biome;
+		};
 	}
 
 	/** The deep kind of an ocean biome (a warm sea's deep kind is the lukewarm one's, as the game has no deep warm ocean). */
@@ -333,7 +481,7 @@ public final class PlanetClimate {
 	 * its own biome: lifeless and desert worlds, seas and shores, and deep underground.
 	 */
 	public @Nullable LandClimate landClimate(double bx, double by, double bz) {
-		if (waste != null || type == PlanetType.DESERT) {
+		if (waste != null || dry) {
 			return null;
 		}
 

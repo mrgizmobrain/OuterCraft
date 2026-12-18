@@ -11,6 +11,7 @@ import org.joml.Vector3d;
 import org.jspecify.annotations.Nullable;
 
 import dev.outercraft.physics.GravityField;
+import dev.outercraft.worldgen.TerrainRecipe;
 
 /**
  * One star system of a world: its star, planets, moons and what else orbits, and where each one is at any moment.
@@ -61,8 +62,13 @@ public final class Universe {
 	private final int system;
 	/** The galaxy's seed (see {@link #galaxySeed}); only kept for systems other than home's, whose star it is not from. */
 	private final long galaxySeed;
-	/** The rules it was made by, where it was made from a seed (so others can be made the same way); -1 for one sent. */
+	/**
+	 * The rules its world was made by ({@link SystemGenerator#RULES_CURRENT}), which its worlds' traits follow: known on
+	 * a client too, which is told them. The original rules for one made of bodies alone (tools and tests).
+	 */
 	private final int rules;
+	/** Whether it was made from its world's seed, so other systems can be made the same way (not one sent to a client). */
+	private final boolean fromSeed;
 	/** Its star in the galaxy's catalog, for systems other than home's (home's is worked out when asked for). */
 	private final dev.outercraft.galaxy.Galaxy.@Nullable StarSystem starInfo;
 	/** A home system's others that have been made or sent, by number. */
@@ -75,26 +81,35 @@ public final class Universe {
 	private final List<Belt> belts;
 	private final List<OrbitingPlot> plots;
 	private final List<List<OrbitingPlot>> plotsAround;
-	/** Each body's type, by index (null for the star). */
-	private final List<@Nullable PlanetType> types;
+	/** Each body's traits, by index (null for the star). */
+	private final List<@Nullable PlanetTraits> traits;
+	/** What its star gives its worlds, by the rules of Phase 8; null by the rules before. */
+	private final @Nullable SystemTraits systemTraits;
 
-	private Universe(long seed, List<BodySpec> bodies, List<Belt> belts, List<OrbitingPlot> plots, int galaxy, long shapeSeed) {
-		this(seed, 0, 0, -1, null, bodies, belts, plots, galaxy, shapeSeed);
+	private Universe(long seed, List<BodySpec> bodies, List<Belt> belts, List<OrbitingPlot> plots, int galaxy, long shapeSeed, int rules) {
+		this(seed, 0, 0, rules, false, null, bodies, belts, plots, galaxy, shapeSeed);
 	}
 
-	private Universe(long seed, int system, long galaxySeed, int rules, dev.outercraft.galaxy.Galaxy.@Nullable StarSystem starInfo, List<BodySpec> bodies,
-			List<Belt> belts, List<OrbitingPlot> plots, int galaxy, long shapeSeed) {
+	private Universe(long seed, int system, long galaxySeed, int rules, boolean fromSeed, dev.outercraft.galaxy.Galaxy.@Nullable StarSystem starInfo,
+			List<BodySpec> bodies, List<Belt> belts, List<OrbitingPlot> plots, int galaxy, long shapeSeed) {
 		this.seed = seed;
 		this.galaxy = galaxy;
 		this.shapeSeed = shapeSeed;
 		this.system = system;
 		this.galaxySeed = galaxySeed;
 		this.rules = rules;
+		this.fromSeed = fromSeed;
 		this.starInfo = starInfo;
 
 		if (system != 0 && starInfo == null) {
 			throw new IllegalArgumentException("A system other than home's needs its star from the catalog");
 		}
+		// By the rules of Phase 8 a planet close round a star this heavy keeps one face to it (Phase 8f). (Sent to a client already
+		// locked, it is locked the same again.)
+		if (rules >= SystemGenerator.RULES_TRAITS && system != 0 && starInfo != null) {
+			bodies = lockSpins(bodies, SystemTraits.of(starInfo, shape()));
+		}
+
 		this.bodies = List.copyOf(bodies);
 		this.belts = List.copyOf(belts);
 		this.plots = List.copyOf(plots);
@@ -142,41 +157,144 @@ public final class Universe {
 		}
 
 		this.children = kids.stream().map(List::copyOf).toList();
-		List<@Nullable PlanetType> kinds = new ArrayList<>();
+		double luminosity = starInfo == null ? 1 : starInfo.luminosity();
+		// By the rules of Phase 8 what its star gives its worlds (home's sun, or another galaxy's arrival sun, for system 0).
+		SystemTraits stars = rules < SystemGenerator.RULES_TRAITS ? null
+				: starInfo == null ? SystemTraits.arrival(shape(), galaxy) : SystemTraits.of(starInfo, shape());
+		PlanetTraits[] made = new PlanetTraits[this.bodies.size()];
+		List<@Nullable PlanetTraits> worlds = new ArrayList<>();
 
-		for (BodySpec body : this.bodies) {
-			kinds.add(PlanetType.of(body, body.kind() == BodySpec.Kind.MOON ? parent(body) : null, starInfo == null ? 1 : starInfo.luminosity()));
+		for (int i = 0; i < this.bodies.size(); i++) {
+			PlanetTraits world = world(i, luminosity, stars, made);
+			worlds.add(world == null ? null : world.withTerrain(TerrainRecipe.of(this.bodies.get(i), world, galaxy, rules)));
 		}
 
-		this.types = java.util.Collections.unmodifiableList(kinds);
+		this.systemTraits = stars;
+		this.traits = java.util.Collections.unmodifiableList(worlds);
+		java.util.List<dev.outercraft.worldgen.WorldLook> looks = new java.util.ArrayList<>(worlds.size());
+
+		for (int i = 0; i < this.bodies.size(); i++) {
+			looks.add(dev.outercraft.worldgen.WorldLook.of(this.bodies.get(i), worlds.get(i), stars));
+		}
+
+		this.looks = java.util.Collections.unmodifiableList(looks);
 	}
 
-	/** What kind of world a body of this universe is; null for the star. */
-	public @Nullable PlanetType type(BodySpec body) {
+	/** The bodies, the planets locked to their star with their spins made so ({@link PlanetGenerator#locks}). */
+	static List<BodySpec> lockSpins(List<BodySpec> bodies, SystemTraits stars) {
+		List<BodySpec> out = new ArrayList<>(bodies);
+
+		for (int i = 0; i < out.size(); i++) {
+			BodySpec body = out.get(i);
+
+			if (PlanetGenerator.locks(body, stars) && body.orbit().parent() < bodies.size()) {
+				BodySpec star = bodies.get(body.orbit().parent());
+				out.set(i, body.withSpin(SystemGenerator.locked(body.orbit(), GravityField.mu(star), PlanetGenerator.lockedFace(body))));
+			}
+		}
+
+		return out;
+	}
+
+	/** How each body looks (Phase 8e), by its place in the list. */
+	private final java.util.List<dev.outercraft.worldgen.WorldLook> looks;
+
+	/** How a body of this universe (or one from another known to it) looks: its plants', water's and sky's colors and its ground's blocks. */
+	public dev.outercraft.worldgen.WorldLook look(BodySpec body) {
 		if (holds(body)) {
-			return types.get(body.index());
+			return looks.get(body.index());
+		}
+
+		Universe own = own(body);
+		return own != this && own.holds(body) ? own.looks.get(body.index()) : dev.outercraft.worldgen.WorldLook.NATURAL;
+	}
+
+	/**
+	 * What the body at a place in the list is like (made once, a moon's after its planet's): by the rules before Phase 8
+	 * its type's own traits; by Phase 8's ({@code stars} given) made by {@link PlanetGenerator}, except Cradle and Pebble,
+	 * which keep theirs.
+	 */
+	private @Nullable PlanetTraits world(int i, double luminosity, @Nullable SystemTraits stars, PlanetTraits[] made) {
+		if (made[i] != null) {
+			return made[i];
+		}
+
+		BodySpec body = this.bodies.get(i);
+		boolean moon = body.kind() == BodySpec.Kind.MOON;
+		BodySpec parent = moon ? parent(body) : null;
+		PlanetType type = PlanetType.of(body, parent, luminosity);
+
+		if (type == null) {
+			return null;
+		}
+
+		double warmth = warmth(moon ? parent : body, luminosity);
+		PlanetTraits world;
+
+		if (stars == null || body.isCradle() || body.isPebble()) {
+			world = PlanetTraits.of(type, warmth);
+		} else if (moon && parent != null && body.orbit() != null && body.orbit().parent() < this.bodies.size()) {
+			PlanetTraits planet = world(body.orbit().parent(), luminosity, stars, made);
+			world = planet == null ? PlanetTraits.of(type, warmth) : PlanetGenerator.moon(body, parent, planet, warmth, stars);
+		} else {
+			world = moon ? PlanetTraits.of(type, warmth) : PlanetGenerator.planet(body, warmth, stars);
+		}
+
+		made[i] = world;
+		return world;
+	}
+
+	/** What its star gives its worlds, by the rules of Phase 8 ({@link SystemGenerator#RULES_TRAITS}); null by the rules before. */
+	public @Nullable SystemTraits systemTraits() {
+		return systemTraits;
+	}
+
+	/** How warm a planet is against Cradle round a star this bright: Cradle's (or one with no orbit, or none given) 1. */
+	private static double warmth(@Nullable BodySpec planet, double luminosity) {
+		return planet == null || planet.isCradle() || planet.orbit() == null ? 1 : PlanetType.warmth(planet, luminosity);
+	}
+
+	/** What a body of this universe is called (the kind of world nearest its traits); null for the star. */
+	public @Nullable PlanetType type(BodySpec body) {
+		PlanetTraits world = traits(body);
+		return world == null ? null : world.type();
+	}
+
+	/** What a body of this universe is like; null for the star. */
+	public @Nullable PlanetTraits traits(BodySpec body) {
+		if (holds(body)) {
+			return traits.get(body.index());
 		}
 
 		Universe own = own(body);
 
 		if (own != this && own.holds(body)) {
-			return own.type(body);
+			return own.traits(body);
 		}
 
-		// A body from another universe (a tool's or a test's): typed in the one it is from, if that is known,
-		// as a moon's type needs its planet.
+		// A body from another universe (a tool's or a test's): worked out in the one it is from, if that is known,
+		// as a moon's traits need its planet. The same body can be in universes of more than one set of rules (a
+		// world's bodies are the same by the rules of Phase 8, only what they are like differs): then the oldest
+		// rules', whatever order they were made in. (The game always has its own universe in scope.)
+		Universe from = null;
+
 		for (Universe other : CACHE.values()) {
-			if (other != this && other.holds(body)) {
-				return other.types.get(body.index());
+			if (other != this && other.holds(body) && (from == null || other.rules < from.rules || other.rules == from.rules && other.galaxy < from.galaxy)) {
+				from = other;
 			}
 		}
 
-		return PlanetType.of(body, null);
+		if (from != null) {
+			return from.traits.get(body.index());
+		}
+
+		PlanetType type = PlanetType.of(body, null);
+		return type == null ? null : PlanetTraits.of(type, body.kind() == BodySpec.Kind.MOON ? 1 : warmth(body, PlanetType.starLight(body)));
 	}
 
 	/** Whether this very body is one of this universe's. */
 	private boolean holds(BodySpec body) {
-		BodySpec same = body.index() < types.size() ? bodies.get(body.index()) : null;
+		BodySpec same = body.index() < traits.size() ? bodies.get(body.index()) : null;
 		return same != null && (same == body || same.equals(body));
 	}
 
@@ -214,34 +332,43 @@ public final class Universe {
 		return CACHE.computeIfAbsent(new Key(seed, scale, orbits, rules, galaxy), k -> {
 			long own = dev.outercraft.galaxy.Galaxies.systemSeed(k.seed(), k.galaxy());
 			SystemGenerator.Generated system = SystemGenerator.system(own, k.scale(), k.orbits(), k.rules(), k.galaxy());
-			return new Universe(own, 0, 0, k.rules(), null, system.bodies(), system.belts(), system.plots(), k.galaxy(), dev.outercraft.galaxy.Galaxies.shapeSeed(k.seed()));
+			return new Universe(own, 0, 0, k.rules(), true, null, system.bodies(), system.belts(), system.plots(), k.galaxy(), dev.outercraft.galaxy.Galaxies.shapeSeed(k.seed()));
 		});
 	}
 
 	/** A system other than home's, as it was sent to a client or worked out elsewhere. Its seed is unknown, so 0. */
 	public static Universe of(int system, long galaxySeed, List<BodySpec> bodies, List<Belt> belts, List<OrbitingPlot> plots) {
-		return of(system, galaxySeed, bodies, belts, plots, 0, 0);
+		return of(system, galaxySeed, bodies, belts, plots, 0, 0, SystemGenerator.RULES_ORIGINAL);
 	}
 
-	/** {@link #of(int, long, List, List, List)} in galaxy {@code galaxy} of its world, whose galaxies' shapes come from {@code shapeSeed}. */
-	public static Universe of(int system, long galaxySeed, List<BodySpec> bodies, List<Belt> belts, List<OrbitingPlot> plots, int galaxy, long shapeSeed) {
+	/**
+	 * {@link #of(int, long, List, List, List)} in galaxy {@code galaxy} of its world, whose galaxies' shapes come from
+	 * {@code shapeSeed}, made by a world's generation rules.
+	 */
+	public static Universe of(int system, long galaxySeed, List<BodySpec> bodies, List<Belt> belts, List<OrbitingPlot> plots, int galaxy, long shapeSeed,
+			int rules) {
 		if (system == 0) {
-			return new Universe(0, bodies, belts, plots, galaxy, shapeSeed);
+			return new Universe(0, bodies, belts, plots, galaxy, shapeSeed, rules);
 		}
 
 		double scale = bodies.isEmpty() ? 1 : bodies.getFirst().scale(), orbits = bodies.isEmpty() ? WorldScale.ORBITS_DEFAULT : bodies.getFirst().orbits();
 		dev.outercraft.galaxy.Galaxy made = dev.outercraft.galaxy.Galaxy.of(galaxySeed, scale, orbits, dev.outercraft.galaxy.GalaxyShape.of(shapeSeed, galaxy));
-		return new Universe(0, system, galaxySeed, -1, made.systems().get(system), bodies, belts, plots, galaxy, shapeSeed);
+		return new Universe(0, system, galaxySeed, rules, false, made.systems().get(system), bodies, belts, plots, galaxy, shapeSeed);
 	}
 
 	/** A universe made of bodies someone else worked out, with nothing else in orbit. Its seed is unknown, so 0. */
 	public static Universe of(List<BodySpec> bodies) {
-		return new Universe(0, bodies, List.of(), List.of(), 0, 0);
+		return new Universe(0, bodies, List.of(), List.of(), 0, 0, SystemGenerator.RULES_ORIGINAL);
 	}
 
 	/** A universe someone else worked out (what a client is sent). Its seed is unknown, so 0. */
 	public static Universe of(List<BodySpec> bodies, List<Belt> belts, List<OrbitingPlot> plots) {
-		return new Universe(0, bodies, belts, plots, 0, 0);
+		return new Universe(0, bodies, belts, plots, 0, 0, SystemGenerator.RULES_ORIGINAL);
+	}
+
+	/** The generation rules its world was made by ({@link SystemGenerator#RULES_CURRENT}), which its worlds' traits follow. */
+	public int rules() {
+		return rules;
 	}
 
 	/** Which galaxy of its world it is in: 0 for home's (Phase 7f). */
@@ -401,7 +528,7 @@ public final class Universe {
 
 	/** Whether other systems can be made from this one: it is a home system made from its world's seed. */
 	private boolean canMakeOthers() {
-		return system == 0 && rules >= 0;
+		return system == 0 && fromSeed;
 	}
 
 	/** Another system of this home system's world, made from its seed and the galaxy's star. */
@@ -409,7 +536,7 @@ public final class Universe {
 		dev.outercraft.galaxy.Galaxy galaxy = dev.outercraft.galaxy.Galaxy.of(this);
 		dev.outercraft.galaxy.Galaxy.StarSystem star = galaxy.systems().get(number);
 		SystemGenerator.Generated made = SystemGenerator.otherSystem(seed, number, star, scale, orbits(), galaxy.seed());
-		Universe other = new Universe(0, number, galaxy.seed(), -1, star, made.bodies(), made.belts(), made.plots(), this.galaxy, shapeSeed);
+		Universe other = new Universe(0, number, galaxy.seed(), rules, false, star, made.bodies(), made.belts(), made.plots(), this.galaxy, shapeSeed);
 		other.homeSystem = this;
 		return other;
 	}

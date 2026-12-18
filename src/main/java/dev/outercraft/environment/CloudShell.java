@@ -9,6 +9,7 @@ import org.jspecify.annotations.Nullable;
 import dev.outercraft.math.CubeFace;
 import dev.outercraft.math.Noise3;
 import dev.outercraft.universe.BodySpec;
+import dev.outercraft.universe.PlanetTraits;
 import dev.outercraft.universe.PlanetType;
 import dev.outercraft.universe.Spin;
 
@@ -20,7 +21,7 @@ import dev.outercraft.universe.Spin;
  * the pattern of cloud and clear sky drifts slowly over the ground (turning about the planet's axis a
  * little faster than the ground does), and thickens in rain.
  *
- * <p>Only planets with air have clouds, and how cloudy depends on their type: ocean worlds more than
+ * <p>Only planets with air have clouds, and how cloudy depends on what they are like: ocean worlds more than
  * Cradle, deserts few, frozen worlds fewer, hothouses overcast all over. As a world is terraformed its
  * clouds turn toward Cradle's; an airless one's first thin air has few.
  */
@@ -42,37 +43,54 @@ public final class CloudShell {
 	static final double CLUMPS = 64;
 	/** Cells are cloudy where the noise is above this (lower in rain, so more of them), fading in over the third. */
 	static final double CLEAR = 0.0, RAIN_CLEAR = -0.13, FADE = 0.07;
-	/** How much clearer (above 0) or cloudier each type of world is than Cradle, as a shift of {@link #CLEAR}. */
+	/** How much clearer an ocean world, a desert, a frozen world and a hothouse each are than Cradle, and a gas giant: a shift of {@link #CLEAR}. */
+	static final double OCEAN_CLEARER = -0.06, DESERT_CLEARER = 0.24, FROZEN_CLEARER = 0.1, HOTHOUSE_CLEARER = -0.8, GIANT_CLEARER = -0.25;
+
+	/**
+	 * How much clearer (above 0) or cloudier a world is than Cradle, as a shift of {@link #CLEAR}: the more of an ocean
+	 * world, the cloudier, the drier or more frozen the clearer, and the more poisonous its air the more overcast.
+	 */
+	static double clearer(@Nullable PlanetTraits world) {
+		if (world == null) {
+			return 0;
+		}
+
+		if (world.giant()) {
+			return GIANT_CLEARER;
+		}
+
+		return OCEAN_CLEARER * world.oceanic() + DESERT_CLEARER * world.dryness() + FROZEN_CLEARER * world.ice() + HOTHOUSE_CLEARER * world.toxicity();
+	}
+
+	/** {@link #clearer(PlanetTraits)} of a kind of world. */
 	static double clearer(@Nullable PlanetType type) {
-		return type == null ? 0 : switch (type) {
-			case OCEAN -> -0.06;
-			case DESERT -> 0.24;
-			case FROZEN -> 0.1;
-			case HOTHOUSE -> -0.8;
-			case GAS_GIANT -> -0.25;
-			default -> 0;
-		};
+		return type == null ? 0 : clearer(type.traits());
 	}
 
 	/** How much clearer than Cradle a world is when it first has air from terraforming. */
 	static final double FIRST_AIR = 0.3;
 
 	/**
-	 * How much clearer or cloudier a world of this type is than Cradle, this far terraformed (see
+	 * How much clearer or cloudier a world is than Cradle, this far terraformed (see
 	 * {@link Terraforming#progress}): turning toward Cradle's clouds as its air does.
 	 */
-	static double clearer(@Nullable PlanetType type, double progress) {
-		double own = clearer(type);
+	static double clearer(@Nullable PlanetTraits world, double progress) {
+		double own = clearer(world);
 
-		if (!Terraforming.terraformable(type) || progress <= 0) {
+		if (world == null || !Terraforming.terraformable(world) || progress <= 0) {
 			return own;
 		}
 
-		if (!type.air().any()) {
+		if (!world.air().any()) {
 			return FIRST_AIR * (1 - Math.clamp((progress - Terraforming.THIN_AT) / (1 - Terraforming.THIN_AT), 0, 1));
 		}
 
 		return own * (1 - Math.min(1, progress));
+	}
+
+	/** {@link #clearer(PlanetTraits, double)} of a kind of world. */
+	static double clearer(@Nullable PlanetType type, double progress) {
+		return clearer(type == null ? null : type.traits(), progress);
 	}
 
 	private static final Map<BodySpec, CloudShell> CACHE = new ConcurrentHashMap<>();
@@ -82,8 +100,8 @@ public final class CloudShell {
 	/** Half the width of the cube the layer's bottom lies on, and the size and number of cells along each side of a face. */
 	private final double half, size;
 	private final int cells;
-	/** The planet's type, which with how far it has been terraformed shifts {@link #CLEAR} and {@link #RAIN_CLEAR}. */
-	private final @Nullable PlanetType type;
+	/** What the planet is like, which with how far it has been terraformed shifts {@link #CLEAR} and {@link #RAIN_CLEAR}. */
+	private final @Nullable PlanetTraits world;
 
 	/** A planet's clouds, or null for a body with no air. */
 	public static @Nullable CloudShell of(BodySpec body) {
@@ -93,11 +111,11 @@ public final class CloudShell {
 	CloudShell(BodySpec body) {
 		this.body = body;
 		this.noise = new Noise3(body.seed() ^ 0xC10D_5EEDL);
-		this.type = PlanetType.of(body);
+		this.world = PlanetTraits.of(body);
 		int r = body.halfWidth();
 		// A gas giant's drawn clouds lie just over the billows of its deck of real cloud.
 		double amplitude = body.terrainAmplitude();
-		double height = PlanetType.of(body) == PlanetType.GAS_GIANT ? dev.outercraft.worldgen.GiantClouds.DRAWN_CLOUDS
+		double height = world != null && world.giant() ? dev.outercraft.worldgen.GiantClouds.DRAWN_CLOUDS
 				: Math.max(LOWEST, Math.min(HEIGHT_IN_HILLS * amplitude, amplitude + OVER_HILLS));
 		this.half = r + height;
 		this.cells = Math.max(1, (int) Math.round(2 * half / CELL));
@@ -170,7 +188,7 @@ public final class CloudShell {
 		Vector3d p = face.localToBody().apply(new Vector3d(lx, half, lz), new Vector3d()).mul(body.halfWidth() / half);
 		Spin.turn(p, -t * DRIFT / half, p);
 		double n = noise.fbm(p.x / CLUMPS, p.y / CLUMPS, p.z / CLUMPS, 3);
-		double clear = clearer(type, Terraforming.progress(body)) + CLEAR + (RAIN_CLEAR - CLEAR) * Math.clamp(rain, 0, 1);
+		double clear = clearer(world, Terraforming.progress(body)) + CLEAR + (RAIN_CLEAR - CLEAR) * Math.clamp(rain, 0, 1);
 		double x = Math.clamp((n - clear) / FADE, 0, 1);
 		return (float) (x * x * (3 - 2 * x));
 	}

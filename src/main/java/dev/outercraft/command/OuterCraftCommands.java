@@ -98,6 +98,11 @@ public final class OuterCraftCommands {
 		dispatcher.register(Commands.literal("oc")
 				.then(Commands.literal("where").executes(context -> where(context.getSource())))
 				.then(Commands.literal("system").executes(context -> system(context.getSource())))
+				.then(Commands.literal("planet")
+						.then(Commands.literal("traits")
+								.then(Commands.argument("body", StringArgumentType.word())
+										.suggests(BODY_NAMES)
+										.executes(OuterCraftCommands::traits))))
 				.then(Commands.literal("stars").executes(context -> stars(context.getSource())))
 				.then(Commands.literal("go")
 						.requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
@@ -193,10 +198,10 @@ public final class OuterCraftCommands {
 			return 0;
 		}
 
-		PlanetType type = universe(source).type(body);
+		dev.outercraft.universe.PlanetTraits world = universe(source).traits(body);
 
-		if (!Terraforming.terraformable(type)) {
-			source.sendFailure(Component.literal(type == null ? body.name() + " is the star." : type == PlanetType.GAS_GIANT
+		if (!Terraforming.terraformable(world)) {
+			source.sendFailure(Component.literal(world == null ? body.name() + " is the star." : world.giant()
 					? body.name() + " is a gas giant, with no ground to grow anything on." : body.name() + "'s air is already good to breathe."));
 			return 0;
 		}
@@ -362,9 +367,13 @@ public final class OuterCraftCommands {
 		double now = SolarTime.dayTicks(universe, body, frame.face(), p.x, p.y, p.z, t);
 		boolean day = SolarTime.isDay(now);
 		double change = SolarTime.ticksUntil(universe, body, frame.face(), p.x, p.y, p.z, t, day ? SolarTime.SUNSET : SolarTime.SUNRISE);
-		String message = String.format(Locale.ROOT, "%s, %s face: %s, %s. The star %s in %.1f minutes; a whole day here lasts %.1f minutes.%s",
-				body.name(), frame.face().friendlyName(), SolarTime.clock(now), day ? "day" : "night", day ? "sets" : "rises", change / 20 / 60,
-				SolarTime.dayLength(universe, body) / 20 / 60, clock);
+		double dayLength = SolarTime.dayLength(universe, body);
+		// A world locked to its star (Phase 8f): its day never ends, nor its night.
+		String message = Double.isFinite(dayLength) && Double.isFinite(change)
+				? String.format(Locale.ROOT, "%s, %s face: %s, %s. The star %s in %.1f minutes; a whole day here lasts %.1f minutes.%s",
+						body.name(), frame.face().friendlyName(), SolarTime.clock(now), day ? "day" : "night", day ? "sets" : "rises", change / 20 / 60, dayLength / 20 / 60, clock)
+				: String.format(Locale.ROOT, "%s, %s face: %s, %s. The star never %s here: %s is locked to it, one side always toward it.%s",
+						body.name(), frame.face().friendlyName(), SolarTime.clock(now), day ? "day" : "night", day ? "sets" : "rises", body.name(), clock);
 		source.sendSuccess(() -> Component.literal(message), false);
 		return (int) now;
 	}
@@ -522,6 +531,13 @@ public final class OuterCraftCommands {
 			Galaxy.StarSystem catalog = system.starSystem();
 			source.sendSuccess(() -> Component.literal(String.format(Locale.ROOT, "%s: %s, %.0f light-years from home. Its edge is %s blocks out from it; /oc go home to come back.",
 					star, kindName(catalog.kind()), lightYears(Galaxy.of(home).home(), catalog), blocks(home.geometry().spaceRadius()))), false);
+		}
+
+		// Where it has come down, in a sentence from its traits.
+		if (!arrival.isStar() && generated(system, arrival, system.traits(arrival))) {
+			dev.outercraft.universe.PlanetTraits world = system.traits(arrival);
+			source.sendSuccess(() -> Component.literal(arrival.name() + " is " + dev.outercraft.universe.PlanetDescription.phrase(world) + ". "
+					+ dev.outercraft.universe.PlanetDescription.sentence(world)), false);
 		}
 
 		return 1;
@@ -887,7 +903,8 @@ public final class OuterCraftCommands {
 			double gravity = dev.outercraft.physics.BodyGravity.factor(body);
 			double lapTicks = body.orbit().period(GravityField.mu(parent));
 			String lap = duration(lapTicks);
-			dev.outercraft.universe.PlanetType type = universe.type(body);
+			dev.outercraft.universe.PlanetTraits world = universe.traits(body);
+			dev.outercraft.universe.PlanetType type = world.type();
 			double terraformed = Terraforming.progress(body);
 			facts.add(type.friendlyName() + ", " + LocalAir.air(body).shortName());
 
@@ -896,15 +913,19 @@ public final class OuterCraftCommands {
 			}
 
 			// A desert's weather, until life grown there makes enough air for rain.
-			String weather = Terraforming.wet(type, terraformed) ? "now it rains." : "never rain or snow, but dust storms.";
+			String weather = Terraforming.wet(world, terraformed) ? "now it rains." : "never rain or snow, but dust storms.";
 
 			facts.add(String.format(Locale.ROOT, "gravity %.2f g", gravity));
-			facts.add(moon ? "faces " + parent.name() : "day " + shortDuration(SolarTime.dayLength(universe, body)));
+			double dayLength = SolarTime.dayLength(universe, body);
+			facts.add(moon ? "faces " + parent.name() : Double.isFinite(dayLength) ? "day " + shortDuration(dayLength) : "faces " + parent.name());
 			place.add(across);
 			place.add(blocks(body.orbit().semiMajorAxis()) + " out");
 			place.add((moon ? "month " : "year ") + shortDuration(lapTicks));
-			String article = "aeiou".indexOf(type.friendlyName().charAt(0)) >= 0 ? "an" : "a";
-			String life = type.livesBelow() ? " Nothing lives on its surface, freezing cold and swept by blizzards; deep below are warm,\ngreen caverns and a buried sea, with sunken treasure and an ocean monument."
+			// A world made by the generator (Phase 8) is told by its traits; the named types' own worlds as before.
+			boolean generated = generated(universe, body, world);
+			String what = generated ? dev.outercraft.universe.PlanetDescription.phrase(world)
+					: ("aeiou".indexOf(type.friendlyName().charAt(0)) >= 0 ? "an " : "a ") + type.friendlyName();
+			String life = generated ? " " + dev.outercraft.universe.PlanetDescription.sentence(world) : world.livesBelow() ? " Nothing lives on its surface, freezing cold and swept by blizzards; deep below are warm,\ngreen caverns and a buried sea, with sunken treasure and an ocean monument."
 					: type == dev.outercraft.universe.PlanetType.GAS_GIANT
 							? " Its clouds are powder snow, which only leather boots walk on; under them is a deep sky\nwhere squid swim in the gas, with islands rich in ore (netherite deep down), the deepest rooted\nthrough a sea of lava in a core rich in metal, with caves of lava."
 					: type == dev.outercraft.universe.PlanetType.HOTHOUSE
@@ -921,9 +942,9 @@ public final class OuterCraftCommands {
 									: " Dry and hot: sand, dunes and badlands, ice caps at its poles;\n" + weather + " Rich in gold and iron.")
 					: type == dev.outercraft.universe.PlanetType.OCEAN
 							? " Nearly all deep sea, its land in archipelagos; frozen seas at its poles,\nwarm ones round its equator, ore nodules on the deep sea floor, and flooded caves."
-					: type.lifeless() ? " Nothing lives there." : "";
-			details.append(String.format(Locale.ROOT, "%s, %s %s round %s, %,d blocks across.%n%s%s%nGravity %.2f times the game's own.%n", body.name(), article,
-					type.friendlyName(), parent.name(), 2 * body.halfWidth(), LocalAir.air(body).description(), life, gravity));
+					: world.lifeless() ? " Nothing lives there." : "";
+			details.append(String.format(Locale.ROOT, "%s, %s round %s, %,d blocks across.%n%s%s%nGravity %.2f times the game's own.%n", body.name(), what,
+					parent.name(), 2 * body.halfWidth(), LocalAir.air(body).description(), life, gravity));
 
 			if (terraformed > 0) {
 				details.append(String.format(Locale.ROOT, "Life grown there has taken it %d%% of the way to breathable air.\n", (int) Math.floor(100 * terraformed)));
@@ -932,7 +953,8 @@ public final class OuterCraftCommands {
 			details.append(String.format(Locale.ROOT, "Orbits %s blocks from %s (%s to %s), a lap every %s.%n", blocks(body.orbit().semiMajorAxis()), parent.name(),
 					blocks(body.orbit().periapsis()), blocks(body.orbit().apoapsis()), lap));
 			details.append(moon ? "It keeps the same face toward " + parent.name() + ", so its day is its month.\n"
-					: "A day lasts " + duration(SolarTime.dayLength(universe, body)) + ".\n");
+					: Double.isFinite(SolarTime.dayLength(universe, body)) ? "A day lasts " + duration(SolarTime.dayLength(universe, body)) + ".\n"
+					: "It keeps the same face toward " + parent.name() + ": endless day on one side, endless night on the other.\n");
 			details.append(String.format(Locale.ROOT, "Its gravity rules within %s blocks of its center;%na low orbit, just above its ceiling %s out, goes %.1f blocks a second.",
 					blocks(Universe.influenceRadius(body)), blocks(body.ceilingRadius()), GravityField.lowOrbitSpeed(body) * 20));
 		}
@@ -949,6 +971,36 @@ public final class OuterCraftCommands {
 		if (!place.isEmpty()) {
 			source.sendSuccess(() -> factsLine(place, indent), false);
 		}
+	}
+
+	/** Whether a body is told by its traits ({@link dev.outercraft.universe.PlanetDescription}): a planet the generator made, not a giant or Cradle. */
+	private static boolean generated(Universe universe, BodySpec body, dev.outercraft.universe.PlanetTraits world) {
+		return universe.rules() >= SystemGenerator.RULES_TRAITS && body.kind() == BodySpec.Kind.PLANET && !body.isCradle() && !world.giant();
+	}
+
+	/** {@code /oc planet traits <body>}: a world's traits, one to a line (for testing the generator). */
+	private static int traits(CommandContext<CommandSourceStack> context) {
+		BodySpec body = bodyArgument(context);
+
+		if (body == null) {
+			return 0;
+		}
+
+		Universe universe = universe(context.getSource());
+
+		if (body.isStar()) {
+			context.getSource().sendFailure(Component.literal(body.name() + " is the star; only planets and moons have traits."));
+			return 0;
+		}
+
+		dev.outercraft.universe.PlanetTraits world = universe.traits(body);
+		context.getSource().sendSuccess(() -> Component.literal(body.name() + ":").withStyle(ChatFormatting.AQUA), false);
+
+		for (String line : dev.outercraft.universe.PlanetDescription.lines(world)) {
+			context.getSource().sendSuccess(() -> Component.literal("  " + line), false);
+		}
+
+		return 1;
 	}
 
 	/** A number of game ticks briefly: minutes ("12.3 min"), or hours once more than two ("15.2 h"). */

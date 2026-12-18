@@ -18,8 +18,11 @@ class HomeSystemUnchangedTest {
 	private static final double[] SCALES = {0.25, 0.5, 1, 1.5, 2, 3, 5, 10};
 	private static final double[] ORBITS = {WorldScale.ORBITS_MIN, WorldScale.ORBITS_DEFAULT, WorldScale.ORBITS_MAX};
 
-	/** One fingerprint per rule set, over every seed, size and orbit size. */
-	private static final long[] EXPECTED = {471466708L, 2882520420L};
+	/**
+	 * One fingerprint per rule set, over every seed, size and orbit size. Phase 8's (rules 2) are 1's: its worlds differ in
+	 * what they are like, not in their sizes and orbits.
+	 */
+	private static final long[] EXPECTED = {471466708L, 2882520420L, 2882520420L};
 
 	@Test
 	void homeIsWhereItWas() {

@@ -12,7 +12,7 @@ import dev.outercraft.environment.Terraforming;
 import dev.outercraft.math.CubeFace;
 import dev.outercraft.universe.BodySpec;
 import dev.outercraft.universe.Frame;
-import dev.outercraft.universe.PlanetType;
+import dev.outercraft.universe.PlanetTraits;
 import dev.outercraft.universe.Universe;
 import dev.outercraft.universe.UniverseDimension;
 import dev.outercraft.worldgen.FrozenCaverns;
@@ -55,8 +55,8 @@ public final class Haze {
 		}
 
 		float start, end, storm = 1;
-		// A hothouse's haze, as much as is left as it is terraformed.
-		float toxic = (float) Terraforming.haze(PlanetType.of(frame.body()), Terraforming.progress(frame.body()));
+		// A poisonous world's haze, as much as is left as it is terraformed.
+		float toxic = (float) Terraforming.haze(PlanetTraits.of(frame.body()), Terraforming.progress(frame.body()));
 
 		if (toxic > 0) {
 			start = START;
@@ -105,13 +105,13 @@ public final class Haze {
 	 * for rain), blizzards on a frozen one.
 	 */
 	static boolean stormy(BodySpec body) {
-		PlanetType type = PlanetType.of(body);
-		return type == PlanetType.DESERT && !Terraforming.wet(type, Terraforming.progress(body)) || type == PlanetType.FROZEN;
+		PlanetTraits world = PlanetTraits.of(body);
+		return world != null && (world.dry() && !Terraforming.wet(world, Terraforming.progress(body)) || world.frozen());
 	}
 
 	/** Whether a body's storms are blizzards (a frozen world's) rather than dust. */
 	static boolean snowy(BodySpec body) {
-		return PlanetType.of(body) == PlanetType.FROZEN;
+		return PlanetTraits.is(body, PlanetTraits::frozen);
 	}
 
 	/** The desert or frozen world whose face the camera is on, or null anywhere else. */
@@ -130,6 +130,7 @@ public final class Haze {
 	 * horizon), as much as the storm is blowing.
 	 */
 	public static void tint(ClientLevel level, Camera camera, Vector3f fog) {
+		worldTint(level, camera, fog);
 		layStorm(level, camera, fog, FOG_STORM);
 		float depths = depths(level, camera);
 
@@ -166,7 +167,7 @@ public final class Haze {
 		// Any planet's deep layers, where its huge caverns run on past what is drawn: dark, not the sky's color.
 		float deep = (float) Math.clamp((depth - dev.outercraft.worldgen.PlanetUnderground.PLAIN_BELOW) / 12, 0, 1);
 
-		if (PlanetType.of(frame.body()) != PlanetType.FROZEN) {
+		if (!PlanetTraits.is(frame.body(), PlanetTraits::frozen)) {
 			return deep;
 		}
 
@@ -180,6 +181,28 @@ public final class Haze {
 		if (depths > 0) {
 			sky.lerp(DEPTHS, depths);
 		}
+	}
+
+	/**
+	 * The sky's or the fog's color as the camera's world looks (Phase 8e, {@link dev.outercraft.worldgen.WorldLook#sky}): leaned to
+	 * its star's light, reddish round a cool star and bluish round a hot one, and hazed yellow-green by toxic air.
+	 */
+	public static void worldTint(ClientLevel level, Camera camera, Vector3f color) {
+		Frame frame = face(level, camera);
+
+		if (frame == null || frame.body().isStar()) {
+			return;
+		}
+
+		dev.outercraft.worldgen.WorldLook look = dev.outercraft.client.ClientSystem.current().look(frame.body());
+
+		if (look.skyShare() <= 0) {
+			return;
+		}
+
+		int rgb = Math.round(Math.clamp(color.x, 0, 1) * 255) << 16 | Math.round(Math.clamp(color.y, 0, 1) * 255) << 8 | Math.round(Math.clamp(color.z, 0, 1) * 255);
+		int out = look.sky(rgb);
+		color.set((out >> 16 & 0xFF) / 255f, (out >> 8 & 0xFF) / 255f, (out & 0xFF) / 255f);
 	}
 
 	/** Veils the sky overhead in a storm's color, as much as it is blowing (see {@link #tint}). */

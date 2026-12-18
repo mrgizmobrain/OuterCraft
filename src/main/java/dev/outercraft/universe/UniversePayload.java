@@ -18,20 +18,22 @@ import dev.outercraft.OuterCraft;
  *
  * @param system its number: 0 for home
  * @param galaxySeed the galaxy's (see {@link Universe#galaxySeed})
+ * @param rules the generation rules its world was made by, which its worlds' traits follow (see {@link Universe#rules})
  */
-public record UniversePayload(int system, long galaxySeed, List<BodySpec> bodies, List<Belt> belts, List<OrbitingPlot> plots, int galaxy, long shapeSeed) implements CustomPacketPayload {
+public record UniversePayload(int system, long galaxySeed, List<BodySpec> bodies, List<Belt> belts, List<OrbitingPlot> plots, int galaxy, long shapeSeed, int rules)
+		implements CustomPacketPayload {
 	public static final Type<UniversePayload> TYPE = new Type<>(OuterCraft.id("universe"));
 
 	public static final StreamCodec<FriendlyByteBuf, UniversePayload> CODEC = StreamCodec.ofMember(UniversePayload::write, UniversePayload::read);
 
 	/** Everything a universe holds. */
 	public UniversePayload(Universe universe) {
-		this(universe.system(), universe.galaxySeed(), universe.bodies(), universe.belts(), universe.plots(), universe.galaxy(), universe.shapeSeed());
+		this(universe.system(), universe.galaxySeed(), universe.bodies(), universe.belts(), universe.plots(), universe.galaxy(), universe.shapeSeed(), universe.rules());
 	}
 
 	/** The system it describes, as the client keeps it. */
 	public Universe universe() {
-		return Universe.of(system, galaxySeed, bodies, belts, plots, galaxy, shapeSeed);
+		return Universe.of(system, galaxySeed, bodies, belts, plots, galaxy, shapeSeed, rules);
 	}
 
 	private static UniversePayload read(FriendlyByteBuf buf) {
@@ -72,7 +74,8 @@ public record UniversePayload(int system, long galaxySeed, List<BodySpec> bodies
 		}
 
 		int galaxy = buf.readVarInt();
-		return new UniversePayload(system, galaxySeed, List.copyOf(bodies), List.copyOf(belts), List.copyOf(plots), galaxy, buf.readLong());
+		long shapeSeed = buf.readLong();
+		return new UniversePayload(system, galaxySeed, List.copyOf(bodies), List.copyOf(belts), List.copyOf(plots), galaxy, shapeSeed, buf.readVarInt());
 	}
 
 	private void write(FriendlyByteBuf buf) {
@@ -122,6 +125,7 @@ public record UniversePayload(int system, long galaxySeed, List<BodySpec> bodies
 
 		buf.writeVarInt(galaxy);
 		buf.writeLong(shapeSeed);
+		buf.writeVarInt(rules);
 	}
 
 	private static Orbit readOrbit(FriendlyByteBuf buf) {

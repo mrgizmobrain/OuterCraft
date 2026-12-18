@@ -112,9 +112,9 @@ public final class MoonGround {
 		this.drifts = new Noise3(body.seed() ^ 0xD21F_75L);
 		this.seed = body.seed() ^ 0x300D_6E0DL;
 		this.scorched = body.kind() == BodySpec.Kind.PLANET;
-		dev.outercraft.universe.PlanetType type = dev.outercraft.universe.PlanetType.of(body);
-		this.kind = scorched ? Kind.SCORCHED : type == dev.outercraft.universe.PlanetType.ICY_MOON ? Kind.ICY
-				: type == dev.outercraft.universe.PlanetType.VOLCANIC_MOON ? Kind.VOLCANIC : Kind.ROCKY;
+		dev.outercraft.universe.PlanetTraits world = dev.outercraft.universe.PlanetTraits.of(body);
+		this.kind = scorched ? Kind.SCORCHED : world != null && world.has(dev.outercraft.universe.PlanetTraits.Feature.ICY_CRUST) ? Kind.ICY
+				: world != null && world.has(dev.outercraft.universe.PlanetTraits.Feature.VOLCANOES) ? Kind.VOLCANIC : Kind.ROCKY;
 		this.icyMoon = terrain.icy();
 	}
 

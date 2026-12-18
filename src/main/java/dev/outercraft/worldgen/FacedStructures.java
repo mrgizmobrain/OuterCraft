@@ -23,6 +23,7 @@ import dev.outercraft.math.CubeFace;
 import dev.outercraft.math.FaceTransform;
 import dev.outercraft.mixin.SpreadingPlacementAccessor;
 import dev.outercraft.universe.BodySpec;
+import dev.outercraft.universe.PlanetTraits;
 import dev.outercraft.universe.PlanetType;
 import dev.outercraft.universe.PlotLayout;
 import dev.outercraft.universe.Universe;
@@ -140,16 +141,21 @@ public final class FacedStructures {
 	 *
 	 * @param name the structure's name, as {@code trial_chambers}
 	 */
-	public static boolean allows(String name, @Nullable PlanetType type, double scale) {
-		if (type == PlanetType.GAS_GIANT || type == PlanetType.OCEAN && name.equals("monument")) {
+	public static boolean allows(String name, @Nullable PlanetTraits world, double scale) {
+		if (world != null && (world.giant() || world.oceanWorld() && name.equals("monument"))) {
 			return false;
 		}
 
 		return !name.equals("trial_chambers") || scale <= TRIAL_CHAMBERS_UP_TO + 1e-9;
 	}
 
-	public static boolean allows(Holder<Structure> structure, @Nullable PlanetType type, double scale) {
-		return allows(name(structure), type, scale);
+	/** {@link #allows(String, PlanetTraits, double)} on a kind of world. */
+	public static boolean allows(String name, @Nullable PlanetType type, double scale) {
+		return allows(name, type == null ? null : type.traits(), scale);
+	}
+
+	public static boolean allows(Holder<Structure> structure, @Nullable PlanetTraits world, double scale) {
+		return allows(name(structure), world, scale);
 	}
 
 	private static String name(Holder<Structure> structure) {

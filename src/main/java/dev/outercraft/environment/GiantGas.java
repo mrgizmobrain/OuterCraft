@@ -14,6 +14,7 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
 
 import dev.outercraft.universe.Frame;
+import dev.outercraft.universe.PlanetTraits;
 import dev.outercraft.universe.PlanetType;
 import dev.outercraft.universe.Universe;
 import dev.outercraft.universe.UniverseDimension;
@@ -47,7 +48,7 @@ public final class GiantGas {
 
 		Frame frame = Universe.layout().frameAt(x, y, z);
 
-		if (frame == null || !frame.isFace() || PlanetType.of(frame.body()) != PlanetType.GAS_GIANT) {
+		if (frame == null || !frame.isFace() || !PlanetTraits.is(frame.body(), PlanetTraits::giant)) {
 			return null;
 		}
 
@@ -71,7 +72,7 @@ public final class GiantGas {
 		}
 
 		Frame frame = Universe.layout().groundFrameAt(x, z);
-		return frame != null && frame.isFace() && PlanetType.of(frame.body()) == PlanetType.GAS_GIANT;
+		return frame != null && frame.isFace() && PlanetTraits.is(frame.body(), PlanetTraits::giant);
 	}
 
 	/** Once a tick for each level: squid and glow squid come round the players down in a gas giant's gas. */

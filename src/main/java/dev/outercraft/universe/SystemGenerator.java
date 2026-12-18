@@ -98,8 +98,15 @@ public final class SystemGenerator {
 	 * (measured over 300 seeds at 1.5x worlds: 0.5x went from 4.7 planets and 4.0 moons to 6.1 and 6.0).
 	 */
 	public static final int RULES_SHRINK = 1;
+	/**
+	 * Phase 8 (worlds made from 2026-12-17), with {@link #RULES_SHRINK}'s: worlds made procedurally, their traits from
+	 * their warmth, size, star and place in the galaxy ({@link PlanetGenerator}, {@link SystemTraits}) rather than one of
+	 * ten fixed types, except Cradle and Pebble, which keep theirs; and their ground shaped by terrain recipes (Cradle's
+	 * by the game's own, in 3D: {@link dev.outercraft.worldgen.TerrainRecipe}).
+	 */
+	public static final int RULES_TRAITS = 2;
 	/** The rules new worlds are made with. */
-	public static final int RULES_CURRENT = RULES_SHRINK;
+	public static final int RULES_CURRENT = RULES_TRAITS;
 
 	private SystemGenerator() {
 	}

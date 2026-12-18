@@ -7,6 +7,7 @@ import net.minecraft.world.level.biome.Biome;
 
 import dev.outercraft.universe.BodySpec;
 import dev.outercraft.universe.Frame;
+import dev.outercraft.universe.PlanetTraits;
 import dev.outercraft.universe.PlanetType;
 import dev.outercraft.universe.Universe;
 
@@ -45,8 +46,8 @@ public final class LocalWeather {
 			return false;
 		}
 
-		PlanetType type = PlanetType.of(frame.body());
-		return type != PlanetType.DESERT || Terraforming.wet(type, Terraforming.progress(frame.body()));
+		PlanetTraits world = PlanetTraits.of(frame.body());
+		return world == null || !world.dry() || Terraforming.wet(world, Terraforming.progress(frame.body()));
 	}
 
 	/**
@@ -55,7 +56,7 @@ public final class LocalWeather {
 	 */
 	public static boolean rainsAnyway(double x, double z) {
 		Frame frame = Universe.layout().groundFrameAt(x, z);
-		return frame != null && hasWeather(frame) && Terraforming.wet(PlanetType.of(frame.body()), Terraforming.progress(frame.body()));
+		return frame != null && hasWeather(frame) && Terraforming.wet(PlanetTraits.of(frame.body()), Terraforming.progress(frame.body()));
 	}
 
 	/**

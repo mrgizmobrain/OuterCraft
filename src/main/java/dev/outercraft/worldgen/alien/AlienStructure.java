@@ -13,6 +13,7 @@ import net.minecraft.world.level.levelgen.structure.Structure;
 import net.minecraft.world.level.levelgen.structure.StructureType;
 
 import dev.outercraft.universe.BodySpec;
+import dev.outercraft.universe.PlanetTraits;
 import dev.outercraft.universe.PlanetType;
 import dev.outercraft.worldgen.PlanetUnderground;
 import dev.outercraft.worldgen.UniverseChunkGenerator;
@@ -48,10 +49,10 @@ public class AlienStructure extends Structure {
 			return Optional.empty();
 		}
 
-		PlanetType type = PlanetType.of(generator.universe(), body);
+		PlanetTraits world = PlanetTraits.of(generator.universe(), body);
 		long h = PlanetUnderground.hash(context.seed() ^ 0x616c69656eL, chunk.x(), kind.ordinal(), chunk.z());
 
-		if (PlanetUnderground.unit(h) >= kind.chance(type)) {
+		if (PlanetUnderground.unit(h) >= kind.chance(world)) {
 			return Optional.empty();
 		}
 

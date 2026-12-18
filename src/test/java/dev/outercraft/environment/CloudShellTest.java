@@ -124,4 +124,15 @@ class CloudShellTest {
 		assertTrue(mean.get(PlanetType.FROZEN) < temperate - 0.1, "frozen worlds should have fewer clouds: " + mean);
 		assertTrue(coverage.get(PlanetType.HOTHOUSE).stream().allMatch(c -> c > 0.97), "hothouses should be overcast: " + coverage.get(PlanetType.HOTHOUSE));
 	}
+
+	@Test
+	void eachKindOfWorldIsAsCloudyAsBefore() {
+		assertEquals(0, CloudShell.clearer(dev.outercraft.universe.PlanetType.TEMPERATE), 1e-12);
+		assertEquals(-0.06, CloudShell.clearer(dev.outercraft.universe.PlanetType.OCEAN), 1e-12);
+		assertEquals(0.24, CloudShell.clearer(dev.outercraft.universe.PlanetType.DESERT), 1e-12);
+		assertEquals(0.1, CloudShell.clearer(dev.outercraft.universe.PlanetType.FROZEN), 1e-12);
+		assertEquals(-0.8, CloudShell.clearer(dev.outercraft.universe.PlanetType.HOTHOUSE), 1e-12);
+		assertEquals(-0.25, CloudShell.clearer(dev.outercraft.universe.PlanetType.GAS_GIANT), 1e-12);
+		assertEquals(0, CloudShell.clearer(dev.outercraft.universe.PlanetType.SCORCHED), 1e-12);
+	}
 }

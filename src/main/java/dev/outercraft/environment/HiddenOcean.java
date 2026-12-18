@@ -11,6 +11,7 @@ import net.minecraft.world.entity.animal.squid.GlowSquid;
 import net.minecraft.world.phys.AABB;
 
 import dev.outercraft.universe.Frame;
+import dev.outercraft.universe.PlanetTraits;
 import dev.outercraft.universe.PlanetType;
 import dev.outercraft.universe.Universe;
 import dev.outercraft.universe.UniverseDimension;
@@ -40,7 +41,7 @@ public final class HiddenOcean {
 
 		Frame frame = Universe.layout().frameAt(x, y, z);
 
-		if (frame == null || !frame.isFace() || PlanetType.of(frame.body()) != PlanetType.ICY_MOON) {
+		if (frame == null || !frame.isFace() || !PlanetTraits.is(frame.body(), w -> w.has(PlanetTraits.Feature.ICY_CRUST))) {
 			return false;
 		}
 

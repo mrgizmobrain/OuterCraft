@@ -99,7 +99,9 @@ class OtherSystemsTest {
 				assertEquals(galaxy.systems().get(number), system.starSystem());
 
 				SystemGenerator.Generated again = SystemGenerator.otherSystem(SEED, number, galaxy.systems().get(number), 1.5, 1, galaxy.seed());
-				assertEquals(system.bodies(), again.bodies(), "the same from the same seed");
+				// (By Phase 8's rules the planets close in are then locked to their star.)
+				assertEquals(system.bodies(), system.rules() >= SystemGenerator.RULES_TRAITS ? Universe.lockSpins(again.bodies(), system.systemTraits()) : again.bodies(),
+						"the same from the same seed");
 				assertEquals(system.plots(), again.plots());
 
 				BodySpec star = system.star();

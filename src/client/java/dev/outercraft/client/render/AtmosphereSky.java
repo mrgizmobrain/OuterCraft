@@ -147,7 +147,7 @@ public final class AtmosphereSky {
 		}
 
 		// A gas giant is all air: its drawn clouds lie just over the deck underfoot, its air reaches halfway to its ceiling.
-		if (dev.outercraft.universe.PlanetType.of(body) == dev.outercraft.universe.PlanetType.GAS_GIANT) {
+		if (dev.outercraft.universe.PlanetTraits.is(body, dev.outercraft.universe.PlanetTraits::giant)) {
 			return Math.max(OVER_CLOUDS * clouds.height(), 0.5 * (body.ceilingRadius() - body.halfWidth()));
 		}
 
@@ -176,7 +176,7 @@ public final class AtmosphereSky {
 		// On a gas giant the ground is its deck of cloud, standing up to its top over the cube.
 		double height = heightAbove(body, p);
 
-		if (dev.outercraft.universe.PlanetType.of(body) == dev.outercraft.universe.PlanetType.GAS_GIANT) {
+		if (dev.outercraft.universe.PlanetTraits.is(body, dev.outercraft.universe.PlanetTraits::giant)) {
 			height = Math.max(0, height - dev.outercraft.worldgen.GiantClouds.TOP);
 		}
 

@@ -22,6 +22,7 @@ import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import dev.outercraft.OuterCraft;
 import dev.outercraft.universe.BodySpec;
 import dev.outercraft.universe.Frame;
+import dev.outercraft.universe.PlanetTraits;
 import dev.outercraft.universe.PlanetType;
 import dev.outercraft.universe.PlanetType.Air;
 import dev.outercraft.universe.Universe;
@@ -152,9 +153,14 @@ public final class Terraforming {
 		}
 	}
 
-	/** Whether a type of world can be terraformed: any with ground whose air is not already like Cradle's. */
+	/** Whether a world can be terraformed: any with ground whose air is not already like Cradle's. */
+	public static boolean terraformable(@Nullable PlanetTraits world) {
+		return world != null && !world.giant() && world.air() != Air.BREATHABLE;
+	}
+
+	/** Whether a kind of world can be terraformed, as worlds of that type were before Phase 8. */
 	public static boolean terraformable(@Nullable PlanetType type) {
-		return type != null && type != PlanetType.GAS_GIANT && type.air() != Air.BREATHABLE;
+		return type != null && terraformable(type.traits());
 	}
 
 	/** How many grown trees a world needs for breathable air: one per {@link #BLOCKS_PER_TREE} square blocks of its six faces. */
@@ -185,26 +191,31 @@ public final class Terraforming {
 	}
 
 	/** A world's air this far along. */
-	public static Air air(PlanetType type, double progress) {
-		if (!terraformable(type)) {
-			return type.air();
+	public static Air air(PlanetTraits world, double progress) {
+		if (!terraformable(world)) {
+			return world.air();
 		}
 
 		if (progress >= 1) {
 			return Air.BREATHABLE;
 		}
 
-		return progress >= THIN_AT ? Air.THIN : type.air();
+		return progress >= THIN_AT ? Air.THIN : world.air();
+	}
+
+	/** {@link #air(PlanetTraits, double)} of a kind of world. */
+	public static Air air(PlanetType type, double progress) {
+		return air(type.traits(), progress);
 	}
 
 	/**
 	 * How dense a world's air is this far along (see {@link Air#density}): an airless world's from thin
 	 * once it has any, thin air thickening toward Cradle's and a hothouse's thinning toward it.
 	 */
-	public static double density(PlanetType type, double progress) {
-		double own = type.air().density();
+	public static double density(PlanetTraits world, double progress) {
+		double own = world.airDensity();
 
-		if (!terraformable(type)) {
+		if (!terraformable(world)) {
 			return own;
 		}
 
@@ -217,28 +228,47 @@ public final class Terraforming {
 		return own + (1 - own) * p;
 	}
 
-	/** How much of a hothouse's toxic haze is left this far along: all of it at first, none once breathable; none elsewhere. */
-	public static double haze(PlanetType type, double progress) {
-		return type == PlanetType.HOTHOUSE ? 1 - Math.clamp(progress, 0, 1) : 0;
+	/** {@link #density(PlanetTraits, double)} of a kind of world. */
+	public static double density(PlanetType type, double progress) {
+		return density(type.traits(), progress);
 	}
 
 	/**
-	 * How far a hothouse's haze has cleared at a place in the universe dimension, 0 to 1: as far its
+	 * How much of a world's toxic haze is left this far along: as poisonous as its air is at first (all of a
+	 * hothouse's), none once breathable; none where its air is clean.
+	 */
+	public static double haze(@Nullable PlanetTraits world, double progress) {
+		return world == null ? 0 : world.toxicity() * (1 - Math.clamp(progress, 0, 1));
+	}
+
+	/** {@link #haze(PlanetTraits, double)} of a kind of world. */
+	public static double haze(PlanetType type, double progress) {
+		return haze(type.traits(), progress);
+	}
+
+	/**
+	 * How far a hazy world's haze has cleared at a place in the universe dimension, 0 to 1: as far its
 	 * orange sky, fog and clouds turn Cradle's colors. 0 anywhere else.
 	 */
 	public static double cleared(double x, double z) {
 		Frame frame = Universe.layout().groundFrameAt(x, z);
+		PlanetTraits world = frame == null || !frame.isFace() ? null : PlanetTraits.of(frame.body());
 
-		if (frame == null || !frame.isFace() || PlanetType.of(frame.body()) != PlanetType.HOTHOUSE) {
+		if (world == null || !world.hazy()) {
 			return 0;
 		}
 
-		return 1 - haze(PlanetType.HOTHOUSE, progress(frame.body()));
+		return Math.clamp(progress(frame.body()), 0, 1);
 	}
 
 	/** Whether rain falls on a terraformed world this far along, wherever its ground's own climate has none. */
+	public static boolean wet(@Nullable PlanetTraits world, double progress) {
+		return terraformable(world) && progress >= WET_AT;
+	}
+
+	/** {@link #wet(PlanetTraits, double)} of a kind of world. */
 	public static boolean wet(PlanetType type, double progress) {
-		return terraformable(type) && progress >= WET_AT;
+		return wet(type.traits(), progress);
 	}
 
 	/** How much of a frozen world's cold is left this far along. */
@@ -247,8 +277,13 @@ public final class Terraforming {
 	}
 
 	/** Whether animals come to a world this far along: one terraformed all the way. */
+	public static boolean welcomesAnimals(@Nullable PlanetTraits world, double progress) {
+		return terraformable(world) && progress >= 1;
+	}
+
+	/** {@link #welcomesAnimals(PlanetTraits, double)} of a kind of world. */
 	public static boolean welcomesAnimals(PlanetType type, double progress) {
-		return terraformable(type) && progress >= 1;
+		return welcomesAnimals(type.traits(), progress);
 	}
 
 	/** On the server: something grew at a place. It counts on a face of a world that can be terraformed. */
@@ -268,14 +303,14 @@ public final class Terraforming {
 
 	/** On the server: adds trees' worth grown on a body of a galaxy (up to all it needs). */
 	static void add(MinecraftServer server, int galaxy, BodySpec body, double trees) {
-		PlanetType type = PlanetType.of(body);
+		PlanetTraits world = PlanetTraits.of(body);
 
-		if (!terraformable(type)) {
+		if (world == null || !terraformable(world)) {
 			return;
 		}
 
 		double need = treesNeeded(body), before = grown(galaxy, body);
-		put(server, galaxy, body, type, Math.min(need, before + trees));
+		put(server, galaxy, body, world, Math.min(need, before + trees));
 	}
 
 	/**
@@ -288,17 +323,17 @@ public final class Terraforming {
 
 	/** On the server: sets how far along a body of a galaxy is, 0 to 1. False for a body that cannot be terraformed. */
 	public static boolean set(MinecraftServer server, int galaxy, BodySpec body, double progress) {
-		PlanetType type = PlanetType.of(body);
+		PlanetTraits world = PlanetTraits.of(body);
 
-		if (!terraformable(type)) {
+		if (world == null || !terraformable(world)) {
 			return false;
 		}
 
-		put(server, galaxy, body, type, Math.clamp(progress, 0, 1) * treesNeeded(body));
+		put(server, galaxy, body, world, Math.clamp(progress, 0, 1) * treesNeeded(body));
 		return true;
 	}
 
-	private static void put(MinecraftServer server, int galaxy, BodySpec body, PlanetType type, double trees) {
+	private static void put(MinecraftServer server, int galaxy, BodySpec body, PlanetTraits world, double trees) {
 		double need = treesNeeded(body), before = grown(galaxy, body);
 
 		if (trees == before) {
@@ -311,7 +346,7 @@ public final class Terraforming {
 		data.setDirty();
 		GROWN.put(key, trees);
 		CHANGED.add(key);
-		String news = news(body.name(), type, before / need, trees / need);
+		String news = news(body.name(), world, before / need, trees / need);
 
 		if (news != null) {
 			// Told to those in that galaxy (its universe, Nether and End), whose worlds they are.
@@ -322,7 +357,7 @@ public final class Terraforming {
 	}
 
 	/** What everyone is told when a world's air passes a stage on the way up, or null if it passed none. */
-	static @Nullable String news(String name, PlanetType type, double before, double after) {
+	static @Nullable String news(String name, PlanetTraits world, double before, double after) {
 		if (before < 1 && after >= 1) {
 			return "Life on " + name + " has made its air breathable.";
 		}
@@ -331,11 +366,16 @@ public final class Terraforming {
 			return "The air life has made on " + name + " is thick enough for rain.";
 		}
 
-		if (before < THIN_AT && after >= THIN_AT && air(type, before) != Air.THIN) {
+		if (before < THIN_AT && after >= THIN_AT && air(world, before) != Air.THIN) {
 			return "Life on " + name + " has given it thin air.";
 		}
 
 		return null;
+	}
+
+	/** {@link #news(String, PlanetTraits, double, double)} of a kind of world. */
+	static @Nullable String news(String name, PlanetType type, double before, double after) {
+		return news(name, type.traits(), before, after);
 	}
 
 	/** Once a server tick: tells every client what changed, once a second at most. */

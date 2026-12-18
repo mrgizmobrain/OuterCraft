@@ -11,6 +11,7 @@ The mod was inspired by the game Outer Wilds, hence the name OuterCraft.
 
 - **Cube planets.** Six faces per planet, with gravity turning over the edges. Caves, ores, biomes and villages, and far-off ground drawn in detail out to the horizon.
 - **A whole system.** A star, several planets (temperate, ocean, desert, frozen, hot and gas giants), moons and asteroid clusters, all moving in their orbits with eclipses.
+- **Every planet its own.** In a new world, every planet but Cradle is made from its star, how far it is from it and how big it is, so most fall between the familiar kinds: a half-frozen ocean world, a parched temperate one. Their land can be in 3D, with arches, floating rocks, overhanging cliffs and sinkholes, or have terraced mesas, canyons, spires of rock and salt plains. Their plants, water and skies take the color of their star's light (dark round red dwarfs, blue-green round hot stars), and some have rock of other colors. Some are locked to their star, with endless day on one side and endless night on the other; some have fields of crystal, some are hollow, with lit green caverns under a thin crust, and some grow giant fungi in place of trees. Cradle itself keeps its size, orbit and day, and gets the game's own land (plains, hills, rivers, beaches and jagged peaks) wrapped round its cube.
 - **Space.** No air, weightlessness where nothing pulls, re-entry fire, sealed rooms that hold air and rush it out through a breach.
 - **The Nether, reached through the stars.** Three layers: the floor, a weightless band of floating islands, and the roof turned upside down, the floor and roof sliding slowly past the band. Nether portals no longer work.
 - **Other galaxies, through the End.** Home's End is the space between galaxies: once its dragon is dead, each other galaxy's island and dragon wait among the outer islands under its glow, and its exit portal leads into the galaxy itself, endlessly many of them, spirals, ellipticals and irregulars, each made the first time anyone gets there.
@@ -28,7 +29,7 @@ On a dedicated server, set `level-type=outercraft:universe` in `server.propertie
 
 ## Getting started
 
-`/oc tp <place>` takes you anywhere in the system, for example `/oc tp cradle top` or `/oc tp Cradle-Station`.
+`/oc tp <place>` takes you anywhere in the system, for example `/oc tp cradle top` or `/oc tp Cradle-Station`. `/oc planet traits <planet>` tells what a planet is like, and arriving with `/oc go <star>` says it in a sentence.
 
 Past your render distance you see simplified far ground out to the horizon, made from the real blocks of every chunk the server has generated (and a guess from the world's seed where none has been yet). Going up into space, the whole planet stays drawn that way, coarser the farther off it is, and the sky darkens gradually as the air thins, to space's black a little above the clouds. Seen from space a planet's air is a thin blue shell, lit on the side facing its star and dark over its night side, with sunset colors along the line between.
 
