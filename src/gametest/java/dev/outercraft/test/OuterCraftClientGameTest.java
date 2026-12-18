@@ -3114,6 +3114,8 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 				checkFarBuilds(context, server, connection, universe);
 				checkSealedRooms(context, server, connection, universe);
 				checkPlayersApart(context, server, connection, universe);
+				// Other galaxies on a dedicated server, with players in two of them at once (Phase 7f).
+				GalaxiesChecks.checkTwoAtOnce(context, server, connection, universe);
 			}
 		}
 	}
@@ -5455,6 +5457,12 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 		context.waitTicks(5);
 		String seen = context.computeOnClient(mc -> dev.outercraft.client.nether.GatewayRenderer.drawnLastFrame + " gateways drawn, the nearest system "
 				+ dev.outercraft.client.nether.GatewayRenderer.nearest + " at " + Math.round(dev.outercraft.client.nether.GatewayRenderer.nearestDistance));
+		// Their spheres and flares, and coronas, drawn over the finished picture (so that shader packs show them).
+		int[] overPicture = context.computeOnClient(mc -> new int[] {dev.outercraft.client.nether.GatewaysOverPicture.spheresLastFrame,
+				dev.outercraft.client.nether.GatewaysOverPicture.flaresLastFrame, dev.outercraft.client.nether.GlowOverPicture.coronasLastFrame});
+		OuterCraft.LOGGER.info("  over the picture: {} spheres, {} with flares, {} coronas", overPicture[0], overPicture[1], overPicture[2]);
+		check(overPicture[0] >= 1 && overPicture[1] >= 1 && overPicture[2] >= 1, "the gateway's sphere, flares and corona should be drawn over the picture: "
+				+ java.util.Arrays.toString(overPicture));
 		context.takeScreenshot("phase7d-home-gateway");
 		// Off to one side of the view, its corona still lines up with it.
 		context.runOnClient(mc -> mc.player.setXRot(32));

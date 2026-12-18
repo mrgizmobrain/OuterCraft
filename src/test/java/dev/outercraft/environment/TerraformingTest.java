@@ -7,6 +7,7 @@ import static dev.outercraft.universe.PlanetType.Air.THIN;
 import static dev.outercraft.universe.PlanetType.Air.TOXIC;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -172,18 +173,37 @@ class TerraformingTest {
 		assertEquals(0, Terraforming.progress(lumor));
 		assertEquals(NONE, LocalAir.air(lumor));
 
-		Terraforming.heard(Map.of(lumor.index(), 10.0));
+		Terraforming.heard(Map.of(Terraforming.key(0, lumor.number()), 10.0));
 		assertEquals(10 / Terraforming.treesNeeded(lumor), Terraforming.progress(lumor), 1e-9);
 		assertEquals(THIN, LocalAir.air(lumor));
 		assertTrue(LocalAir.hasAir(lumor));
 
-		Terraforming.heard(Map.of(lumor.index(), 1000.0));
+		Terraforming.heard(Map.of(Terraforming.key(0, lumor.number()), 1000.0));
 		assertEquals(1, Terraforming.progress(lumor), 1e-9);
 		assertEquals(BREATHABLE, LocalAir.air(lumor));
 		assertEquals(1, LocalAir.density(lumor), 1e-9);
 
 		Terraforming.forget();
 		assertEquals(NONE, LocalAir.air(lumor));
+	}
+
+	@Test
+	void eachGalaxysBodiesAreKeptApart() {
+		BodySpec lumor = named("Lumor");
+		// Home's are kept by their numbers, as they always were; another galaxy's apart, even where its numbers are the same.
+		assertEquals(lumor.number(), Terraforming.key(0, lumor.number()));
+		assertNotEquals(Terraforming.key(0, lumor.number()), Terraforming.key(2, lumor.number()));
+		assertEquals(Integer.toString(lumor.number()), Terraforming.name(Terraforming.key(0, lumor.number())));
+		assertEquals("2:" + lumor.number(), Terraforming.name(Terraforming.key(2, lumor.number())));
+		assertEquals(Terraforming.key(2, 70001), Terraforming.parse("2:70001"));
+		assertEquals(Terraforming.key(0, 5), Terraforming.parse("5"));
+		assertNull(Terraforming.parse("two"));
+
+		Terraforming.heard(Map.of(Terraforming.key(2, lumor.number()), 1000.0));
+		assertEquals(1, Terraforming.progress(2, lumor), 1e-9);
+		assertEquals(0, Terraforming.progress(0, lumor));
+		assertEquals(0, Terraforming.progress(lumor), "the galaxy run here is home's");
+		Terraforming.forget();
 	}
 
 	@Test

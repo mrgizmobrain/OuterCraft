@@ -322,6 +322,169 @@ final class GalaxiesChecks {
 		}
 	}
 
+	/**
+	 * Two players in two galaxies at once, on a dedicated server (where the client knows only what it is sent): a stand-in
+	 * (a player the server holds, with no client of its own) on galaxy 2's living world while the client stays on Cradle.
+	 * What happens in galaxy 2 meanwhile (a platform built, its moon terraformed halfway, something dropped) is galaxy 2's
+	 * alone: the client is told nothing of it that changes home, and stays in home's universe. Then the client goes to
+	 * galaxy 2: told its universe, the platform's far ground and the moon's air, it sees the stand-in. On galaxy 2's island
+	 * in home's End; and back home, home's far ground is as it was. Screenshot of the stand-in by the platform.
+	 */
+	static void checkTwoAtOnce(ClientGameTestContext context, TestServerContext server, TestServerConnection connection, Universe home) {
+		int cradle = home.home().number();
+		BodySpec pebble = home.body(SystemGenerator.HOME_MOON);
+		int[] homeChanges = context.computeOnClient(mc -> dev.outercraft.client.render.DistantBodies.groundChanges(cradle));
+		long started = System.nanoTime();
+		Universe two = server.computeOnServer(s -> UniverseDimension.universe(GalaxyWorlds.level(s, 2, Galaxies.Part.UNIVERSE)));
+		BodySpec world = two.home(), moon = two.body(SystemGenerator.HOME_MOON);
+		OuterCraft.LOGGER.info("Two galaxies at once: galaxy 2 made on the dedicated server in {} ms ({}, {} bodies, its living world {}, its moon {})",
+				(System.nanoTime() - started) / 1_000_000, two.shape().type(), two.bodies().size(), world.name(), moon.name());
+		check(world.number() == cradle && !world.name().equals(home.home().name()), "galaxy 2's living world should share Cradle's number, not its name: " + world.name());
+
+		// The stand-in on galaxy 2's living world's top face, its chunk kept loaded as a real player's is.
+		FaceTransform top = world.faceTransform(CubeFace.POS_Y);
+		int x = top.originX() + 6, z = top.originZ() + 6;
+		int[] visitor = server.computeOnServer(s -> {
+			ServerLevel level = GalaxyWorlds.level(s, 2, Galaxies.Part.UNIVERSE);
+			int ground = groundIn(level, x, z);
+			com.mojang.authlib.GameProfile profile = new com.mojang.authlib.GameProfile(java.util.UUID.nameUUIDFromBytes("outercraft-stand-in-Visitor".getBytes()), "Visitor");
+			net.fabricmc.fabric.api.entity.FakePlayer player = net.fabricmc.fabric.api.entity.FakePlayer.get(level, profile);
+			player.setPos(x + 0.5, ground, z + 0.5);
+			level.setChunkForced(x >> 4, z >> 4, true);
+			s.getPlayerList().broadcastAll(net.minecraft.network.protocol.game.ClientboundPlayerInfoUpdatePacket.createPlayerInitializing(java.util.List.of(player)));
+			level.addNewPlayer(player);
+			return new int[] {player.getId(), ground};
+		});
+
+		// Meanwhile in galaxy 2: a platform of gold, built; its moon terraformed halfway; a
+		// stone dropped beside the stand-in.
+		// As wide as home's far-builds platform: enough of a patch of tiles to show from afar.
+		int wide = 64;
+		int px = x + 8, pz = z + 8;
+		int[] item = server.computeOnServer(s -> {
+			ServerLevel level = GalaxyWorlds.level(s, 2, Galaxies.Part.UNIVERSE);
+
+			for (int bx = px; bx < px + wide; bx++) {
+				for (int bz = pz; bz < pz + wide; bz++) {
+					int ground = groundIn(level, bx, bz);
+
+					for (int y = ground; y < ground + 6; y++) {
+						level.setBlock(new BlockPos(bx, y, bz), Blocks.GOLD_BLOCK.defaultBlockState(), 2);
+					}
+				}
+			}
+
+			dev.outercraft.lod.FarGround.flush(s);
+			dev.outercraft.environment.Terraforming.set(s, 2, moon, 0.55);
+			net.minecraft.world.entity.item.ItemEntity stone = new net.minecraft.world.entity.item.ItemEntity(level, x + 2.5, visitor[1] + 12, z + 0.5,
+					new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.STONE));
+			stone.setUnlimitedLifetime();
+			level.addFreshEntity(stone);
+			return new int[] {stone.getId(), groundIn(level, x + 2, z)};
+		});
+		context.waitTicks(80);
+		String there = server.computeOnServer(s -> {
+			ServerLevel level = GalaxyWorlds.level(s, 2, Galaxies.Part.UNIVERSE);
+			net.minecraft.world.entity.Entity stone = level.getEntity(item[0]);
+			return dev.outercraft.lod.FarGround.tilesOf(s, 2, world.number()).size() + " tiles changed in galaxy 2 (home's Cradle " + dev.outercraft.lod.FarGround.tilesOf(cradle).size()
+					+ "); its moon " + Math.round(100 * dev.outercraft.environment.Terraforming.progress(2, moon)) + "% (home's " + Math.round(100 * dev.outercraft.environment.Terraforming.progress(0, pebble))
+					+ "%); the stone " + (stone == null ? "gone" : String.format(java.util.Locale.ROOT, "%.1f above the ground, fallen %.1f, %s, on %s", stone.getY() - item[1],
+					visitor[1] + 12 - stone.getY(), stone.onGround() ? "landed" : "not landed", level.getBlockState(stone.blockPosition().below()).getBlock().getName().getString()));
+		});
+		OuterCraft.LOGGER.info("Two galaxies at once, the server: {}", there);
+		check(server.computeOnServer(s -> !dev.outercraft.lod.FarGround.tilesOf(s, 2, world.number()).isEmpty()), "galaxy 2's platform should change its far model's tiles: " + there);
+		check(server.computeOnServer(s -> dev.outercraft.environment.Terraforming.progress(2, moon) > 0.5 && dev.outercraft.environment.Terraforming.progress(0, pebble) == 0),
+				"galaxy 2's moon should be halfway terraformed, home's Pebble not at all: " + there);
+		check(server.computeOnServer(s -> {
+			net.minecraft.world.entity.Entity stone = GalaxyWorlds.level(s, 2, Galaxies.Part.UNIVERSE).getEntity(item[0]);
+			// Fallen and landed (on the ground, or on whatever grows there).
+			return stone != null && stone.onGround() && stone.getY() < visitor[1] + 8;
+		}), "the stone dropped in galaxy 2 should have fallen to its ground while the client was in home's: " + there);
+
+		// The client, in home all the while: still in home's universe, its far ground and air untouched by galaxy 2's.
+		context.waitFor(mc -> dev.outercraft.environment.Terraforming.progress(2, moon) > 0.5, 200);
+		String here = context.computeOnClient(mc -> "galaxy " + Universe.layout().galaxy() + ", " + Universe.layout().home().name() + "; Cradle's far ground "
+				+ (java.util.Arrays.equals(dev.outercraft.client.render.DistantBodies.groundChanges(cradle), homeChanges) ? "as it was" : "CHANGED") + "; Pebble "
+				+ Math.round(100 * dev.outercraft.environment.Terraforming.progress(pebble)) + "%, " + dev.outercraft.environment.LocalAir.air(pebble));
+		OuterCraft.LOGGER.info("Two galaxies at once, the client in home: {}", here);
+		check(here.startsWith("galaxy 0, " + home.home().name() + "; Cradle's far ground as it was; Pebble 0%"), "the client in home should know nothing of galaxy 2's changes: " + here);
+		check(context.computeOnClient(mc -> mc.level.getEntity(visitor[0]) == null), "the client in home should not be sent galaxy 2's stand-in");
+
+		// To galaxy 2, by the stand-in.
+		command(server, "execute as @p run oc galaxy go 2");
+		context.waitFor(mc -> mc.level != null && Galaxies.number(mc.level) == 2 && Universe.layout().galaxy() == 2, 1200);
+		settle(context, connection);
+		server.runOnServer(s -> {
+			ServerPlayer player = s.getPlayerList().getPlayers().get(0);
+			player.getAbilities().flying = true;
+			player.onUpdateAbilities();
+		});
+		teleport(server, x - 8.5, visitor[1] + 4, z + 0.5, -90, 15);
+		settle(context, connection);
+		waitOrSay(context, mc -> mc.level.getEntity(visitor[0]) != null, 300, "the client in galaxy 2 should be sent the stand-in there");
+		waitOrSay(context, mc -> dev.outercraft.client.render.DistantBodies.groundChanges(world.number()).length > 0, 300,
+				"the client in galaxy 2 should be told of its platform's far ground (server: " + server.computeOnServer(s -> dev.outercraft.lod.FarGround.everything(
+						s.getPlayerList().getPlayers().get(0)).size()) + " bodies to tell)");
+		String inTwo = context.computeOnClient(mc -> "galaxy " + Universe.layout().galaxy() + ", " + Universe.layout().home().name() + "; the stand-in "
+				+ (mc.level.getEntity(visitor[0]) != null ? "seen" : "not seen") + "; the platform's tiles " + dev.outercraft.client.render.DistantBodies.groundChanges(world.number()).length / 3
+				+ "; its moon " + Math.round(100 * dev.outercraft.environment.Terraforming.progress(Universe.layout().body(SystemGenerator.HOME_MOON))) + "%");
+		OuterCraft.LOGGER.info("Two galaxies at once, the client in galaxy 2: {}", inTwo);
+		check(context.computeOnClient(mc -> Universe.layout().bodies().equals(two.bodies())), "in galaxy 2 the client should be told its universe: " + inTwo);
+		check(inTwo.contains("the stand-in seen"), "in galaxy 2 the client should see the stand-in there: " + inTwo);
+		check(!inTwo.contains("tiles 0;"), "in galaxy 2 the client should be told of its platform: " + inTwo);
+		check(inTwo.endsWith("its moon 55%"), "in galaxy 2 the client should read its own moon's air: " + inTwo);
+		context.runOnClient(mc -> mc.gui.hud.getChat().clearMessages(false));
+		context.waitTicks(10);
+		context.takeScreenshot("phase7f-dedicated-server-galaxy-2-stand-in");
+
+		// Galaxy 2's island in home's End.
+		command(server, "execute as @p run oc galaxy go 2 end");
+		context.waitFor(mc -> mc.level != null && mc.level.dimension() == Level.END, 600);
+		settle(context, connection);
+		BlockPos island = islandOf(server, 2);
+		double fromIsland = server.computeOnServer(s -> {
+			ServerPlayer player = s.getPlayerList().getPlayers().get(0);
+			return Math.hypot(player.getX() - island.getX(), player.getZ() - island.getZ());
+		});
+		OuterCraft.LOGGER.info("Two galaxies at once: on galaxy 2's island in home's End, {} blocks from its middle", Math.round(fromIsland));
+		check(fromIsland < 20, "galaxy 2's End should be its island in home's End on a dedicated server: " + fromIsland);
+
+		// Home again: home's far ground as it was, galaxy 2's left there.
+		command(server, "execute as @p run oc galaxy go 0");
+		context.waitFor(mc -> mc.level != null && Galaxies.number(mc.level) == 0 && UniverseDimension.is(mc.level) && Universe.layout().galaxy() == 0, 1200);
+		settle(context, connection);
+		context.waitFor(mc -> java.util.Arrays.equals(dev.outercraft.client.render.DistantBodies.groundChanges(cradle), homeChanges), 300);
+		check(context.computeOnClient(mc -> Universe.layout().bodies().equals(home.bodies()) && mc.level.getEntity(visitor[0]) == null
+				&& dev.outercraft.environment.Terraforming.progress(pebble) == 0), "home again, the client should be in home's universe, as it was");
+		check(server.computeOnServer(s -> GalaxyWorlds.level(s, 2, Galaxies.Part.UNIVERSE).getEntity(visitor[0]) != null), "the stand-in should still be in galaxy 2");
+
+		server.runOnServer(s -> {
+			ServerLevel level = GalaxyWorlds.level(s, 2, Galaxies.Part.UNIVERSE);
+
+			if (level.getEntity(visitor[0]) instanceof ServerPlayer player) {
+				level.removePlayerImmediately(player, net.minecraft.world.entity.Entity.RemovalReason.DISCARDED);
+				s.getPlayerList().broadcastAll(new net.minecraft.network.protocol.game.ClientboundPlayerInfoRemovePacket(java.util.List.of(player.getUUID())));
+			}
+
+			level.setChunkForced(x >> 4, z >> 4, false);
+			dev.outercraft.environment.Terraforming.set(s, 2, moon, 0);
+		});
+	}
+
+	/** Waits for something, failing with what was waited for. */
+	private static void waitOrSay(ClientGameTestContext context, java.util.function.Predicate<net.minecraft.client.Minecraft> what, int ticks, String failing) {
+		try {
+			context.waitFor(what, ticks);
+		} catch (AssertionError e) {
+			throw new AssertionError(failing, e);
+		}
+	}
+
+	/** The first free cell over the ground of a column of a level, its chunk made if need be. */
+	private static int groundIn(ServerLevel level, int x, int z) {
+		return level.getChunkAt(new BlockPos(x, 0, z)).getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING, x, z) + 1;
+	}
+
 	/** To a place in the player's own dimension (the plain teleport goes to the command's, the overworld). */
 	private static void teleport(TestServerContext server, double x, double y, double z, float yaw, float pitch) {
 		command(server, String.format(java.util.Locale.ROOT, "execute as @p at @s run tp @s %.4f %.4f %.4f %.2f %.2f", x, y, z, yaw, pitch));

@@ -43,6 +43,10 @@ import dev.outercraft.universe.UniverseDimension;
  * </ul>
  * Every world with ground can be terraformed: scorched, hothouse, desert and frozen worlds and all
  * moons; not gas giants, nor worlds already like Cradle. Saved with the world and sent to clients.
+ *
+ * <p>Each galaxy's bodies are kept apart (Phase 7f): a body is known by its galaxy's number and its own
+ * ({@link #key}), and what is asked of a body is asked of the galaxy being run ({@link Universe#layout()}: on a
+ * server the level being ticked or the command's, on a client the one it is in).
  */
 public final class Terraforming {
 	/** Square blocks of surface for each grown tree needed. */
@@ -77,19 +81,29 @@ public final class Terraforming {
 		}
 	}
 
-	/** Trees' worth grown on each body, by its number (home's as they always were): as last loaded or grown (server) or heard (client). */
-	private static final Map<Integer, Double> GROWN = new ConcurrentHashMap<>();
+	/** Trees' worth grown on each body, by its {@link #key} (home's as their numbers, as they always were): as last loaded or grown (server) or heard (client). */
+	private static final Map<Long, Double> GROWN = new ConcurrentHashMap<>();
 	/** Bodies whose growth changed since clients were last told. */
-	private static final Set<Integer> CHANGED = ConcurrentHashMap.newKeySet();
+	private static final Set<Long> CHANGED = ConcurrentHashMap.newKeySet();
 	/** Clients hear of changes this often at most, in ticks. */
 	private static final int TELL_EVERY = 20;
 
 	private Terraforming() {
 	}
 
+	/** A body known apart from every other galaxy's: its galaxy's number in the top half, its own number in the bottom; home's is its number. */
+	public static long key(int galaxy, int number) {
+		return (long) galaxy << 32 | number & 0xFFFF_FFFFL;
+	}
+
+	/** The galaxy of a body's {@link #key}. */
+	static int galaxyOf(long key) {
+		return (int) (key >>> 32);
+	}
+
 	/**
-	 * What is saved with the world: trees' worth grown on each body, by its number (home's as they always were). A class of its own,
-	 * loaded only on a server, so the rest stays loadable in unit tests.
+	 * What is saved with the world: trees' worth grown on each body, home's by its number (as they always were), another
+	 * galaxy's as {@code galaxy:number}. A class of its own, loaded only on a server, so the rest stays loadable in unit tests.
 	 */
 	private static final class Saved extends SavedData {
 		private static final Codec<Saved> CODEC = Codec.unboundedMap(Codec.STRING, Codec.DOUBLE).xmap(Saved::new, Saved::saved);
@@ -98,25 +112,43 @@ public final class Terraforming {
 				// Mods have no data-fix type of their own; this one has no fixes for this file's contents.
 				DataFixTypes.SAVED_DATA_COMMAND_STORAGE);
 
-		private final Map<Integer, Double> grown = new HashMap<>();
+		private final Map<Long, Double> grown = new HashMap<>();
 
 		private Saved() {
 		}
 
 		private Saved(Map<String, Double> saved) {
-			saved.forEach((index, trees) -> {
-				try {
-					grown.put(Integer.parseInt(index), trees);
-				} catch (NumberFormatException e) {
-					OuterCraft.LOGGER.warn("Terraforming: skipping a body saved as {}", index);
+			saved.forEach((name, trees) -> {
+				Long key = parse(name);
+
+				if (key == null) {
+					OuterCraft.LOGGER.warn("Terraforming: skipping a body saved as {}", name);
+				} else {
+					grown.put(key, trees);
 				}
 			});
 		}
 
 		private Map<String, Double> saved() {
 			Map<String, Double> saved = new HashMap<>();
-			grown.forEach((index, trees) -> saved.put(Integer.toString(index), trees));
+			grown.forEach((key, trees) -> saved.put(name(key), trees));
 			return saved;
+		}
+	}
+
+	/** What a body is saved as: home's by its number, another galaxy's as {@code galaxy:number}. */
+	static String name(long key) {
+		int galaxy = galaxyOf(key), number = (int) key;
+		return galaxy == 0 ? Integer.toString(number) : galaxy + ":" + number;
+	}
+
+	/** A body's {@link #key} from what it was saved as, or null if it is not one. */
+	static @Nullable Long parse(String name) {
+		try {
+			int colon = name.indexOf(':');
+			return colon < 0 ? key(0, Integer.parseInt(name)) : key(Integer.parseInt(name.substring(0, colon)), Integer.parseInt(name.substring(colon + 1)));
+		} catch (NumberFormatException e) {
+			return null;
 		}
 	}
 
@@ -131,19 +163,24 @@ public final class Terraforming {
 		return Math.max(FEWEST, 6 * across * across / BLOCKS_PER_TREE);
 	}
 
-	/** Trees' worth grown on a body so far. */
+	/** Trees' worth grown on a body of the galaxy being run so far. */
 	public static double grown(BodySpec body) {
-		return GROWN.getOrDefault(body.number(), 0.0);
+		return grown(Universe.layout().galaxy(), body);
 	}
 
-	/** How far along a body is, 0 to 1: 0 for one that cannot be terraformed. */
-	public static double progress(BodySpec body) {
-		// Home galaxy's planets only, for now (Phase 7f): another's are as they were made.
-		if (dev.outercraft.universe.Universe.layout().galaxy() != 0) {
-			return 0;
-		}
+	/** Trees' worth grown on a body of a galaxy so far. */
+	public static double grown(int galaxy, BodySpec body) {
+		return GROWN.getOrDefault(key(galaxy, body.number()), 0.0);
+	}
 
-		Double trees = GROWN.get(body.number());
+	/** How far along a body of the galaxy being run is, 0 to 1: 0 for one that cannot be terraformed. */
+	public static double progress(BodySpec body) {
+		return progress(Universe.layout().galaxy(), body);
+	}
+
+	/** How far along a body of a galaxy is, 0 to 1. */
+	public static double progress(int galaxy, BodySpec body) {
+		Double trees = GROWN.get(key(galaxy, body.number()));
 		return trees == null ? 0 : Math.min(1, trees / treesNeeded(body));
 	}
 
@@ -216,61 +253,71 @@ public final class Terraforming {
 
 	/** On the server: something grew at a place. It counts on a face of a world that can be terraformed. */
 	public static void grew(ServerLevel level, BlockPos pos, Growth growth) {
-		if (!UniverseDimension.isHome(level)) {
+		Universe universe = UniverseDimension.of(level);
+
+		if (universe == null) {
 			return;
 		}
 
-		Frame frame = Universe.layout().frameAt(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5);
+		Frame frame = universe.frameAt(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5);
 
 		if (frame != null && frame.isFace()) {
-			add(level.getServer(), frame.body(), growth.trees());
+			add(level.getServer(), universe.galaxy(), frame.body(), growth.trees());
 		}
 	}
 
-	/** On the server: adds trees' worth grown on a body (up to all it needs). */
-	static void add(MinecraftServer server, BodySpec body, double trees) {
+	/** On the server: adds trees' worth grown on a body of a galaxy (up to all it needs). */
+	static void add(MinecraftServer server, int galaxy, BodySpec body, double trees) {
 		PlanetType type = PlanetType.of(body);
 
 		if (!terraformable(type)) {
 			return;
 		}
 
-		double need = treesNeeded(body), before = grown(body);
-		put(server, body, type, Math.min(need, before + trees));
+		double need = treesNeeded(body), before = grown(galaxy, body);
+		put(server, galaxy, body, type, Math.min(need, before + trees));
 	}
 
 	/**
-	 * On the server: sets how far along a body is, 0 to 1 (as {@code /oc terraform} does). False for a body
-	 * that cannot be terraformed.
+	 * On the server: sets how far along a body of the galaxy being run is, 0 to 1 (as {@code /oc terraform} does). False
+	 * for a body that cannot be terraformed.
 	 */
 	public static boolean set(MinecraftServer server, BodySpec body, double progress) {
+		return set(server, Universe.layout().galaxy(), body, progress);
+	}
+
+	/** On the server: sets how far along a body of a galaxy is, 0 to 1. False for a body that cannot be terraformed. */
+	public static boolean set(MinecraftServer server, int galaxy, BodySpec body, double progress) {
 		PlanetType type = PlanetType.of(body);
 
 		if (!terraformable(type)) {
 			return false;
 		}
 
-		put(server, body, type, Math.clamp(progress, 0, 1) * treesNeeded(body));
+		put(server, galaxy, body, type, Math.clamp(progress, 0, 1) * treesNeeded(body));
 		return true;
 	}
 
-	private static void put(MinecraftServer server, BodySpec body, PlanetType type, double trees) {
-		double need = treesNeeded(body), before = grown(body);
+	private static void put(MinecraftServer server, int galaxy, BodySpec body, PlanetType type, double trees) {
+		double need = treesNeeded(body), before = grown(galaxy, body);
 
 		if (trees == before) {
 			return;
 		}
 
+		long key = key(galaxy, body.number());
 		Saved data = data(server);
-		data.grown.put(body.number(), trees);
+		data.grown.put(key, trees);
 		data.setDirty();
-		GROWN.put(body.number(), trees);
-		CHANGED.add(body.number());
+		GROWN.put(key, trees);
+		CHANGED.add(key);
 		String news = news(body.name(), type, before / need, trees / need);
 
 		if (news != null) {
+			// Told to those in that galaxy (its universe, Nether and End), whose worlds they are.
 			Component message = Component.literal(news).withStyle(ChatFormatting.GREEN);
-			server.getPlayerList().getPlayers().forEach(player -> player.sendSystemMessage(message));
+			server.getPlayerList().getPlayers().stream().filter(player -> dev.outercraft.galaxy.Galaxies.number(player.level()) == galaxy)
+					.forEach(player -> player.sendSystemMessage(message));
 		}
 	}
 
@@ -297,11 +344,11 @@ public final class Terraforming {
 			return;
 		}
 
-		Map<Integer, Double> news = new HashMap<>();
+		Map<Long, Double> news = new HashMap<>();
 
-		for (Integer index : Set.copyOf(CHANGED)) {
-			CHANGED.remove(index);
-			news.put(index, GROWN.getOrDefault(index, 0.0));
+		for (Long key : Set.copyOf(CHANGED)) {
+			CHANGED.remove(key);
+			news.put(key, GROWN.getOrDefault(key, 0.0));
 		}
 
 		TerraformingPayload payload = new TerraformingPayload(news);
@@ -313,8 +360,8 @@ public final class Terraforming {
 		return new TerraformingPayload(Map.copyOf(GROWN));
 	}
 
-	/** On the client: what the server says has grown. */
-	public static void heard(Map<Integer, Double> news) {
+	/** On the client: what the server says has grown, by body {@link #key}. */
+	public static void heard(Map<Long, Double> news) {
 		GROWN.putAll(news);
 	}
 

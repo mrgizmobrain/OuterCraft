@@ -176,10 +176,8 @@ public final class OuterCraft implements ModInitializer {
 				dev.outercraft.universe.SystemsSent.joined(handler.player);
 				sender.sendPacket(new UniverseClockPayload(UniverseClock.skipped()));
 				sender.sendPacket(dev.outercraft.environment.Terraforming.everything());
-
-				if (dev.outercraft.galaxy.Galaxies.number(handler.player.level()) == 0) {
-					dev.outercraft.lod.FarGround.everything().forEach(sender::sendPacket);
-				}
+				// The far ground's changes of the galaxy joined in (Phase 7f).
+				dev.outercraft.lod.FarGround.everything(handler.player).forEach(sender::sendPacket);
 			}
 		});
 		ServerLevelEvents.LOAD.register((server, level) -> {

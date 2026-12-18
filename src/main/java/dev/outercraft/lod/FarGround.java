@@ -44,8 +44,11 @@ import dev.outercraft.universe.UniverseDimension;
  * looked like is kept with it ({@link #BEFORE}: each column's top, its color from above, and its
  * ground). Every few seconds each chunk changed since is measured against that; its changed columns
  * (see {@link FarChanges#changed}) are added up by the far model's tiles, and what is to be shown of
- * them ({@link FarChanges#shown}) is sent to every player. What each chunk adds to its tiles is saved
- * with the world, so a far model shows what was built even where no chunk is loaded.
+ * them ({@link FarChanges#shown}) is sent to every player in that galaxy. What each chunk adds to its tiles is
+ * saved with the world, so a far model shows what was built even where no chunk is loaded.
+ *
+ * <p>Each galaxy's universe keeps its own ({@link State}, Phase 7f), saved with that level, home's (the overworld's)
+ * as it always was.
  */
 public final class FarGround {
 	/** Changes are measured, and clients told, this often, in ticks. */
@@ -63,13 +66,55 @@ public final class FarGround {
 	public static final AttachmentType<int[]> BEFORE = AttachmentRegistry.createPersistent(OuterCraft.id("far_ground_before"),
 			Codec.INT_STREAM.xmap(IntStream::toArray, Arrays::stream));
 
-	/** Chunks changed since they were last measured. */
-	private static final Set<Long> DIRTY = new HashSet<>();
-	/** For each body by its {@link BodySpec#number() number}, what has changed in each of its tiles (see {@link FarChanges#shown}). */
-	private static final Map<Integer, Map<Integer, int[]>> TILES = new HashMap<>();
-	/** Bodies whose changes clients have not been told of yet. */
-	private static final Set<Integer> TELL = new HashSet<>();
-	private static @Nullable Saved saved;
+	/** Each galaxy's universe's, by the galaxy's number, as each is first wanted once the server has started. */
+	private static final Map<Integer, State> STATES = new HashMap<>();
+	/** Whether the server is running a world of OuterCraft's (its states can be wanted). */
+	private static boolean running;
+
+	/** What one galaxy's universe level keeps. */
+	private static final class State {
+		final int galaxy;
+		final ServerLevel level;
+		final Universe universe;
+		final Saved saved;
+		/** Chunks changed since they were last measured. */
+		final Set<Long> dirty = new HashSet<>();
+		/** For each body by its {@link BodySpec#number() number}, what has changed in each of its tiles (see {@link FarChanges#shown}). */
+		final Map<Integer, Map<Integer, int[]>> tiles = new HashMap<>();
+		/** Bodies whose changes clients have not been told of yet. */
+		final Set<Integer> tell = new HashSet<>();
+
+		State(int galaxy, ServerLevel level) {
+			this.galaxy = galaxy;
+			this.level = level;
+			universe = UniverseDimension.universe(level);
+			saved = level.getDataStorage().computeIfAbsent(Saved.TYPE);
+			saved.chunks.forEach((chunk, flat) -> add(this, chunk, flat, 1));
+			tell.clear();
+		}
+	}
+
+	/** A universe level's state, or null for a level that is none (or none is running). */
+	private static @Nullable State state(Level level) {
+		if (!running || !(level instanceof ServerLevel server) || !UniverseDimension.is(level)) {
+			return null;
+		}
+
+		int galaxy = dev.outercraft.galaxy.Galaxies.number(level);
+		State state = STATES.get(galaxy);
+
+		if (state == null || state.level != server) {
+			state = new State(galaxy, server);
+			STATES.put(galaxy, state);
+		}
+
+		return state;
+	}
+
+	/** A galaxy's universe level's state, or null if it has none open. */
+	private static @Nullable State state(MinecraftServer server, int galaxy) {
+		return running ? state(dev.outercraft.galaxy.GalaxyWorlds.level(server, galaxy, dev.outercraft.galaxy.Galaxies.Part.UNIVERSE)) : null;
+	}
 
 	private FarGround() {
 	}
@@ -122,7 +167,13 @@ public final class FarGround {
 	 * first. Called for every block set, so quick when it is nothing of the kind.
 	 */
 	public static void changing(Level level, BlockPos pos) {
-		if (!(level instanceof ServerLevel server) || saved == null || !UniverseDimension.isHome(level) || level.isOutsideBuildHeight(pos)) {
+		if (!running || !(level instanceof ServerLevel server) || level.isOutsideBuildHeight(pos)) {
+			return;
+		}
+
+		State state = state(level);
+
+		if (state == null) {
 			return;
 		}
 
@@ -133,7 +184,7 @@ public final class FarGround {
 		}
 
 		if (!chunk.hasAttached(BEFORE)) {
-			Frame frame = Universe.layout().frameAt(pos.getX(), pos.getY(), pos.getZ());
+			Frame frame = state.universe.frameAt(pos.getX(), pos.getY(), pos.getZ());
 
 			if (frame == null || !frame.isFace() || !frame.body().hasSurface()) {
 				return;
@@ -142,7 +193,7 @@ public final class FarGround {
 			chunk.setAttached(BEFORE, columns(server, chunk));
 		}
 
-		DIRTY.add(chunk.getPos().pack());
+		state.dirty.add(chunk.getPos().pack());
 	}
 
 	/** Each column of a chunk as it is: its top and color ({@link FarChanges#column}), then its ground (leaves aside). */
@@ -177,56 +228,58 @@ public final class FarGround {
 		}
 	}
 
-	/** Measures the chunks changed since they last were, now, and tells clients what changed. */
+	/** Measures the chunks changed since they last were, now, in every galaxy, and tells clients what changed. */
 	public static void flush(MinecraftServer server) {
-		ServerLevel level = server.overworld();
-
-		if (saved == null || !UniverseDimension.is(level)) {
+		if (!running) {
 			return;
 		}
 
-		for (long chunk : DIRTY) {
-			LevelChunk loaded = level.getChunkSource().getChunkNow(ChunkPos.getX(chunk), ChunkPos.getZ(chunk));
+		for (State state : List.copyOf(STATES.values())) {
+			for (long chunk : state.dirty) {
+				LevelChunk loaded = state.level.getChunkSource().getChunkNow(ChunkPos.getX(chunk), ChunkPos.getZ(chunk));
 
-			if (loaded != null) {
-				measure(level, loaded);
-				RealGround.changed(level, loaded);
-			}
-		}
-
-		DIRTY.clear();
-
-		for (int body : TELL) {
-			FarGroundPayload payload = payload(body);
-
-			for (ServerPlayer player : server.getPlayerList().getPlayers()) {
-				// Home galaxy's tiles, to those in it (Phase 7f).
-				if (dev.outercraft.galaxy.Galaxies.number(player.level()) == 0) {
-					ServerPlayNetworking.send(player, payload);
+				if (loaded != null) {
+					measure(state, loaded);
+					RealGround.changed(state.level, loaded);
 				}
 			}
-		}
 
-		TELL.clear();
+			state.dirty.clear();
+
+			for (int body : state.tell) {
+				FarGroundPayload payload = payload(state, body);
+
+				for (ServerPlayer player : server.getPlayerList().getPlayers()) {
+					// A galaxy's tiles, to those in it (Phase 7f).
+					if (dev.outercraft.galaxy.Galaxies.number(player.level()) == state.galaxy) {
+						ServerPlayNetworking.send(player, payload);
+					}
+				}
+			}
+
+			state.tell.clear();
+		}
 	}
 
 	/** A chunk is leaving memory: if it has changed since it was last measured, it is measured now. */
 	public static void unloaded(ServerLevel level, LevelChunk chunk) {
-		if (DIRTY.remove(chunk.getPos().pack()) && saved != null) {
-			measure(level, chunk);
+		State state = running && UniverseDimension.is(level) ? STATES.get(dev.outercraft.galaxy.Galaxies.number(level)) : null;
+
+		if (state != null && state.level == level && state.dirty.remove(chunk.getPos().pack())) {
+			measure(state, chunk);
 		}
 	}
 
 	/** Measures a chunk against what it looked like before anything changed, and puts what it adds to its tiles in place of what it added before. */
-	private static void measure(ServerLevel level, LevelChunk chunk) {
+	private static void measure(State state, LevelChunk chunk) {
 		int[] before = chunk.getAttached(BEFORE);
 
 		if (before == null || before.length != 512) {
 			return;
 		}
 
-		int[] now = columns(level, chunk);
-		Universe universe = Universe.layout();
+		int[] now = columns(state.level, chunk);
+		Universe universe = state.universe;
 		Map<Integer, int[]> adds = new HashMap<>();
 		int minX = chunk.getPos().getMinBlockX(), minZ = chunk.getPos().getMinBlockZ();
 
@@ -271,34 +324,34 @@ public final class FarGround {
 		}
 
 		long pos = chunk.getPos().pack();
-		int[] old = flat.length == 0 ? saved.chunks.remove(pos) : saved.chunks.put(pos, flat);
+		int[] old = flat.length == 0 ? state.saved.chunks.remove(pos) : state.saved.chunks.put(pos, flat);
 
 		if (old == null && flat.length == 0) {
 			return;
 		}
 
-		add(pos, old, -1);
-		add(pos, flat, 1);
-		saved.setDirty();
+		add(state, pos, old, -1);
+		add(state, pos, flat, 1);
+		state.saved.setDirty();
 	}
 
 	/**
 	 * Adds (or with {@code sign} -1, takes away) what a chunk adds to its tiles, noting the bodies whose clients are to
 	 * be told. The body is the one whose face the chunk is in.
 	 */
-	private static void add(long chunk, int @Nullable [] flat, int sign) {
+	private static void add(State state, long chunk, int @Nullable [] flat, int sign) {
 		if (flat == null) {
 			return;
 		}
 
-		int body = dev.outercraft.universe.Universe.layout().geometry().bodyIndexAt(ChunkPos.getX(chunk) * 16 + 8, ChunkPos.getZ(chunk) * 16 + 8);
+		int body = state.universe.geometry().bodyIndexAt(ChunkPos.getX(chunk) * 16 + 8, ChunkPos.getZ(chunk) * 16 + 8);
 
 		if (body < 0) {
 			return;
 		}
 
 		for (int k = 0; k + 5 < flat.length; k += 6) {
-			Map<Integer, int[]> tiles = TILES.computeIfAbsent(body, b -> new HashMap<>());
+			Map<Integer, int[]> tiles = state.tiles.computeIfAbsent(body, b -> new HashMap<>());
 			int[] sum = tiles.computeIfAbsent(FarChanges.tileOf(flat[k]), t -> new int[5]);
 
 			for (int n = 0; n < 5; n++) {
@@ -309,7 +362,7 @@ public final class FarGround {
 				tiles.remove(FarChanges.tileOf(flat[k]));
 			}
 
-			TELL.add(body);
+			state.tell.add(body);
 		}
 	}
 
@@ -318,10 +371,21 @@ public final class FarGround {
 		return id == MapColor.WATER.id ? WATER : MapColor.byId(id).col;
 	}
 
-	/** What is to be shown of a body's changes (see {@link FarChanges#shown}). */
+	/** What is to be shown of a body of home's galaxy's changes (see {@link FarChanges#shown}). */
 	public static FarGroundPayload payload(int body) {
-		Map<Integer, int[]> tiles = TILES.getOrDefault(body, Map.of());
-		BodySpec spec = Universe.bodyByNumber(body);
+		State state = STATES.get(0);
+		return state == null ? new FarGroundPayload(body, new int[0]) : payload(state, body);
+	}
+
+	/** What is to be shown of a body of a galaxy's changes (see {@link FarChanges#shown}). */
+	public static FarGroundPayload payload(MinecraftServer server, int galaxy, int body) {
+		State state = state(server, galaxy);
+		return state == null ? new FarGroundPayload(body, new int[0]) : payload(state, body);
+	}
+
+	private static FarGroundPayload payload(State state, int body) {
+		Map<Integer, int[]> tiles = state.tiles.getOrDefault(body, Map.of());
+		BodySpec spec = state.universe.bodyOfNumber(body);
 		int[] shown = spec == null ? new int[0] : FarChanges.shown(spec.halfWidth(), tiles);
 
 		if (shown.length > 3 * MOST_TILES) {
@@ -332,12 +396,17 @@ public final class FarGround {
 		return new FarGroundPayload(body, shown);
 	}
 
-	/** For a player arriving: what is shown of every body's changes. */
-	public static List<FarGroundPayload> everything() {
+	/** For a player arriving in a galaxy (or joining in it): what is shown of every one of its bodies' changes. */
+	public static List<FarGroundPayload> everything(ServerPlayer player) {
 		List<FarGroundPayload> all = new ArrayList<>();
+		State state = state(player.level().getServer(), dev.outercraft.galaxy.Galaxies.number(player.level()));
 
-		for (int body : TILES.keySet()) {
-			FarGroundPayload payload = payload(body);
+		if (state == null) {
+			return all;
+		}
+
+		for (int body : state.tiles.keySet()) {
+			FarGroundPayload payload = payload(state, body);
 
 			if (payload.changes().length > 0) {
 				all.add(payload);
@@ -347,29 +416,31 @@ public final class FarGround {
 		return all;
 	}
 
-	/** When the server starts: what changed, as saved with the world. */
+	/** When the server starts: what changed, as saved with the world, in every galaxy's universe open (others' as they open). */
 	public static void load(MinecraftServer server) {
 		forget();
+		running = UniverseDimension.is(server.overworld());
 
-		if (!UniverseDimension.is(server.overworld())) {
-			return;
+		for (ServerLevel level : server.getAllLevels()) {
+			state(level);
 		}
-
-		saved = server.overworld().getDataStorage().computeIfAbsent(Saved.TYPE);
-		saved.chunks.forEach((chunk, flat) -> add(chunk, flat, 1));
-		TELL.clear();
 	}
 
 	/** When the server stops. */
 	public static void forget() {
-		DIRTY.clear();
-		TILES.clear();
-		TELL.clear();
-		saved = null;
+		STATES.clear();
+		running = false;
 	}
 
-	/** For tests: what has changed in a body's tiles, as kept on the server. */
+	/** For tests: what has changed in a body of home's galaxy's tiles, as kept on the server. */
 	public static Map<Integer, int[]> tilesOf(int body) {
-		return Map.copyOf(TILES.getOrDefault(body, Map.of()));
+		State state = STATES.get(0);
+		return state == null ? Map.of() : Map.copyOf(state.tiles.getOrDefault(body, Map.of()));
+	}
+
+	/** For tests: what has changed in a body of a galaxy's tiles, as kept on the server. */
+	public static Map<Integer, int[]> tilesOf(MinecraftServer server, int galaxy, int body) {
+		State state = state(server, galaxy);
+		return state == null ? Map.of() : Map.copyOf(state.tiles.getOrDefault(body, Map.of()));
 	}
 }

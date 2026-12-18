@@ -144,8 +144,9 @@ abstract class LevelRendererMixin {
 	@Inject(method = "render", at = @At("RETURN"))
 	private void outercraft$spaceBehindThePack(CallbackInfo ci) {
 		dev.outercraft.client.render.SpaceBackdrop.afterTheWorld(levelRenderState.cameraRenderState);
-		// The black hole's jets and glow, and the gateways' coronas (see GlowOverPicture); then its bending of light, of
-		// them too (see BlackHoleLens).
+		// The Nether's gateways' spheres and flares (see GatewaysOverPicture), the black hole's jets and glow and the
+		// gateways' coronas (see GlowOverPicture); then its bending of light, of them too (see BlackHoleLens).
+		dev.outercraft.client.nether.GatewaysOverPicture.afterTheWorld(levelRenderState.cameraRenderState);
 		dev.outercraft.client.nether.GlowOverPicture.afterTheWorld(levelRenderState.cameraRenderState);
 		dev.outercraft.client.nether.BlackHoleLens.afterTheWorld(levelRenderState.cameraRenderState);
 	}

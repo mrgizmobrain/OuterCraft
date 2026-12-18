@@ -53,11 +53,8 @@ public final class SystemsSent {
 		sent.add(0);
 		SENT.put(player.getUUID(), sent);
 		net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking.send(player, new UniversePayload(home));
-
-		if (galaxy == 0) {
-			net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking.send(player, dev.outercraft.environment.Terraforming.everything());
-			dev.outercraft.lod.FarGround.everything().forEach(payload -> net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking.send(player, payload));
-		}
+		// What has changed on its planets' ground, after the system (which has the client forget the last galaxy's).
+		dev.outercraft.lod.FarGround.everything(player).forEach(payload -> net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking.send(player, payload));
 	}
 
 	/** The home system of the galaxy a player is in (Phase 7f): what their client is told as they join or come into it. */

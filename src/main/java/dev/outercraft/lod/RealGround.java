@@ -66,6 +66,9 @@ import dev.outercraft.worldgen.PlanetTerrain;
  * it; taken for it, the crown hung to the ground). Heights are above the face's nominal surface, as
  * {@link PlanetTerrain#groundOffset} gives them, and blocks are by {@link Block#getId} (0: none).
  *
+ * <p>Each galaxy's universe keeps its own ({@link Store}, Phase 7f): home's in the world's folder's
+ * {@code outercraft_far_ground}, as it always was, galaxy n's in {@code outercraft_far_ground_galaxy_n} beside it.
+ *
  * <p>Server thread only.
  */
 public final class RealGround {
@@ -91,19 +94,33 @@ public final class RealGround {
 	/** Summaries are written out this often (ticks), and when the server stops. */
 	private static final int SAVE_EVERY = 1200;
 
-	private static final Map<Long, int[]> SUMMARIES = new HashMap<>();
-	/** How many times each chunk has been summed up since the server started: a player is sent a chunk again when it has been since. */
-	private static final Map<Long, Integer> VERSIONS = new HashMap<>();
-	private static final Set<Long> REGIONS_READ = new HashSet<>();
-	private static final Set<Long> REGIONS_CHANGED = new HashSet<>();
-	private static final Map<UUID, Map<Long, Integer>> SENT = new HashMap<>();
-	/** Chunks being made for the far ground, and those to make next, nearest a player first. */
-	private static final Set<Long> MAKING_NOW = new HashSet<>();
-	private static final List<Long> TO_MAKE = new ArrayList<>();
-	/** Where each player's chunk was when last looked at, and until when (server ticks) no chunks are made. */
-	private static final Map<UUID, Long> WHERE = new HashMap<>();
-	private static int quietUntil;
-	private static @Nullable Path folder;
+	/** What one galaxy's universe level keeps. */
+	private static final class Store {
+		final ServerLevel level;
+		final Path folder;
+		final Map<Long, int[]> summaries = new HashMap<>();
+		/** How many times each chunk has been summed up since the server started: a player is sent a chunk again when it has been since. */
+		final Map<Long, Integer> versions = new HashMap<>();
+		final Set<Long> regionsRead = new HashSet<>();
+		final Set<Long> regionsChanged = new HashSet<>();
+		final Map<UUID, Map<Long, Integer>> sent = new HashMap<>();
+		/** Chunks being made for the far ground, and those to make next, nearest a player first. */
+		final Set<Long> makingNow = new HashSet<>();
+		final List<Long> toMake = new ArrayList<>();
+		/** Where each player's chunk was when last looked at, and until when (server ticks) no chunks are made. */
+		final Map<UUID, Long> where = new HashMap<>();
+		int quietUntil;
+
+		Store(ServerLevel level, Path folder) {
+			this.level = level;
+			this.folder = folder;
+		}
+	}
+
+	/** Each galaxy's universe's, by the galaxy's number, as each is first wanted once the server has started. */
+	private static final Map<Integer, Store> STORES = new HashMap<>();
+	/** The world's folder, while the server runs a world of OuterCraft's. */
+	private static @Nullable Path root;
 
 	/** A column's biome from its summary's last number (as {@link dev.outercraft.worldgen.PlanetBiome#ordinal} + 1; 0 for none). */
 	public static int biomeOf(int value) {
@@ -137,62 +154,96 @@ public final class RealGround {
 		forget();
 
 		if (UniverseDimension.is(server.overworld())) {
-			folder = server.getWorldPath(LevelResource.ROOT).resolve("outercraft_far_ground");
+			root = server.getWorldPath(LevelResource.ROOT);
+
+			for (ServerLevel level : server.getAllLevels()) {
+				store(level);
+			}
 		}
 	}
 
 	public static void forget() {
-		SUMMARIES.clear();
-		VERSIONS.clear();
-		REGIONS_READ.clear();
-		REGIONS_CHANGED.clear();
-		SENT.clear();
-		WHERE.clear();
-		quietUntil = 0;
-		MAKING_NOW.clear();
-		TO_MAKE.clear();
-		folder = null;
+		STORES.clear();
+		root = null;
 		summed = made = 0;
+	}
+
+	/** A universe level's store, or null for a level that is none (or none is running). */
+	private static @Nullable Store store(net.minecraft.world.level.Level level) {
+		if (root == null || !(level instanceof ServerLevel server) || !UniverseDimension.is(level)) {
+			return null;
+		}
+
+		int galaxy = dev.outercraft.galaxy.Galaxies.number(level);
+		Store store = STORES.get(galaxy);
+
+		if (store == null || store.level != server) {
+			if (store != null) {
+				save(store);
+			}
+
+			store = new Store(server, root.resolve(galaxy == 0 ? "outercraft_far_ground" : "outercraft_far_ground_galaxy_" + galaxy));
+			STORES.put(galaxy, store);
+		}
+
+		return store;
 	}
 
 	/** A player has left: what they were sent is forgotten. */
 	public static void left(ServerPlayer player) {
-		SENT.remove(player.getUUID());
-		WHERE.remove(player.getUUID());
+		for (Store store : STORES.values()) {
+			store.sent.remove(player.getUUID());
+			store.where.remove(player.getUUID());
+		}
 	}
 
 	/** A chunk has been loaded: summed up if new, or if it never was. */
 	public static void loaded(ServerLevel level, LevelChunk chunk, boolean generated) {
-		if (folder != null && UniverseDimension.isHome(level) && (generated || summary(chunk.getPos().pack()) == null)) {
-			sumUp(level, chunk);
+		Store store = store(level);
+
+		if (store != null && (generated || summary(store, chunk.getPos().pack()) == null)) {
+			sumUp(store, chunk);
 		}
 	}
 
 	/** A chunk is leaving memory, or what is on top of it has changed: summed up again. */
 	public static void changed(ServerLevel level, LevelChunk chunk) {
-		if (folder != null && UniverseDimension.isHome(level)) {
-			sumUp(level, chunk);
+		Store store = store(level);
+
+		if (store != null) {
+			sumUp(store, chunk);
 		}
 	}
 
-	/** A chunk's summary, read from disk if need be; null if it has none. */
+	/** A chunk of home's galaxy's summary, read from disk if need be; null if it has none. */
 	public static int @Nullable [] summary(long chunk) {
+		Store store = STORES.get(0);
+		return store == null ? null : summary(store, chunk);
+	}
+
+	/** A chunk of a universe level's summary, read from disk if need be; null if it has none. */
+	public static int @Nullable [] summary(ServerLevel level, long chunk) {
+		Store store = store(level);
+		return store == null ? null : summary(store, chunk);
+	}
+
+	private static int @Nullable [] summary(Store store, long chunk) {
 		long region = region(chunk);
 
-		if (REGIONS_READ.add(region)) {
-			read(region);
+		if (store.regionsRead.add(region)) {
+			read(store, region);
 		}
 
-		return SUMMARIES.get(chunk);
+		return store.summaries.get(chunk);
 	}
 
 	private static long region(long chunk) {
 		return ChunkPos.pack(Math.floorDiv(ChunkPos.getX(chunk), REGION), Math.floorDiv(ChunkPos.getZ(chunk), REGION));
 	}
 
-	private static void sumUp(ServerLevel level, LevelChunk chunk) {
+	private static void sumUp(Store store, LevelChunk chunk) {
 		ChunkPos pos = chunk.getPos();
-		Frame frame = UniverseDimension.universe(level).groundFrameAt(pos.getMinBlockX() + 8, pos.getMinBlockZ() + 8);
+		Frame frame = UniverseDimension.universe(store.level).groundFrameAt(pos.getMinBlockX() + 8, pos.getMinBlockZ() + 8);
 
 		if (frame == null || !frame.isFace()) {
 			return;
@@ -200,10 +251,10 @@ public final class RealGround {
 
 		int[] summary = sumUp(chunk, frame.transform().originY() + frame.body().halfWidth());
 		long key = pos.pack();
-		summary(key);
-		SUMMARIES.put(key, summary);
-		VERSIONS.merge(key, 1, Integer::sum);
-		REGIONS_CHANGED.add(region(key));
+		summary(store, key);
+		store.summaries.put(key, summary);
+		store.versions.merge(key, 1, Integer::sum);
+		store.regionsChanged.add(region(key));
 		summed++;
 	}
 
@@ -321,44 +372,50 @@ public final class RealGround {
 		return summary;
 	}
 
-	/** Every tick: sends what players are near, makes chunks never made, and every so often writes summaries out. */
+	/** Every tick: sends what players are near, makes chunks never made, and every so often writes summaries out; in every galaxy. */
 	public static void tick(MinecraftServer server) {
-		ServerLevel level = server.overworld();
-
-		if (folder == null || !UniverseDimension.is(level)) {
+		if (root == null) {
 			return;
 		}
 
-		if (server.getTickCount() % EVERY == 0) {
-			TO_MAKE.clear();
-
-			for (ServerPlayer player : server.getPlayerList().getPlayers()) {
-				if (player.level() == level) {
-					long now = player.chunkPosition().pack();
-					Long before = WHERE.put(player.getUUID(), now);
-
-					if (before == null || Math.max(Math.abs(ChunkPos.getX(before) - ChunkPos.getX(now)), Math.abs(ChunkPos.getZ(before) - ChunkPos.getZ(now))) > 2) {
-						quietUntil = server.getTickCount() + QUIET;
-					}
-
-					send(level, player);
-				}
-			}
-		}
-
-		while (MAKING_NOW.size() < MAKING && !TO_MAKE.isEmpty() && server.getTickCount() >= quietUntil && server.getAverageTickTimeNanos() < SPARE_NANOS
-				&& level.getChunkSource().getPendingTasksCount() < BUSY) {
-			long chunk = TO_MAKE.removeFirst();
-
-			if (MAKING_NOW.add(chunk)) {
-				made++;
-				level.getChunkSource().getChunkFuture(ChunkPos.getX(chunk), ChunkPos.getZ(chunk), ChunkStatus.FULL, true)
-						.whenComplete((result, error) -> server.execute(() -> MAKING_NOW.remove(chunk)));
-			}
+		for (Store store : List.copyOf(STORES.values())) {
+			tick(server, store);
 		}
 
 		if (server.getTickCount() % SAVE_EVERY == 0) {
 			save();
+		}
+	}
+
+	private static void tick(MinecraftServer server, Store store) {
+		ServerLevel level = store.level;
+
+		if (server.getTickCount() % EVERY == 0) {
+			store.toMake.clear();
+
+			for (ServerPlayer player : server.getPlayerList().getPlayers()) {
+				if (player.level() == level) {
+					long now = player.chunkPosition().pack();
+					Long before = store.where.put(player.getUUID(), now);
+
+					if (before == null || Math.max(Math.abs(ChunkPos.getX(before) - ChunkPos.getX(now)), Math.abs(ChunkPos.getZ(before) - ChunkPos.getZ(now))) > 2) {
+						store.quietUntil = server.getTickCount() + QUIET;
+					}
+
+					send(store, player);
+				}
+			}
+		}
+
+		while (store.makingNow.size() < MAKING && !store.toMake.isEmpty() && server.getTickCount() >= store.quietUntil && server.getAverageTickTimeNanos() < SPARE_NANOS
+				&& level.getChunkSource().getPendingTasksCount() < BUSY) {
+			long chunk = store.toMake.removeFirst();
+
+			if (store.makingNow.add(chunk)) {
+				made++;
+				level.getChunkSource().getChunkFuture(ChunkPos.getX(chunk), ChunkPos.getZ(chunk), ChunkStatus.FULL, true)
+						.whenComplete((result, error) -> server.execute(() -> store.makingNow.remove(chunk)));
+			}
 		}
 	}
 
@@ -367,8 +424,8 @@ public final class RealGround {
 	 * there never made: along their own face, and over its edges along the neighboring faces, the
 	 * player's place folded over the edge onto each.
 	 */
-	private static void send(ServerLevel level, ServerPlayer player) {
-		Universe universe = UniverseDimension.universe(level);
+	private static void send(Store store, ServerPlayer player) {
+		Universe universe = UniverseDimension.universe(store.level);
 		Frame frame = universe.frameAt(player.getX(), player.getY(), player.getZ());
 
 		if (frame == null || !frame.isFace()) {
@@ -377,10 +434,10 @@ public final class RealGround {
 
 		BodySpec body = frame.body();
 		int r = body.halfWidth(), reach = r + PlanetTerrain.of(body).maxRise() + 16;
-		Map<Long, Integer> sent = SENT.computeIfAbsent(player.getUUID(), id -> new HashMap<>());
+		Map<Long, Integer> sent = store.sent.computeIfAbsent(player.getUUID(), id -> new HashMap<>());
 		List<Long> chunks = new ArrayList<>();
 		List<int[]> summaries = new ArrayList<>();
-		gather(frame.transform(), player.chunkPosition().x(), player.chunkPosition().z(), REACH, reach, sent, chunks, summaries);
+		gather(store, frame.transform(), player.chunkPosition().x(), player.chunkPosition().z(), REACH, reach, sent, chunks, summaries);
 		Vector3d inBody = frame.transform().plotToBody(new Vector3d(player.getX(), player.getY(), player.getZ()), new Vector3d());
 
 		for (CubeFace face : CubeFace.ALL) {
@@ -401,7 +458,7 @@ public final class RealGround {
 			double x = Math.abs(local.x) >= Math.abs(local.z) ? Math.signum(local.x) * (r + away) : local.x;
 			double z = Math.abs(local.z) > Math.abs(local.x) ? Math.signum(local.z) * (r + away) : local.z;
 			FaceTransform map = body.faceTransform(face);
-			gather(map, (int) Math.floor((map.originX() + x) / 16), (int) Math.floor((map.originZ() + z) / 16), rings, reach, sent, chunks, summaries);
+			gather(store, map, (int) Math.floor((map.originX() + x) / 16), (int) Math.floor((map.originZ() + z) / 16), rings, reach, sent, chunks, summaries);
 		}
 
 		for (int from = 0; from < chunks.size(); from += PER_PACKET) {
@@ -417,7 +474,8 @@ public final class RealGround {
 	 *
 	 * @param reach how far from the face's middle its map's chunks are
 	 */
-	private static void gather(FaceTransform face, int centerX, int centerZ, int rings, int reach, Map<Long, Integer> sent, List<Long> chunks, List<int[]> summaries) {
+	private static void gather(Store store, FaceTransform face, int centerX, int centerZ, int rings, int reach, Map<Long, Integer> sent, List<Long> chunks,
+			List<int[]> summaries) {
 		for (int ring = 0; ring <= rings && chunks.size() < SENDS; ring++) {
 			for (int dx = -ring; dx <= ring; dx++) {
 				for (int dz = -ring; dz <= ring; dz++) {
@@ -433,17 +491,17 @@ public final class RealGround {
 					}
 
 					long key = ChunkPos.pack(cx, cz);
-					int[] summary = summary(key);
+					int[] summary = summary(store, key);
 
 					if (summary == null) {
-						if (!MAKING_NOW.contains(key) && !TO_MAKE.contains(key) && TO_MAKE.size() < 4 * MAKING) {
-							TO_MAKE.add(key);
+						if (!store.makingNow.contains(key) && !store.toMake.contains(key) && store.toMake.size() < 4 * MAKING) {
+							store.toMake.add(key);
 						}
 
 						continue;
 					}
 
-					int version = VERSIONS.getOrDefault(key, 0);
+					int version = store.versions.getOrDefault(key, 0);
 					Integer had = sent.get(key);
 
 					if (had == null || had != version) {
@@ -456,25 +514,27 @@ public final class RealGround {
 		}
 	}
 
-	/** Writes out the summaries changed since they last were. */
+	/** Writes out the summaries changed since they last were, in every galaxy. */
 	public static void save() {
-		if (folder == null) {
-			return;
+		for (Store store : STORES.values()) {
+			save(store);
 		}
+	}
 
-		for (long region : REGIONS_CHANGED) {
+	private static void save(Store store) {
+		for (long region : store.regionsChanged) {
 			int rx = ChunkPos.getX(region), rz = ChunkPos.getZ(region);
 			List<Long> chunks = new ArrayList<>();
 
-			for (long chunk : SUMMARIES.keySet()) {
+			for (long chunk : store.summaries.keySet()) {
 				if (region(chunk) == region) {
 					chunks.add(chunk);
 				}
 			}
 
 			try {
-				Files.createDirectories(folder);
-				Path file = file(region), temporary = folder.resolve(rx + "." + rz + ".tmp");
+				Files.createDirectories(store.folder);
+				Path file = file(store, region), temporary = store.folder.resolve(rx + "." + rz + ".tmp");
 
 				try (OutputStream out = Files.newOutputStream(temporary); DataOutputStream data = new DataOutputStream(new GZIPOutputStream(out))) {
 					data.writeInt(SIZE);
@@ -483,7 +543,7 @@ public final class RealGround {
 					for (long chunk : chunks) {
 						data.writeLong(chunk);
 
-						for (int value : SUMMARIES.get(chunk)) {
+						for (int value : store.summaries.get(chunk)) {
 							data.writeInt(value);
 						}
 					}
@@ -491,23 +551,19 @@ public final class RealGround {
 
 				Files.move(temporary, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
 			} catch (IOException e) {
-				OuterCraft.LOGGER.warn("Could not save the far ground's summaries of region {}, {}", rx, rz, e);
+				OuterCraft.LOGGER.warn("Could not save the far ground's summaries of region {}, {} in {}", rx, rz, store.folder, e);
 			}
 		}
 
-		REGIONS_CHANGED.clear();
+		store.regionsChanged.clear();
 	}
 
-	private static Path file(long region) {
-		return folder.resolve(ChunkPos.getX(region) + "." + ChunkPos.getZ(region) + ".bin");
+	private static Path file(Store store, long region) {
+		return store.folder.resolve(ChunkPos.getX(region) + "." + ChunkPos.getZ(region) + ".bin");
 	}
 
-	private static void read(long region) {
-		if (folder == null) {
-			return;
-		}
-
-		Path file = file(region);
+	private static void read(Store store, long region) {
+		Path file = file(store, region);
 
 		if (!Files.exists(file)) {
 			return;
@@ -528,7 +584,7 @@ public final class RealGround {
 					summary[v] = data.readInt();
 				}
 
-				SUMMARIES.putIfAbsent(chunk, summary);
+				store.summaries.putIfAbsent(chunk, summary);
 			}
 		} catch (IOException e) {
 			OuterCraft.LOGGER.warn("Could not read the far ground's summaries from {}", file, e);

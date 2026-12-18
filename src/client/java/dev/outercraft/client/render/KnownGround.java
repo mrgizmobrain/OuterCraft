@@ -116,6 +116,15 @@ public final class KnownGround implements GroundPatch.Known {
 			return;
 		}
 
+		// Come into another galaxy: the last one's is written out and let go of, or its chunks would be drawn at the same
+		// places on this one's planets.
+		if (INSTANCE.folder != null) {
+			INSTANCE.save(true);
+			INSTANCE.chunks.clear();
+			INSTANCE.regionsChanged.clear();
+			INSTANCE.regionsPending.clear();
+		}
+
 		INSTANCE.regionsRead.clear();
 		INSTANCE.folder = folder;
 		WRITER.submit(() -> dropOthers(all, world, folder));
