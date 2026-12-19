@@ -113,6 +113,18 @@ public final class Seams {
 	}
 
 	/**
+	 * Whether a block in this cell rests on the seam between two faces: the cell under it in its map is the seam's
+	 * (kept in both maps, see {@link #shared}) or past it, the next face's ground, which this map holds as nothing. Each
+	 * face's ground is made apart, so across the seam the two need not agree (sand over the next face's cave, kelp over
+	 * its water): what rests on the seam is held up as by the ground across it. Without that, as chunks along a seam
+	 * first ticked, sand fell through into the nothing past it by the hundred, to lie about as items with uprooted kelp
+	 * (the performance pass, 2026-12-19: 850 items near Cradle's edge a few seconds after arriving).
+	 */
+	public static boolean restsOnSeam(int x, int y, int z) {
+		return Universe.layout().bodyAt(x, z) != null && (!holdsCell(x, y - 1, z) || shared(x, y - 1, z));
+	}
+
+	/**
 	 * Whether a cell is a copy: kept in this map because it lies exactly on a boundary, but owned by
 	 * another face's map (see {@code SharedCells}). A copy only mirrors its owner's cell.
 	 */

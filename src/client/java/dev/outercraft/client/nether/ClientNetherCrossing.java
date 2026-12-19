@@ -47,7 +47,11 @@ public final class ClientNetherCrossing {
 		Vec3 v = player.getDeltaMovement();
 		Vector3d velocity = NetherLayers.velocityBetween(from, to, v.x, v.y, v.z, new Vector3d());
 		float oldYaw = player.getYRot(), oldPitch = player.getXRot();
-		float yaw = NetherLayers.yawBetween(from, to, oldYaw), pitch = NetherLayers.pitchBetween(from, to, oldPitch);
+		// The pitch is kept as it is (2026-12-19): the player's own frame goes over whole, as the tilt below, so that their
+		// own up stays the old layer's, straight down the band's y out of the roof, whichever way they look. (The roof's
+		// pitch turned to the band's, as for things, left the frame tipped by twice it, so that turning about one's own
+		// up swung the horizon crooked.) Only the yaw is turned, so that ahead stays ahead on the ground.
+		float yaw = NetherLayers.yawBetween(from, to, oldYaw), pitch = oldPitch;
 
 		player.snapTo(at.x, at.y, at.z, yaw, pitch);
 		player.setDeltaMovement(velocity.x, velocity.y, velocity.z);

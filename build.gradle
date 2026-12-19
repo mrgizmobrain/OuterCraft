@@ -35,6 +35,8 @@ loom {
 		vmArg "-Doutercraft.tests=${project.findProperty('tests') ?: ''}"
 		// -Pprofile=<file.jfr> records where the time goes while the bigworld section's chunks are made, and logs what fills memory.
 		vmArg "-Doutercraft.profile=${project.findProperty('profile') ?: ''}"
+		// -Pmultidraw=false draws the far ground's runs of quads one call each, as before 2026-12-19 (to compare).
+		vmArg "-Doutercraft.multidraw=${project.findProperty('multidraw') ?: 'true'}"
 	}
 
 	// Big worlds (up to 10x) are very tall, and the game keeps every 16-block slice of every loaded

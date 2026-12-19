@@ -20,8 +20,10 @@ public record RealGroundPayload(long[] chunks, int[][] summaries) implements Cus
 			buf.writeLong(payload.chunks()[k]);
 			int[] summary = payload.summaries()[k];
 
-			// Small numbers, some below zero (heights under the nominal surface).
-			for (int value : summary) {
+			// Each number as it differs from the same one in the column before (neighbors mostly alike: the same blocks,
+			// the same biome, heights a block or two apart), so most take a byte (2026-12-19; before, a biome took four).
+			for (int v = 0; v < summary.length; v++) {
+				int value = summary[v] - (v >= RealGround.PER_COLUMN ? summary[v - RealGround.PER_COLUMN] : 0);
 				buf.writeVarInt(value << 1 ^ value >> 31);
 			}
 		}
@@ -36,7 +38,7 @@ public record RealGroundPayload(long[] chunks, int[][] summaries) implements Cus
 
 			for (int v = 0; v < summary.length; v++) {
 				int coded = buf.readVarInt();
-				summary[v] = coded >>> 1 ^ -(coded & 1);
+				summary[v] = (coded >>> 1 ^ -(coded & 1)) + (v >= RealGround.PER_COLUMN ? summary[v - RealGround.PER_COLUMN] : 0);
 			}
 
 			summaries[k] = summary;

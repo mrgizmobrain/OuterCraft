@@ -26,6 +26,12 @@ public final class InterstellarStars {
 
 	/** For tests: what the readout says (empty when not shown). */
 	public static volatile String readout = "";
+	/** The tick and the way of looking the readout was last worked out for, and how little a turn is enough to work it out again (a fifth of a degree). */
+	private static long readoutTick = Long.MIN_VALUE;
+	private static @org.jspecify.annotations.Nullable Vec3 readoutLook;
+	private static final double READOUT_TURN = Math.cos(Math.toRadians(0.2));
+	/** For tests: how many times the readout has been worked out. */
+	public static volatile int readoutsWorkedOut;
 
 	private InterstellarStars() {
 	}
@@ -95,7 +101,22 @@ public final class InterstellarStars {
 			return;
 		}
 
-		String line = readout(minecraft.player.getEyePosition(), minecraft.player.getLookAngle(), minecraft.player.getDeltaMovement());
+		// Worked out again each tick, or as soon as the view turns (searching the galaxy's stars every frame cost a
+		// few milliseconds a frame out here; the performance pass, 2026-12-19).
+		Vec3 look = minecraft.player.getLookAngle();
+		long tick = minecraft.level == null ? 0 : minecraft.level.getGameTime();
+		String line;
+
+		// (By the angle between them: a look need not be exactly a unit long.)
+		if (tick == readoutTick && readoutLook != null && look.dot(readoutLook) > READOUT_TURN * look.length() * readoutLook.length()) {
+			line = readout;
+		} else {
+			readoutsWorkedOut++;
+			line = readout(minecraft.player.getEyePosition(), look, minecraft.player.getDeltaMovement());
+			readoutTick = tick;
+			readoutLook = look;
+		}
+
 		readout = line;
 
 		if (!line.isEmpty()) {

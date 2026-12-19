@@ -5,13 +5,18 @@ import java.util.Locale;
 
 /**
  * Records how long each frame took, for measuring the mod's cost (used by the in-game test). Holds
- * the last few thousand frame times; recording is a single array write per frame.
+ * the last few thousand frame times; recording is a single array write per frame. Each frame is marked
+ * if the game ticked in it: in the in-game tests, a tick waits for the test's own step with the server
+ * (Fabric's client game tests run the two in lockstep), which can hold frames to a few dozen a second
+ * that would be hundreds in a game, so the frames with no tick tell what drawing alone takes.
  */
 public final class FrameProbe {
 	private static final int CAPACITY = 65536;
 	private static final long[] DURATIONS = new long[CAPACITY];
+	private static final boolean[] TICKED = new boolean[CAPACITY];
 	private static int count;
 	private static long last;
+	private static boolean tickedSince;
 
 	private FrameProbe() {
 	}
@@ -19,10 +24,17 @@ public final class FrameProbe {
 	/** Called once per frame, from the render thread. */
 	public static void frame(long nanos) {
 		if (last != 0 && count < CAPACITY) {
+			TICKED[count] = tickedSince;
 			DURATIONS[count++] = nanos - last;
 		}
 
 		last = nanos;
+		tickedSince = false;
+	}
+
+	/** Called as the game ticks, from the render thread. */
+	public static void ticked() {
+		tickedSince = true;
 	}
 
 	/** Forgets everything recorded so far. */
@@ -32,15 +44,21 @@ public final class FrameProbe {
 	}
 
 	/** Frame-time figures for everything since the last {@link #reset}. */
-	public record Stats(int frames, double averageMillis, double p95Millis, double worstMillis, int over50Millis) {
+	public record Stats(int frames, double averageMillis, double p95Millis, double worstMillis, int over50Millis, int untickedFrames, double untickedAverageMillis) {
 		public double fps() {
 			return averageMillis > 0 ? 1000 / averageMillis : 0;
 		}
 
+		/** What the frames would come to by drawing alone: from the frames with no tick in them. */
+		public double drawingFps() {
+			return untickedAverageMillis > 0 ? 1000 / untickedAverageMillis : 0;
+		}
+
 		@Override
 		public String toString() {
-			return String.format(Locale.ROOT, "%d frames, %.0f fps on average, frame time %.1f ms average / %.1f ms 95th percentile / %.1f ms worst, %d frames over 50 ms",
-					frames, fps(), averageMillis, p95Millis, worstMillis, over50Millis);
+			return String.format(Locale.ROOT, "%d frames, %.0f fps on average, frame time %.1f ms average / %.1f ms 95th percentile / %.1f ms worst, %d frames over 50 ms; "
+					+ "%d frames with no tick in them, %.2f ms on average (%.0f fps by drawing alone)",
+					frames, fps(), averageMillis, p95Millis, worstMillis, over50Millis, untickedFrames, untickedAverageMillis, drawingFps());
 		}
 	}
 
@@ -66,7 +84,17 @@ public final class FrameProbe {
 		long[] sorted = Arrays.copyOf(DURATIONS, count);
 
 		if (sorted.length == 0) {
-			return new Stats(0, 0, 0, 0, 0);
+			return new Stats(0, 0, 0, 0, 0, 0, 0);
+		}
+
+		int unticked = 0;
+		long untickedTotal = 0;
+
+		for (int i = 0; i < count; i++) {
+			if (!TICKED[i]) {
+				unticked++;
+				untickedTotal += DURATIONS[i];
+			}
 		}
 
 		Arrays.sort(sorted);
@@ -82,6 +110,6 @@ public final class FrameProbe {
 		}
 
 		return new Stats(sorted.length, total / 1e6 / sorted.length, sorted[(int) Math.min(sorted.length - 1, Math.floor(sorted.length * 0.95))] / 1e6,
-				sorted[sorted.length - 1] / 1e6, slow);
+				sorted[sorted.length - 1] / 1e6, slow, unticked, unticked == 0 ? 0 : untickedTotal / 1e6 / unticked);
 	}
 }

@@ -30,7 +30,7 @@ layout(std140) uniform LensInfo {
     // The disk's axes in it (xyz, the camera's map's axes), and its inner and outer radii (w, M).
     vec4 DiskE1;
     vec4 DiskE2;
-    // What stands in where light comes from somewhere not in the picture: below, level, above (rgb); Above.w how far
+    // Not read since 2026-12-19 (what is here stands in, see seen): below, level, above (rgb); Above.w how far
     // round the black hole its disk can be seen (radians); Below.w how fast the camera is falling in (a share of
     // light's speed, as someone keeping still sees it; within the horizon, the rain frame's sqrt(2/r)).
     vec4 Below;
@@ -109,24 +109,43 @@ bool onScreen(vec3 dir, out vec2 uv) {
     return uv.x >= 0.0 && uv.x <= 1.0 && uv.y >= 0.0 && uv.y <= 1.0;
 }
 
-// What stands in for what is that way, where it is not in the picture.
-vec3 standIn(vec3 dir) {
-    return dir.y < 0.0 ? mix(Level.rgb, Below.rgb, smoothstep(0.0, 0.5, -dir.y)) : mix(Level.rgb, Above.rgb, smoothstep(0.0, 0.5, dir.y));
-}
-
+// Light from all round it at once (where a sweep of the view narrower than a pixel is drawn, by the shadow's edge):
+// the picture's average, so that it is as bright as what is round it, whatever the sky or haze there (2026-12-19).
 vec3 ringAverage() {
-    return (Below.rgb + Level.rgb + Above.rgb) / 3.0;
-}
+    vec3 sum = vec3(0.0);
 
-vec3 seen(vec3 dir) {
-    vec2 uv;
-
-    if (!onScreen(dir, uv)) {
-        return standIn(dir);
+    for (int i = 0; i < 4; i++) {
+        for (int j = 0; j < 4; j++) {
+            sum += texture(Sampler0, vec2(0.125 + 0.25 * float(i), 0.125 + 0.25 * float(j))).rgb;
+        }
     }
 
-    vec2 edge = min(uv, 1.0 - uv);
-    return mix(standIn(dir), texture(Sampler0, uv).rgb, smoothstep(0.0, 0.02, min(edge.x, edge.y)));
+    return sum / 16.0;
+}
+
+// What is seen that way, where here shows something behind it. Where that is not in the picture, what is here stands in
+// for it (2026-12-19; it was a dark stand-in, which drew a shadow over the sky along the picture's edge and the edge of
+// the picture itself, bent, round the view): bending moves light about but leaves how bright the sky is as it was, and
+// the sky round it is much the same. From the picture's edge nearest it, fading into what is here farther off. And where
+// the picture shows something nearer than it that way, an island in front of it, what is behind that is not in the
+// picture: what is here stands in for it too, so that nothing in front of it is bent.
+vec3 seen(vec3 dir, vec3 here) {
+    vec2 uv;
+    vec4 clip = ViewProj * vec4(dir * 64.0, 1.0);
+
+    if (clip.w <= 1.0e-4) {
+        return here;
+    }
+
+    uv = clip.xy / clip.w * 0.5 + 0.5;
+    vec2 outside = max(-uv, uv - 1.0);
+    vec2 at = clamp(uv, vec2(0.001), vec2(0.999));
+
+    if (distanceAt(at) < Hole.w * 0.999) {
+        return here;
+    }
+
+    return mix(texture(Sampler0, at).rgb, here, smoothstep(0.0, 0.25, max(outside.x, outside.y)));
 }
 
 vec3 toward(vec3 across, float beta) {
@@ -202,6 +221,9 @@ vec3 followThroughTheDisk(vec3 across, float theta) {
     const float STEP = 0.08;
     vec3 light = vec3(0.0);
     int crossed = 0;
+    // cos and sin of phi + STEP, turned on by STEP each step rather than worked out afresh (two fewer sines a step,
+    // up to 220 a pixel: the performance pass, 2026-12-19).
+    float turnC = cos(STEP), turnS = sin(STEP), nextC = turnC, nextS = turnS;
 
     for (int k = 0; k < 110; k++) {
         float k1u = w, k1w = 3.0 * u * u - u;
@@ -213,7 +235,7 @@ vec3 followThroughTheDisk(vec3 across, float theta) {
         float k4u = w4, k4w = 3.0 * u4 * u4 - u4;
         float next = u + STEP / 6.0 * (k1u + 2.0 * k2u + 2.0 * k3u + k4u);
         w += STEP / 6.0 * (k1w + 2.0 * k2w + 2.0 * k3w + k4w);
-        float nextSide = a * cos(phi + STEP) + c * sin(phi + STEP);
+        float nextSide = a * nextC + c * nextS;
 
         if (side * nextSide < 0.0 && crossed < 3) {
             float t = side / (side - nextSide), at = mix(u, next, t);
@@ -231,6 +253,9 @@ vec3 followThroughTheDisk(vec3 across, float theta) {
         u = next;
         phi += STEP;
         side = nextSide;
+        float stepped = nextC * turnC - nextS * turnS;
+        nextS = nextS * turnC + nextC * turnS;
+        nextC = stepped;
 
         // Fallen in; or away, past the disk and heading out.
         if (u >= max(0.5, u0 + 1.0e-4) || u <= 0.0 || w < 0.0 && u < past) {
@@ -381,8 +406,14 @@ void main() {
                 source = theta - share * bent;
             }
 
-            // Where light comes from a sweep of the view narrower than a pixel (the photon rings), its average.
-            behind = mix(seen(toward(across, source)), ringAverage(), clamp((abs(slope) * Camera.y - 1.0) / 3.0, 0.0, 1.0) * Lens.w);
+            // Where light comes from a sweep of the view narrower than a pixel (the photon rings), its average (only
+            // looked up there: sixteen samples of the picture).
+            float ring = clamp((abs(slope) * Camera.y - 1.0) / 3.0, 0.0, 1.0) * Lens.w;
+            behind = seen(toward(across, source), original.rgb);
+
+            if (ring > 0.0) {
+                behind = mix(behind, ringAverage(), ring);
+            }
         }
     }
 

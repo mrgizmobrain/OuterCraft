@@ -66,7 +66,7 @@ public final class GatewaysOverPicture {
 	private static final int FLARE_QUADS = FLARE_SEGMENTS * 4;
 
 	private static final BindGroupLayout INFO = BindGroupLayout.builder().withUniform("GatewayInfo", UniformType.UNIFORM_BUFFER).build();
-	private static final int SIZE = 2 * 64;
+	private static final int SIZE = 2 * 64 + 16;
 
 	/** The spheres and the glow over them: blended over the picture as the game's see-through things are. */
 	private static final RenderPipeline SPHERES = RenderPipelines.register(RenderPipeline.builder()
@@ -188,7 +188,9 @@ public final class GatewaysOverPicture {
 		GpuBuffer uniforms = info.currentBuffer();
 
 		try (GpuBufferSlice.MappedView view = uniforms.map(false, true)) {
-			Std140Builder.intoBuffer(view.data()).putMat4f(projView).putMat4f(new Matrix4f(projView).invert());
+			// The fog, so that they fade into it as the world does, and are gone past it (2026-12-19).
+			Std140Builder.intoBuffer(view.data()).putMat4f(projView).putMat4f(new Matrix4f(projView).invert())
+					.putVec4(dev.outercraft.client.render.DistantBodies.fogStart, dev.outercraft.client.render.DistantBodies.fogCull, 0, 0);
 		}
 
 		RenderSystem.AutoStorageIndexBuffer quadIndices = RenderSystem.getSequentialBuffer(PrimitiveTopology.QUADS);

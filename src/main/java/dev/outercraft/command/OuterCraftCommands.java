@@ -97,6 +97,14 @@ public final class OuterCraftCommands {
 	public static void register(CommandDispatcher<CommandSourceStack> dispatcher) {
 		dispatcher.register(Commands.literal("oc")
 				.then(Commands.literal("where").executes(context -> where(context.getSource())))
+				.then(Commands.literal("perf")
+						.requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
+						.executes(context -> perf(context.getSource()))
+						.then(Commands.literal("reset").executes(context -> {
+							dev.outercraft.debug.Costs.reset();
+							context.getSource().sendSuccess(() -> Component.literal("Counting OuterCraft's costs from now."), false);
+							return 1;
+						})))
 				.then(Commands.literal("system").executes(context -> system(context.getSource())))
 				.then(Commands.literal("planet")
 						.then(Commands.literal("traits")
@@ -1055,6 +1063,52 @@ public final class OuterCraftCommands {
 		}
 
 		return minutes < 120 ? String.format(Locale.ROOT, "%.1f minutes", minutes) : String.format(Locale.ROOT, "%.1f hours", minutes / 60);
+	}
+
+	/**
+	 * The server's load (the performance pass, 2026-12-19): its tick time, and since the last {@code /oc perf reset}
+	 * OuterCraft's hooks' share of it and the traffic each way (only to a real connection: a single-player game's own
+	 * is not sent as bytes). Also written to the log.
+	 */
+	private static int perf(CommandSourceStack source) {
+		net.minecraft.server.MinecraftServer server = source.getServer();
+		String text = perfReport(server);
+		dev.outercraft.OuterCraft.LOGGER.info("{}", text);
+		source.sendSuccess(() -> Component.literal(text), false);
+		return 1;
+	}
+
+	/** The server's load as {@code /oc perf} reports it. */
+	public static String perfReport(net.minecraft.server.MinecraftServer server) {
+		long[] ticks = server.getTickTimesNanos();
+		long worst = 0;
+
+		for (long tick : ticks) {
+			worst = Math.max(worst, tick);
+		}
+
+		// The entities in each level, most of a kind first (a pile of items or falling blocks is a load of its own).
+		StringBuilder entities = new StringBuilder();
+
+		for (net.minecraft.server.level.ServerLevel level : server.getAllLevels()) {
+			java.util.Map<String, Integer> kinds = new java.util.HashMap<>();
+			int all = 0;
+
+			for (net.minecraft.world.entity.Entity entity : level.getAllEntities()) {
+				kinds.merge(net.minecraft.world.entity.EntityType.getKey(entity.getType()).getPath(), 1, Integer::sum);
+				all++;
+			}
+
+			if (all > 0) {
+				entities.append(String.format(Locale.ROOT, "%n    %s: %d", level.dimension().identifier(), all));
+				kinds.entrySet().stream().sorted((a, b) -> b.getValue() - a.getValue()).limit(6)
+						.forEach(kind -> entities.append(", ").append(kind.getValue()).append(' ').append(kind.getKey()));
+			}
+		}
+
+		return String.format(java.util.Locale.ROOT, "Server: %.2f ms a tick on average, %.2f ms at worst over the last %d ticks; over %.0f s, OuterCraft's hooks:%s%nEntities:%s%nTraffic:%s",
+				server.getAverageTickTimeNanos() / 1e6, worst / 1e6, ticks.length, dev.outercraft.debug.Costs.seconds(), dev.outercraft.debug.Costs.report("server"),
+				entities, dev.outercraft.debug.Costs.traffic("server"));
 	}
 
 	private static int where(CommandSourceStack source) {

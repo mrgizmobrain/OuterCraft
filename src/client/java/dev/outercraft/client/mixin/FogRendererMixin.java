@@ -68,5 +68,6 @@ abstract class FogRendererMixin {
 
 		// Sodium draws no section past where the fog hides everything (see DistantBodies#fogCull).
 		DistantBodies.fogCull = Float.isNaN(fog.environmentalEnd) ? fog.renderDistanceEnd : Math.min(fog.renderDistanceEnd, fog.environmentalEnd);
+		DistantBodies.fogStart = Float.isNaN(fog.environmentalEnd) || fog.renderDistanceEnd <= fog.environmentalEnd ? fog.renderDistanceStart : fog.environmentalStart;
 	}
 }

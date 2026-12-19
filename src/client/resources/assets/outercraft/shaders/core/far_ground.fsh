@@ -16,8 +16,8 @@ layout(location = 0) out vec4 fragColor;
 
 // The ground underfoot past the loaded chunks, its blocks' textures (Sampler0, the block atlas) in colors
 // that make them look on average as the blocks do, and lit as the game lights its terrain (vertexLight,
-// from the lightmap). ColorModulator dims a face of the planet turned further
-// from the star than the camera's own; ModelOffset carries the haze laid over it, as for distant bodies.
+// from the lightmap). ColorModulator dims a face of the planet turned further from the star than the camera's own
+// (by the vertex, see far_ground.vsh); ModelOffset carries the haze laid over it, as for distant bodies.
 //
 // Leaves and the like are drawn by the same shader, cut out where their texture is see-through.
 //
@@ -69,7 +69,8 @@ void main() {
     if (!water && texel.a < 0.1) {
         discard;
     }
-    vec3 ground = min(texel.rgb * vertexColor.rgb * vertexLight * ColorModulator.rgb, vec3(1.0));
+    // (Each face's light, mixed toward its edges, is in vertexColor: see far_ground.vsh.)
+    vec3 ground = min(texel.rgb * vertexColor.rgb * vertexLight, vec3(1.0));
     vec3 haze = clamp(ModelOffset, 0.0, 1.0);
     fragColor = vec4(ground + haze * (1.0 - ground), water ? min(texel.a * vertexColor.a, 1.0) : 1.0);
 

@@ -31,6 +31,19 @@ abstract class BlockStateBaseMixin {
 		}
 	}
 
+	/**
+	 * What rests on the seam between two faces is held up by the ground across it (see
+	 * {@link dev.outercraft.universe.Seams#restsOnSeam}): kelp, plants and carpets there are not uprooted for want of
+	 * the block under them, which each face's ground, made apart, need not agree on.
+	 */
+	@Inject(method = "canSurvive", at = @At("RETURN"), cancellable = true)
+	private void outercraft$heldUpAtTheSeam(LevelReader level, BlockPos pos, CallbackInfoReturnable<Boolean> cir) {
+		if (!cir.getReturnValueZ() && level instanceof ServerLevel server && dev.outercraft.universe.UniverseDimension.is(server)
+				&& dev.outercraft.universe.Seams.restsOnSeam(pos.getX(), pos.getY(), pos.getZ())) {
+			cir.setReturnValue(true);
+		}
+	}
+
 	@Inject(method = "randomTick", at = @At("HEAD"), cancellable = true)
 	private void outercraft$noRustInAVacuum(ServerLevel level, BlockPos pos, RandomSource random, CallbackInfo ci) {
 		if (((BlockState) (Object) this).getBlock() instanceof WeatheringCopper && Flames.vacuumAt(level, pos)) {

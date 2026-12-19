@@ -11,9 +11,9 @@ layout(std140) uniform GlowInfo {
     vec4 Hole;
     // xyz: its spin axis, the jets', in the camera's map; w: 1 if it is near enough to be drawn.
     vec4 Axis;
-    // x: its shadow's radius; y: its disk's outer radius; z: a jet's radius; w: a jet's length (its own measure).
+    // x: its shadow's radius; y: its disk's outer radius; z: a jet's radius, 0 for none; w: a jet's length (its own measure).
     vec4 Sizes;
-    // x: time (ticks); y: how many gateways.
+    // x: time (ticks); y: how many gateways; z, w: where the fog begins and where it hides everything (blocks).
     vec4 Misc;
     // Per gateway, two: where it is from the camera (blocks) and its radius; its color.
     vec4 Gates[32];
@@ -71,7 +71,10 @@ vec3 jet(vec3 dir, float way, float seen) {
     return (core + sheath) * along * knots;
 }
 
-// Its glow round it: orange, wide and faint, brightest by its shadow.
+// Its glow round it: orange, wide and faint, brightest by its shadow, and on behind it (2026-12-19: it stopped at its
+// shadow's edge, and its bending of light, which spreads what is straight behind it into a ring round its shadow, drew
+// that ring without it, the haze's own color between the glow within and without). Where it is drawn flat, its shadow,
+// a black ball nearer than its middle, hides that part.
 vec3 holeGlow(vec3 dir, float seen) {
     float t = dot(Hole.xyz, dir);
 
@@ -82,13 +85,9 @@ vec3 holeGlow(vec3 dir, float seen) {
     float rho = length(Hole.xyz - dir * t);
     float inner = Sizes.x, mid = Sizes.y * 1.3, outer = Sizes.y * 4.0;
 
-    if (rho < inner) {
-        return vec3(0.0);
-    }
-
-    float strength = rho < mid ? mix(0.2, 0.12, (rho - inner) / (mid - inner)) : 0.12 * pow(1.0 - clamp((rho - mid) / (outer - mid), 0.0, 1.0), 2.0);
-    // A soft edge at the shadow, and a little shimmer.
-    strength *= smoothstep(inner, inner * 1.08, rho) * (0.94 + 0.06 * sin(Misc.x * 0.05 + rho * 0.3));
+    float strength = rho < inner ? 0.2 : rho < mid ? mix(0.2, 0.12, (rho - inner) / (mid - inner)) : 0.12 * pow(1.0 - clamp((rho - mid) / (outer - mid), 0.0, 1.0), 2.0);
+    // A little shimmer.
+    strength *= 0.94 + 0.06 * sin(Misc.x * 0.05 + rho * 0.3);
     return vec3(1.0, 0.55, 0.2) * strength;
 }
 
@@ -116,7 +115,8 @@ vec3 corona(vec3 dir, int i, float seen) {
     }
 
     float strength = rho < 1.1 ? 0.9 : rho < 2.2 ? mix(0.9, 0.3, (rho - 1.1) / 1.1) : 0.3 * pow(1.0 - clamp((rho - 2.2) / 2.8, 0.0, 1.0), 1.5);
-    strength *= smoothstep(1.0, 1.03, rho);
+    // Into the fog as the world goes (2026-12-19).
+    strength *= smoothstep(1.0, 1.03, rho) * (1.0 - smoothstep(Misc.z, Misc.w, distance - radius));
     return Gates[2 * i + 1].rgb * strength;
 }
 
@@ -127,7 +127,12 @@ void main() {
     vec3 light = vec3(0.0);
 
     if (Axis.w > 0.5) {
-        light += jet(dir, 1.0, seen) + jet(dir, -1.0, seen) + holeGlow(dir, seen);
+        // Jets only where it is fed (the Nether's, on the blocks falling into it), not between the stars (2026-12-19).
+        if (Sizes.z > 0.0) {
+            light += jet(dir, 1.0, seen) + jet(dir, -1.0, seen);
+        }
+
+        light += holeGlow(dir, seen);
     }
 
     int count = int(Misc.y + 0.5);

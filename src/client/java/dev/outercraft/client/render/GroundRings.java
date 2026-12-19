@@ -62,7 +62,8 @@ final class GroundRings {
 		/** Its solid ground, its leaves (and anything else with holes, drawn cut out), and its water. */
 		final @Nullable FarGroundMesh ground, cutOut, water;
 		final int[] chunks;
-		@Nullable GpuBuffer vertices, cutOutVertices, waterVertices;
+		/** Where each of its meshes is in {@link #ARENA} (since the performance pass, 2026-12-19: each had a buffer of its own). */
+		VertexArena.@Nullable Range vertices, cutOutVertices, waterVertices;
 		boolean extended;
 
 		Piece(CubeFace face, @Nullable FarGroundMesh ground, @Nullable FarGroundMesh cutOut, @Nullable FarGroundMesh water, int[] chunks) {
@@ -89,14 +90,64 @@ final class GroundRings {
 			return cutOut == null ? 0 : cutOut.quads();
 		}
 
+		/** The box its solid ground, leaves and water fill, in the body's axes (min x, y, z, max x, y, z), worked out once. */
+		private float @Nullable [] bounds;
+
+		float[] bounds() {
+			if (bounds == null) {
+				float[] box = {Float.MAX_VALUE, Float.MAX_VALUE, Float.MAX_VALUE, -Float.MAX_VALUE, -Float.MAX_VALUE, -Float.MAX_VALUE};
+
+				for (FarGroundMesh mesh : new FarGroundMesh[] {ground, cutOut, water}) {
+					if (mesh != null) {
+						float[] positions = mesh.positions();
+
+						for (int i = 0; i < positions.length; i++) {
+							box[i % 3] = Math.min(box[i % 3], positions[i]);
+							box[3 + i % 3] = Math.max(box[3 + i % 3], positions[i]);
+						}
+					}
+				}
+
+				bounds = box;
+			}
+
+			return bounds;
+		}
+
 		/** Puts its quads into graphics memory, laid out as now wanted (letting go of any it had). */
 		void upload(boolean extendedNow) {
 			retire(this);
 			extended = extendedNow;
-			vertices = ground == null ? null : DistantBodies.uploadTextured(ground, extendedNow, true, "OuterCraft far ground " + face);
-			cutOutVertices = cutOut == null ? null : DistantBodies.uploadTextured(cutOut, extendedNow, true, "OuterCraft far leaves " + face);
-			waterVertices = water == null ? null : DistantBodies.uploadTextured(water, extendedNow, false, "OuterCraft far water " + face);
+			vertices = ground == null ? null : DistantBodies.uploadTextured(ground, extendedNow, true, ARENA);
+			cutOutVertices = cutOut == null ? null : DistantBodies.uploadTextured(cutOut, extendedNow, true, ARENA);
+			waterVertices = water == null ? null : DistantBodies.uploadTextured(water, extendedNow, false, ARENA);
 		}
+	}
+
+	/** Every patch's solid ground, leaves and water, in one buffer, so that many are drawn in one call (see {@link VertexArena}). */
+	private static final VertexArena ARENA = new VertexArena("OuterCraft far ground");
+
+	/** The buffer every patch's quads are in (null while there are none); it changes as it grows. */
+	static @Nullable GpuBuffer arenaBuffer() {
+		return ARENA.buffer();
+	}
+
+	/** How many bytes of graphics memory the patches take, and how big their buffer is. */
+	static long arenaUsed() {
+		return ARENA.used();
+	}
+
+	static long arenaSize() {
+		return ARENA.size();
+	}
+
+	static int arenaCompactions() {
+		return ARENA.compactions();
+	}
+
+	/** Frees the places of patches let go of until now (once a frame, before anything is drawn). */
+	static void releaseLetGo() {
+		ARENA.releaseLetGo();
 	}
 
 	/** A patch worked out, made ready to draw textured. */
@@ -116,6 +167,15 @@ final class GroundRings {
 	/** The patches now wanted; read by the workers, which skip a patch no longer wanted by the time they come to it. */
 	private static volatile Set<Long> wanted = Set.of();
 	private static Set<Long> drawn = Set.of();
+	/**
+	 * The patches drawn, as a list, kept until what is drawn or the patches change (bumped then): working it out
+	 * afresh every frame, and asking every frame whether all those wanted were made, took a tenth of a millisecond a
+	 * frame (the performance pass, 2026-12-19). And whether they were laid out for a shader pack, last frame.
+	 */
+	private static @Nullable List<Piece> drawnList;
+	private static @Nullable Set<Long> drawnListFor;
+	private static int piecesChanged, drawnListAt;
+	private static boolean laidOutExtended;
 	private static int body = -1;
 	/** Bumped whenever what has changed on the ground is heard of, so that every patch is made again. */
 	private static int generation;
@@ -174,22 +234,33 @@ final class GroundRings {
 		// Laid out again for a shader pack switched on or off.
 		boolean extended = PackTargets.throughPack.getAsBoolean();
 
-		for (Piece piece : PIECES.values()) {
-			if (piece.extended != extended) {
-				piece.upload(extended);
+		if (extended != laidOutExtended) {
+			laidOutExtended = extended;
+
+			for (Piece piece : PIECES.values()) {
+				if (piece.extended != extended) {
+					piece.upload(extended);
+				}
 			}
 		}
 
-		if (!now.isEmpty() && PIECES.keySet().containsAll(now) && !drawn.equals(now)) {
+		// Once every patch now wanted is made, those are drawn, and the rest let go of. (Asked only while what is
+		// wanted is not what is drawn.)
+		if (now != drawn && !now.isEmpty() && PIECES.keySet().containsAll(now)) {
+			boolean same = drawn.equals(now);
 			drawn = now;
-			Iterator<Map.Entry<Long, Piece>> pieces = PIECES.entrySet().iterator();
 
-			while (pieces.hasNext()) {
-				Map.Entry<Long, Piece> entry = pieces.next();
+			if (!same) {
+				Iterator<Map.Entry<Long, Piece>> pieces = PIECES.entrySet().iterator();
 
-				if (!now.contains(entry.getKey())) {
-					retire(entry.getValue());
-					pieces.remove();
+				while (pieces.hasNext()) {
+					Map.Entry<Long, Piece> entry = pieces.next();
+
+					if (!now.contains(entry.getKey())) {
+						retire(entry.getValue());
+						pieces.remove();
+						piecesChanged++;
+					}
 				}
 			}
 		}
@@ -199,27 +270,35 @@ final class GroundRings {
 			return null;
 		}
 
-		List<Piece> result = new ArrayList<>(drawn.size());
-		int finest = Integer.MAX_VALUE;
+		if (drawnList == null || drawnListFor != drawn || drawnListAt != piecesChanged) {
+			List<Piece> result = new ArrayList<>(drawn.size());
+			int finest = Integer.MAX_VALUE;
 
-		for (long key : drawn) {
-			Piece piece = PIECES.get(key);
+			for (long key : drawn) {
+				Piece piece = PIECES.get(key);
 
-			if (piece != null) {
-				result.add(piece);
-				finest = Math.min(finest, level(key));
+				if (piece != null) {
+					result.add(piece);
+					finest = Math.min(finest, level(key));
+				}
 			}
+
+			drawnList = java.util.Collections.unmodifiableList(result);
+			drawnListFor = drawn;
+			drawnListAt = piecesChanged;
+			piecesDrawn = result.size();
+			finestLevel = finest;
 		}
 
-		piecesDrawn = result.size();
-		finestLevel = finest;
-		return result;
+		return drawnList;
 	}
 
 	/** Lets go of every patch (left the body, or the world). */
 	static void reset() {
 		PIECES.values().forEach(GroundRings::retire);
 		PIECES.clear();
+		piecesChanged++;
+		drawnList = null;
 		BUILDING.clear();
 		wanted = Set.of();
 		drawn = Set.of();
@@ -301,20 +380,12 @@ final class GroundRings {
 	}
 
 	private static void retire(Piece piece) {
-		if (piece.vertices != null) {
-			DistantBodies.retire(piece.vertices);
-			piece.vertices = null;
-		}
-
-		if (piece.waterVertices != null) {
-			DistantBodies.retire(piece.waterVertices);
-			piece.waterVertices = null;
-		}
-
-		if (piece.cutOutVertices != null) {
-			DistantBodies.retire(piece.cutOutVertices);
-			piece.cutOutVertices = null;
-		}
+		ARENA.letGo(piece.vertices);
+		ARENA.letGo(piece.waterVertices);
+		ARENA.letGo(piece.cutOutVertices);
+		piece.vertices = null;
+		piece.waterVertices = null;
+		piece.cutOutVertices = null;
 	}
 
 	/** Works out which patches are wanted with the camera where it is, and starts making those not made yet, nearest first. */
@@ -428,6 +499,7 @@ final class GroundRings {
 			Piece piece = new Piece(patch.patch().face(), patch.ground(), patch.cutOut(), patch.water(), patch.chunks());
 			piece.upload(extended);
 			Piece old = PIECES.put(entry.getKey(), piece);
+			piecesChanged++;
 
 			// Made again with what the server has said: the old one goes.
 			if (old != null) {

@@ -35,6 +35,10 @@ abstract class SkyRendererMixin {
 	@Final
 	private RenderTarget renderTarget;
 
+	/** The time spent drawing the sky's bodies, the far ground and the rest of space (see Costs). */
+	@org.spongepowered.asm.mixin.Unique
+	private static final dev.outercraft.debug.Costs.Meter SKY = dev.outercraft.client.debug.ClientCosts.meter("frame sky and far ground");
+
 	@Inject(method = "extractRenderState", at = @At("TAIL"))
 	private void outercraft$skyOfSpace(ClientLevel level, float partialTicks, Camera camera, SkyRenderState state, CallbackInfo ci) {
 		DistantBodies.adjustSky(level, camera, state);
@@ -42,7 +46,9 @@ abstract class SkyRendererMixin {
 
 	@Inject(method = "render", at = @At("TAIL"))
 	private void outercraft$drawBodies(GpuBufferSlice skyFog, SkyRenderState state, CallbackInfo ci) {
+		long start = SKY.start();
 		DistantBodies.render(dev.outercraft.client.render.PackTargets.sky.apply(renderTarget));
+		SKY.stop(start);
 	}
 
 	/** Other galaxies' glows in home's End (Phase 7f), after its sky (which returns early). */

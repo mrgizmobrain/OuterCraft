@@ -32,7 +32,6 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
-import net.minecraft.world.level.chunk.status.ChunkStatus;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.storage.LevelResource;
 
@@ -82,8 +81,11 @@ public final class RealGround {
 	private static final int EVERY = 10;
 	/** At most this many summaries go to a player each time; and so many to a packet. */
 	private static final int SENDS = 64, PER_PACKET = 16;
-	/** At most this many chunks are being made for the far ground at once, and only while the server's ticks take less than this. */
-	private static final int MAKING = 2;
+	/**
+	 * At most this many chunks are being made for the far ground at once, and only while the server's ticks take less
+	 * than this; one not made within {@link #MAKING_TICKS} is given up on (tried again later).
+	 */
+	private static final int MAKING = 2, MAKING_TICKS = 600;
 	private static final long SPARE_NANOS = 25_000_000L;
 	/** None are made for this long (ticks) after a player has jumped somewhere (teleported, or gone fast), while the chunks round them load; nor while the server has this many tasks waiting. */
 	private static final int QUIET = 200, BUSY = 16;
@@ -104,8 +106,8 @@ public final class RealGround {
 		final Set<Long> regionsRead = new HashSet<>();
 		final Set<Long> regionsChanged = new HashSet<>();
 		final Map<UUID, Map<Long, Integer>> sent = new HashMap<>();
-		/** Chunks being made for the far ground, and those to make next, nearest a player first. */
-		final Set<Long> makingNow = new HashSet<>();
+		/** Chunks being made for the far ground (with the server tick each was asked for), and those to make next, nearest a player first. */
+		final Map<Long, Integer> makingNow = new HashMap<>();
 		final List<Long> toMake = new ArrayList<>();
 		/** Where each player's chunk was when last looked at, and until when (server ticks) no chunks are made. */
 		final Map<UUID, Long> where = new HashMap<>();
@@ -204,6 +206,10 @@ public final class RealGround {
 		if (store != null && (generated || summary(store, chunk.getPos().pack()) == null)) {
 			sumUp(store, chunk);
 		}
+
+		if (store != null) {
+			store.makingNow.remove(chunk.getPos().pack());
+		}
 	}
 
 	/** A chunk is leaving memory, or what is on top of it has changed: summed up again. */
@@ -251,11 +257,16 @@ public final class RealGround {
 
 		int[] summary = sumUp(chunk, frame.transform().originY() + frame.body().halfWidth());
 		long key = pos.pack();
-		summary(store, key);
+		summed++;
+
+		// Unchanged (a chunk let go of as it was, or changed out of sight below its top): not sent again.
+		if (java.util.Arrays.equals(summary(store, key), summary)) {
+			return;
+		}
+
 		store.summaries.put(key, summary);
 		store.versions.merge(key, 1, Integer::sum);
 		store.regionsChanged.add(region(key));
-		summed++;
 	}
 
 	/**
@@ -407,14 +418,18 @@ public final class RealGround {
 			}
 		}
 
+		store.makingNow.values().removeIf(asked -> server.getTickCount() - asked > MAKING_TICKS);
+
 		while (store.makingNow.size() < MAKING && !store.toMake.isEmpty() && server.getTickCount() >= store.quietUntil && server.getAverageTickTimeNanos() < SPARE_NANOS
 				&& level.getChunkSource().getPendingTasksCount() < BUSY) {
 			long chunk = store.toMake.removeFirst();
 
-			if (store.makingNow.add(chunk)) {
+			// A ticket of its own, so the chunk is made in the background: asking for it (getChunkFuture) on the server's
+			// thread waits there until it is made, holding up the tick by as long (up to 80 ms each, measured 2026-12-19).
+			// Once loaded, it is summed up (loaded) and let go of.
+			if (store.makingNow.putIfAbsent(chunk, server.getTickCount()) == null) {
 				made++;
-				level.getChunkSource().getChunkFuture(ChunkPos.getX(chunk), ChunkPos.getZ(chunk), ChunkStatus.FULL, true)
-						.whenComplete((result, error) -> server.execute(() -> store.makingNow.remove(chunk)));
+				level.getChunkSource().addTicketWithRadius(OuterCraft.FAR_GROUND_TICKET, new ChunkPos(ChunkPos.getX(chunk), ChunkPos.getZ(chunk)), 0);
 			}
 		}
 	}
@@ -494,7 +509,7 @@ public final class RealGround {
 					int[] summary = summary(store, key);
 
 					if (summary == null) {
-						if (!store.makingNow.contains(key) && !store.toMake.contains(key) && store.toMake.size() < 4 * MAKING) {
+						if (!store.makingNow.containsKey(key) && !store.toMake.contains(key) && store.toMake.size() < 4 * MAKING) {
 							store.toMake.add(key);
 						}
 

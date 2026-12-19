@@ -80,7 +80,13 @@ public final class GatewayRenderer {
 				GlowOverPicture.gateway(x, y, z, radius, tint);
 			}
 
-			// The beam, from the band's bottom to its top through the gateway.
+			// The beam, from the band's bottom to its top through the gateway: not past the fog (2026-12-19), as the game's
+			// own beam shader draws it through it.
+			if (Math.hypot(x, z) - radius > dev.outercraft.client.render.DistantBodies.fogCull) {
+				drawn[0]++;
+				return;
+			}
+
 			poseStack.pushPose();
 			poseStack.translate(x, y, z);
 

@@ -6,6 +6,8 @@
 layout(std140) uniform GatewayInfo {
     mat4 ProjView;
     mat4 ScreenToWorld;
+    // x, y: where the fog begins and where it hides everything (blocks).
+    vec4 Fog;
 };
 
 // The picture's depths.
@@ -38,5 +40,6 @@ void main() {
         discard;
     }
 
-    fragColor = vertexColor;
+    // Into the fog as the world goes.
+    fragColor = vertexColor * (1.0 - smoothstep(Fog.x, Fog.y, length(place)));
 }

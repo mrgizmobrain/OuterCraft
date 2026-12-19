@@ -86,7 +86,7 @@ final class OtherModsChecks {
 		lookAtBodyFrom(context, server, home.spaceFrame(), 430, 330, 380);
 		context.waitTicks(60);
 		context.takeScreenshot("phase6j-minimap-in-space");
-		int drawn = context.computeOnClient(mc -> dev.outercraft.client.render.DistantBodies.bodiesDrawn);
+		int drawn = context.computeOnClient(mc -> dev.outercraft.client.render.DistantBodies.ownBodiesDrawn);
 		check(drawn == universe.bodies().size(), "Minimaps: " + drawn + " of " + universe.bodies().size() + " bodies drawn from space");
 		OuterCraft.LOGGER.info("Minimaps: ran on the top face, the east face and in space");
 	}
@@ -328,8 +328,11 @@ final class OtherModsChecks {
 		context.takeScreenshot("phase6k-iris-far-ground-at-noon");
 		// It goes into the pack's shadow map too (Phase 6l), so far hills and trees cast shadows.
 		int farShadows = context.computeOnClient(mc -> dev.outercraft.client.render.DistantBodies.shadowPiecesDrawn);
-		OuterCraft.LOGGER.info("Iris: {} patches of far ground drawn in the shadow pass", farShadows);
+		int farCulled = context.computeOnClient(mc -> dev.outercraft.client.render.DistantBodies.shadowPiecesCulled);
+		OuterCraft.LOGGER.info("Iris: {} patches of far ground drawn in the shadow pass, {} left out as past what it sees", farShadows, farCulled);
 		check(farShadows > 0, "Iris: no far ground in the pack's shadow pass");
+		// (2026-12-19) The shadow map reaches only so far: the rest of the planet's far ground is left out of it.
+		check(farCulled > 0, "Iris: the far ground past the shadow map's reach should be left out of its pass");
 
 		// Far above the loaded chunks, past the render distance, looking straight down: the ground beneath is
 		// drawn (it went with a pack on 2026-12-07: the far ground was left out over the loaded chunks, which
@@ -408,7 +411,7 @@ final class OtherModsChecks {
 		// Space: a black sky, the planet drawn.
 		lookAtBodyFrom(context, server, home.spaceFrame(), 430, 330, 380);
 		context.waitTicks(40);
-		int drawn = context.computeOnClient(mc -> dev.outercraft.client.render.DistantBodies.bodiesDrawn);
+		int drawn = context.computeOnClient(mc -> dev.outercraft.client.render.DistantBodies.ownBodiesDrawn);
 		check(drawn == universe.bodies().size(), "Iris: " + drawn + " of " + universe.bodies().size() + " bodies drawn from space");
 		context.takeScreenshot("phase6j-iris-cradle-from-space");
 		// Space as space: black, the stars and the bodies laid over the pack's sky.

@@ -24,6 +24,9 @@ import dev.outercraft.client.render.PackTargets;
  * depth, among the world.
  */
 public final class IrisTargets {
+	/** The time spent drawing the far ground into the pack's shadow map (see Costs). */
+	private static final dev.outercraft.debug.Costs.Meter SHADOW = dev.outercraft.client.debug.ClientCosts.meter("frame far ground shadows");
+
 	private IrisTargets() {
 	}
 
@@ -56,7 +59,11 @@ public final class IrisTargets {
 		net.irisshaders.iris.api.v0.IrisApi.getInstance().assignPipelineShadow(dev.outercraft.client.render.DistantBodies.cutOutPipeline(),
 				net.irisshaders.iris.api.v0.IrisShadowProgram.SHADOW_TERRAIN_CUTOUT);
 		net.irisshaders.iris.api.v0.IrisApi.getInstance().registerShadowRenderCallback(
-				(modelView, projection, x, y, z, partialTick) -> dev.outercraft.client.render.DistantBodies.drawShadow(modelView, x, y, z));
+				(modelView, projection, x, y, z, partialTick) -> {
+					long start = SHADOW.start();
+					dev.outercraft.client.render.DistantBodies.drawShadow(modelView, projection, x, y, z);
+					SHADOW.stop(start);
+				});
 		PackTargets.extendedBlocks = upload -> {
 			boolean was = net.irisshaders.iris.vertices.ImmediateState.isRenderingLevel;
 			net.irisshaders.iris.vertices.ImmediateState.isRenderingLevel = true;

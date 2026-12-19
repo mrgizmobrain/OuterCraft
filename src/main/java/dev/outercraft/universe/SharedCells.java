@@ -42,8 +42,15 @@ import dev.outercraft.worldgen.PlanetTerrain;
 public final class SharedCells {
 	/** Chunks whose shared cells are still to be put in step with their other maps, per level. */
 	private static final Map<Level, ArrayDeque<ChunkPos>> LOADED = new IdentityHashMap<>();
-	/** Chunks put in step per tick at most. */
+	/**
+	 * Chunks put in step per tick at most, and for no longer than this a tick (at least one is): a chunk takes from
+	 * a twentieth of a millisecond to several where its cells must be set, so 64 of them at once, as chunks round a
+	 * player arrived, held up ticks by up to a second (measured 2026-12-19).
+	 */
 	private static final int CHUNKS_PER_TICK = 64;
+	private static final long NANOS_PER_TICK = 3_000_000L;
+	/** The blocks set to put cells in step, timed (the performance pass, see {@code Costs}). */
+	private static final dev.outercraft.debug.Costs.Meter PUTS = dev.outercraft.debug.Costs.meter("server", "SharedCells cells set");
 	/** Set while copying, so a copy set in place is not copied back. */
 	private static final ThreadLocal<Boolean> COPYING = ThreadLocal.withInitial(() -> false);
 
@@ -128,7 +135,9 @@ public final class SharedCells {
 
 	private static void put(ServerLevel level, BlockPos pos, BlockState state, boolean owner, int flags) {
 		if (!level.getBlockState(pos).equals(state)) {
+			long start = PUTS.start();
 			level.setBlock(pos, state, flags);
+			PUTS.stop(start);
 		}
 
 		if (!owner && level.getBlockEntity(pos) != null) {
@@ -145,10 +154,12 @@ public final class SharedCells {
 
 	/** Each tick, some loaded chunks' shared cells put in step with the other maps that hold them. */
 	public static void tick(MinecraftServer server) {
+		long until = System.nanoTime() + NANOS_PER_TICK;
+
 		for (ServerLevel level : server.getAllLevels()) {
 			ArrayDeque<ChunkPos> queue = LOADED.get(level);
 
-			for (int i = 0; queue != null && i < CHUNKS_PER_TICK && !queue.isEmpty(); i++) {
+			for (int i = 0; queue != null && i < CHUNKS_PER_TICK && !queue.isEmpty() && (i == 0 || System.nanoTime() < until); i++) {
 				ChunkPos chunk = queue.poll();
 
 				if (level.getChunkSource().getChunkNow(chunk.x(), chunk.z()) != null) {
@@ -202,7 +213,11 @@ public final class SharedCells {
 
 					for (Seams.Copy copy : Seams.copiesOf(owner.getX(), owner.getY(), owner.getZ())) {
 						if (level.getChunkSource().getChunkNow(copy.pos().getX() >> 4, copy.pos().getZ() >> 4) != null) {
-							put(level, copy.pos(), turned(state, copy.rotation()), false, Block.UPDATE_CLIENTS);
+							// Its shape already known (a copy of its owner's): the game would otherwise update its
+							// neighbors' shapes, and the one past the seam is in a chunk not loaded, which the server
+							// then loads (or makes) there and then, holding up its tick by up to tens of
+							// milliseconds a cell (the performance pass, 2026-12-19: 145 ms a second on a new world).
+							put(level, copy.pos(), turned(state, copy.rotation()), false, Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE);
 						}
 					}
 				}
@@ -214,5 +229,10 @@ public final class SharedCells {
 
 	public static void forget() {
 		LOADED.clear();
+	}
+
+	/** For tests: how many loaded chunks' shared cells are still to be put in step. */
+	public static int waiting() {
+		return LOADED.values().stream().mapToInt(ArrayDeque::size).sum();
 	}
 }

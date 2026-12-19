@@ -30,10 +30,10 @@ public final class OuterCraftClient implements ClientModInitializer {
 
 	@Override
 	public void onInitializeClient() {
-		ClientTickEvents.START_CLIENT_TICK.register(ClientSystem::tick);
-		ClientTickEvents.END_CLIENT_TICK.register(ClientHandoff::tick);
-		ClientTickEvents.END_CLIENT_TICK.register(dev.outercraft.client.nether.ClientNetherCrossing::tick);
-		ClientTickEvents.END_CLIENT_TICK.register(dev.outercraft.client.nether.NetherRumble::tick);
+		ClientTickEvents.START_CLIENT_TICK.register(dev.outercraft.client.debug.ClientCosts.startTick("ClientSystem", ClientSystem::tick));
+		ClientTickEvents.END_CLIENT_TICK.register(dev.outercraft.client.debug.ClientCosts.tick("ClientHandoff", ClientHandoff::tick));
+		ClientTickEvents.END_CLIENT_TICK.register(dev.outercraft.client.debug.ClientCosts.tick("ClientNetherCrossing", dev.outercraft.client.nether.ClientNetherCrossing::tick));
+		ClientTickEvents.END_CLIENT_TICK.register(dev.outercraft.client.debug.ClientCosts.tick("NetherRumble", dev.outercraft.client.nether.NetherRumble::tick));
 		net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry.attachElementBefore(net.fabricmc.fabric.api.client.rendering.v1.hud.VanillaHudElements.CHAT,
 				dev.outercraft.OuterCraft.id("interstellar_readout"), dev.outercraft.client.render.InterstellarStars::hud);
 		net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry.attachElementBefore(net.fabricmc.fabric.api.client.rendering.v1.hud.VanillaHudElements.CHAT,
@@ -45,21 +45,22 @@ public final class OuterCraftClient implements ClientModInitializer {
 				ClientPlayNetworking.send(new dev.outercraft.physics.CrashPayload(damage));
 			}
 		};
-		ClientTickEvents.END_CLIENT_TICK.register(dev.outercraft.client.pack.ReentryGlow::tick);
+		ClientTickEvents.END_CLIENT_TICK.register(dev.outercraft.client.debug.ClientCosts.tick("ReentryGlow", dev.outercraft.client.pack.ReentryGlow::tick));
 		RocketPackControl.init();
-		ClientTickEvents.END_CLIENT_TICK.register(dev.outercraft.client.pack.ReverseThrustControl::tick);
-		ClientTickEvents.END_CLIENT_TICK.register(PlayerOrientation::tick);
-		ClientTickEvents.END_CLIENT_TICK.register(dev.outercraft.client.view.PlayerTilts::tick);
-		ClientTickEvents.END_CLIENT_TICK.register(dev.outercraft.client.render.ShootingStars::tick);
-		ClientTickEvents.END_CLIENT_TICK.register(dev.outercraft.client.render.WindStorm::tick);
-		ClientTickEvents.END_CLIENT_TICK.register(dev.outercraft.client.render.Plumes::tick);
-		LevelRenderEvents.COLLECT_SUBMITS.register(FOREIGN_FACES::submit);
-		LevelRenderEvents.COLLECT_SUBMITS.register(dev.outercraft.client.nether.GatewayRenderer::submit);
-		LevelRenderEvents.COLLECT_SUBMITS.register(dev.outercraft.client.nether.BlackHoleRenderer::submit);
-		LevelRenderEvents.COLLECT_SUBMITS.register(dev.outercraft.client.nether.NetherLayerThings::submit);
+		ClientTickEvents.END_CLIENT_TICK.register(dev.outercraft.client.debug.ClientCosts.tick("ReverseThrustControl", dev.outercraft.client.pack.ReverseThrustControl::tick));
+		ClientTickEvents.END_CLIENT_TICK.register(dev.outercraft.client.debug.ClientCosts.tick("PlayerOrientation", PlayerOrientation::tick));
+		ClientTickEvents.END_CLIENT_TICK.register(dev.outercraft.client.debug.ClientCosts.tick("PlayerTilts", dev.outercraft.client.view.PlayerTilts::tick));
+		ClientTickEvents.END_CLIENT_TICK.register(dev.outercraft.client.debug.ClientCosts.tick("ShootingStars", dev.outercraft.client.render.ShootingStars::tick));
+		ClientTickEvents.END_CLIENT_TICK.register(dev.outercraft.client.debug.ClientCosts.tick("WindStorm", dev.outercraft.client.render.WindStorm::tick));
+		ClientTickEvents.END_CLIENT_TICK.register(dev.outercraft.client.debug.ClientCosts.tick("Plumes", dev.outercraft.client.render.Plumes::tick));
+		LevelRenderEvents.COLLECT_SUBMITS.register(dev.outercraft.client.debug.ClientCosts.submits("FOREIGN_FACES", FOREIGN_FACES::submit));
+		LevelRenderEvents.COLLECT_SUBMITS.register(dev.outercraft.client.debug.ClientCosts.submits("GatewayRenderer", dev.outercraft.client.nether.GatewayRenderer::submit));
+		LevelRenderEvents.COLLECT_SUBMITS.register(dev.outercraft.client.debug.ClientCosts.submits("BlackHoleRenderer", dev.outercraft.client.nether.BlackHoleRenderer::submit));
+		LevelRenderEvents.COLLECT_SUBMITS.register(dev.outercraft.client.debug.ClientCosts.submits("NetherLayerThings", dev.outercraft.client.nether.NetherLayerThings::submit));
 		// Planets' cloud shells overhead, in place of the game's flat clouds.
-		LevelRenderEvents.END_MAIN.register(dev.outercraft.client.render.CloudShellRenderer::renderNear);
+		LevelRenderEvents.END_MAIN.register(dev.outercraft.client.debug.ClientCosts.endMain("CloudShellRenderer", dev.outercraft.client.render.CloudShellRenderer::renderNear));
 		LevelRenderEvents.COLLECT_SUBMITS.register(context -> FrameProbe.frame(System.nanoTime()));
+		ClientTickEvents.START_CLIENT_TICK.register(minecraft -> FrameProbe.ticked());
 
 		// A burnt-out lantern's glass is dark, with no flame behind it.
 		net.fabricmc.fabric.api.client.rendering.v1.BlockColorRegistry.register(

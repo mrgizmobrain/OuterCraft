@@ -3106,6 +3106,11 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 				settle(context, connection);
 				context.runOnClient(mc -> mc.gui.hud.getChat().clearMessages(false));
 				context.takeScreenshot("phase6f-dedicated-server-cradle");
+				// The traffic each way, by packet (the performance pass, 2026-12-19; see Costs): standing still, then on the move.
+				dev.outercraft.debug.Costs.reset();
+				context.waitTicks(200);
+				OuterCraft.LOGGER.info("On a dedicated server, standing on Cradle for 10 s, the client's traffic:{}", dev.outercraft.debug.Costs.traffic("client"));
+				dev.outercraft.debug.Costs.reset();
 
 				// Over an edge of Pebble on foot: handed from one face's map to the next.
 				BodySpec pebble = universe.body(1);
@@ -3138,6 +3143,7 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 				});
 				context.waitTicks(10);
 				context.takeScreenshot("phase6f-dedicated-server-space");
+				OuterCraft.LOGGER.info("On a dedicated server, over Pebble's edge on foot and out to Cradle's space, the client's traffic:{}", dev.outercraft.debug.Costs.traffic("client"));
 				command(server, "execute as @p run oc tp cradle top");
 				context.waitFor(mc -> isIn(mc.player.getX(), mc.player.getY(), mc.player.getZ(), top), 200);
 				settle(context, connection);
@@ -5395,12 +5401,13 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 		double ticksBack = server.computeOnServer(s -> (double) s.getLevel(net.minecraft.world.level.Level.NETHER).getGameTime());
 		org.joml.Vector3d roof = dev.outercraft.nether.NetherLayers.toMap(dev.outercraft.nether.NetherLayers.Layer.ROOF, clear[0], dev.outercraft.nether.NetherLayers.ROOF_BOTTOM + 4, clear[1],
 				ticksBack, new org.joml.Vector3d());
-		netherLaunch(server, roof.x, roof.y, roof.z, 0, 4, 0, 0);
+		// Looking down 40 degrees, at a slant (2026-12-19: leaving the roof at an angle left one's up crooked).
+		netherLaunch(server, roof.x, roof.y, roof.z, 0, 4, 0, 40);
 		double[] leftRoof = netherSwing(context, dev.outercraft.nether.NetherLayers.Layer.BAND);
-		boolean roofUp = context.computeOnClient(mc -> netherUp(mc)[1] < -0.99);
-		OuterCraft.LOGGER.info("  out of the roof into the band: the view turned {} degrees at the edge; still the roof's way up: {}", leftRoof[2], roofUp);
+		float ownUp = context.computeOnClient(mc -> dev.outercraft.client.view.PlayerOrientation.up(new org.joml.Vector3f()).y);
+		OuterCraft.LOGGER.info("  out of the roof into the band looking down 40 degrees: the view turned {} degrees at the edge; one's own up {} along the band's y", leftRoof[2], ownUp);
 		check(leftRoof[2] < 1, "the view should not change crossing from the roof into the band: " + leftRoof[2] + " degrees");
-		check(roofUp, "out of the roof one should stay its way up in the band");
+		check(ownUp < -0.9995f, "out of the roof at a slant one should stay its way up in the band, straight: " + ownUp);
 		// Floating the roof's way up, jump goes along one's own up: toward the floor.
 		netherLaunch(server, clear[0], dev.outercraft.nether.NetherLayers.FLOOR_TOP + 40, clear[1], 0, 0, 0, 0);
 		context.waitFor(mc -> Math.abs(mc.player.getY() - (dev.outercraft.nether.NetherLayers.FLOOR_TOP + 40)) < 0.5, 100);
@@ -5779,6 +5786,24 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 			return blocks;
 		});
 
+		// A block put in the band near it, however lone, is torn up into it too (2026-12-19), the player held nearby.
+		net.minecraft.core.BlockPos lone = net.minecraft.core.BlockPos.containing(hole.x() + back.x * 90, hole.y() + 3, hole.z() + back.z * 90);
+		server.runOnServer(s -> s.getLevel(net.minecraft.world.level.Level.NETHER).setBlockAndUpdate(lone, net.minecraft.world.level.block.Blocks.COBBLESTONE.defaultBlockState()));
+		String loneGone = "still there";
+
+		for (int held = 0; held < 200; held += 4) {
+			netherLaunch(server, hole.x() + back.x * 120, hole.y() + 4, hole.z() + back.z * 120, 0, 0, 0, 0);
+			context.waitTicks(4);
+
+			if (server.computeOnServer(s -> s.getLevel(net.minecraft.world.level.Level.NETHER).getBlockState(lone).isAir())) {
+				loneGone = "torn up after " + (held + 4) + " ticks";
+				break;
+			}
+		}
+
+		OuterCraft.LOGGER.info("  a block put in the band 90 blocks from the black hole: {}", loneGone);
+		check(loneGone.startsWith("torn"), "a block put in the band near the black hole should be torn up into it: " + loneGone);
+
 		// Far off, 450 blocks: a slow drift toward it.
 		command(server, "gamemode survival @p");
 		netherLaunch(server, hole.x() + back.x * 450, hole.y(), hole.z() + back.z * 450, 0, 0, 0, 0);
@@ -5963,6 +5988,15 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 		net.minecraft.world.phys.Vec3 ahead = new net.minecraft.world.phys.Vec3(outward.x, outward.y, outward.z);
 		org.joml.Vector3d place = map.place(0, new org.joml.Vector3d());
 
+		// Near Lantern, 4 of its half-widths from its middle, its ground coming out from behind its shine (2026-12-19).
+		org.joml.Vector3d near = lantern.spaceTransform().bodyToPlot(new org.joml.Vector3d(outward).mul(4 * lantern.halfWidth()), new org.joml.Vector3d());
+		launch(server, near.x, near.y, near.z, 0, 0, 0);
+		context.waitTicks(40);
+		context.runOnClient(mc -> aim(mc, back));
+		context.waitTicks(5);
+		float nearShine = context.computeOnClient(mc -> dev.outercraft.client.render.DistantBodies.starShine);
+		context.takeScreenshot("phase8-lantern-near-shine");
+
 		// Just inside the edge, at rest, looking back at Lantern.
 		org.joml.Vector3d inside = lantern.spaceTransform().bodyToPlot(new org.joml.Vector3d(outward).mul(edge - 12), new org.joml.Vector3d());
 		launch(server, inside.x, inside.y, inside.z, 0, 0, 0);
@@ -5976,7 +6010,11 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 		context.runOnClient(mc -> aim(mc, back));
 		context.waitTicks(3);
 		double insideAngle = context.computeOnClient(mc -> dev.outercraft.client.render.DistantBodies.STAR_SIZES.getOrDefault(0, 0.0));
+		float farShine = context.computeOnClient(mc -> dev.outercraft.client.render.DistantBodies.starShine);
 		context.takeScreenshot("phase7c-lantern-just-inside");
+		OuterCraft.LOGGER.info("Lantern's shine over its ground: {} from 4 half-widths off, {} from the system's edge", nearShine, farShine);
+		check(nearShine > 0.05f && nearShine < 0.95f, "near a star its ground should be coming out from behind its shine: " + nearShine);
+		check(farShine > 0.999f, "from afar a star's shine should hide its ground: " + farShine);
 
 		// Drifting outward at 3 blocks a tick, still looking back: out, just past the edge, as fast and the same way.
 		launch(server, inside.x, inside.y, inside.z, outward.x * 3, outward.y * 3, outward.z * 3);
@@ -7579,6 +7617,12 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 	 */
 	private static void checkSharedCells(ClientGameTestContext context, TestServerContext server, BodySpec home) {
 		context.waitTicks(20);
+
+		// The chunks loaded round the player put in step (a few milliseconds' worth a tick).
+		for (int waited = 0; waited < 600 && server.computeOnServer(s -> dev.outercraft.universe.SharedCells.waiting()) > 0; waited += 10) {
+			context.waitTicks(10);
+		}
+
 		int r = home.halfWidth();
 		int[] counts = server.computeOnServer(s -> {
 			ServerLevel level = s.overworld();
@@ -8743,13 +8787,47 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 		server.runOnServer(OuterCraftClientGameTest::letPlayerHover);
 
 		teleport(server, cradleTop.originX() + 0.5, PlotLayout.SURFACE_Y + 4, cradleTop.originZ() + 0.5, 0, 10);
-		measureFrames(context, connection, "middle of Cradle's top face");
+		measureFrames(context, server, connection, "middle of Cradle's top face");
+		// The same with the far ground hidden: what it costs (with a shader pack, drawn into its picture and its shadows).
+		context.runOnClient(mc -> dev.outercraft.client.render.DistantBodies.hideGround = true);
+		measureFrames(context, server, connection, "middle of Cradle's top face, its far ground hidden");
+		context.runOnClient(mc -> dev.outercraft.client.render.DistantBodies.hideGround = false);
 
 		teleport(server, cradleTop.originX() + cradle.halfWidth() - 6.5, PlotLayout.SURFACE_Y + 4, cradleTop.originZ() + 0.5, -90, 25);
-		measureFrames(context, connection, "near Cradle's east edge, looking over it");
+		measureFrames(context, server, connection, "near Cradle's east edge, looking over it");
+		// What falls and lies about there (the performance pass, 2026-12-19: hundreds of items piled up near the edge).
+		String pile = server.computeOnServer(s -> {
+			ServerLevel level = s.overworld();
+			java.util.Map<String, Integer> kinds = new java.util.TreeMap<>();
+			StringBuilder some = new StringBuilder();
+			int shown = 0;
+
+			for (net.minecraft.world.entity.Entity entity : level.getAllEntities()) {
+				String kind = entity instanceof net.minecraft.world.entity.item.ItemEntity item ? "item " + item.getItem().getItem()
+						: entity instanceof net.minecraft.world.entity.item.FallingBlockEntity falling ? "falling " + falling.getBlockState() : null;
+
+				if (kind == null) {
+					continue;
+				}
+
+				kinds.merge(kind, 1, Integer::sum);
+
+				if (shown < 12 && (entity instanceof net.minecraft.world.entity.item.FallingBlockEntity || shown < 6)) {
+					shown++;
+					dev.outercraft.universe.Frame frame = Universe.layout().frameAt(entity.getX(), entity.getY(), entity.getZ());
+					org.joml.Vector3d local = frame == null ? null : new org.joml.Vector3d(entity.getX() - frame.transform().originX(), entity.getY() - frame.transform().originY(), entity.getZ() - frame.transform().originZ());
+					some.append(String.format(java.util.Locale.ROOT, "%n    %s at %.1f %.1f %.1f (%s, local %s), moving %s, %d ticks old", kind, entity.getX(), entity.getY(), entity.getZ(),
+							frame == null ? "no frame" : frame.body().name() + " " + frame.face(), local == null ? "-" : String.format(java.util.Locale.ROOT, "%.1f %.1f %.1f", local.x, local.y, local.z),
+							entity.getDeltaMovement(), entity.tickCount));
+				}
+			}
+
+			return " " + kinds + some;
+		});
+		OuterCraft.LOGGER.info("  near Cradle's east edge: {}", pile);
 
 		teleport(server, pebbleTop.originX() + 0.5, PlotLayout.SURFACE_Y + 4, pebbleTop.originZ() + 0.5, 0, 10);
-		measureFrames(context, connection, "middle of Pebble's top face");
+		measureFrames(context, server, connection, "middle of Pebble's top face");
 
 		// Walk off Pebble's top face onto its east face, measuring from just before the crossing (over a
 		// stretch of the edge made flat, so no hill is in the way).
@@ -8826,6 +8904,45 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 
 		Runtime runtime = Runtime.getRuntime();
 		OuterCraft.LOGGER.info("Memory: {} MB in use of {} MB allowed", (runtime.totalMemory() - runtime.freeMemory()) >> 20, runtime.maxMemory() >> 20);
+
+		// More places (2026-12-19): in orbit, out between the stars, in the Nether by its black hole, and the End's main
+		// island, which OuterCraft leaves as it is (no sky of bodies, no far ground, no folded faces): as near a plain
+		// world as this one has, to set the rest against.
+		server.runOnServer(OuterCraftClientGameTest::letPlayerHover);
+		command(server, "execute as @p at @s run oc orbit cradle 40");
+		context.waitTicks(20);
+		context.runOnClient(mc -> mc.player.setXRot(58));
+		measureFrames(context, server, connection, "in orbit over Cradle, looking down at it");
+		dev.outercraft.galaxy.Galaxy galaxy = server.computeOnServer(s -> dev.outercraft.galaxy.Galaxy.of(Universe.layout()));
+		command(server, "execute as @p at @s run oc go " + galaxy.name(1) + " outside");
+		context.waitTicks(20);
+		measureFrames(context, server, connection, "out between the stars, by a system");
+		command(server, "gamemode creative @p");
+		command(server, "execute as @p at @s run oc blackhole 400");
+		context.waitTicks(20);
+		measureFrames(context, server, connection, "in the Nether's band, 400 blocks from the black hole, looking at it");
+		// Its pull draws one in meanwhile, flying or not: how near it was by the end, and how much of the view it filled.
+		OuterCraft.LOGGER.info("  the black hole {} blocks off by the end", (Object) context.computeOnClient(mc -> Math.round(dev.outercraft.client.nether.BlackHoleRenderer.distance)));
+		// (A spectator, as it would have one in within the fifteen seconds otherwise.)
+		command(server, "gamemode spectator @p");
+		command(server, "execute as @p at @s run oc blackhole 120");
+		context.waitTicks(20);
+		measureFrames(context, server, connection, "in the Nether's band, 120 blocks from the black hole, its lens filling much of the view");
+		OuterCraft.LOGGER.info("  the black hole {} blocks off by the end", (Object) context.computeOnClient(mc -> Math.round(dev.outercraft.client.nether.BlackHoleRenderer.distance)));
+		command(server, "gamemode creative @p");
+		server.runOnServer(s -> {
+			ServerPlayer player = s.getPlayerList().getPlayers().get(0);
+			player.teleportTo(s.getLevel(net.minecraft.world.level.Level.END), 0.5, 90, 70.5, java.util.Set.of(), 180, 15, true);
+			player.getAbilities().flying = true;
+			player.onUpdateAbilities();
+		});
+		measureFrames(context, server, connection, "the End's main island (no OuterCraft sky, far ground or folded faces)");
+		server.runOnServer(s -> {
+			ServerPlayer player = s.getPlayerList().getPlayers().get(0);
+			player.teleportTo(s.overworld(), cradleTop.originX() + 0.5, PlotLayout.SURFACE_Y + 4, cradleTop.originZ() + 0.5, java.util.Set.of(), 0, 10, true);
+		});
+		context.waitFor(mc -> mc.level != null && mc.level.dimension() == net.minecraft.world.level.Level.OVERWORLD, 600);
+		context.waitTicks(40);
 		server.runOnServer(OuterCraftClientGameTest::letPlayerHover);
 		context.runOnClient(mc -> {
 			mc.options.framerateLimit().set(before[0]);
@@ -8836,13 +8953,68 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 		context.waitTicks(40);
 	}
 
-	/** Lets a teleport settle and the surroundings load and draw, then logs frame times over five seconds. */
-	private static void measureFrames(ClientGameTestContext context, TestServerConnection connection, String where) {
+	/** How many places measureFrames has measured, to number their recordings. */
+	private static int measuredPlaces;
+
+	/**
+	 * Sets the client's game clock back to just after the server's tick. After a stall the server drops the ticks it
+	 * fell behind by ("Can't keep up!") while the client's clock keeps them, and in the tests' lockstep (each client
+	 * tick waits for the server's) the client then has a tick due in every frame and waits most of 50 ms in each: held
+	 * to 20 frames a second, which a game never is (found on 2026-12-19, in the Nether and between the stars).
+	 */
+	private static void realignClientClock(net.minecraft.client.Minecraft minecraft) {
+		try {
+			java.lang.reflect.Field residual = net.minecraft.client.DeltaTracker.Timer.class.getDeclaredField("deltaTickResidual");
+			residual.setAccessible(true);
+			residual.setFloat(minecraft.getDeltaTracker(), -0.9f);
+		} catch (ReflectiveOperationException e) {
+			OuterCraft.LOGGER.warn("Couldn't set the client's game clock back", e);
+		}
+	}
+
+	/**
+	 * Lets a teleport settle and the surroundings load and draw, then logs frame times over five seconds. A game tick
+	 * here waits for the test's step with the server, so the frames with no tick in them tell what drawing takes.
+	 */
+	private static void measureFrames(ClientGameTestContext context, TestServerContext server, TestServerConnection connection, String where) {
 		// Time to load and draw the surroundings (waiting for every chunk to be drawn can take minutes at this distance).
 		context.waitTicks(200);
+		context.runOnClient(OuterCraftClientGameTest::realignClientClock);
+		context.waitTicks(5);
 		dev.outercraft.client.debug.FrameProbe.reset();
+		// OuterCraft's own hooks on both sides (see Costs; the performance pass, 2026-12-19).
+		dev.outercraft.debug.Costs.reset();
+		// With -Pprofile=<file>, where each thread's time goes while measuring, a recording a place (<file>-<n>.jfr).
+		String profile = System.getProperty("outercraft.profile", "");
+		int place = ++measuredPlaces;
+		long runsBefore = dev.outercraft.client.render.DistantBodies.drawRuns;
+		int readoutsBefore = dev.outercraft.client.render.InterstellarStars.readoutsWorkedOut;
+
+		if (!profile.isEmpty()) {
+			diagnose("jfrStart", "name=place" + place, "settings=profile", "filename=" + profile.replace(".jfr", "") + "-" + place + ".jfr");
+		}
+
 		context.waitTicks(100);
+
+		if (!profile.isEmpty()) {
+			diagnose("jfrStop", "name=place" + place);
+		}
+
 		OuterCraft.LOGGER.info("Performance, {}: {}", where, (Object) context.computeOnClient(mc -> dev.outercraft.client.debug.FrameProbe.stats().toString()));
+		long runs = dev.outercraft.client.render.DistantBodies.drawRuns - runsBefore;
+		// Out between the stars, standing still, the readout is worked out once a tick, not every frame (2026-12-19).
+		int readouts = dev.outercraft.client.render.InterstellarStars.readoutsWorkedOut - readoutsBefore;
+		check(readouts <= 2 * 100 + 20, "Performance, " + where + ": the stars readout worked out " + readouts + " times in 100 ticks");
+		OuterCraft.LOGGER.info("  far ground: {} patches, {} of them out of view and {} past the horizon; in a shader pack's shadow pass {} drawn, {} out of its view; "
+				+ "{} runs of quads drawn a second; {} MB of graphics memory in a buffer of {} MB (packed smaller {} times so far)",
+				dev.outercraft.client.render.DistantBodies.groundPiecesDrawn(), dev.outercraft.client.render.DistantBodies.piecesBehind,
+				dev.outercraft.client.render.DistantBodies.piecesPastHorizon, dev.outercraft.client.render.DistantBodies.shadowPiecesDrawn,
+				dev.outercraft.client.render.DistantBodies.shadowPiecesCulled, runs / 5, dev.outercraft.client.render.DistantBodies.groundArenaUsed() >> 20,
+				dev.outercraft.client.render.DistantBodies.groundArenaSize() >> 20, dev.outercraft.client.render.DistantBodies.groundArenaCompactions());
+		long arenaUsed = dev.outercraft.client.render.DistantBodies.groundArenaUsed(), arenaSize = dev.outercraft.client.render.DistantBodies.groundArenaSize();
+		check(arenaSize <= 2 * arenaUsed + (64L << 20), "Performance, " + where + ": the far ground's buffer is " + (arenaSize >> 20) + " MB for " + (arenaUsed >> 20) + " MB in it");
+		OuterCraft.LOGGER.info("  the client's OuterCraft hooks:{}", dev.outercraft.debug.Costs.report("client"));
+		OuterCraft.LOGGER.info("  {}", server.computeOnServer(dev.outercraft.command.OuterCraftCommands::perfReport));
 	}
 
 	/**

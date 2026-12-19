@@ -7,6 +7,7 @@ layout(std140) uniform GatewayInfo {
     // From the camera's map to the screen; and back.
     mat4 ProjView;
     mat4 ScreenToWorld;
+    vec4 Fog;
 };
 
 layout(location = 0) in vec3 Position;

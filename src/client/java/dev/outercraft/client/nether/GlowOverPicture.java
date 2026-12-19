@@ -74,6 +74,8 @@ public final class GlowOverPicture {
 	static final Vector3d holeAt = new Vector3d();
 	static double holeToWorld = 1;
 	static final Vector3f jetAxis = new Vector3f();
+	/** Whether it has jets: only where it is fed, the Nether's (2026-12-19); not the one between the stars. */
+	static boolean jets;
 
 	/** Set by {@link GatewayRenderer} each frame: the nearest gateways' places from the camera (blocks), radii and colors. */
 	private static final float[] gates = new float[GATES * 8];
@@ -160,8 +162,8 @@ public final class GlowOverPicture {
 					.putMat4f(screenToWorld)
 					.putVec4((float) holeAt.x, (float) holeAt.y, (float) holeAt.z, (float) holeToWorld)
 					.putVec4(jetAxis.x, jetAxis.y, jetAxis.z, withHole ? 1 : 0)
-					.putVec4((float) BlackHole.SHADOW, (float) BlackHole.DISK_OUTER, (float) BlackHole.JET_RADIUS, 240)
-					.putVec4((float) time, count, 0, 0);
+					.putVec4((float) BlackHole.SHADOW, (float) BlackHole.DISK_OUTER, jets ? (float) BlackHole.JET_RADIUS : 0, 240)
+					.putVec4((float) time, count, dev.outercraft.client.render.DistantBodies.fogStart, dev.outercraft.client.render.DistantBodies.fogCull);
 
 			for (int i = 0; i < 2 * GATES; i++) {
 				std.putVec4(gates[4 * i], gates[4 * i + 1], gates[4 * i + 2], gates[4 * i + 3]);

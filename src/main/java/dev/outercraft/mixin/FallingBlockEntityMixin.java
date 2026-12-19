@@ -40,6 +40,35 @@ abstract class FallingBlockEntityMixin {
 		}
 	}
 
+	/**
+	 * Fallen past the seam between two faces, out of its face's map (which holds nothing there: the next face's ground
+	 * is in that one's): set down in the cell above, the last it held, or dropped where it cannot be (2026-12-19).
+	 */
+	@Inject(method = "tick", at = @At("RETURN"))
+	private void outercraft$setDownAtTheSeam(CallbackInfo ci) {
+		FallingBlockEntity self = (FallingBlockEntity) (Object) this;
+
+		if (self.isRemoved() || !(self.level() instanceof net.minecraft.server.level.ServerLevel level) || !dev.outercraft.universe.UniverseDimension.is(level)) {
+			return;
+		}
+
+		net.minecraft.core.BlockPos at = self.blockPosition();
+
+		if (dev.outercraft.universe.Universe.layout().bodyAt(at.getX(), at.getZ()) == null || dev.outercraft.universe.Seams.holdsCell(at.getX(), at.getY(), at.getZ())) {
+			return;
+		}
+
+		net.minecraft.core.BlockPos above = at.above();
+
+		if (dev.outercraft.universe.Seams.holdsCell(above.getX(), above.getY(), above.getZ()) && level.getBlockState(above).canBeReplaced()) {
+			level.setBlock(above, self.getBlockState(), net.minecraft.world.level.block.Block.UPDATE_ALL);
+		} else {
+			self.spawnAtLocation(level, self.getBlockState().getBlock());
+		}
+
+		self.discard();
+	}
+
 	@Inject(method = "tick", at = @At("RETURN"))
 	private void outercraft$itsOwnSpeedAgain(CallbackInfo ci) {
 		if (outercraft$rate < 1) {

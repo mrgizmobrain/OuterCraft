@@ -237,6 +237,7 @@ public final class PlayerOrientation {
 	 * The player has crossed between the Nether's layers, their yaw and pitch turned from {@code oldYaw} and
 	 * {@code oldPitch} to {@code yaw} and {@code pitch} for the new layer's map, which is turned by {@code turn}
 	 * from the old one's: the view is kept exactly as it was, the difference carried by the tilt (see netherTick).
+	 * With the pitch kept and only the yaw changed, the tilt carries the player's own up over unchanged.
 	 */
 	public static void crossLayers(Quaternionf turn, float oldYaw, float oldPitch, float yaw, float pitch) {
 		Quaternionf change = Orientation.cameraRotation(oldYaw, oldPitch, new Quaternionf())
@@ -409,9 +410,11 @@ public final class PlayerOrientation {
 	/** The player has been moved to another frame whose axes are turned by {@code rotation} relative to the old one. */
 	public static void changeFrame(Quaternionf rotation) {
 		changedFrame = true;
-		tilt.premul(rotation);
-		previousTilt.premul(rotation);
-		freeView.premul(rotation);
+		// Kept a unit long: each change of frame would otherwise add its rounding, and turned directions came out
+		// short (found on 2026-12-19: the look a 0.99996 long after a few).
+		tilt.premul(rotation).normalize();
+		previousTilt.premul(rotation).normalize();
+		freeView.premul(rotation).normalize();
 	}
 
 	/** The tilt at a point between the last tick and this one. */

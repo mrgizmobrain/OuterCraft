@@ -86,8 +86,10 @@ abstract class LevelRendererMixin {
 					@At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/LevelRenderer;prepareChunkRendersIndirect(Lorg/joml/Matrix4fc;Z)Lnet/minecraft/client/renderer/chunk/ChunkSectionsToRender;")})
 	private ChunkSectionsToRender outercraft$prepareFoldedFaces(LevelRenderer self, Matrix4fc modelView, boolean respectTranslucentOrder, Operation<ChunkSectionsToRender> original) {
 		ChunkSectionsToRender own = original.call(self, modelView, respectTranslucentOrder);
+		long start = FOLDED.start();
 		FoldedFaces.prepareFrame(self, modelView, levelRenderState.cameraRenderState.pos, levelRenderState.cameraRenderState.cullFrustum,
 				matrix -> original.call(self, matrix, respectTranslucentOrder));
+		FOLDED.stop(start);
 		return own;
 	}
 
@@ -140,15 +142,25 @@ abstract class LevelRendererMixin {
 		}
 	}
 
+	/** The time spent drawing over the finished picture, and of it the black hole's lens (see Costs). */
+	@org.spongepowered.asm.mixin.Unique
+	private static final dev.outercraft.debug.Costs.Meter OVER_PICTURE = dev.outercraft.client.debug.ClientCosts.meter("frame over the picture"),
+			LENS = dev.outercraft.client.debug.ClientCosts.meter("frame black hole lens"),
+			FOLDED = dev.outercraft.client.debug.ClientCosts.meter("frame folded faces prepared");
+
 	/** The world drawn (with a shader pack, its last pass too): out in space, space laid over the pack's sky (see SpaceBackdrop). */
 	@Inject(method = "render", at = @At("RETURN"))
 	private void outercraft$spaceBehindThePack(CallbackInfo ci) {
+		long start = OVER_PICTURE.start();
 		dev.outercraft.client.render.SpaceBackdrop.afterTheWorld(levelRenderState.cameraRenderState);
 		// The Nether's gateways' spheres and flares (see GatewaysOverPicture), the black hole's jets and glow and the
 		// gateways' coronas (see GlowOverPicture); then its bending of light, of them too (see BlackHoleLens).
 		dev.outercraft.client.nether.GatewaysOverPicture.afterTheWorld(levelRenderState.cameraRenderState);
 		dev.outercraft.client.nether.GlowOverPicture.afterTheWorld(levelRenderState.cameraRenderState);
+		long lens = LENS.start();
 		dev.outercraft.client.nether.BlackHoleLens.afterTheWorld(levelRenderState.cameraRenderState);
+		LENS.stop(lens);
+		OVER_PICTURE.stop(start);
 	}
 
 	@Inject(method = "resetLevelRenderData", at = @At("HEAD"))

@@ -259,7 +259,14 @@ public final class Interstellar {
 				continue;
 			}
 
-			double score = Math.acos(Math.min(cos, 1)) / most + length / (SIGHTS_REACH * edge);
+			// Its distance alone already scores it worse than the best: no need to work out its angle (the performance pass, 2026-12-19).
+			double byDistance = length / (SIGHTS_REACH * edge);
+
+			if (byDistance >= bestScore) {
+				continue;
+			}
+
+			double score = Math.acos(Math.min(cos, 1)) / most + byDistance;
 
 			if (score < bestScore) {
 				bestScore = score;

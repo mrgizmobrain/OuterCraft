@@ -176,8 +176,8 @@ public final class BlackHoleLens {
 		Vector3d way = new Vector3d(offset).normalize();
 		double pixel = 2 / (camera.projectionMatrix.m11() * main.height);
 		double time = Minecraft.getInstance().level == null ? 0 : Minecraft.getInstance().level.getGameTime() % 1_000_000;
-		// What stands in where light comes from somewhere not in the picture: the floor's glow below, the roof's dark
-		// above, the band's haze between (the other way round from the roof); between the stars, the dark.
+		// What stood in where light comes from somewhere not in the picture, until 2026-12-19 (the shader now takes what
+		// is there in the picture, see seen in black_hole_lens.fsh): kept in its place in the uniforms, not read.
 		float[] below = inNether ? new float[] {0.30f, 0.07f, 0.03f} : new float[] {0.01f, 0.01f, 0.015f};
 		float[] level = inNether ? new float[] {0.20f, 0.05f, 0.035f} : new float[] {0.012f, 0.012f, 0.018f};
 		float[] above = inNether ? new float[] {0.10f, 0.025f, 0.02f} : new float[] {0.01f, 0.01f, 0.015f};
@@ -237,8 +237,16 @@ public final class BlackHoleLens {
 
 		info.rotate();
 		bentLastFrame = true;
-		einsteinRadius = ringAngle(r);
+		// With the table: worked out again only as the camera comes some way nearer or farther (forty paths followed
+		// round it each time, half the client's time near it when done every frame: the performance pass, 2026-12-19).
+		if (Math.abs(r / ringFor - 1) > 0.003) {
+			einsteinRadius = ringAngle(r);
+			ringFor = r;
+		}
 	}
+
+	/** Where the ring angle was last worked out from (in its mass). */
+	private static double ringFor = -1;
 
 	/**
 	 * How strongly it is bent and its disk followed, from {@code d} off (in its own measure): fully up to

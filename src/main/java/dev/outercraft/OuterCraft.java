@@ -53,6 +53,11 @@ public final class OuterCraft implements ModInitializer {
 
 	/** Keeps chunks of neighboring planet faces loaded while a player can see them. They also tick, so mobs and water on the far side of an edge keep moving. */
 	public static final TicketType FOREIGN_VIEW_TICKET = new TicketType(0L, TicketType.FLAG_LOADING | TicketType.FLAG_SIMULATION);
+	/**
+	 * Has a chunk made for the far ground in the background (see {@code RealGround}), then let go a second after it
+	 * is done (the time only runs once the chunk is ready). It loads the chunk without ticking it.
+	 */
+	public static final TicketType FAR_GROUND_TICKET = new TicketType(20L, TicketType.FLAG_LOADING);
 
 	@Override
 	public void onInitialize() {
@@ -67,30 +72,31 @@ public final class OuterCraft implements ModInitializer {
 		OuterCraftSounds.init();
 
 		Registry.register(BuiltInRegistries.TICKET_TYPE, id("foreign_view"), FOREIGN_VIEW_TICKET);
+		Registry.register(BuiltInRegistries.TICKET_TYPE, id("far_ground"), FAR_GROUND_TICKET);
 
 		PayloadTypeRegistry.serverboundPlay().register(HandoffPayload.TYPE, HandoffPayload.CODEC);
 		ServerPlayNetworking.registerGlobalReceiver(HandoffPayload.TYPE, (payload, context) ->
 				context.server().execute(() -> HandoffService.onPlayerHandoff(context.player(), payload)));
-		ServerTickEvents.END_LEVEL_TICK.register(HandoffService::tick);
+		ServerTickEvents.END_LEVEL_TICK.register(dev.outercraft.debug.Costs.level("HandoffService", HandoffService::tick));
 
 		// The Nether's layers (Phase 7d): players move themselves between them, the server checks; everything else it moves.
 		PayloadTypeRegistry.serverboundPlay().register(dev.outercraft.nether.NetherCrossPayload.TYPE, dev.outercraft.nether.NetherCrossPayload.CODEC);
 		ServerPlayNetworking.registerGlobalReceiver(dev.outercraft.nether.NetherCrossPayload.TYPE, (payload, context) ->
 				context.server().execute(() -> dev.outercraft.nether.NetherService.onPlayerCross(context.player(), payload)));
-		ServerTickEvents.END_LEVEL_TICK.register(dev.outercraft.nether.NetherService::tick);
+		ServerTickEvents.END_LEVEL_TICK.register(dev.outercraft.debug.Costs.level("NetherService", dev.outercraft.nether.NetherService::tick));
 
 		// Rocket packs: the client pushes, the server burns the fuel (and is told about the brake).
 		PayloadTypeRegistry.serverboundPlay().register(RocketPackPayload.TYPE, RocketPackPayload.CODEC);
 		ServerPlayNetworking.registerGlobalReceiver(RocketPackPayload.TYPE, (payload, context) ->
 				context.server().execute(() -> RocketPackService.onBrake(context.player(), payload)));
-		ServerTickEvents.END_LEVEL_TICK.register(RocketPackService::tick);
+		ServerTickEvents.END_LEVEL_TICK.register(dev.outercraft.debug.Costs.level("RocketPackService", RocketPackService::tick));
 		ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> RocketPackService.forget(handler.player));
 
 		// Thrusters fired in reverse (attack held): the client pushes, the server burns the fuel.
 		PayloadTypeRegistry.serverboundPlay().register(dev.outercraft.item.ReverseThrustPayload.TYPE, dev.outercraft.item.ReverseThrustPayload.CODEC);
 		ServerPlayNetworking.registerGlobalReceiver(dev.outercraft.item.ReverseThrustPayload.TYPE, (payload, context) ->
 				context.server().execute(() -> dev.outercraft.item.ReverseThrust.onPayload(context.player(), payload)));
-		ServerTickEvents.END_LEVEL_TICK.register(dev.outercraft.item.ReverseThrust::tick);
+		ServerTickEvents.END_LEVEL_TICK.register(dev.outercraft.debug.Costs.level("ReverseThrust", dev.outercraft.item.ReverseThrust::tick));
 		ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> dev.outercraft.item.ReverseThrust.forget(handler.player));
 
 		// Crashes: a player's own game knows when it hits something; the server does the harm.
@@ -99,17 +105,17 @@ public final class OuterCraft implements ModInitializer {
 				context.server().execute(() -> dev.outercraft.physics.CrashPayload.onCrash(context.player(), payload)));
 
 		// The eclipse Watchers: gathered while an eclipse is total, gone when it ends.
-		ServerTickEvents.END_LEVEL_TICK.register(EclipseWatchers::tick);
+		ServerTickEvents.END_LEVEL_TICK.register(dev.outercraft.debug.Costs.level("EclipseWatchers", EclipseWatchers::tick));
 		ServerLivingEntityEvents.AFTER_DAMAGE.register((entity, source, base, taken, blocked) -> EclipseWatchers.afterDamage(entity, source));
 		ServerEntityEvents.ENTITY_LOAD.register(EclipseWatchers::onLoad);
 
 		// Meteors coming down now and then, and their game rules.
 		dev.outercraft.environment.Impacts.init();
-		ServerTickEvents.END_LEVEL_TICK.register(dev.outercraft.environment.Impacts::tick);
+		ServerTickEvents.END_LEVEL_TICK.register(dev.outercraft.debug.Costs.level("Impacts", dev.outercraft.environment.Impacts::tick));
 		ServerEntityEvents.ENTITY_LOAD.register(dev.outercraft.environment.Impacts::onLoad);
 
 		// A frozen world's cold, out in its crust.
-		ServerTickEvents.END_LEVEL_TICK.register(dev.outercraft.environment.Cold::tick);
+		ServerTickEvents.END_LEVEL_TICK.register(dev.outercraft.debug.Costs.level("Cold", dev.outercraft.environment.Cold::tick));
 		ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> dev.outercraft.environment.Cold.forget(handler.player));
 		ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> {
 			dev.outercraft.environment.ThinAir.forget(handler.player);
@@ -117,20 +123,20 @@ public final class OuterCraft implements ModInitializer {
 		});
 
 		// Squid and glow squid swimming in gas giants' gas.
-		ServerTickEvents.END_LEVEL_TICK.register(dev.outercraft.environment.GiantGas::tick);
+		ServerTickEvents.END_LEVEL_TICK.register(dev.outercraft.debug.Costs.level("GiantGas", dev.outercraft.environment.GiantGas::tick));
 
 		// Icy moons' geysers and the glow squid of their hidden oceans; volcanoes' eruptions.
-		ServerTickEvents.END_LEVEL_TICK.register(dev.outercraft.environment.Geysers::tick);
-		ServerTickEvents.END_LEVEL_TICK.register(dev.outercraft.environment.HiddenOcean::tick);
-		ServerTickEvents.END_LEVEL_TICK.register(dev.outercraft.environment.Eruptions::tick);
+		ServerTickEvents.END_LEVEL_TICK.register(dev.outercraft.debug.Costs.level("Geysers", dev.outercraft.environment.Geysers::tick));
+		ServerTickEvents.END_LEVEL_TICK.register(dev.outercraft.debug.Costs.level("HiddenOcean", dev.outercraft.environment.HiddenOcean::tick));
+		ServerTickEvents.END_LEVEL_TICK.register(dev.outercraft.debug.Costs.level("Eruptions", dev.outercraft.environment.Eruptions::tick));
 
 		// Terraforming: what has grown on each world, told to clients; animals come to the ones made breathable.
 		PayloadTypeRegistry.clientboundPlay().register(dev.outercraft.environment.TerraformingPayload.TYPE, dev.outercraft.environment.TerraformingPayload.CODEC);
-		ServerTickEvents.END_SERVER_TICK.register(dev.outercraft.environment.Terraforming::tick);
+		ServerTickEvents.END_SERVER_TICK.register(dev.outercraft.debug.Costs.server("Terraforming", dev.outercraft.environment.Terraforming::tick));
 		// Sealed rooms: found round players where the world's air is not breathable, their air told to them.
 		PayloadTypeRegistry.clientboundPlay().register(dev.outercraft.environment.RoomAirPayload.TYPE, dev.outercraft.environment.RoomAirPayload.CODEC);
 		PayloadTypeRegistry.clientboundPlay().register(dev.outercraft.environment.RoomPull.Payload.TYPE, dev.outercraft.environment.RoomPull.Payload.CODEC);
-		ServerTickEvents.END_SERVER_TICK.register(dev.outercraft.environment.SealedRooms::tick);
+		ServerTickEvents.END_SERVER_TICK.register(dev.outercraft.debug.Costs.server("SealedRooms", dev.outercraft.environment.SealedRooms::tick));
 		// Cells on a boundary between faces, kept in both faces' maps: put in step as their chunks load.
 		net.fabricmc.fabric.api.event.lifecycle.v1.ServerChunkEvents.CHUNK_LOAD.register((level, chunk, generated) -> dev.outercraft.universe.SharedCells.loaded(level, chunk));
 		// Players' tilts (worked out by each client), passed on to the others who can see them.
@@ -143,25 +149,25 @@ public final class OuterCraft implements ModInitializer {
 		// What has changed on planets' ground, for their far models: kept with chunks, measured every few seconds, told to clients.
 		dev.outercraft.lod.FarGround.init();
 		PayloadTypeRegistry.clientboundPlay().register(dev.outercraft.lod.FarGroundPayload.TYPE, dev.outercraft.lod.FarGroundPayload.CODEC);
-		ServerTickEvents.END_SERVER_TICK.register(dev.outercraft.lod.FarGround::tick);
+		ServerTickEvents.END_SERVER_TICK.register(dev.outercraft.debug.Costs.server("FarGround", dev.outercraft.lod.FarGround::tick));
 		net.fabricmc.fabric.api.event.lifecycle.v1.ServerChunkEvents.CHUNK_UNLOAD.register(dev.outercraft.lod.FarGround::unloaded);
 		// What planets' chunks really look like from afar, trees and builds and all: summed up, kept on disk, made in the background round players, sent to them.
 		PayloadTypeRegistry.clientboundPlay().register(dev.outercraft.lod.RealGroundPayload.TYPE, dev.outercraft.lod.RealGroundPayload.CODEC);
 		net.fabricmc.fabric.api.event.lifecycle.v1.ServerChunkEvents.CHUNK_LOAD.register(dev.outercraft.lod.RealGround::loaded);
 		net.fabricmc.fabric.api.event.lifecycle.v1.ServerChunkEvents.CHUNK_UNLOAD.register(dev.outercraft.lod.RealGround::changed);
-		ServerTickEvents.END_SERVER_TICK.register(dev.outercraft.lod.RealGround::tick);
+		ServerTickEvents.END_SERVER_TICK.register(dev.outercraft.debug.Costs.server("RealGround", dev.outercraft.lod.RealGround::tick));
 		ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> dev.outercraft.lod.RealGround.left(handler.player));
-		ServerTickEvents.END_SERVER_TICK.register(dev.outercraft.universe.SharedCells::tick);
-		ServerTickEvents.START_SERVER_TICK.register(dev.outercraft.universe.SystemsSent::tick);
-		ServerTickEvents.END_SERVER_TICK.register(dev.outercraft.universe.CenterHorizon::tick);
+		ServerTickEvents.END_SERVER_TICK.register(dev.outercraft.debug.Costs.server("SharedCells", dev.outercraft.universe.SharedCells::tick));
+		ServerTickEvents.START_SERVER_TICK.register(dev.outercraft.debug.Costs.serverStart("SystemsSent", dev.outercraft.universe.SystemsSent::tick));
+		ServerTickEvents.END_SERVER_TICK.register(dev.outercraft.debug.Costs.server("CenterHorizon", dev.outercraft.universe.CenterHorizon::tick));
 		ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> dev.outercraft.universe.SystemsSent.left(handler.player));
 		net.fabricmc.fabric.api.entity.event.v1.ServerEntityLevelChangeEvents.AFTER_PLAYER_CHANGE_LEVEL.register((player, from, to) -> {
 			dev.outercraft.universe.SystemsSent.changedLevel(player);
 			dev.outercraft.galaxy.EndCrossings.cameInto(player);
 		});
-		ServerTickEvents.END_LEVEL_TICK.register(dev.outercraft.environment.Herds::tick);
+		ServerTickEvents.END_LEVEL_TICK.register(dev.outercraft.debug.Costs.level("Herds", dev.outercraft.environment.Herds::tick));
 		// Flying between galaxies in the End (Phase 7f).
-		ServerTickEvents.END_LEVEL_TICK.register(dev.outercraft.galaxy.EndCrossings::tick);
+		ServerTickEvents.END_LEVEL_TICK.register(dev.outercraft.debug.Costs.level("EndCrossings", dev.outercraft.galaxy.EndCrossings::tick));
 
 		// Tell each arriving client what the bodies are, so it can draw the ones it has no chunks for,
 		// and how far the universe's clock has been fast-forwarded, so it puts them in the right place.

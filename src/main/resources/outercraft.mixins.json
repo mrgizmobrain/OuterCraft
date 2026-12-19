@@ -60,6 +60,8 @@
 		"ServerPlaceRecipeMixin",
 		"ServerPlayerBreathMixin",
 		"MinecraftServerMixin",
+		"PacketDecoderMixin",
+		"PacketEncoderMixin",
 		"PacketProcessorMixin",
 		"ServerLevelMixin",
 		"ServerChunkCacheMixin",

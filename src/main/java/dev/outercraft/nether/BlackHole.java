@@ -233,11 +233,14 @@ public final class BlackHole {
 	}
 
 	/**
-	 * Whether an entity's middle is past the horizon, or went through it this tick (anything fast enough could otherwise
-	 * go in one side and out the other between ticks).
+	 * Whether it has taken an entity, this tick (along the tick's path: anything fast enough could otherwise go in one
+	 * side and out the other between ticks): the living at its singularity (one sees inside, falling, see {@link #within});
+	 * anything else, the blocks it tears up and what is thrown in, at its horizon (2026-12-19: they fell on in to the
+	 * singularity too, as slowly as time runs there, some twenty seconds, piling up within it, where the most it tears up at
+	 * once was spent on them, and it tore the ground up in waves).
 	 */
 	public static boolean swallows(Entity entity, Vector3dc place) {
-		return passedWithin(entity, place, SINGULARITY, TELEPORTED);
+		return passedWithin(entity, place, entity instanceof LivingEntity ? SINGULARITY : HORIZON, TELEPORTED);
 	}
 
 	/**
@@ -293,7 +296,8 @@ public final class BlackHole {
 
 	/**
 	 * Once a tick in the Nether (Phase 7e, asked for on 2026-12-15): the ground on either side of it, the floor's under
-	 * it and the roof's over it, is torn up into it, the more the nearer; and its two jets burn down through the floor and
+	 * it and the roof's over it, is torn up into it, the more the nearer, and since 2026-12-19 whatever is in the band
+	 * near enough (blocks put there; its islands keep clear of it); and its two jets burn down through the floor and
 	 * up through the roof where they meet them. The layers slide under it, about a block a second each, so both carve a
 	 * path across them. Only where the ground is loaded (where someone is near).
 	 */
@@ -305,9 +309,118 @@ public final class BlackHole {
 		for (NetherLayers.Layer layer : new NetherLayers.Layer[] {NetherLayers.Layer.FLOOR, NetherLayers.Layer.ROOF}) {
 			// In each layer's own map, upright, the black hole is over its ground (the roof's turned over, its ground faces it).
 			Vector3d over = NetherLayers.toMap(layer, hole.x(), hole.y(), hole.z(), ticks, new Vector3d());
+			long start = TEAR_COST.start();
 			tear(level, over);
+			TEAR_COST.stop(start);
+			start = BURN_COST.start();
 			burn(level, layer, hole, ticks);
+			BURN_COST.stop(start);
 		}
+
+		long start = BAND_COST.start();
+		tearBand(level, NetherLayers.toMap(NetherLayers.Layer.BAND, hole.x(), hole.y(), hole.z(), ticks, new Vector3d()));
+		BAND_COST.stop(start);
+	}
+
+	/** Its parts' costs (the performance pass, 2026-12-19; see {@code Costs}): tearing the ground up, the jets burning, the band looked over. */
+	private static final dev.outercraft.debug.Costs.Meter TEAR_COST = dev.outercraft.debug.Costs.meter("server", "BlackHole tearing the ground"),
+			BURN_COST = dev.outercraft.debug.Costs.meter("server", "BlackHole jets burning"),
+			BAND_COST = dev.outercraft.debug.Costs.meter("server", "BlackHole band looked over");
+
+	/** How far round it, in the band, blocks can be torn up: where its pull is {@link #TEAR_FROM}. */
+	private static final double BAND_TEAR = HORIZON + Math.sqrt(GM / TEAR_FROM);
+	/** How many of the band's chunk columns round it are looked over each time, in turn. */
+	private static final int BAND_COLUMNS = 24;
+	/** Which of them is looked over next. */
+	private static int bandTurn;
+
+	/**
+	 * Blocks in the band round it torn up toward it, each with a chance by how hard it pulls there, from the outside of
+	 * whatever they make in: its chunk columns within {@link #BAND_TEAR} looked over a few at a time, in turn (they are
+	 * nearly all empty, which is quickly seen), so that a block put there is soon found, however lone.
+	 */
+	private static void tearBand(ServerLevel level, Vector3d hole) {
+		double room = 1 - FLYING.size() / (double) MOST_FLYING;
+
+		if (room <= 0) {
+			return;
+		}
+
+		int reach = (int) Math.ceil(BAND_TEAR);
+		int fromX = Math.floorDiv((int) Math.floor(hole.x) - reach, 16), toX = Math.floorDiv((int) Math.floor(hole.x) + reach, 16);
+		int fromZ = Math.floorDiv((int) Math.floor(hole.z) - reach, 16), toZ = Math.floorDiv((int) Math.floor(hole.z) + reach, 16);
+		int across = toX - fromX + 1, columns = across * (toZ - fromZ + 1);
+		net.minecraft.util.RandomSource random = level.getRandom();
+		net.minecraft.core.BlockPos.MutableBlockPos pos = new net.minecraft.core.BlockPos.MutableBlockPos();
+
+		for (int n = 0; n < Math.min(BAND_COLUMNS, columns); n++) {
+			bandTurn = Math.floorMod(bandTurn + 1, columns);
+			int cx = fromX + bandTurn % across, cz = fromZ + bandTurn / across;
+			double nx = Math.clamp(hole.x, cx * 16, cx * 16 + 16), nz = Math.clamp(hole.z, cz * 16, cz * 16 + 16);
+
+			if (Math.hypot(nx - hole.x, nz - hole.z) > BAND_TEAR) {
+				continue;
+			}
+
+			net.minecraft.world.level.chunk.LevelChunk chunk = level.getChunkSource().getChunkNow(cx, cz);
+
+			if (chunk == null) {
+				continue;
+			}
+
+			net.minecraft.world.level.chunk.LevelChunkSection[] sections = chunk.getSections();
+
+			for (int s = 0; s < sections.length; s++) {
+				if (sections[s].hasOnlyAir()) {
+					continue;
+				}
+
+				int baseY = chunk.getSectionYFromSectionIndex(s) << 4;
+
+				if (Math.abs(Math.clamp(hole.y, baseY, baseY + 16) - hole.y) > BAND_TEAR) {
+					continue;
+				}
+
+				for (int i = 0; i < 4096; i++) {
+					net.minecraft.world.level.block.state.BlockState state = sections[s].getBlockState(i & 15, i >> 8, (i >> 4) & 15);
+
+					if (state.isAir()) {
+						continue;
+					}
+
+					pos.set(cx * 16 + (i & 15), baseY + (i >> 8), cz * 16 + ((i >> 4) & 15));
+					double distance = hole.distance(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5);
+					double chance = (pull(distance) - TEAR_FROM) / (TEAR_SURE - TEAR_FROM);
+
+					if (chance <= 0 || random.nextDouble() >= chance * Math.min(1, 4 * room) || !exposed(level, pos) || !tearable(level, pos, state)) {
+						continue;
+					}
+
+					lift(level, pos, state, hole);
+				}
+			}
+		}
+	}
+
+	/** Whether a block has air on some side of it: what is torn up goes from the outside in. */
+	private static boolean exposed(ServerLevel level, net.minecraft.core.BlockPos pos) {
+		for (net.minecraft.core.Direction side : net.minecraft.core.Direction.values()) {
+			if (level.getBlockState(pos.relative(side)).isAir()) {
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	/** A block torn up: lifted off toward it, its pull doing the rest (see NetherService), gone at its horizon. */
+	private static void lift(ServerLevel level, net.minecraft.core.BlockPos pos, net.minecraft.world.level.block.state.BlockState state, Vector3dc toward) {
+		net.minecraft.world.entity.item.FallingBlockEntity torn = net.minecraft.world.entity.item.FallingBlockEntity.fall(level, pos.immutable(), state);
+		torn.setNoGravity(true);
+		torn.disableDrop();
+		Vector3d way = new Vector3d(toward).sub(torn.getX(), torn.getY(), torn.getZ()).normalize(0.08);
+		torn.setDeltaMovement(way.x, way.y, way.z);
+		FLYING.add(torn);
 	}
 
 	/** Blocks off the top of the ground round the place under it, torn up toward it, each with a chance by how hard it pulls there. */
@@ -316,7 +429,10 @@ public final class BlackHole {
 		net.minecraft.core.BlockPos.MutableBlockPos pos = new net.minecraft.core.BlockPos.MutableBlockPos();
 		FLYING.removeIf(Entity::isRemoved);
 
-		for (int i = 0; i < TEAR_TRIES && FLYING.size() < MOST_FLYING; i++) {
+		// Fewer as more are on their way, smoothly, up to the most there may be (never reached as it feeds, see MOST_FLYING).
+		double room = 1 - FLYING.size() / (double) MOST_FLYING;
+
+		for (int i = 0; i < TEAR_TRIES && room > 0; i++) {
 			double angle = random.nextDouble() * 2 * Math.PI, r = TEAR_RADIUS * Math.sqrt(random.nextDouble());
 			pos.set(over.x + Math.cos(angle) * r, 0, over.z + Math.sin(angle) * r);
 
@@ -334,26 +450,28 @@ public final class BlackHole {
 			double distance = over.distance(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5);
 			double chance = (pull(distance) - TEAR_FROM) / (TEAR_SURE - TEAR_FROM);
 
-			if (random.nextDouble() >= chance) {
+			if (random.nextDouble() >= chance * Math.min(1, 4 * room)) {
 				continue;
 			}
 
-			net.minecraft.world.entity.item.FallingBlockEntity torn = net.minecraft.world.entity.item.FallingBlockEntity.fall(level, pos.immutable(), state);
-			torn.setNoGravity(true);
-			torn.disableDrop();
-			// Lifted off toward it; its pull does the rest (see NetherService).
-			Vector3d toward = new Vector3d(over).sub(torn.getX(), torn.getY(), torn.getZ()).normalize(0.08);
-			torn.setDeltaMovement(toward.x, toward.y, toward.z);
-			FLYING.add(torn);
+			lift(level, pos, state, over);
 		}
 	}
 
 	/**
-	 * Blocks it has torn up still on their way to it, and the most there may be at once: with real gravity (2026-12-16)
-	 * more ground is torn up and what is swings round it before it falls in, some thousand at once with nothing to stop it.
+	 * Blocks it has torn up still on their way to it, and the most there may be at once, a guard for the server: with real
+	 * gravity (2026-12-16) what is torn up swings round it before it falls in. Gone at its horizon (2026-12-19), they are
+	 * far fewer than this as it feeds; only past three quarters of it does it tear up fewer, easing off to none, so that it
+	 * never stops and starts.
 	 */
 	private static final java.util.Set<Entity> FLYING = java.util.Collections.newSetFromMap(new java.util.WeakHashMap<>());
-	private static final int MOST_FLYING = 400;
+	private static final int MOST_FLYING = 1600;
+
+	/** For tests: how many blocks it has torn up are on their way to it. */
+	public static int flying() {
+		FLYING.removeIf(Entity::isRemoved);
+		return FLYING.size();
+	}
 
 	private static boolean tearable(ServerLevel level, net.minecraft.core.BlockPos pos, net.minecraft.world.level.block.state.BlockState state) {
 		float hardness = state.getDestroySpeed(level, pos);

@@ -152,6 +152,7 @@ public final class BlackHoleRenderer {
 		BlackHoleLens.worldDistance = BlackHoleLens.inNether ? d : distance;
 		// Its jets and glow, over the finished picture (see GlowOverPicture).
 		GlowOverPicture.hole = true;
+		GlowOverPicture.jets = BlackHoleLens.inNether;
 		GlowOverPicture.holeAt.set(offset);
 		GlowOverPicture.holeToWorld = BlackHoleLens.worldDistance / Math.max(d, 1e-9);
 

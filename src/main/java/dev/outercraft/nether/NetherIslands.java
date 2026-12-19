@@ -189,6 +189,11 @@ public final class NetherIslands {
 		return COAT + UNDERCOAT + 1;
 	}
 
+	/**
+	 * An island's block, by its biome and how far in from its surface it is. Only blocks alike on every side (2026-12-19):
+	 * the band has no up or down, and a block with a top of its own (nylium, blackstone) or a grain along one way
+	 * (basalt, bone blocks) gave away which way the floor's up is.
+	 */
 	private BlockState material(Holder<Biome> biome, int depth, boolean top, int x, int y, int z) {
 		double spot = noise.get(x / 5.0 + 1000, y / 5.0, z / 5.0);
 		boolean coat = depth <= COAT, under = !coat && depth <= COAT + UNDERCOAT;
@@ -204,21 +209,24 @@ public final class NetherIslands {
 			return Blocks.GLOWSTONE.defaultBlockState();
 		}
 
-		if (biome.is(Biomes.CRIMSON_FOREST)) {
-			return top ? Blocks.CRIMSON_NYLIUM.defaultBlockState() : coat ? Blocks.NETHERRACK.defaultBlockState() : depth == 2 && spot > 0.2 ? Blocks.NETHER_WART_BLOCK.defaultBlockState() : Blocks.NETHERRACK.defaultBlockState();
-		}
+		// The forests: their warts all over, in patches, round netherrack, shroomlights among them (no nylium, whose top is its own).
+		if (biome.is(Biomes.CRIMSON_FOREST) || biome.is(Biomes.WARPED_FOREST)) {
+			BlockState wart = biome.is(Biomes.CRIMSON_FOREST) ? Blocks.NETHER_WART_BLOCK.defaultBlockState() : Blocks.WARPED_WART_BLOCK.defaultBlockState();
 
-		if (biome.is(Biomes.WARPED_FOREST)) {
-			return top ? Blocks.WARPED_NYLIUM.defaultBlockState() : coat ? Blocks.NETHERRACK.defaultBlockState() : depth == 2 && spot > 0.2 ? Blocks.WARPED_WART_BLOCK.defaultBlockState() : Blocks.NETHERRACK.defaultBlockState();
+			if (depth == 1) {
+				return spot > 0.9 ? Blocks.SHROOMLIGHT.defaultBlockState() : spot > -0.35 ? wart : Blocks.NETHERRACK.defaultBlockState();
+			}
+
+			return depth == 2 && spot > 0.2 ? wart : Blocks.NETHERRACK.defaultBlockState();
 		}
 
 		if (biome.is(Biomes.SOUL_SAND_VALLEY)) {
-			return coat ? (spot > 0 ? Blocks.SOUL_SOIL.defaultBlockState() : Blocks.SOUL_SAND.defaultBlockState())
-					: spot < -0.6 ? Blocks.BONE_BLOCK.defaultBlockState() : Blocks.SOUL_SOIL.defaultBlockState();
+			return coat && spot <= 0 ? Blocks.SOUL_SAND.defaultBlockState() : Blocks.SOUL_SOIL.defaultBlockState();
 		}
 
+		// The deltas: smooth basalt, magma in it (no basalt or blackstone, whose ends are their own).
 		if (biome.is(Biomes.BASALT_DELTAS)) {
-			return coat ? (spot > 0 ? Blocks.BASALT.defaultBlockState() : Blocks.BLACKSTONE.defaultBlockState()) : Blocks.BLACKSTONE.defaultBlockState();
+			return coat && spot < -0.75 ? Blocks.MAGMA_BLOCK.defaultBlockState() : Blocks.SMOOTH_BASALT.defaultBlockState();
 		}
 
 		return coat && spot < -0.8 ? Blocks.MAGMA_BLOCK.defaultBlockState() : Blocks.NETHERRACK.defaultBlockState();
