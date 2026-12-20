@@ -3,6 +3,7 @@ package dev.outercraft.client.render;
 import java.util.Locale;
 
 import org.joml.Vector3d;
+import org.jspecify.annotations.Nullable;
 
 import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
@@ -11,6 +12,7 @@ import net.minecraft.world.phys.Vec3;
 
 import dev.outercraft.client.ClientSystem;
 import dev.outercraft.galaxy.Galaxy;
+import dev.outercraft.universe.GalacticCenter;
 import dev.outercraft.universe.Interstellar;
 import dev.outercraft.universe.Universe;
 
@@ -28,7 +30,7 @@ public final class InterstellarStars {
 	public static volatile String readout = "";
 	/** The tick and the way of looking the readout was last worked out for, and how little a turn is enough to work it out again (a fifth of a degree). */
 	private static long readoutTick = Long.MIN_VALUE;
-	private static @org.jspecify.annotations.Nullable Vec3 readoutLook;
+	private static @Nullable Vec3 readoutLook;
 	private static final double READOUT_TURN = Math.cos(Math.toRadians(0.2));
 	/** For tests: how many times the readout has been worked out. */
 	public static volatile int readoutsWorkedOut;
@@ -47,16 +49,16 @@ public final class InterstellarStars {
 		Vector3d toHole = new Vector3d(map.blackHole()).sub(from);
 		double rho = toHole.length();
 
-		if (rho > 1e-6 && (rho < dev.outercraft.universe.GalacticCenter.ZONE
+		if (rho > 1e-6 && (rho < GalacticCenter.ZONE
 				|| toHole.dot(look.x, look.y, look.z) / (rho * look.length()) > Math.cos(SIGHTS))) {
 			double closing = (velocity.x * toHole.x + velocity.y * toHole.y + velocity.z * toHole.z) / rho;
 			// Within its horizon: how far to its singularity.
-			if (rho < dev.outercraft.universe.GalacticCenter.HORIZON) {
+			if (rho < GalacticCenter.HORIZON) {
 				return String.format(Locale.ROOT, "Within the galaxy's black hole: %,.0f blocks to its singularity",
-						Math.max(0, rho - dev.outercraft.universe.GalacticCenter.SINGULARITY));
+						Math.max(0, rho - GalacticCenter.SINGULARITY));
 			}
 
-			double left = Math.max(0, rho - dev.outercraft.universe.GalacticCenter.HORIZON);
+			double left = Math.max(0, rho - GalacticCenter.HORIZON);
 			String when = closing > 0.05 && left > 0 ? ", " + duration(left / closing / 20) + " away" : "";
 			return String.format(Locale.ROOT, "The black hole at the galaxy's center: %,.0f blocks to its horizon%s", left, when);
 		}

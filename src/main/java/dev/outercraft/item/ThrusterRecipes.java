@@ -151,7 +151,7 @@ public final class ThrusterRecipes {
 		return found;
 	}
 
-	private static int count(CraftingInput input, net.minecraft.world.item.Item item) {
+	private static int count(CraftingInput input, Item item) {
 		int count = 0;
 
 		for (int slot = 0; slot < input.size(); slot++) {

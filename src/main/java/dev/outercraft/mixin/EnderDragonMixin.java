@@ -12,6 +12,8 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.boss.enderdragon.EnderDragon;
 import net.minecraft.world.level.dimension.end.EnderDragonFight;
 
+import dev.outercraft.galaxy.GalaxyFights;
+
 /**
  * Another galaxy's dragon, on its island in home's End (see GalaxyFights): the points it flies round and between are
  * round its island's middle, as home's are round the End's (the game's are always round 0, 0); and loaded again with
@@ -50,7 +52,7 @@ abstract class EnderDragonMixin {
 		EnderDragon self = (EnderDragon) (Object) this;
 
 		if (getDragonFight() == null && self.level() instanceof ServerLevel level && (level.getDragonFight() == null || !self.getUUID().equals(level.getDragonFight().dragonUUID()))) {
-			dev.outercraft.galaxy.GalaxyFights.adopt(level, self);
+			GalaxyFights.adopt(level, self);
 		}
 	}
 }

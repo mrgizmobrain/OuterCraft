@@ -9,12 +9,13 @@ import java.util.Map;
 import java.util.Set;
 import java.util.stream.IntStream;
 
+import org.jspecify.annotations.Nullable;
+
 import com.mojang.serialization.Codec;
+
 import net.fabricmc.fabric.api.attachment.v1.AttachmentRegistry;
 import net.fabricmc.fabric.api.attachment.v1.AttachmentType;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
-import org.jspecify.annotations.Nullable;
-
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
@@ -29,8 +30,9 @@ import net.minecraft.world.level.saveddata.SavedData;
 import net.minecraft.world.level.saveddata.SavedDataType;
 
 import dev.outercraft.OuterCraft;
+import dev.outercraft.galaxy.Galaxies;
+import dev.outercraft.galaxy.GalaxyWorlds;
 import dev.outercraft.universe.BodySpec;
-import dev.outercraft.universe.PlotLayout;
 import dev.outercraft.universe.Frame;
 import dev.outercraft.universe.Universe;
 import dev.outercraft.universe.UniverseDimension;
@@ -100,7 +102,7 @@ public final class FarGround {
 			return null;
 		}
 
-		int galaxy = dev.outercraft.galaxy.Galaxies.number(level);
+		int galaxy = Galaxies.number(level);
 		State state = STATES.get(galaxy);
 
 		if (state == null || state.level != server) {
@@ -113,7 +115,7 @@ public final class FarGround {
 
 	/** A galaxy's universe level's state, or null if it has none open. */
 	private static @Nullable State state(MinecraftServer server, int galaxy) {
-		return running ? state(dev.outercraft.galaxy.GalaxyWorlds.level(server, galaxy, dev.outercraft.galaxy.Galaxies.Part.UNIVERSE)) : null;
+		return running ? state(GalaxyWorlds.level(server, galaxy, Galaxies.Part.UNIVERSE)) : null;
 	}
 
 	private FarGround() {
@@ -251,7 +253,7 @@ public final class FarGround {
 
 				for (ServerPlayer player : server.getPlayerList().getPlayers()) {
 					// A galaxy's tiles, to those in it (Phase 7f).
-					if (dev.outercraft.galaxy.Galaxies.number(player.level()) == state.galaxy) {
+					if (Galaxies.number(player.level()) == state.galaxy) {
 						ServerPlayNetworking.send(player, payload);
 					}
 				}
@@ -263,7 +265,7 @@ public final class FarGround {
 
 	/** A chunk is leaving memory: if it has changed since it was last measured, it is measured now. */
 	public static void unloaded(ServerLevel level, LevelChunk chunk) {
-		State state = running && UniverseDimension.is(level) ? STATES.get(dev.outercraft.galaxy.Galaxies.number(level)) : null;
+		State state = running && UniverseDimension.is(level) ? STATES.get(Galaxies.number(level)) : null;
 
 		if (state != null && state.level == level && state.dirty.remove(chunk.getPos().pack())) {
 			measure(state, chunk);
@@ -399,7 +401,7 @@ public final class FarGround {
 	/** For a player arriving in a galaxy (or joining in it): what is shown of every one of its bodies' changes. */
 	public static List<FarGroundPayload> everything(ServerPlayer player) {
 		List<FarGroundPayload> all = new ArrayList<>();
-		State state = state(player.level().getServer(), dev.outercraft.galaxy.Galaxies.number(player.level()));
+		State state = state(player.level().getServer(), Galaxies.number(player.level()));
 
 		if (state == null) {
 			return all;

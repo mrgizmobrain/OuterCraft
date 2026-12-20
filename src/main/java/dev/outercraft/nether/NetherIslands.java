@@ -1,5 +1,14 @@
 package dev.outercraft.nether;
 
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+
+import org.joml.Vector3d;
+import org.joml.Vector3dc;
+import org.jspecify.annotations.Nullable;
+
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
 import net.minecraft.util.RandomSource;
@@ -40,7 +49,7 @@ public final class NetherIslands {
 	}
 
 	/** By seed: one for each galaxy's Nether (Phase 7f), as several may be made at once. */
-	private static final java.util.Map<Long, NetherIslands> MADE = new java.util.concurrent.ConcurrentHashMap<>();
+	private static final Map<Long, NetherIslands> MADE = new ConcurrentHashMap<>();
 
 	public static NetherIslands of(long seed) {
 		return MADE.computeIfAbsent(seed, NetherIslands::new);
@@ -91,24 +100,24 @@ public final class NetherIslands {
 	}
 
 	/** Fills a chunk of the band's area with its islands, kept clear round the gateways (if known). */
-	public void fill(ChunkAccess chunk, @org.jspecify.annotations.Nullable NetherGateways gateways) {
+	public void fill(ChunkAccess chunk, @Nullable NetherGateways gateways) {
 		int minX = chunk.getPos().getMinBlockX(), minZ = chunk.getPos().getMinBlockZ();
-		java.util.List<double[]> clearings = new java.util.ArrayList<>();
+		List<double[]> clearings = new ArrayList<>();
 
 		if (gateways != null) {
-			org.joml.Vector3dc hole = gateways.blackHole();
+			Vector3dc hole = gateways.blackHole();
 
 			if (Math.abs(hole.x() - (minX + 8)) < BlackHole.CLEARING + 24 && Math.abs(hole.z() - (minZ + 8)) < BlackHole.CLEARING + 24) {
 				clearings.add(new double[] {hole.x(), hole.y(), hole.z(), BlackHole.CLEARING});
 			}
 
-			org.joml.Vector3d place = new org.joml.Vector3d();
+			Vector3d place = new Vector3d();
 			gateways.near(minX + 8, minZ + 8, 12 + NetherGateways.CLEARING + NetherGateways.BIGGEST, system -> {
 				gateways.place(system, place);
 				clearings.add(new double[] {place.x, place.y, place.z, gateways.radius(system) + NetherGateways.CLEARING});
 			});
 		}
-		java.util.List<Island> found = new java.util.ArrayList<>();
+		List<Island> found = new ArrayList<>();
 
 		for (int cx = Math.floorDiv(minX - CELL, CELL); cx <= Math.floorDiv(minX + 16 + CELL, CELL); cx++) {
 			for (int cz = Math.floorDiv(minZ - CELL, CELL); cz <= Math.floorDiv(minZ + 16 + CELL, CELL); cz++) {
@@ -165,7 +174,7 @@ public final class NetherIslands {
 		}
 	}
 
-	private static boolean cleared(java.util.List<double[]> clearings, double x, double y, double z) {
+	private static boolean cleared(List<double[]> clearings, double x, double y, double z) {
 		for (double[] c : clearings) {
 			double dx = x - c[0], dy = y - c[1], dz = z - c[2];
 

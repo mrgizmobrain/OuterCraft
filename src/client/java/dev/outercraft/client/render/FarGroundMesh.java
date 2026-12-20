@@ -7,6 +7,8 @@ import org.jspecify.annotations.Nullable;
 
 import net.minecraft.core.Direction;
 import net.minecraft.util.ARGB;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.state.BlockState;
 
 import dev.outercraft.lod.GroundPatch;
 import dev.outercraft.math.FaceTransform;
@@ -166,8 +168,8 @@ record FarGroundMesh(float[] positions, int[] colors, float[] uvs, int[] light, 
 		Direction facing = Direction.getApproximateNearest(normal.x, normal.y, normal.z);
 		BlockTones.Look look = tones.look(number, facing);
 		int color = divided(shaded, look.average());
-		net.minecraft.world.level.block.state.BlockState block = tones.blockOf(number);
-		int blockId = block == null ? -1 : net.minecraft.world.level.block.Block.getId(block);
+		BlockState block = tones.blockOf(number);
+		int blockId = block == null ? -1 : Block.getId(block);
 		Vector3d corner = new Vector3d();
 		double[] a = new double[4], b = new double[4];
 		out.low = Float.MAX_VALUE;

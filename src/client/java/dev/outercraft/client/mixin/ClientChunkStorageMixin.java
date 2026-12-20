@@ -9,6 +9,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 
+import dev.outercraft.client.render.seam.FoldedFaces;
 import dev.outercraft.client.render.seam.SeamMeshing;
 
 /**
@@ -28,7 +29,7 @@ abstract class ClientChunkStorageMixin {
 		ClientLevel level = Minecraft.getInstance().level;
 
 		// (Folded faces: a section builds only its own blocks, so it is empty when its own map has none there.)
-		if (level != null && !dev.outercraft.client.render.seam.FoldedFaces.FOLDED && SeamMeshing.hasForeignBlocks(level, sectionNode)) {
+		if (level != null && !FoldedFaces.FOLDED && SeamMeshing.hasForeignBlocks(level, sectionNode)) {
 			markSectionNotEmpty(sectionNode);
 			ci.cancel();
 		}

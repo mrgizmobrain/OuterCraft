@@ -7,6 +7,12 @@ import java.util.Optional;
 import java.util.OptionalDouble;
 import java.util.concurrent.CompletableFuture;
 
+import org.joml.Matrix4f;
+import org.joml.Vector3d;
+import org.joml.Vector3f;
+import org.joml.Vector4f;
+import org.jspecify.annotations.Nullable;
+
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.BufferBuilder;
@@ -14,6 +20,7 @@ import com.mojang.blaze3d.vertex.ByteBufferBuilder;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.MeshData;
 import com.mojang.renderpearl.api.buffers.GpuBuffer;
+import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
 import com.mojang.renderpearl.api.commands.RenderPass;
 import com.mojang.renderpearl.api.pipeline.BlendFunction;
 import com.mojang.renderpearl.api.pipeline.ColorTargetState;
@@ -21,11 +28,6 @@ import com.mojang.renderpearl.api.pipeline.CompareOp;
 import com.mojang.renderpearl.api.pipeline.DepthStencilState;
 import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
 import com.mojang.renderpearl.api.pipeline.RenderPipeline;
-import org.joml.Matrix4f;
-import org.joml.Vector3d;
-import org.joml.Vector3f;
-import org.joml.Vector4f;
-import org.jspecify.annotations.Nullable;
 
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderContext;
 import net.minecraft.client.Minecraft;
@@ -36,13 +38,13 @@ import net.minecraft.util.ARGB;
 import net.minecraft.world.phys.Vec3;
 
 import dev.outercraft.OuterCraft;
+import dev.outercraft.client.ClientSystem;
 import dev.outercraft.environment.CloudShell;
 import dev.outercraft.math.CubeFace;
 import dev.outercraft.math.FaceTransform;
 import dev.outercraft.math.Rot90;
 import dev.outercraft.universe.BodySpec;
 import dev.outercraft.universe.Frame;
-import dev.outercraft.universe.Universe;
 import dev.outercraft.universe.UniverseClock;
 import dev.outercraft.universe.UniverseDimension;
 
@@ -213,7 +215,7 @@ public final class CloudShellRenderer {
 
 	private static void renderNear(Vec3 camera) {
 		// With a shader pack, the far ground's water goes in first, after the world's solid ground (see DistantBodies).
-		DistantBodies.drawWaterAfterTheWorld();
+		FarGroundRenderer.drawWaterAfterTheWorld();
 		nearDrawnThisFrame = true;
 		nearQuadsDrawn = 0;
 
@@ -227,7 +229,7 @@ public final class CloudShellRenderer {
 			return;
 		}
 
-		Frame frame = dev.outercraft.client.ClientSystem.current().frameAt(camera.x, camera.y, camera.z);
+		Frame frame = ClientSystem.current().frameAt(camera.x, camera.y, camera.z);
 		BodySpec above = spaceBody;
 		Vector3d center = spaceCenter;
 		org.joml.Matrix3d bodyToMap = spaceBodyToMap;
@@ -301,7 +303,7 @@ public final class CloudShellRenderer {
 			RenderSystem.AutoStorageIndexBuffer quadIndices = RenderSystem.getSequentialBuffer(PrimitiveTopology.QUADS);
 			pass.setIndexBuffer(quadIndices.getBuffer(longest * 6), quadIndices.type());
 			// Each face's lit as the far ground under it is (see DistantBodies.faceLight).
-			com.mojang.renderpearl.api.buffers.GpuBufferSlice[] uniforms = new com.mojang.renderpearl.api.buffers.GpuBufferSlice[CubeFace.ALL.length];
+			GpuBufferSlice[] uniforms = new GpuBufferSlice[CubeFace.ALL.length];
 
 			for (int r = 0; r < shell.runs.length; r += 3) {
 				int f = shell.runs[r + 2];
@@ -723,7 +725,7 @@ public final class CloudShellRenderer {
 		vertex(builder, clouds, toBody, ox + vx, oy + vy, oz + vz, color, normal);
 	}
 
-	private static void vertex(BufferBuilder builder, CloudShell clouds, Rot90 toBody, double x, double y, double z, int color, float @org.jspecify.annotations.Nullable [] normal) {
+	private static void vertex(BufferBuilder builder, CloudShell clouds, Rot90 toBody, double x, double y, double z, int color, float @Nullable [] normal) {
 		double bx = toBody.applyX(x, y, z), by = toBody.applyY(x, y, z), bz = toBody.applyZ(x, y, z), k = domed(clouds, bx, by, bz);
 		var vertex = builder.addVertex((float) (bx * k), (float) (by * k), (float) (bz * k)).setColor(color);
 

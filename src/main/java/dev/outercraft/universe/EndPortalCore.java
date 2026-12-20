@@ -8,8 +8,10 @@ import net.minecraft.core.Direction;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.EndPortalFrameBlock;
+import net.minecraft.world.level.block.RotatedPillarBlock;
 import net.minecraft.world.level.block.state.BlockState;
 
+import dev.outercraft.galaxy.Galaxies;
 import dev.outercraft.math.CubeFace;
 import dev.outercraft.worldgen.PlanetUnderground;
 
@@ -105,7 +107,7 @@ public final class EndPortalCore {
 			double along = c[axis], a = c[(axis + 1) % 3], b = c[(axis + 2) % 3];
 
 			if (Math.abs(a) < 1 && Math.abs(b) < 1 && Math.abs(along) >= HEART - 0.5 && !(axis == 1 && along > 0 && by >= h - 1)) {
-				return Blocks.PURPUR_PILLAR.defaultBlockState().setValue(net.minecraft.world.level.block.RotatedPillarBlock.AXIS, Direction.Axis.VALUES[axis]);
+				return Blocks.PURPUR_PILLAR.defaultBlockState().setValue(RotatedPillarBlock.AXIS, Direction.Axis.VALUES[axis]);
 			}
 
 			// Its collar on the wall.
@@ -133,7 +135,7 @@ public final class EndPortalCore {
 		// Shards hanging in the open, clear of everything else and of the walls.
 		if (far > HEART + 2 && Math.abs(far - ring) > 2 && Math.max(Math.abs(x), Math.max(Math.abs(y), Math.abs(z))) < core - 2
 				&& Math.min(Math.abs(x), Math.min(Math.abs(y), Math.abs(z))) > 2) {
-			double roll = dev.outercraft.worldgen.PlanetUnderground.unit(dev.outercraft.worldgen.PlanetUnderground.hash(body.seed() ^ 0x6f72726572L, bx, by, bz));
+			double roll = PlanetUnderground.unit(PlanetUnderground.hash(body.seed() ^ 0x6f72726572L, bx, by, bz));
 
 			if (roll < SHARDS) {
 				return roll < SHARDS / 3 ? Blocks.OBSIDIAN.defaultBlockState() : Blocks.END_STONE.defaultBlockState();
@@ -177,7 +179,7 @@ public final class EndPortalCore {
 	 */
 	public static @Nullable BlockPos eyeTarget(Level level, double x, double y, double z) {
 		// Its own galaxy's frame (Phase 7f).
-		Universe universe = dev.outercraft.galaxy.Galaxies.universeOf(level);
+		Universe universe = Galaxies.universeOf(level);
 
 		if (universe == null) {
 			return null;

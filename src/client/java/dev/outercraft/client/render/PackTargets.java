@@ -2,13 +2,17 @@ package dev.outercraft.client.render;
 
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 import java.util.function.UnaryOperator;
 
 import org.jspecify.annotations.Nullable;
 
 import com.mojang.blaze3d.pipeline.RenderTarget;
+import com.mojang.blaze3d.vertex.BufferBuilder;
 import com.mojang.renderpearl.api.GpuFormat;
 import com.mojang.renderpearl.api.pipeline.ColorTargetState;
 import com.mojang.renderpearl.api.pipeline.RenderPipeline;
@@ -30,15 +34,15 @@ public final class PackTargets {
 	 * Whether OuterCraft's drawing that a pack has programs for (cloud shells, the far ground) goes through
 	 * them now, into the game's target as the game's own drawing does, for the pack to light and fog.
 	 */
-	public static volatile java.util.function.BooleanSupplier throughPack = () -> false;
+	public static volatile BooleanSupplier throughPack = () -> false;
 	/**
 	 * Runs the making of a vertex buffer laid out as blocks are, for a shader pack's drawing: the pack wants
 	 * more of each vertex (its normal, the middle of its texture, ...), which it adds itself as the buffer is
 	 * made (Iris does so only while the world is being drawn, and a pack is on).
 	 */
-	public static volatile java.util.function.Consumer<Runnable> extendedBlocks = Runnable::run;
+	public static volatile Consumer<Runnable> extendedBlocks = Runnable::run;
 	/** Likewise, for the game's own drawing, as the game lays it out (Iris left from adding anything). */
-	public static volatile java.util.function.Consumer<Runnable> plainBlocks = Runnable::run;
+	public static volatile Consumer<Runnable> plainBlocks = Runnable::run;
 
 	/**
 	 * Says which block the next quads put into a buffer laid out for a pack ({@link #extendedBlocks}) are of
@@ -50,7 +54,7 @@ public final class PackTargets {
 
 	@FunctionalInterface
 	public interface BlockMarker {
-		void mark(com.mojang.blaze3d.vertex.BufferBuilder builder, int block);
+		void mark(BufferBuilder builder, int block);
 	}
 
 	private PackTargets() {
@@ -92,6 +96,6 @@ public final class PackTargets {
 		RenderPipeline.Snippet snippet = new RenderPipeline.Snippet(pipeline.getShaders(), Optional.of(pipeline.getShaderDefines()), Optional.of(pipeline.getBindGroupLayouts()),
 				targets, states.size(), Optional.ofNullable(pipeline.getDepthStencilState()), Optional.of(pipeline.getPolygonMode()), Optional.of(pipeline.isCull()), vertices,
 				Optional.of(pipeline.getPrimitiveTopology()), pipeline.pushConstantSize());
-		return RenderPipeline.builder(snippet).withLocation(pipeline.getLocation().withSuffix("/" + format.name().toLowerCase(java.util.Locale.ROOT))).build();
+		return RenderPipeline.builder(snippet).withLocation(pipeline.getLocation().withSuffix("/" + format.name().toLowerCase(Locale.ROOT))).build();
 	}
 }

@@ -1,7 +1,8 @@
 package dev.outercraft.client.render.seam;
 
-import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import org.joml.Vector3i;
+
+import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
@@ -10,7 +11,7 @@ import net.minecraft.world.level.block.state.BlockState;
 import dev.outercraft.math.CubeFace;
 import dev.outercraft.math.FaceTransform;
 import dev.outercraft.universe.BodySpec;
-import dev.outercraft.universe.PlotLayout;
+import dev.outercraft.universe.Universe;
 import dev.outercraft.worldgen.PlanetTerrain;
 
 /**
@@ -89,11 +90,11 @@ public final class SeamView {
 	 * @return false if the position is not in one of this body's face maps
 	 */
 	boolean resolve(int x, int y, int z) {
-		if (dev.outercraft.universe.Universe.layout().geometry().bodyIndexAt(x, z) != body.number()) {
+		if (Universe.layout().geometry().bodyIndexAt(x, z) != body.number()) {
 			return false;
 		}
 
-		CubeFace face = dev.outercraft.universe.Universe.layout().geometry().faceAt(x);
+		CubeFace face = Universe.layout().geometry().faceAt(x);
 		askedIn = face;
 		FaceTransform here = maps[face.ordinal()];
 		face.localToBody().applyCell(x - here.originX(), y - here.originY(), z - here.originZ(), cell);
@@ -144,7 +145,7 @@ public final class SeamView {
 	private BlockState guess(BlockPos pos) {
 		PlanetTerrain terrain = PlanetTerrain.of(body);
 
-		if (!terrain.hasSeas() || pos.getY() - maps[dev.outercraft.universe.Universe.layout().geometry().faceAt(pos.getX()).ordinal()].originY() >= body.halfWidth() + PlanetTerrain.SEA_LEVEL_OFFSET) {
+		if (!terrain.hasSeas() || pos.getY() - maps[Universe.layout().geometry().faceAt(pos.getX()).ordinal()].originY() >= body.halfWidth() + PlanetTerrain.SEA_LEVEL_OFFSET) {
 			return AIR;
 		}
 

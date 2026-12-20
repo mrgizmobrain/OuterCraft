@@ -1,14 +1,17 @@
 package dev.outercraft.galaxy;
 
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
-import com.mojang.serialization.Codec;
 import org.joml.Vector3d;
 import org.jspecify.annotations.Nullable;
+
+import com.mojang.serialization.Codec;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.MinecraftServer;
@@ -24,6 +27,8 @@ import net.minecraft.world.level.saveddata.SavedData;
 import net.minecraft.world.level.saveddata.SavedDataType;
 
 import dev.outercraft.OuterCraft;
+import dev.outercraft.mixin.EnderDragonFightAccessor;
+import dev.outercraft.universe.UniverseDimension;
 
 /**
  * Each other galaxy's dragon, on its island in home's End (asked for on 2026-12-17: the islands that stand for other
@@ -61,7 +66,7 @@ public final class GalaxyFights extends SavedData {
 	/** Each galaxy's fight, by its number, once begun. */
 	private final Map<Integer, EnderDragonFight> fights = new HashMap<>();
 	/** Those set going on this server (their level and middle given), since it started. */
-	private final java.util.Set<Integer> going = new java.util.HashSet<>();
+	private final Set<Integer> going = new HashSet<>();
 
 	private GalaxyFights() {
 	}
@@ -83,7 +88,7 @@ public final class GalaxyFights extends SavedData {
 
 	/** Each tick of home's End: fights begun where someone has come near, and those begun kept going. */
 	public static void tick(ServerLevel level) {
-		if (level.dimension() != Level.END || !dev.outercraft.universe.UniverseDimension.is(level.getServer().overworld())) {
+		if (level.dimension() != Level.END || !UniverseDimension.is(level.getServer().overworld())) {
 			return;
 		}
 
@@ -125,7 +130,7 @@ public final class GalaxyFights extends SavedData {
 		going.add(galaxy);
 		fight.init(level, seed ^ galaxy, origin);
 		spikes(level, origin);
-		((dev.outercraft.mixin.EnderDragonFightAccessor) fight).outercraft$spawnExitPortal(false);
+		((EnderDragonFightAccessor) fight).outercraft$spawnExitPortal(false);
 		setDirty();
 		OuterCraft.LOGGER.info("Galaxy {}'s dragon wakes, on its island at {}", galaxy, origin.toShortString());
 	}
@@ -153,7 +158,7 @@ public final class GalaxyFights extends SavedData {
 
 	/** The galaxy whose island an exit portal at {@code pos} in home's End is on, or 0 (home's own, or none). */
 	public static int portalGalaxy(ServerLevel level, BlockPos pos) {
-		if (level.dimension() != Level.END || !dev.outercraft.universe.UniverseDimension.is(level.getServer().overworld())) {
+		if (level.dimension() != Level.END || !UniverseDimension.is(level.getServer().overworld())) {
 			return 0;
 		}
 
@@ -195,7 +200,7 @@ public final class GalaxyFights extends SavedData {
 
 	/** The fight whose island a place in home's End is on (for its crystals), or null. */
 	public static @Nullable EnderDragonFight fightAt(ServerLevel level, double x, double z) {
-		if (level.dimension() != Level.END || !dev.outercraft.universe.UniverseDimension.is(level.getServer().overworld())) {
+		if (level.dimension() != Level.END || !UniverseDimension.is(level.getServer().overworld())) {
 			return null;
 		}
 

@@ -1,10 +1,11 @@
 package dev.outercraft.universe;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-
+import java.nio.charset.StandardCharsets;
 import java.util.zip.CRC32;
 
 import org.junit.jupiter.api.Test;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
 
 
 /**
@@ -40,7 +41,7 @@ class HomeSystemUnchangedTest {
 			}
 
 			CRC32 crc = new CRC32();
-			crc.update(all.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+			crc.update(all.toString().getBytes(StandardCharsets.UTF_8));
 			System.out.println("Home system fingerprint, rules " + rules + ": " + crc.getValue() + " over " + all.length() + " characters");
 			found[rules] = crc.getValue();
 		}

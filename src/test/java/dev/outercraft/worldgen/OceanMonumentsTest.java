@@ -1,6 +1,6 @@
 package dev.outercraft.worldgen;
 
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import java.util.Arrays;
 
 import org.junit.jupiter.api.Test;
 
@@ -9,6 +9,8 @@ import dev.outercraft.universe.BodySpec;
 import dev.outercraft.universe.PlanetType;
 import dev.outercraft.universe.PlotLayout;
 import dev.outercraft.universe.Universe;
+
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** Ocean worlds' own ocean monuments (see {@link BuriedMonuments#oceanSite}). */
 class OceanMonumentsTest {
@@ -53,7 +55,7 @@ class OceanMonumentsTest {
 				}
 
 				assertTrue(sites > 0, body.name() + " (seed " + seed + ", " + r + " across half) should have ocean monuments");
-				assertTrue(java.util.Arrays.stream(perFace).allMatch(n -> n <= 1), body.name() + " should have at most one monument a face: " + java.util.Arrays.toString(perFace));
+				assertTrue(Arrays.stream(perFace).allMatch(n -> n <= 1), body.name() + " should have at most one monument a face: " + Arrays.toString(perFace));
 			}
 		}
 

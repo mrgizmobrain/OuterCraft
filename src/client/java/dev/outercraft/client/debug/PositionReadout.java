@@ -10,10 +10,13 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.world.entity.Entity;
 
+import dev.outercraft.client.ClientSystem;
+import dev.outercraft.client.render.InterstellarStars;
 import dev.outercraft.environment.LocalMoon;
 import dev.outercraft.math.FaceTransform;
 import dev.outercraft.universe.BodySpec;
 import dev.outercraft.universe.Frame;
+import dev.outercraft.universe.Interstellar;
 import dev.outercraft.universe.SolarTime;
 import dev.outercraft.universe.Universe;
 import dev.outercraft.universe.UniverseClock;
@@ -42,14 +45,14 @@ public final class PositionReadout {
 			return lines;
 		}
 
-		Universe universe = dev.outercraft.client.ClientSystem.current();
+		Universe universe = ClientSystem.current();
 		Frame frame = universe.frameAt(entity.getX(), entity.getY(), entity.getZ());
 
-		if (frame == null && dev.outercraft.universe.Interstellar.isIn(entity.getX(), entity.getY(), entity.getZ())) {
-			Vector3d place = dev.outercraft.client.ClientSystem.inGalaxy(entity.position(), new Vector3d());
+		if (frame == null && Interstellar.isIn(entity.getX(), entity.getY(), entity.getZ())) {
+			Vector3d place = ClientSystem.inGalaxy(entity.position(), new Vector3d());
 			lines.add(String.format(Locale.ROOT, "OuterCraft: between the stars, moving %.1f blocks a second", entity.getDeltaMovement().length() * 20));
 			lines.add(String.format(Locale.ROOT, "Galaxy: X %.2f  Y %.2f  Z %.2f  parsecs from its center, %,.0f out", place.x, place.y, place.z, Math.hypot(place.x, place.z)));
-			String readout = dev.outercraft.client.render.InterstellarStars.readout(entity.getEyePosition(), entity.getLookAngle(), entity.getDeltaMovement());
+			String readout = InterstellarStars.readout(entity.getEyePosition(), entity.getLookAngle(), entity.getDeltaMovement());
 
 			if (!readout.isEmpty()) {
 				lines.add(readout);

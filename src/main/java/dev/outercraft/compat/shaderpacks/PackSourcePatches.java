@@ -1,5 +1,6 @@
 package dev.outercraft.compat.shaderpacks;
 
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -33,14 +34,14 @@ public final class PackSourcePatches {
 	public static final String UP = "outercraft_up";
 
 	/** How many stages have had their sun rewritten since the game started (for tests). */
-	public static final java.util.concurrent.atomic.AtomicInteger SUNS_PATCHED = new java.util.concurrent.atomic.AtomicInteger();
+	public static final AtomicInteger SUNS_PATCHED = new AtomicInteger();
 	/** A float uniform: how far toward space's black the sky is at the camera, 0 to 1 (the air's thinning, see {@code AtmosphereSky}). */
 	public static final String SPACE = "outercraft_space";
 
 	/** How many stages have had their up rewritten since the game started (for tests). */
-	public static final java.util.concurrent.atomic.AtomicInteger UPS_PATCHED = new java.util.concurrent.atomic.AtomicInteger();
+	public static final AtomicInteger UPS_PATCHED = new AtomicInteger();
 	/** How many stages have had their air's fog thinned since the game started (for tests). */
-	public static final java.util.concurrent.atomic.AtomicInteger FOGS_PATCHED = new java.util.concurrent.atomic.AtomicInteger();
+	public static final AtomicInteger FOGS_PATCHED = new AtomicInteger();
 
 	/**
 	 * The air's fog in packs known to have it in functions of its own: Complementary's atmospheric and border fog

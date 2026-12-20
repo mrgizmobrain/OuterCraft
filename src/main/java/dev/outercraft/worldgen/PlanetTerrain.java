@@ -1,5 +1,6 @@
 package dev.outercraft.worldgen;
 
+import java.util.Arrays;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -834,7 +835,7 @@ public final class PlanetTerrain {
 		}
 
 		double mean = sum / values.length;
-		java.util.Arrays.sort(values);
+		Arrays.sort(values);
 		return new double[] {values[(int) (oceanShare * values.length)], Math.max(1e-6, Math.sqrt(squares / values.length - mean * mean))};
 	}
 

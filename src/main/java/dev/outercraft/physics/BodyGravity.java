@@ -7,6 +7,7 @@ import net.minecraft.world.level.Level;
 
 import dev.outercraft.universe.BodySpec;
 import dev.outercraft.universe.Frame;
+import dev.outercraft.universe.Interstellar;
 import dev.outercraft.universe.Universe;
 import dev.outercraft.universe.UniverseDimension;
 
@@ -117,7 +118,7 @@ public final class BodyGravity {
 		}
 
 		// Between the stars, as in space.
-		return dev.outercraft.universe.Interstellar.isIn(x, y, z) ? 0 : looseFactorIn(Universe.layout().frameAt(x, y, z), x, y, z);
+		return Interstellar.isIn(x, y, z) ? 0 : looseFactorIn(Universe.layout().frameAt(x, y, z), x, y, z);
 	}
 
 	/** {@link #looseFactorAt} for a place in this frame's map (or in none, the gaps between maps). */

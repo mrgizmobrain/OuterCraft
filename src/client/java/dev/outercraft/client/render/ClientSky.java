@@ -11,9 +11,9 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.world.phys.Vec3;
 
+import dev.outercraft.client.ClientSystem;
 import dev.outercraft.universe.Frame;
 import dev.outercraft.universe.SolarTime;
-import dev.outercraft.universe.Universe;
 import dev.outercraft.universe.UniverseClock;
 import dev.outercraft.universe.UniverseDimension;
 
@@ -35,7 +35,7 @@ public final class ClientSky {
 		}
 
 		Vec3 camera = minecraft.gameRenderer.mainCamera().position();
-		return dev.outercraft.client.ClientSystem.current().frameAt(camera.x, camera.y, camera.z);
+		return ClientSystem.current().frameAt(camera.x, camera.y, camera.z);
 	}
 
 	/** The universe's time this frame, between ticks. */
@@ -53,7 +53,7 @@ public final class ClientSky {
 		}
 
 		double t = time(minecraft.level);
-		Vector3d sun = SolarTime.sunDirection(dev.outercraft.client.ClientSystem.current(), frame.body(), t, new Vector3d());
+		Vector3d sun = SolarTime.sunDirection(ClientSystem.current(), frame.body(), t, new Vector3d());
 
 		if (sun.lengthSquared() == 0) {
 			return null;
@@ -69,7 +69,7 @@ public final class ClientSky {
 		Minecraft minecraft = Minecraft.getInstance();
 
 		// Out between the stars the camera's map has space's own axes.
-		if (frame == null && minecraft.level != null && dev.outercraft.client.ClientSystem.interstellarAt(minecraft.gameRenderer.mainCamera().position())) {
+		if (frame == null && minecraft.level != null && ClientSystem.interstellarAt(minecraft.gameRenderer.mainCamera().position())) {
 			return new Matrix4f();
 		}
 

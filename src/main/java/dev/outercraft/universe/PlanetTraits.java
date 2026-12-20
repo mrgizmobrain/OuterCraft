@@ -3,6 +3,7 @@ package dev.outercraft.universe;
 import java.util.Collections;
 import java.util.EnumSet;
 import java.util.Set;
+import java.util.function.Predicate;
 
 import org.jspecify.annotations.Nullable;
 
@@ -106,7 +107,7 @@ public record PlanetTraits(PlanetType type, double warmth, Air air, double airDe
 	}
 
 	/** Whether a body is a world (not the star) passing a test, in the universe being played in: as {@code is(body, PlanetTraits::frozen)}. */
-	public static boolean is(BodySpec body, java.util.function.Predicate<PlanetTraits> test) {
+	public static boolean is(BodySpec body, Predicate<PlanetTraits> test) {
 		PlanetTraits world = of(body);
 		return world != null && test.test(world);
 	}

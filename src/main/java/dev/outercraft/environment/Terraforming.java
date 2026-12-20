@@ -5,9 +5,11 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
-import com.mojang.serialization.Codec;
 import org.jspecify.annotations.Nullable;
 
+import com.mojang.serialization.Codec;
+
+import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
@@ -17,9 +19,8 @@ import net.minecraft.util.datafix.DataFixTypes;
 import net.minecraft.world.level.saveddata.SavedData;
 import net.minecraft.world.level.saveddata.SavedDataType;
 
-import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
-
 import dev.outercraft.OuterCraft;
+import dev.outercraft.galaxy.Galaxies;
 import dev.outercraft.universe.BodySpec;
 import dev.outercraft.universe.Frame;
 import dev.outercraft.universe.PlanetTraits;
@@ -351,7 +352,7 @@ public final class Terraforming {
 		if (news != null) {
 			// Told to those in that galaxy (its universe, Nether and End), whose worlds they are.
 			Component message = Component.literal(news).withStyle(ChatFormatting.GREEN);
-			server.getPlayerList().getPlayers().stream().filter(player -> dev.outercraft.galaxy.Galaxies.number(player.level()) == galaxy)
+			server.getPlayerList().getPlayers().stream().filter(player -> Galaxies.number(player.level()) == galaxy)
 					.forEach(player -> player.sendSystemMessage(message));
 		}
 	}

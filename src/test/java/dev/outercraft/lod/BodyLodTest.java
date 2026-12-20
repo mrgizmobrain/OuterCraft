@@ -1,13 +1,19 @@
 package dev.outercraft.lod;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Map;
+import java.util.Set;
 
 import org.junit.jupiter.api.Test;
 
+import dev.outercraft.math.CubeFace;
 import dev.outercraft.universe.BodySpec;
 import dev.outercraft.universe.Universe;
 import dev.outercraft.worldgen.PlanetTerrain;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class BodyLodTest {
 	private static final BodySpec HOME = Universe.forSeed(42).home();
@@ -47,7 +53,7 @@ class BodyLodTest {
 			BodyLod model = BodyLod.build(body);
 			float[] p = model.positions();
 			int n = (int) Math.round(Math.sqrt(model.tilesPerFace()));
-			java.util.Map<String, java.util.Set<Integer>> faces = new java.util.HashMap<>();
+			Map<String, Set<Integer>> faces = new HashMap<>();
 			int heights = 0;
 			float lowest = Float.MAX_VALUE, highest = -Float.MAX_VALUE;
 
@@ -59,7 +65,7 @@ class BodyLodTest {
 
 					if (ci == 0 || ci == n || cj == 0 || cj == n) {
 						int at = (tile * 4 + corner) * 3;
-						faces.computeIfAbsent((p[at] + 0f) + "," + (p[at + 1] + 0f) + "," + (p[at + 2] + 0f), k -> new java.util.HashSet<>()).add(face);
+						faces.computeIfAbsent((p[at] + 0f) + "," + (p[at + 1] + 0f) + "," + (p[at + 2] + 0f), k -> new HashSet<>()).add(face);
 						float height = Math.max(Math.abs(p[at]), Math.max(Math.abs(p[at + 1]), Math.abs(p[at + 2])));
 						lowest = Math.min(lowest, height);
 						highest = Math.max(highest, height);
@@ -68,7 +74,7 @@ class BodyLodTest {
 				}
 			}
 
-			for (java.util.Map.Entry<String, java.util.Set<Integer>> e : faces.entrySet()) {
+			for (Map.Entry<String, Set<Integer>> e : faces.entrySet()) {
 				assertTrue(e.getValue().size() >= 2, body.name() + ": the edge corner at " + e.getKey() + " belongs to only one face");
 			}
 
@@ -181,6 +187,6 @@ class BodyLodTest {
 	private static double height(BodyLod model, int tile, int corner) {
 		float[] p = model.positions();
 		int at = (tile * 4 + corner) * 3;
-		return dev.outercraft.math.CubeFace.height(p[at], p[at + 1], p[at + 2]);
+		return CubeFace.height(p[at], p[at + 1], p[at + 2]);
 	}
 }

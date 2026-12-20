@@ -7,11 +7,15 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.phys.Vec3;
 
+import dev.outercraft.client.ClientSystem;
+import dev.outercraft.nether.NetherLayers;
 import dev.outercraft.physics.Orientation;
 import dev.outercraft.universe.Frame;
-import dev.outercraft.universe.Universe;
+import dev.outercraft.universe.Interstellar;
 import dev.outercraft.universe.UniverseDimension;
 
 /**
@@ -59,7 +63,7 @@ public final class PlayerOrientation {
 			held = false;
 		}
 
-		inNether = player != null && dev.outercraft.nether.NetherLayers.is(minecraft.level);
+		inNether = player != null && NetherLayers.is(minecraft.level);
 
 		if (inNether) {
 			netherTick(player);
@@ -73,11 +77,11 @@ public final class PlayerOrientation {
 			return;
 		}
 
-		Frame frame = dev.outercraft.client.ClientSystem.current().frameAt(player.getBlockX(), player.getBlockY(), player.getBlockZ());
+		Frame frame = ClientSystem.current().frameAt(player.getBlockX(), player.getBlockY(), player.getBlockZ());
 
 		// Weightless, or far out from any body (out between the stars too, Phase 7c), the view is free and stays turned however it is.
 		if (frame != null && !Orientation.steers(frame, player.getX(), player.getY(), player.getZ())
-				|| frame == null && dev.outercraft.universe.Interstellar.isIn(player.getX(), player.getY(), player.getZ())) {
+				|| frame == null && Interstellar.isIn(player.getX(), player.getY(), player.getZ())) {
 			if (!free) {
 				startFree(player);
 			} else {
@@ -180,7 +184,7 @@ public final class PlayerOrientation {
 			return;
 		}
 
-		double pull = player.onGround() ? 1 : dev.outercraft.nether.NetherLayers.gravityAt(player.getY(), player.getZ());
+		double pull = player.onGround() ? 1 : NetherLayers.gravityAt(player.getY(), player.getZ());
 
 		if (pull <= 0) {
 			return;
@@ -589,12 +593,12 @@ public final class PlayerOrientation {
 	 * the rock round about, with no edge to go over, so the view is not held (digging straight down beside
 	 * it, say, it stays straight).
 	 */
-	public static boolean inAHole(net.minecraft.world.level.Level level, double x, double y, double z) {
+	public static boolean inAHole(Level level, double x, double y, double z) {
 		int bx = (int) Math.floor(x), bz = (int) Math.floor(z), highest = Integer.MIN_VALUE;
 
 		for (int dx = -2; dx <= 2; dx++) {
 			for (int dz = -2; dz <= 2; dz++) {
-				highest = Math.max(highest, level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, bx + dx, bz + dz));
+				highest = Math.max(highest, level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, bx + dx, bz + dz));
 			}
 		}
 

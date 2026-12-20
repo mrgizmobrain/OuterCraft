@@ -1,6 +1,7 @@
 package dev.outercraft.client.render;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -12,15 +13,21 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-import com.mojang.renderpearl.api.buffers.GpuBuffer;
 import org.joml.Vector3d;
 import org.jspecify.annotations.Nullable;
 
+import com.mojang.renderpearl.api.buffers.GpuBuffer;
+
+import net.minecraft.client.Minecraft;
+import net.minecraft.world.level.ChunkPos;
+
 import dev.outercraft.OuterCraft;
+import dev.outercraft.client.ClientSystem;
 import dev.outercraft.lod.GroundPatch;
 import dev.outercraft.math.CubeFace;
 import dev.outercraft.math.FaceTransform;
 import dev.outercraft.universe.BodySpec;
+import dev.outercraft.universe.Frame;
 import dev.outercraft.universe.Universe;
 import dev.outercraft.worldgen.PlanetClimate;
 import dev.outercraft.worldgen.PlanetTerrain;
@@ -118,9 +125,9 @@ final class GroundRings {
 		void upload(boolean extendedNow) {
 			retire(this);
 			extended = extendedNow;
-			vertices = ground == null ? null : DistantBodies.uploadTextured(ground, extendedNow, true, ARENA);
-			cutOutVertices = cutOut == null ? null : DistantBodies.uploadTextured(cutOut, extendedNow, true, ARENA);
-			waterVertices = water == null ? null : DistantBodies.uploadTextured(water, extendedNow, false, ARENA);
+			vertices = ground == null ? null : FarGroundRenderer.uploadTextured(ground, extendedNow, true, ARENA);
+			cutOutVertices = cutOut == null ? null : FarGroundRenderer.uploadTextured(cutOut, extendedNow, true, ARENA);
+			waterVertices = water == null ? null : FarGroundRenderer.uploadTextured(water, extendedNow, false, ARENA);
 		}
 	}
 
@@ -283,7 +290,7 @@ final class GroundRings {
 				}
 			}
 
-			drawnList = java.util.Collections.unmodifiableList(result);
+			drawnList = Collections.unmodifiableList(result);
 			drawnListFor = drawn;
 			drawnListAt = piecesChanged;
 			piecesDrawn = result.size();
@@ -322,13 +329,13 @@ final class GroundRings {
 
 	/** Makes again the patches (made or being made) over the chunks heard of; the old ones are drawn until the new are ready. */
 	private static void remake(BodySpec spec) {
-		Universe universe = dev.outercraft.client.ClientSystem.current();
+		Universe universe = ClientSystem.current();
 		// Each chunk heard of on this body, as the face it is on and where on that face's map.
 		List<int[]> areas = new ArrayList<>();
 
 		for (long chunk : HEARD) {
-			int x = net.minecraft.world.level.ChunkPos.getX(chunk) * 16, z = net.minecraft.world.level.ChunkPos.getZ(chunk) * 16;
-			dev.outercraft.universe.Frame frame = universe.groundFrameAt(x + 8, z + 8);
+			int x = ChunkPos.getX(chunk) * 16, z = ChunkPos.getZ(chunk) * 16;
+			Frame frame = universe.groundFrameAt(x + 8, z + 8);
 
 			if (frame != null && frame.isFace() && frame.body().equals(spec)) {
 				areas.add(new int[] {frame.face().ordinal(), x - frame.transform().originX(), z - frame.transform().originZ()});
@@ -363,7 +370,7 @@ final class GroundRings {
 		PlanetClimate climateNow = climate;
 		GroundPatch.Edits editsNow = edits;
 		BlockTones palette = tones;
-		Universe universe = dev.outercraft.client.ClientSystem.current();
+		Universe universe = ClientSystem.current();
 		CubeFace face = CubeFace.ALL[face(key)];
 		int level = level(key), i = i(key), j = j(key);
 		BUILDING.put(key, CompletableFuture.supplyAsync(() -> {
@@ -411,8 +418,8 @@ final class GroundRings {
 		wanted = now;
 		BUILDING.keySet().removeIf(key -> !now.contains(key));
 		found.sort(Comparator.comparingLong(entry -> entry[1]));
-		climate = spec.isStar() ? null : PlanetClimate.of(dev.outercraft.client.ClientSystem.current(), spec);
-		net.minecraft.client.Minecraft minecraft = net.minecraft.client.Minecraft.getInstance();
+		climate = spec.isStar() ? null : PlanetClimate.of(ClientSystem.current(), spec);
+		Minecraft minecraft = Minecraft.getInstance();
 
 		if (tones == null && minecraft.level != null) {
 			tones = new BlockTones(minecraft, minecraft.level);

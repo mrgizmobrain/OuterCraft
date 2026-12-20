@@ -5,13 +5,18 @@ import org.joml.Vector3d;
 import org.joml.Vector3f;
 import org.jspecify.annotations.Nullable;
 
+import net.irisshaders.iris.api.v0.IrisApi;
 import net.minecraft.client.Minecraft;
 import net.minecraft.world.phys.Vec3;
 
+import dev.outercraft.client.ClientSystem;
+import dev.outercraft.client.mixin.iris.CommonUniformsAccessor;
 import dev.outercraft.client.render.ClientSky;
+import dev.outercraft.client.render.DistantBodies;
+import dev.outercraft.client.render.FarGroundRenderer;
 import dev.outercraft.universe.Frame;
 import dev.outercraft.universe.Spin;
-import dev.outercraft.universe.Universe;
+import dev.outercraft.universe.UniverseClock;
 import dev.outercraft.universe.UniverseDimension;
 
 /**
@@ -27,12 +32,12 @@ public final class IrisSky {
 
 	/** For tests: whether a shader pack is drawing the world. */
 	public static boolean shaderPackInUse() {
-		return net.irisshaders.iris.api.v0.IrisApi.getInstance().isShaderPackInUse();
+		return IrisApi.getInstance().isShaderPackInUse();
 	}
 
 	/** For tests: the sky's color as Iris gives it to the pack. */
-	public static org.joml.Vector3d packSkyColor() {
-		return dev.outercraft.client.mixin.iris.CommonUniformsAccessor.outercraft$skyColor();
+	public static Vector3d packSkyColor() {
+		return CommonUniformsAccessor.outercraft$skyColor();
 	}
 
 	/** The star's direction from the camera, in the camera's map axes, or null to leave the pack's own. */
@@ -48,13 +53,13 @@ public final class IrisSky {
 	public static Vector3f up() {
 		Minecraft minecraft = Minecraft.getInstance();
 		Vec3 camera = minecraft.gameRenderer.mainCamera().position();
-		Frame frame = minecraft.level != null && UniverseDimension.is(minecraft.level) ? dev.outercraft.client.ClientSystem.current().frameAt(camera.x, camera.y, camera.z) : null;
+		Frame frame = minecraft.level != null && UniverseDimension.is(minecraft.level) ? ClientSystem.current().frameAt(camera.x, camera.y, camera.z) : null;
 
 		if (frame == null || !frame.isSpace() || frame.body().isStar()) {
 			return new Vector3f(0, 1, 0);
 		}
 
-		double t = dev.outercraft.universe.UniverseClock.time(minecraft.level) + minecraft.getDeltaTracker().getGameTimeDeltaPartialTick(true);
+		double t = UniverseClock.time(minecraft.level) + minecraft.getDeltaTracker().getGameTimeDeltaPartialTick(true);
 		Vector3d away = frame.plotToSpace(new Vector3d(camera.x, camera.y, camera.z), t, new Vector3d());
 
 		if (away.lengthSquared() < 1e-6) {
@@ -68,14 +73,14 @@ public final class IrisSky {
 	/** How far toward space's black the sky is at the camera (0 on the ground, 1 above the air; 0 outside the universe). */
 	public static float spaceness() {
 		Minecraft minecraft = Minecraft.getInstance();
-		return minecraft.level == null ? 0 : dev.outercraft.client.render.DistantBodies.spaceness(minecraft.level, minecraft.gameRenderer.mainCamera());
+		return minecraft.level == null ? 0 : DistantBodies.spaceness(minecraft.level, minecraft.gameRenderer.mainCamera());
 	}
 
 	/** The body's turning axis in the camera's map axes, which the star's daily path goes round. */
 	static Vector3f axis() {
 		Minecraft minecraft = Minecraft.getInstance();
 		Vec3 camera = minecraft.gameRenderer.mainCamera().position();
-		Frame frame = minecraft.level != null && UniverseDimension.is(minecraft.level) ? dev.outercraft.client.ClientSystem.current().frameAt(camera.x, camera.y, camera.z) : null;
+		Frame frame = minecraft.level != null && UniverseDimension.is(minecraft.level) ? ClientSystem.current().frameAt(camera.x, camera.y, camera.z) : null;
 
 		if (frame == null) {
 			return new Vector3f(0, 0, 1);
@@ -111,6 +116,6 @@ public final class IrisSky {
 		}
 
 		// (In a planet's space too: its ground is the far ground there, Phase 6m.)
-		return (int) Math.min(dev.outercraft.client.render.DistantBodies.groundFar(), 65536);
+		return (int) Math.min(FarGroundRenderer.groundFar(), 65536);
 	}
 }

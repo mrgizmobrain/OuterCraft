@@ -1,13 +1,14 @@
 package dev.outercraft.mixin;
 
-import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
-import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
+
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.ServerGamePacketListenerImpl;
@@ -16,6 +17,7 @@ import net.minecraft.world.entity.Entity;
 import dev.outercraft.interact.SeamInteraction;
 import dev.outercraft.physics.SpacePhysics;
 import dev.outercraft.universe.Frame;
+import dev.outercraft.universe.Interstellar;
 import dev.outercraft.universe.Universe;
 import dev.outercraft.universe.UniverseDimension;
 
@@ -48,7 +50,7 @@ abstract class ServerGamePacketListenerImplMixin {
 		if (UniverseDimension.is(player.level())) {
 			Frame frame = Universe.layout().frameAt(player.getX(), player.getY(), player.getZ());
 
-			if (frame != null && !frame.isFace() || dev.outercraft.universe.Interstellar.isIn(player.getX(), player.getY(), player.getZ())) {
+			if (frame != null && !frame.isFace() || Interstellar.isIn(player.getX(), player.getY(), player.getZ())) {
 				cir.setReturnValue(false);
 			}
 		}

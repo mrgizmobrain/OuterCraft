@@ -4,10 +4,11 @@ import java.util.EnumMap;
 import java.util.Map;
 import java.util.stream.Stream;
 
-import com.mojang.serialization.MapCodec;
-import com.mojang.serialization.codecs.RecordCodecBuilder;
 import org.joml.Vector3d;
 import org.jspecify.annotations.Nullable;
+
+import com.mojang.serialization.MapCodec;
+import com.mojang.serialization.codecs.RecordCodecBuilder;
 
 import net.minecraft.core.Holder;
 import net.minecraft.core.HolderGetter;
@@ -22,6 +23,8 @@ import net.minecraft.world.level.biome.BiomeSource;
 import net.minecraft.world.level.biome.Biomes;
 import net.minecraft.world.level.biome.Climate;
 
+import dev.outercraft.OuterCraft;
+import dev.outercraft.math.CubeFace;
 import dev.outercraft.universe.Frame;
 import dev.outercraft.universe.Universe;
 
@@ -72,7 +75,7 @@ public final class PlanetBiomeSource extends BiomeSource {
 	protected Stream<Holder<Biome>> collectPossibleBiomes() {
 		// With a biome mod, its biomes too (see ModdedBiomes): the game only decorates biomes named here.
 		ModdedBiomes modded = ModdedBiomes.current();
-		dev.outercraft.OuterCraft.LOGGER.info("The planets' possible biomes are gathered {}", modded == null ? "with OuterCraft's own alone" : "with the overworld's table's " + modded.biomes().size());
+		OuterCraft.LOGGER.info("The planets' possible biomes are gathered {}", modded == null ? "with OuterCraft's own alone" : "with the overworld's table's " + modded.biomes().size());
 		Stream<Holder<Biome>> own = Stream.concat(holders.values().stream(), Stream.of(empty, star));
 		return modded == null ? own : Stream.concat(own, modded.biomes().stream()).distinct();
 	}
@@ -145,6 +148,6 @@ public final class PlanetBiomeSource extends BiomeSource {
 		}
 
 		Vector3d b = frame.transform().plotToBody(new Vector3d(x, y, z), new Vector3d());
-		return dev.outercraft.math.CubeFace.height(b.x, b.y, b.z) > frame.body().halfWidth() + PlanetTerrain.of(frame.body()).maxRise() + SKY_MARGIN;
+		return CubeFace.height(b.x, b.y, b.z) > frame.body().halfWidth() + PlanetTerrain.of(frame.body()).maxRise() + SKY_MARGIN;
 	}
 }

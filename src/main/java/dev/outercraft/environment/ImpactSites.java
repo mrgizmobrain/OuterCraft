@@ -45,11 +45,6 @@ public final class ImpactSites {
 	private ImpactSites() {
 	}
 
-	/** The farthest any obstacle reaches: how far round a site to look for them. */
-	public static double farthestReach() {
-		return Math.max(FROM_PLAYERS, Math.max(FROM_HOMES, FROM_FIRES));
-	}
-
 	/**
 	 * Whether a meteor may come down at a site.
 	 *

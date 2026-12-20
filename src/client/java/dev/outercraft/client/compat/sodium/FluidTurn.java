@@ -3,10 +3,13 @@ package dev.outercraft.client.compat.sodium;
 import org.jspecify.annotations.Nullable;
 
 import net.caffeinemc.mods.sodium.client.model.quad.properties.ModelQuadFacing;
+import net.caffeinemc.mods.sodium.client.render.chunk.compile.buffers.ChunkModelBuilder;
 import net.caffeinemc.mods.sodium.client.render.chunk.vertex.format.ChunkVertexEncoder;
 import net.minecraft.core.Direction;
+import net.minecraft.util.ARGB;
 
 import dev.outercraft.client.render.seam.SeamCells;
+import dev.outercraft.client.render.seam.SeamMeshing;
 import dev.outercraft.math.Rot90;
 
 /**
@@ -19,12 +22,12 @@ public final class FluidTurn {
 
 	private final Rot90 turn;
 	/** Where the underside of the fluid's surface goes: with the solid blocks (see SeamMeshing.DEEP). */
-	public final net.caffeinemc.mods.sodium.client.render.chunk.compile.buffers.ChunkModelBuilder solid;
+	public final ChunkModelBuilder solid;
 	/** Set while an underside is being written again into {@link #solid}. */
 	public boolean redirecting;
 	private final float fromX, fromY, fromZ, toX, toY, toZ;
 
-	private FluidTurn(Rot90 turn, int fromX, int fromY, int fromZ, int toX, int toY, int toZ, net.caffeinemc.mods.sodium.client.render.chunk.compile.buffers.ChunkModelBuilder solid) {
+	private FluidTurn(Rot90 turn, int fromX, int fromY, int fromZ, int toX, int toY, int toZ, ChunkModelBuilder solid) {
 		this.turn = turn;
 		this.solid = solid;
 		this.fromX = fromX + 0.5f;
@@ -36,7 +39,7 @@ public final class FluidTurn {
 	}
 
 	/** Quads written until {@link #end} are turned from the cell at {@code from} (section-local) to the one at {@code to}. */
-	public static void begin(Rot90 turn, int fromX, int fromY, int fromZ, int toX, int toY, int toZ, net.caffeinemc.mods.sodium.client.render.chunk.compile.buffers.ChunkModelBuilder solid) {
+	public static void begin(Rot90 turn, int fromX, int fromY, int fromZ, int toX, int toY, int toZ, ChunkModelBuilder solid) {
 		CURRENT.set(new FluidTurn(turn, fromX, fromY, fromZ, toX, toY, toZ, solid));
 	}
 
@@ -52,7 +55,7 @@ public final class FluidTurn {
 		for (ChunkVertexEncoder.Vertex v : vertices) {
 			// The underside of its surface, seen from this face's sea at the edge: the deep's dark blue (see SeamMeshing.DEEP).
 			if (underside) {
-				v.color = net.minecraft.util.ARGB.multiply(v.color, dev.outercraft.client.render.seam.SeamMeshing.DEEP);
+				v.color = ARGB.multiply(v.color, SeamMeshing.DEEP);
 			}
 
 			double x = v.x - fromX, y = v.y - fromY, z = v.z - fromZ;

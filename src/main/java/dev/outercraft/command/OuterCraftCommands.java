@@ -1,11 +1,19 @@
 package dev.outercraft.command;
 
+import java.math.BigDecimal;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Stream;
+
+import org.joml.Vector3d;
+import org.joml.Vector3dc;
+import org.jspecify.annotations.Nullable;
 
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.DoubleArgumentType;
@@ -14,40 +22,59 @@ import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import com.mojang.brigadier.suggestion.SuggestionProvider;
-import org.joml.Vector3d;
-import org.jspecify.annotations.Nullable;
 
 import net.minecraft.ChatFormatting;
 import net.minecraft.commands.CommandSourceStack;
-import net.minecraft.core.BlockPos;
 import net.minecraft.commands.Commands;
 import net.minecraft.commands.SharedSuggestionProvider;
+import net.minecraft.commands.arguments.coordinates.ColumnPosArgument;
+import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.HoverEvent;
+import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.network.protocol.game.ClientboundSetEntityMotionPacket;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.phys.Vec3;
 
+import dev.outercraft.OuterCraft;
+import dev.outercraft.debug.Costs;
+import dev.outercraft.environment.Impacts;
 import dev.outercraft.environment.LocalAir;
+import dev.outercraft.environment.SealedRooms;
 import dev.outercraft.environment.Terraforming;
+import dev.outercraft.galaxy.Galaxies;
+import dev.outercraft.galaxy.Galaxy;
+import dev.outercraft.galaxy.GalaxyArrival;
+import dev.outercraft.galaxy.GalaxyWorlds;
 import dev.outercraft.math.CubeFace;
 import dev.outercraft.math.FaceTransform;
+import dev.outercraft.nether.NetherGateways;
+import dev.outercraft.physics.BodyGravity;
 import dev.outercraft.physics.GravityField;
-import dev.outercraft.galaxy.Galaxy;
 import dev.outercraft.universe.Belt;
 import dev.outercraft.universe.BodySpec;
 import dev.outercraft.universe.Eclipses;
 import dev.outercraft.universe.Frame;
+import dev.outercraft.universe.GalacticCenter;
+import dev.outercraft.universe.Interstellar;
 import dev.outercraft.universe.OrbitingPlot;
+import dev.outercraft.universe.PlanetDescription;
+import dev.outercraft.universe.PlanetTraits;
 import dev.outercraft.universe.PlanetType;
 import dev.outercraft.universe.PlotLayout;
 import dev.outercraft.universe.SolarTime;
 import dev.outercraft.universe.SystemGenerator;
+import dev.outercraft.universe.SystemsSent;
 import dev.outercraft.universe.Universe;
+import dev.outercraft.universe.UniverseClock;
 import dev.outercraft.universe.UniverseDimension;
 import dev.outercraft.universe.WorldScale;
-import dev.outercraft.universe.UniverseClock;
+import dev.outercraft.worldgen.PlanetClimate;
 import dev.outercraft.worldgen.PlanetTerrain;
 import dev.outercraft.worldgen.UniverseChunkGenerator;
 
@@ -101,7 +128,7 @@ public final class OuterCraftCommands {
 						.requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
 						.executes(context -> perf(context.getSource()))
 						.then(Commands.literal("reset").executes(context -> {
-							dev.outercraft.debug.Costs.reset();
+							Costs.reset();
 							context.getSource().sendSuccess(() -> Component.literal("Counting OuterCraft's costs from now."), false);
 							return 1;
 						})))
@@ -126,7 +153,7 @@ public final class OuterCraftCommands {
 								.executes(context -> blackHole(context.getSource(), DoubleArgumentType.getDouble(context, "distance"))))
 						.then(Commands.literal("space")
 								.executes(context -> blackHoleInSpace(context.getSource(), 200_000))
-								.then(Commands.argument("distance", DoubleArgumentType.doubleArg(dev.outercraft.universe.GalacticCenter.HORIZON + 500, 29_000_000))
+								.then(Commands.argument("distance", DoubleArgumentType.doubleArg(GalacticCenter.HORIZON + 500, 29_000_000))
 										.executes(context -> blackHoleInSpace(context.getSource(), DoubleArgumentType.getDouble(context, "distance"))))))
 				.then(Commands.literal("tp")
 						.requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
@@ -168,9 +195,9 @@ public final class OuterCraftCommands {
 						.requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
 						.executes(context -> impact(context.getSource(), null))
 						.then(Commands.literal("at")
-								.then(Commands.argument("column", net.minecraft.commands.arguments.coordinates.ColumnPosArgument.columnPos())
+								.then(Commands.argument("column", ColumnPosArgument.columnPos())
 										.executes(context -> impact(context.getSource(),
-												net.minecraft.commands.arguments.coordinates.ColumnPosArgument.getColumnPos(context, "column"))))))
+												ColumnPosArgument.getColumnPos(context, "column"))))))
 				.then(Commands.literal("terraform")
 						.then(Commands.argument("body", StringArgumentType.word())
 								.suggests(BODY_NAMES)
@@ -185,14 +212,14 @@ public final class OuterCraftCommands {
 	/** Says what sealed room the player is in, if any (see {@link dev.outercraft.environment.SealedRooms}): its size, plants and air. */
 	private static int room(CommandSourceStack source) {
 		ServerLevel level = universeLevel(source);
-		net.minecraft.world.entity.Entity entity = source.getEntity();
+		Entity entity = source.getEntity();
 
 		if (level == null || entity == null) {
 			return 0;
 		}
 
-		source.sendSuccess(() -> Component.literal(dev.outercraft.environment.SealedRooms.describe(
-				dev.outercraft.environment.SealedRooms.roomAt(level, net.minecraft.core.BlockPos.containing(entity.getEyePosition())))), false);
+		source.sendSuccess(() -> Component.literal(SealedRooms.describe(
+				SealedRooms.roomAt(level, BlockPos.containing(entity.getEyePosition())))), false);
 		return 1;
 	}
 
@@ -206,7 +233,7 @@ public final class OuterCraftCommands {
 			return 0;
 		}
 
-		dev.outercraft.universe.PlanetTraits world = universe(source).traits(body);
+		PlanetTraits world = universe(source).traits(body);
 
 		if (!Terraforming.terraformable(world)) {
 			source.sendFailure(Component.literal(world == null ? body.name() + " is the star." : world.giant()
@@ -249,14 +276,14 @@ public final class OuterCraftCommands {
 				return 0;
 			}
 
-			site = dev.outercraft.environment.Impacts.pickSite(level, player, level.getRandom());
+			site = Impacts.pickSite(level, player, level.getRandom());
 
 			if (site == null) {
 				source.sendFailure(Component.literal("There is nowhere round here for a meteor to come down: no dry ground on this face away from players and bases."));
 				return 0;
 			}
 		} else {
-			site = dev.outercraft.environment.Impacts.ground(level, column.x(), column.z());
+			site = Impacts.ground(level, column.x(), column.z());
 
 			if (site == null) {
 				source.sendFailure(Component.literal("There is no dry ground there for a meteor to come down on."));
@@ -264,7 +291,7 @@ public final class OuterCraftCommands {
 			}
 		}
 
-		if (!dev.outercraft.environment.Impacts.start(level, site, level.getRandom())) {
+		if (!Impacts.start(level, site, level.getRandom())) {
 			source.sendFailure(Component.literal("Meteors only come down on the faces of bodies."));
 			return 0;
 		}
@@ -440,26 +467,26 @@ public final class OuterCraftCommands {
 	}
 
 	/** The universe level of the galaxy the command's source is in, or null in a world not OuterCraft's. */
-	private static @org.jspecify.annotations.Nullable ServerLevel galaxyLevel(CommandSourceStack source) {
-		return dev.outercraft.galaxy.GalaxyWorlds.level(source.getServer(), dev.outercraft.galaxy.Galaxies.number(source.getLevel()),
-				dev.outercraft.galaxy.Galaxies.Part.UNIVERSE);
+	private static @Nullable ServerLevel galaxyLevel(CommandSourceStack source) {
+		return GalaxyWorlds.level(source.getServer(), Galaxies.number(source.getLevel()),
+				Galaxies.Part.UNIVERSE);
 	}
 
 	/** Takes the player to another star's system (by its star's name), or home: to the top of its most temperate planet. */
 	/** To the Nether's band, so far from the black hole toward home's gateway, facing it. */
 	static int blackHole(CommandSourceStack source, double distance) throws CommandSyntaxException {
 		ServerPlayer player = source.getPlayerOrException();
-		int galaxy = dev.outercraft.galaxy.Galaxies.number(source.getLevel());
-		ServerLevel nether = dev.outercraft.galaxy.GalaxyWorlds.level(source.getServer(), galaxy, dev.outercraft.galaxy.Galaxies.Part.NETHER);
+		int galaxy = Galaxies.number(source.getLevel());
+		ServerLevel nether = GalaxyWorlds.level(source.getServer(), galaxy, Galaxies.Part.NETHER);
 		ServerLevel stars = galaxyLevel(source);
 
-		if (nether == null || stars == null || !dev.outercraft.universe.UniverseDimension.is(stars)) {
+		if (nether == null || stars == null || !UniverseDimension.is(stars)) {
 			source.sendFailure(Component.literal("There is no Nether in this world."));
 			return 0;
 		}
 
-		dev.outercraft.nether.NetherGateways gateways = dev.outercraft.nether.NetherGateways.of(dev.outercraft.universe.UniverseDimension.universe(stars));
-		org.joml.Vector3dc hole = gateways.blackHole();
+		NetherGateways gateways = NetherGateways.of(UniverseDimension.universe(stars));
+		Vector3dc hole = gateways.blackHole();
 		Vector3d home = gateways.place(0, new Vector3d());
 		Vector3d back = new Vector3d(home.x - hole.x(), 0, home.z - hole.z()).normalize();
 		double x = hole.x() + back.x * distance, z = hole.z() + back.z * distance;
@@ -481,8 +508,8 @@ public final class OuterCraftCommands {
 			return 0;
 		}
 
-		dev.outercraft.universe.Interstellar map = dev.outercraft.universe.Interstellar.of(dev.outercraft.universe.UniverseDimension.universe(level));
-		org.joml.Vector3dc hole = map.blackHole();
+		Interstellar map = Interstellar.of(UniverseDimension.universe(level));
+		Vector3dc hole = map.blackHole();
 		Vector3d back = map.place(0, new Vector3d()).sub(hole).normalize();
 		double rho = distance;
 		double x = hole.x() + back.x * rho, y = hole.y() + back.y * rho, z = hole.z() + back.z * rho;
@@ -524,7 +551,7 @@ public final class OuterCraftCommands {
 		}
 
 		// Its client is told what the system is before it gets there.
-		dev.outercraft.universe.SystemsSent.tell(player, system);
+		SystemsSent.tell(player, system);
 		BodySpec arrival = system.body(SystemGenerator.arrival(system));
 		String star = system.star().name();
 
@@ -543,9 +570,9 @@ public final class OuterCraftCommands {
 
 		// Where it has come down, in a sentence from its traits.
 		if (!arrival.isStar() && generated(system, arrival, system.traits(arrival))) {
-			dev.outercraft.universe.PlanetTraits world = system.traits(arrival);
-			source.sendSuccess(() -> Component.literal(arrival.name() + " is " + dev.outercraft.universe.PlanetDescription.phrase(world) + ". "
-					+ dev.outercraft.universe.PlanetDescription.sentence(world)), false);
+			PlanetTraits world = system.traits(arrival);
+			source.sendSuccess(() -> Component.literal(arrival.name() + " is " + PlanetDescription.phrase(world) + ". "
+					+ PlanetDescription.sentence(world)), false);
 		}
 
 		return 1;
@@ -556,7 +583,7 @@ public final class OuterCraftCommands {
 	 * going outward from it (the middle if there is none).
 	 */
 	private static int[] dryLanding(BodySpec body) {
-		return dev.outercraft.galaxy.GalaxyArrival.dryLanding(body);
+		return GalaxyArrival.dryLanding(body);
 	}
 
 	/**
@@ -572,7 +599,7 @@ public final class OuterCraftCommands {
 		}
 
 		Universe home = home(source);
-		dev.outercraft.universe.Interstellar map = dev.outercraft.universe.Interstellar.of(home);
+		Interstellar map = Interstellar.of(home);
 		int number = name.equalsIgnoreCase(HOME) ? 0 : map.galaxy().byName(name);
 
 		if (number < 0) {
@@ -603,8 +630,8 @@ public final class OuterCraftCommands {
 	private static Vector3d galaxyPlace(CommandSourceStack source) {
 		Vec3 at = source.getPosition();
 
-		if (dev.outercraft.universe.Interstellar.isIn(at.x, at.y, at.z)) {
-			return dev.outercraft.universe.Interstellar.of(home(source)).galaxyAt(at.x, at.y, at.z, new Vector3d());
+		if (Interstellar.isIn(at.x, at.y, at.z)) {
+			return Interstellar.of(home(source)).galaxyAt(at.x, at.y, at.z, new Vector3d());
 		}
 
 		return universe(source).starSystem().position(new Vector3d());
@@ -618,13 +645,13 @@ public final class OuterCraftCommands {
 
 		Universe here = universe(source), home = home(source);
 		Galaxy galaxy = Galaxy.of(home);
-		dev.outercraft.universe.Interstellar map = dev.outercraft.universe.Interstellar.of(home);
+		Interstellar map = Interstellar.of(home);
 		Vec3 position = source.getPosition();
-		boolean between = dev.outercraft.universe.Interstellar.isIn(position.x, position.y, position.z) && map.within(position.x, position.y, position.z) < 0;
+		boolean between = Interstellar.isIn(position.x, position.y, position.z) && map.within(position.x, position.y, position.z) < 0;
 		Vector3d at = galaxyPlace(source);
 		int own = between ? -1 : here.starSystem().index();
 		List<Galaxy.StarSystem> nearest = galaxy.systems().stream().filter(s -> s.index() != own)
-				.sorted(java.util.Comparator.comparingDouble(s -> s.position(new Vector3d()).distance(at))).limit(12).toList();
+				.sorted(Comparator.comparingDouble(s -> s.position(new Vector3d()).distance(at))).limit(12).toList();
 		String where = between ? "you" : here.star().name();
 		source.sendSuccess(() -> Component.literal(String.format(Locale.ROOT, "The stars nearest %s (of %,d; /oc go <star> to go):", where, galaxy.systems().size()))
 				.withStyle(ChatFormatting.GRAY), false);
@@ -834,11 +861,11 @@ public final class OuterCraftCommands {
 		}
 
 		source.sendSuccess(() -> Component.literal(String.format(Locale.ROOT, "World size %sx: orbits, trips and years take about %.1fx as long as at 1x. Hover over a name for more.",
-				new java.math.BigDecimal(universe.scale()).stripTrailingZeros().toPlainString(), WorldScale.speed(universe.scale()))).withStyle(ChatFormatting.GRAY), false);
+				new BigDecimal(universe.scale()).stripTrailingZeros().toPlainString(), WorldScale.speed(universe.scale()))).withStyle(ChatFormatting.GRAY), false);
 		Vector3d from = here == null ? null : you;
 		BodySpec star = universe.star();
 		sendBody(source, universe, star, here, from, t);
-		java.util.Comparator<BodySpec> outward = java.util.Comparator.comparingDouble(b -> b.orbit().semiMajorAxis());
+		Comparator<BodySpec> outward = Comparator.comparingDouble(b -> b.orbit().semiMajorAxis());
 
 		for (BodySpec planet : universe.bodies().stream().filter(b -> b.kind() == BodySpec.Kind.PLANET).sorted(outward).toList()) {
 			source.sendSuccess(Component::empty, false);
@@ -895,7 +922,7 @@ public final class OuterCraftCommands {
 		universe.stateOf(body, t, where, null);
 		int indent = body.kind() == BodySpec.Kind.MOON ? 1 : 0;
 		boolean yours = here != null && !here.isPlot() && here.body().equals(body);
-		List<String> facts = new java.util.ArrayList<>(), place = new java.util.ArrayList<>();
+		List<String> facts = new ArrayList<>(), place = new ArrayList<>();
 		StringBuilder details = new StringBuilder();
 		String across = String.format(Locale.ROOT, "%,d across", 2 * body.halfWidth());
 
@@ -908,11 +935,11 @@ public final class OuterCraftCommands {
 		} else {
 			BodySpec parent = universe.parent(body);
 			boolean moon = body.kind() == BodySpec.Kind.MOON;
-			double gravity = dev.outercraft.physics.BodyGravity.factor(body);
+			double gravity = BodyGravity.factor(body);
 			double lapTicks = body.orbit().period(GravityField.mu(parent));
 			String lap = duration(lapTicks);
-			dev.outercraft.universe.PlanetTraits world = universe.traits(body);
-			dev.outercraft.universe.PlanetType type = world.type();
+			PlanetTraits world = universe.traits(body);
+			PlanetType type = world.type();
 			double terraformed = Terraforming.progress(body);
 			facts.add(type.friendlyName() + ", " + LocalAir.air(body).shortName());
 
@@ -931,24 +958,24 @@ public final class OuterCraftCommands {
 			place.add((moon ? "month " : "year ") + shortDuration(lapTicks));
 			// A world made by the generator (Phase 8) is told by its traits; the named types' own worlds as before.
 			boolean generated = generated(universe, body, world);
-			String what = generated ? dev.outercraft.universe.PlanetDescription.phrase(world)
+			String what = generated ? PlanetDescription.phrase(world)
 					: ("aeiou".indexOf(type.friendlyName().charAt(0)) >= 0 ? "an " : "a ") + type.friendlyName();
-			String life = generated ? " " + dev.outercraft.universe.PlanetDescription.sentence(world) : world.livesBelow() ? " Nothing lives on its surface, freezing cold and swept by blizzards; deep below are warm,\ngreen caverns and a buried sea, with sunken treasure and an ocean monument."
-					: type == dev.outercraft.universe.PlanetType.GAS_GIANT
+			String life = generated ? " " + PlanetDescription.sentence(world) : world.livesBelow() ? " Nothing lives on its surface, freezing cold and swept by blizzards; deep below are warm,\ngreen caverns and a buried sea, with sunken treasure and an ocean monument."
+					: type == PlanetType.GAS_GIANT
 							? " Its clouds are powder snow, which only leather boots walk on; under them is a deep sky\nwhere squid swim in the gas, with islands rich in ore (netherite deep down), the deepest rooted\nthrough a sea of lava in a core rich in metal, with caves of lava."
-					: type == dev.outercraft.universe.PlanetType.HOTHOUSE
+					: type == PlanetType.HOTHOUSE
 							? " Nothing lives on its surface, a red waste with seas of lava under a thick haze,\nand volcanoes with lakes of lava that erupt now and then; deep below are sulfur caves,\nwhere monsters breathe the fumes."
-					: type == dev.outercraft.universe.PlanetType.ICY_MOON
+					: type == PlanetType.ICY_MOON
 							? " Young ice crossed by brown cracks, over a hidden ocean with warm vents, prismarine\nand ore on its floor and glow squid in the dark; geysers on the cracks erupt now and then,\nthrowing whatever is over them off the moon."
-					: type == dev.outercraft.universe.PlanetType.VOLCANIC_MOON
+					: type == PlanetType.VOLCANIC_MOON
 							? " Plains of sulfur in every shade, and volcanoes with lakes of lava that erupt now and\nthen, throwing bombs of magma; gold and obsidian on their slopes, ancient debris deep\nunder the biggest."
-					: type == dev.outercraft.universe.PlanetType.SCORCHED
+					: type == PlanetType.SCORCHED
 							? " Nothing lives there. Its star has baked it bare, and craters cover it;\nit is rich in metal, with ancient debris deep down."
-					: type == dev.outercraft.universe.PlanetType.DESERT
-							? (dev.outercraft.worldgen.PlanetClimate.of(universe, body).baseTemperature() < 0
+					: type == PlanetType.DESERT
+							? (PlanetClimate.of(universe, body).baseTemperature() < 0
 									? " Dry and cold, mostly rusty ground; sand and dunes where it is warmest,\nice caps at its poles; " + weather + " Rich in gold and iron."
 									: " Dry and hot: sand, dunes and badlands, ice caps at its poles;\n" + weather + " Rich in gold and iron.")
-					: type == dev.outercraft.universe.PlanetType.OCEAN
+					: type == PlanetType.OCEAN
 							? " Nearly all deep sea, its land in archipelagos; frozen seas at its poles,\nwarm ones round its equator, ore nodules on the deep sea floor, and flooded caves."
 					: world.lifeless() ? " Nothing lives there." : "";
 			details.append(String.format(Locale.ROOT, "%s, %s round %s, %,d blocks across.%n%s%s%nGravity %.2f times the game's own.%n", body.name(), what,
@@ -982,7 +1009,7 @@ public final class OuterCraftCommands {
 	}
 
 	/** Whether a body is told by its traits ({@link dev.outercraft.universe.PlanetDescription}): a planet the generator made, not a giant or Cradle. */
-	private static boolean generated(Universe universe, BodySpec body, dev.outercraft.universe.PlanetTraits world) {
+	private static boolean generated(Universe universe, BodySpec body, PlanetTraits world) {
 		return universe.rules() >= SystemGenerator.RULES_TRAITS && body.kind() == BodySpec.Kind.PLANET && !body.isCradle() && !world.giant();
 	}
 
@@ -1001,10 +1028,10 @@ public final class OuterCraftCommands {
 			return 0;
 		}
 
-		dev.outercraft.universe.PlanetTraits world = universe.traits(body);
+		PlanetTraits world = universe.traits(body);
 		context.getSource().sendSuccess(() -> Component.literal(body.name() + ":").withStyle(ChatFormatting.AQUA), false);
 
-		for (String line : dev.outercraft.universe.PlanetDescription.lines(world)) {
+		for (String line : PlanetDescription.lines(world)) {
 			context.getSource().sendSuccess(() -> Component.literal("  " + line), false);
 		}
 
@@ -1024,8 +1051,8 @@ public final class OuterCraftCommands {
 
 	/** A body's name in its color, with its details on hover, and a marker if you are there. */
 	private static Component nameLine(String name, ChatFormatting color, Component details, boolean youAreHere, int indent) {
-		net.minecraft.network.chat.MutableComponent line = Component.literal("   ".repeat(indent))
-				.append(Component.literal(name).withStyle(style -> style.withColor(color).withBold(true).withHoverEvent(new net.minecraft.network.chat.HoverEvent.ShowText(details))));
+		MutableComponent line = Component.literal("   ".repeat(indent))
+				.append(Component.literal(name).withStyle(style -> style.withColor(color).withBold(true).withHoverEvent(new HoverEvent.ShowText(details))));
 
 		if (youAreHere) {
 			line.append(Component.literal("  ← you are here").withStyle(ChatFormatting.GREEN));
@@ -1036,7 +1063,7 @@ public final class OuterCraftCommands {
 
 	/** A body's short facts, indented under its name and set apart by dots. */
 	private static Component factsLine(List<String> facts, int indent) {
-		net.minecraft.network.chat.MutableComponent line = Component.literal("   ".repeat(indent + 1));
+		MutableComponent line = Component.literal("   ".repeat(indent + 1));
 
 		for (int i = 0; i < facts.size(); i++) {
 			if (i > 0) {
@@ -1071,15 +1098,15 @@ public final class OuterCraftCommands {
 	 * is not sent as bytes). Also written to the log.
 	 */
 	private static int perf(CommandSourceStack source) {
-		net.minecraft.server.MinecraftServer server = source.getServer();
+		MinecraftServer server = source.getServer();
 		String text = perfReport(server);
-		dev.outercraft.OuterCraft.LOGGER.info("{}", text);
+		OuterCraft.LOGGER.info("{}", text);
 		source.sendSuccess(() -> Component.literal(text), false);
 		return 1;
 	}
 
 	/** The server's load as {@code /oc perf} reports it. */
-	public static String perfReport(net.minecraft.server.MinecraftServer server) {
+	public static String perfReport(MinecraftServer server) {
 		long[] ticks = server.getTickTimesNanos();
 		long worst = 0;
 
@@ -1090,12 +1117,12 @@ public final class OuterCraftCommands {
 		// The entities in each level, most of a kind first (a pile of items or falling blocks is a load of its own).
 		StringBuilder entities = new StringBuilder();
 
-		for (net.minecraft.server.level.ServerLevel level : server.getAllLevels()) {
-			java.util.Map<String, Integer> kinds = new java.util.HashMap<>();
+		for (ServerLevel level : server.getAllLevels()) {
+			Map<String, Integer> kinds = new HashMap<>();
 			int all = 0;
 
-			for (net.minecraft.world.entity.Entity entity : level.getAllEntities()) {
-				kinds.merge(net.minecraft.world.entity.EntityType.getKey(entity.getType()).getPath(), 1, Integer::sum);
+			for (Entity entity : level.getAllEntities()) {
+				kinds.merge(EntityType.getKey(entity.getType()).getPath(), 1, Integer::sum);
 				all++;
 			}
 
@@ -1106,9 +1133,9 @@ public final class OuterCraftCommands {
 			}
 		}
 
-		return String.format(java.util.Locale.ROOT, "Server: %.2f ms a tick on average, %.2f ms at worst over the last %d ticks; over %.0f s, OuterCraft's hooks:%s%nEntities:%s%nTraffic:%s",
-				server.getAverageTickTimeNanos() / 1e6, worst / 1e6, ticks.length, dev.outercraft.debug.Costs.seconds(), dev.outercraft.debug.Costs.report("server"),
-				entities, dev.outercraft.debug.Costs.traffic("server"));
+		return String.format(Locale.ROOT, "Server: %.2f ms a tick on average, %.2f ms at worst over the last %d ticks; over %.0f s, OuterCraft's hooks:%s%nEntities:%s%nTraffic:%s",
+				server.getAverageTickTimeNanos() / 1e6, worst / 1e6, ticks.length, Costs.seconds(), Costs.report("server"),
+				entities, Costs.traffic("server"));
 	}
 
 	private static int where(CommandSourceStack source) {
@@ -1119,8 +1146,8 @@ public final class OuterCraftCommands {
 		Vector3d plot = new Vector3d(source.getPosition().x, source.getPosition().y, source.getPosition().z);
 		Frame frame = universe(source).frameAt(plot.x, plot.y, plot.z);
 
-		if (frame == null && dev.outercraft.universe.Interstellar.isIn(plot.x, plot.y, plot.z)) {
-			dev.outercraft.universe.Interstellar map = dev.outercraft.universe.Interstellar.of(home(source));
+		if (frame == null && Interstellar.isIn(plot.x, plot.y, plot.z)) {
+			Interstellar map = Interstellar.of(home(source));
 			Vector3d at = map.galaxyAt(plot.x, plot.y, plot.z, new Vector3d());
 			int near = map.nearest(plot.x, plot.y, plot.z);
 			String nearest = near < 0 ? "" : String.format(Locale.ROOT, " The nearest star you can go to is %s, %s, %,.0f blocks off.", map.galaxy().name(near),

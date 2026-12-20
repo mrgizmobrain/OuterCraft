@@ -1,17 +1,18 @@
 package dev.outercraft.universe;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-
 import java.util.HashSet;
 import java.util.Set;
 import java.util.function.Consumer;
 
 import org.junit.jupiter.api.Test;
 
+import dev.outercraft.galaxy.Galaxy;
 import dev.outercraft.math.CubeFace;
 import dev.outercraft.math.FaceTransform;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class PlotLayoutTest {
 	private static final int WORLD_LIMIT = 29_999_984;
@@ -59,7 +60,7 @@ class PlotLayoutTest {
 			}
 
 			// Room for every system the galaxy can have.
-			assertTrue(g.cornerSystems() >= Math.min(dev.outercraft.galaxy.Galaxy.TARGET, 40_000), "the corners hold " + g.cornerSystems() + " at " + g);
+			assertTrue(g.cornerSystems() >= Math.min(Galaxy.TARGET, 40_000), "the corners hold " + g.cornerSystems() + " at " + g);
 			// Nothing in the middle, between the stars.
 			assertEquals(-1, g.systemAt(0, 0));
 			assertEquals(-1, g.bodyIndexAt(1000, -1000));
@@ -175,7 +176,7 @@ class PlotLayoutTest {
 	void spacesAreCubesAboveTheGalaxyOverItsCircle() {
 		atEverySize(g -> {
 			long room = g.cubeSystems();
-			assertTrue(room >= g.cornerSystems() || room >= dev.outercraft.galaxy.Galaxy.TARGET, "room for " + room + " systems' spaces at " + g);
+			assertTrue(room >= g.cornerSystems() || room >= Galaxy.TARGET, "room for " + room + " systems' spaces at " + g);
 			int largest = (int) Math.ceil(SystemGenerator.largestRegion(g.scale(), g.orbits()));
 			Set<Long> centers = new HashSet<>();
 			int last = g.systemRoom() - 1;

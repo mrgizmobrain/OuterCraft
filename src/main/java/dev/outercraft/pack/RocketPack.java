@@ -16,6 +16,7 @@ import dev.outercraft.item.RocketPackItem;
 import dev.outercraft.physics.SpacePhysics;
 import dev.outercraft.physics.ThrusterPush;
 import dev.outercraft.universe.Frame;
+import dev.outercraft.universe.Interstellar;
 import dev.outercraft.universe.Universe;
 import dev.outercraft.universe.UniverseDimension;
 
@@ -140,7 +141,7 @@ public final class RocketPack {
 
 		// Between the stars, as in space.
 		if (frame == null) {
-			return dev.outercraft.universe.Interstellar.isIn(entity.getX(), entity.getY(), entity.getZ()) && !entity.onGround();
+			return Interstellar.isIn(entity.getX(), entity.getY(), entity.getZ()) && !entity.onGround();
 		}
 
 		if (frame.isWeightless()) {
@@ -162,11 +163,6 @@ public final class RocketPack {
 
 		Frame frame = Universe.layout().frameAt(entity.getX(), entity.getY(), entity.getZ());
 		return frame != null && frame.isFace() && SpacePhysics.blendOf(entity) < FROM_BLEND;
-	}
-
-	/** Whether a worn pack with fuel lifts this entity while it holds jump (see {@link #LIFT}). */
-	public static boolean canLift(LivingEntity entity) {
-		return FuelTank.fuel(RocketPackItem.worn(entity)) > 0 && liftPlaceAllows(entity);
 	}
 
 	/** Who is hovering (has lifted and not yet landed), on each side; the client's and the server's own record. */

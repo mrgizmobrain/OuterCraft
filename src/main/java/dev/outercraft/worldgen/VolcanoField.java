@@ -1,6 +1,7 @@
 package dev.outercraft.worldgen;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.SplittableRandom;
@@ -264,7 +265,7 @@ public final class VolcanoField {
 
 	/** Every volcano, biggest first. */
 	public List<Volcano> volcanoes() {
-		return Collections.unmodifiableList(java.util.Arrays.asList(volcanoes));
+		return Collections.unmodifiableList(Arrays.asList(volcanoes));
 	}
 
 	/** The most any rises above the ground round it. */

@@ -1,5 +1,6 @@
 package dev.outercraft.client.mixin;
 
+import org.joml.Vector3f;
 import org.joml.Vector4f;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
@@ -12,8 +13,12 @@ import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.fog.FogData;
 import net.minecraft.client.renderer.fog.FogRenderer;
+import net.minecraft.world.level.material.FogType;
 
+import dev.outercraft.client.nether.NetherFog;
+import dev.outercraft.client.render.AtmosphereSky;
 import dev.outercraft.client.render.DistantBodies;
+import dev.outercraft.client.render.FarGroundRenderer;
 import dev.outercraft.client.render.Haze;
 
 /** Fog changes needed once whole planets are drawn in the sky. */
@@ -26,15 +31,15 @@ abstract class FogRendererMixin {
 	@Inject(method = "computeFogColor", at = @At("TAIL"))
 	private void outercraft$noHazeInSpace(Camera camera, float partialTicks, ClientLevel level, int renderDistance, float darkenWorldAmount, Vector4f dest, CallbackInfo ci) {
 		// The Nether's fog eased from one biome's color to another's, crossing between its layers (Phase 7d).
-		dev.outercraft.client.nether.NetherFog.ease(level, camera, dest);
+		NetherFog.ease(level, camera, dest);
 		// A desert world's dust storm colors the haze.
-		org.joml.Vector3f fog = new org.joml.Vector3f(dest.x, dest.y, dest.z);
+		Vector3f fog = new Vector3f(dest.x, dest.y, dest.z);
 		Haze.tint(level, camera, fog);
 		dest.set(fog.x, fog.y, fog.z, dest.w);
 		// The sky's horizon, before the air thins (see AtmosphereSky).
-		dev.outercraft.client.render.AtmosphereSky.horizon(fog.x, fog.y, fog.z);
+		AtmosphereSky.horizon(fog.x, fog.y, fog.z);
 		// Under lava, water or powder snow, its own fog is seen however thin the air is (a star's lava sea, Phase 7d).
-		float s = camera.getFluidInCamera() == net.minecraft.world.level.material.FogType.NONE ? DistantBodies.spaceness(level, camera) : 0;
+		float s = camera.getFluidInCamera() == FogType.NONE ? DistantBodies.spaceness(level, camera) : 0;
 
 		if (s > 0) {
 			dest.mul(1 - s, 1 - s, 1 - s, 1);
@@ -66,8 +71,8 @@ abstract class FogRendererMixin {
 			fog.environmentalEnd = haze[1];
 		}
 
-		// Sodium draws no section past where the fog hides everything (see DistantBodies#fogCull).
-		DistantBodies.fogCull = Float.isNaN(fog.environmentalEnd) ? fog.renderDistanceEnd : Math.min(fog.renderDistanceEnd, fog.environmentalEnd);
-		DistantBodies.fogStart = Float.isNaN(fog.environmentalEnd) || fog.renderDistanceEnd <= fog.environmentalEnd ? fog.renderDistanceStart : fog.environmentalStart;
+		// Sodium draws no section past where the fog hides everything (see FarGroundRenderer#fogCull).
+		FarGroundRenderer.fogCull = Float.isNaN(fog.environmentalEnd) ? fog.renderDistanceEnd : Math.min(fog.renderDistanceEnd, fog.environmentalEnd);
+		FarGroundRenderer.fogStart = Float.isNaN(fog.environmentalEnd) || fog.renderDistanceEnd <= fog.environmentalEnd ? fog.renderDistanceStart : fog.environmentalStart;
 	}
 }

@@ -3,6 +3,8 @@ package dev.outercraft.command;
 import java.util.Locale;
 import java.util.Set;
 
+import org.joml.Vector3d;
+
 import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
@@ -15,10 +17,12 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.levelgen.feature.EndPlatformFeature;
+import net.minecraft.world.level.portal.TeleportTransition;
 import net.minecraft.world.phys.Vec3;
 
 import dev.outercraft.galaxy.Galaxies;
 import dev.outercraft.galaxy.Galaxy;
+import dev.outercraft.galaxy.GalaxyArrival;
 import dev.outercraft.galaxy.GalaxyGate;
 import dev.outercraft.galaxy.GalaxyPlaces;
 import dev.outercraft.galaxy.GalaxyShape;
@@ -71,7 +75,7 @@ final class GalaxyCommands {
 			int nearest = GalaxyPlaces.nearest(at.x, at.z);
 
 			if (nearest > 0) {
-				var place = GalaxyPlaces.place(Galaxies.shapeSeed(overworld.getSeed()), nearest, new org.joml.Vector3d());
+				var place = GalaxyPlaces.place(Galaxies.shapeSeed(overworld.getSeed()), nearest, new Vector3d());
 				GalaxyShape theirs = GalaxyShape.of(Galaxies.shapeSeed(overworld.getSeed()), nearest);
 				source.sendSuccess(() -> Component.literal(String.format(Locale.ROOT, "The nearest glow is galaxy %d's, %s, %,.0f blocks away, at %.0f, %.0f, %.0f.", nearest,
 						theirs.type().withArticle(), Math.sqrt(place.distanceSquared(at.x, at.y, at.z)), place.x, place.y, place.z)), false);
@@ -110,7 +114,7 @@ final class GalaxyCommands {
 					EndPlatformFeature.createEndPlatform(level, spawn.below(), true);
 					player.teleportTo(level, spawn.getX() + 0.5, spawn.getY(), spawn.getZ() + 0.5, Set.of(), Direction.WEST.toYRot(), 0, true);
 				} else {
-					net.minecraft.world.level.portal.TeleportTransition way = dev.outercraft.galaxy.GalaxyArrival.intoEnd(level, galaxy);
+					TeleportTransition way = GalaxyArrival.intoEnd(level, galaxy);
 
 					if (way == null) {
 						source.sendFailure(Component.literal("Galaxy " + galaxy + " has no island here."));

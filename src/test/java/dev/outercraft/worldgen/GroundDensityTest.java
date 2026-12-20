@@ -1,25 +1,26 @@
 package dev.outercraft.worldgen;
 
-import static org.junit.jupiter.api.Assertions.assertArrayEquals;
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-
 import java.util.Random;
+import java.util.function.Function;
 
-import net.minecraft.SharedConstants;
-import net.minecraft.server.Bootstrap;
 import org.joml.Vector3i;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+
+import net.minecraft.SharedConstants;
+import net.minecraft.server.Bootstrap;
 
 import dev.outercraft.math.CubeFace;
 import dev.outercraft.universe.BodySpec;
 import dev.outercraft.universe.PlanetTraits;
 import dev.outercraft.universe.SystemGenerator;
 import dev.outercraft.universe.Universe;
+
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * Phase 8b and 8d: ground in 3D in worlds made by the rules of Phase 8: Cradle's by the game's own recipe, and worlds of
@@ -34,7 +35,7 @@ class GroundDensityTest {
 		Bootstrap.bootStrap();
 	}
 
-	private static <T> T in(long seed, int rules, java.util.function.Function<Universe, T> work) {
+	private static <T> T in(long seed, int rules, Function<Universe, T> work) {
 		Universe universe = Universe.forSeed(seed, SCALE, 1, rules);
 		return Universe.within(universe, () -> work.apply(universe));
 	}
@@ -120,7 +121,7 @@ class GroundDensityTest {
 	}
 
 	/** Does work on the first planet found (in home's neighbors, by the rules of Phase 8) of its own land in 3D whose recipe has a landform, in its system. */
-	private static <T> T inWorld(TerrainRecipe.Landform landform, java.util.function.Function<BodySpec, T> work) {
+	private static <T> T inWorld(TerrainRecipe.Landform landform, Function<BodySpec, T> work) {
 		Universe home = Universe.forSeed(23, SCALE, 1, SystemGenerator.RULES_TRAITS);
 
 		for (int n = 1; n <= 400; n++) {

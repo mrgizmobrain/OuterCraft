@@ -127,12 +127,12 @@ class CloudShellTest {
 
 	@Test
 	void eachKindOfWorldIsAsCloudyAsBefore() {
-		assertEquals(0, CloudShell.clearer(dev.outercraft.universe.PlanetType.TEMPERATE), 1e-12);
-		assertEquals(-0.06, CloudShell.clearer(dev.outercraft.universe.PlanetType.OCEAN), 1e-12);
-		assertEquals(0.24, CloudShell.clearer(dev.outercraft.universe.PlanetType.DESERT), 1e-12);
-		assertEquals(0.1, CloudShell.clearer(dev.outercraft.universe.PlanetType.FROZEN), 1e-12);
-		assertEquals(-0.8, CloudShell.clearer(dev.outercraft.universe.PlanetType.HOTHOUSE), 1e-12);
-		assertEquals(-0.25, CloudShell.clearer(dev.outercraft.universe.PlanetType.GAS_GIANT), 1e-12);
-		assertEquals(0, CloudShell.clearer(dev.outercraft.universe.PlanetType.SCORCHED), 1e-12);
+		assertEquals(0, CloudShell.clearer(PlanetType.TEMPERATE), 1e-12);
+		assertEquals(-0.06, CloudShell.clearer(PlanetType.OCEAN), 1e-12);
+		assertEquals(0.24, CloudShell.clearer(PlanetType.DESERT), 1e-12);
+		assertEquals(0.1, CloudShell.clearer(PlanetType.FROZEN), 1e-12);
+		assertEquals(-0.8, CloudShell.clearer(PlanetType.HOTHOUSE), 1e-12);
+		assertEquals(-0.25, CloudShell.clearer(PlanetType.GAS_GIANT), 1e-12);
+		assertEquals(0, CloudShell.clearer(PlanetType.SCORCHED), 1e-12);
 	}
 }

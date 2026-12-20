@@ -6,18 +6,23 @@ import org.jspecify.annotations.Nullable;
 
 import net.minecraft.client.Camera;
 import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.level.LightLayer;
+import net.minecraft.world.level.material.FogType;
 import net.minecraft.world.phys.Vec3;
 
+import dev.outercraft.client.ClientSystem;
 import dev.outercraft.environment.Terraforming;
 import dev.outercraft.math.CubeFace;
 import dev.outercraft.universe.BodySpec;
 import dev.outercraft.universe.Frame;
 import dev.outercraft.universe.PlanetTraits;
-import dev.outercraft.universe.Universe;
 import dev.outercraft.universe.UniverseDimension;
 import dev.outercraft.worldgen.FrozenCaverns;
 import dev.outercraft.worldgen.PlanetClimate;
 import dev.outercraft.worldgen.PlanetTerrain;
+import dev.outercraft.worldgen.PlanetUnderground;
+import dev.outercraft.worldgen.WorldLook;
 
 /**
  * Air thick enough to see: a hothouse's toxic haze, always there (until it is terraformed), and the storms of desert and frozen
@@ -91,7 +96,7 @@ public final class Haze {
 			return 0;
 		}
 
-		int sky = level.getBrightness(net.minecraft.world.level.LightLayer.SKY, net.minecraft.core.BlockPos.containing(camera.position()));
+		int sky = level.getBrightness(LightLayer.SKY, BlockPos.containing(camera.position()));
 		return weather * Math.clamp((sky - 8) / 7f, 0, 1);
 	}
 
@@ -135,7 +140,7 @@ public final class Haze {
 		float depths = depths(level, camera);
 
 		// In the air: under water the sea's own color stays.
-		if (depths > 0 && camera.getFluidInCamera() == net.minecraft.world.level.material.FogType.NONE) {
+		if (depths > 0 && camera.getFluidInCamera() == FogType.NONE) {
 			fog.lerp(DEPTHS, depths);
 		}
 	}
@@ -165,7 +170,7 @@ public final class Haze {
 		Vector3d p = frame.transform().plotToBody(new Vector3d(at.x, at.y, at.z), new Vector3d());
 		double depth = frame.body().halfWidth() - CubeFace.height(p.x, p.y, p.z);
 		// Any planet's deep layers, where its huge caverns run on past what is drawn: dark, not the sky's color.
-		float deep = (float) Math.clamp((depth - dev.outercraft.worldgen.PlanetUnderground.PLAIN_BELOW) / 12, 0, 1);
+		float deep = (float) Math.clamp((depth - PlanetUnderground.PLAIN_BELOW) / 12, 0, 1);
 
 		if (!PlanetTraits.is(frame.body(), PlanetTraits::frozen)) {
 			return deep;
@@ -194,7 +199,7 @@ public final class Haze {
 			return;
 		}
 
-		dev.outercraft.worldgen.WorldLook look = dev.outercraft.client.ClientSystem.current().look(frame.body());
+		WorldLook look = ClientSystem.current().look(frame.body());
 
 		if (look.skyShare() <= 0) {
 			return;
@@ -251,7 +256,7 @@ public final class Haze {
 
 	/** Whether a desert world is a cold, rusty one (most are), whose dust is red. */
 	private static boolean cold(BodySpec body) {
-		return PlanetClimate.of(dev.outercraft.client.ClientSystem.current(), body).baseTemperature() < 0;
+		return PlanetClimate.of(ClientSystem.current(), body).baseTemperature() < 0;
 	}
 
 	/** The planet's face the camera is on, or null anywhere else. */
@@ -261,7 +266,7 @@ public final class Haze {
 		}
 
 		Vec3 at = camera.position();
-		Frame frame = dev.outercraft.client.ClientSystem.current().frameAt(at.x, at.y, at.z);
+		Frame frame = ClientSystem.current().frameAt(at.x, at.y, at.z);
 		return frame != null && frame.isFace() ? frame : null;
 	}
 

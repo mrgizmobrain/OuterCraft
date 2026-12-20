@@ -1,19 +1,18 @@
 package dev.outercraft.worldgen;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-
 import java.util.EnumMap;
 import java.util.EnumSet;
+import java.util.HashMap;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.BiPredicate;
 
-import net.minecraft.SharedConstants;
-import net.minecraft.server.Bootstrap;
 import org.joml.Vector3d;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+
+import net.minecraft.SharedConstants;
+import net.minecraft.server.Bootstrap;
 
 import dev.outercraft.math.CubeFace;
 import dev.outercraft.universe.BodySpec;
@@ -24,6 +23,9 @@ import dev.outercraft.universe.PlanetTraits.Feature;
 import dev.outercraft.universe.SolarTime;
 import dev.outercraft.universe.SystemGenerator;
 import dev.outercraft.universe.Universe;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** Phase 8f: tidally locked worlds, crystal fields, hollow worlds and fungal worlds; and Phase 8g, life by traits. */
 class WorldFeaturesTest {
@@ -267,7 +269,7 @@ class WorldFeaturesTest {
 		}
 	}
 
-	private static final Map<BodySpec, Universe> SYSTEM_OF = new java.util.HashMap<>();
+	private static final Map<BodySpec, Universe> SYSTEM_OF = new HashMap<>();
 
 	/** The first planet of the new rules' systems that passes a test. */
 	private static BodySpec find(BiPredicate<PlanetTraits, BodySpec> test) {

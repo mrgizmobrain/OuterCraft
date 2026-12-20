@@ -12,6 +12,8 @@ import net.minecraft.world.level.block.FallingBlock;
 import net.minecraft.world.level.block.state.BlockState;
 
 import dev.outercraft.physics.Weightless;
+import dev.outercraft.universe.Seams;
+import dev.outercraft.universe.UniverseDimension;
 
 /**
  * Sand, gravel, concrete powder and anvils stay where they are put when nothing pulls on them, and where they rest on
@@ -22,7 +24,7 @@ abstract class FallingBlockMixin {
 	@Inject(method = "tick", at = @At("HEAD"), cancellable = true)
 	private void outercraft$noFallingWhereWeightless(BlockState state, ServerLevel level, BlockPos pos, RandomSource random, CallbackInfo ci) {
 		if (Weightless.at(level, pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5)
-				|| dev.outercraft.universe.UniverseDimension.is(level) && dev.outercraft.universe.Seams.restsOnSeam(pos.getX(), pos.getY(), pos.getZ())) {
+				|| UniverseDimension.is(level) && Seams.restsOnSeam(pos.getX(), pos.getY(), pos.getZ())) {
 			ci.cancel();
 		}
 	}

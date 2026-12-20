@@ -1,33 +1,41 @@
 package dev.outercraft.client.render.seam;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.LongAdder;
 
-import com.mojang.blaze3d.vertex.VertexConsumer;
 import org.joml.Vector3f;
 import org.joml.Vector3i;
 import org.jspecify.annotations.Nullable;
 
+import com.mojang.blaze3d.vertex.QuadInstance;
+import com.mojang.blaze3d.vertex.VertexConsumer;
+
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.block.BlockQuadOutput;
 import net.minecraft.client.renderer.block.BlockStateModelSet;
-import net.minecraft.client.renderer.block.dispatch.BlockStateModel;
 import net.minecraft.client.renderer.block.FluidRenderer;
 import net.minecraft.client.renderer.block.ModelBlockRenderer;
 import net.minecraft.client.renderer.chunk.RenderSectionRegion;
 import net.minecraft.client.renderer.chunk.VisGraph;
 import net.minecraft.client.resources.model.geometry.BakedQuad;
 import net.minecraft.core.BlockPos;
-import net.minecraft.util.ARGB;
 import net.minecraft.core.Direction;
 import net.minecraft.core.SectionPos;
+import net.minecraft.util.ARGB;
+import net.minecraft.world.level.BlockGetter;
+import net.minecraft.world.level.block.LiquidBlock;
 import net.minecraft.world.level.block.RenderShape;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.material.FluidState;
 
+import dev.outercraft.client.ClientSystem;
 import dev.outercraft.math.CubeFace;
 import dev.outercraft.math.FaceTransform;
 import dev.outercraft.math.Rot90;
@@ -59,13 +67,13 @@ public final class SeamMeshing {
 
 	// For tests and debugging: time spent copying neighboring faces' blocks for section builds; sections
 	// built at once after a crossing and the time that took; neighboring-face blocks and quads built so far.
-	public static final java.util.concurrent.atomic.AtomicLong viewNanos = new java.util.concurrent.atomic.AtomicLong();
-	public static final java.util.concurrent.atomic.AtomicLong buildAtOnceNanos = new java.util.concurrent.atomic.AtomicLong(), builtAtOnce = new java.util.concurrent.atomic.AtomicLong();
+	public static final AtomicLong viewNanos = new AtomicLong();
+	public static final AtomicLong buildAtOnceNanos = new AtomicLong(), builtAtOnce = new AtomicLong();
 	/** For tests: the most time building sections at once has taken in any one frame (see LevelRendererMixin). */
-	public static final java.util.concurrent.atomic.AtomicLong slowestBuildFrameNanos = new java.util.concurrent.atomic.AtomicLong();
-	public static final java.util.concurrent.atomic.LongAdder foreignBlocksBuilt = new java.util.concurrent.atomic.LongAdder(), foreignQuadsBuilt = new java.util.concurrent.atomic.LongAdder();
+	public static final AtomicLong slowestBuildFrameNanos = new AtomicLong();
+	public static final LongAdder foreignBlocksBuilt = new LongAdder(), foreignQuadsBuilt = new LongAdder();
 	/** For tests: water cells on an edge folded over it (see WaterFold). */
-	public static final java.util.concurrent.atomic.LongAdder watersFolded = new java.util.concurrent.atomic.LongAdder();
+	public static final LongAdder watersFolded = new LongAdder();
 
 	/** Quarter-turns from one face's map to another's, by face ordinals: [from][to]. */
 	private static final Rot90[][] TURNS = new Rot90[6][6];
@@ -91,10 +99,6 @@ public final class SeamMeshing {
 		lastCrossingNanos = System.nanoTime();
 	}
 
-	public static boolean justCrossed() {
-		return System.nanoTime() - lastCrossingNanos < BUILD_AT_ONCE_NANOS;
-	}
-
 	/** Copies one section of the level for a section build, with the section builder's own (cached) copier. */
 	@FunctionalInterface
 	public interface SectionCopier {
@@ -112,13 +116,13 @@ public final class SeamMeshing {
 		}
 
 		int sx = SectionPos.x(node), sy = SectionPos.y(node), sz = SectionPos.z(node);
-		BodySpec body = dev.outercraft.client.ClientSystem.current().bodyAt(sx << 4, sz << 4);
+		BodySpec body = ClientSystem.current().bodyAt(sx << 4, sz << 4);
 
 		if (body == null) {
 			return null;
 		}
 
-		CubeFace viewer = dev.outercraft.universe.Universe.layout().geometry().faceAt(sx << 4);
+		CubeFace viewer = Universe.layout().geometry().faceAt(sx << 4);
 		FaceTransform here = body.faceTransform(viewer);
 
 		// The body-space range of the game's snapshot: the section and one section all round it.
@@ -216,13 +220,13 @@ public final class SeamMeshing {
 		}
 
 		int sx = SectionPos.x(node), sy = SectionPos.y(node), sz = SectionPos.z(node);
-		BodySpec body = dev.outercraft.client.ClientSystem.current().bodyAt(sx << 4, sz << 4);
+		BodySpec body = ClientSystem.current().bodyAt(sx << 4, sz << 4);
 
 		if (body == null) {
 			return false;
 		}
 
-		CubeFace viewer = dev.outercraft.universe.Universe.layout().geometry().faceAt(sx << 4);
+		CubeFace viewer = Universe.layout().geometry().faceAt(sx << 4);
 		FaceTransform here = body.faceTransform(viewer);
 		Vector3i a = here.plotCellToBody(sx << 4, sy << 4, sz << 4, new Vector3i());
 		Vector3i b = here.plotCellToBody((sx << 4) + 15, (sy << 4) + 15, (sz << 4) + 15, new Vector3i());
@@ -261,67 +265,6 @@ public final class SeamMeshing {
 	}
 
 	/**
-	 * Called by the section builder for every cell of a section that has a {@link SeamView}. If the
-	 * cell belongs to another face, that face's block is built here, turned into place, and true is
-	 * returned (the game must then treat the cell as empty). Otherwise false, and the game builds the
-	 * cell as usual.
-	 */
-	public static boolean buildForeignCell(SeamView view, RenderSectionRegion region, BlockPos pos, VisGraph visGraph, ModelBlockRenderer blockRenderer,
-			FluidRenderer fluidRenderer, BlockQuadOutput quadOutput, BlockQuadOutput opaqueQuadOutput, FluidRenderer.Output fluidOutput, boolean cutoutLeaves,
-			BlockStateModelSet models) {
-		if (!view.resolve(pos.getX(), pos.getY(), pos.getZ()) || view.owner == view.viewer) {
-			return false;
-		}
-
-		CubeFace owner = view.owner;
-		BlockPos source = view.ownerPos.immutable();
-		BlockState state = region.getBlockState(source);
-
-		if (state.isAir() || !view.known(source)) {
-			return true;
-		}
-
-		if (state.isSolidRender()) {
-			visGraph.setOpaque(pos);
-		}
-
-		foreignBlocksBuilt.increment();
-		Rot90 turn = TURNS[owner.ordinal()][view.viewer.ordinal()];
-		int cx = pos.getX() & 15, cy = pos.getY() & 15, cz = pos.getZ() & 15;
-		FluidState fluid = state.getFluidState();
-
-		if (!fluid.isEmpty()) {
-			int sx = source.getX() & 15, sy = source.getY() & 15, sz = source.getZ() & 15;
-			// On the edge, folded over it where its own face stores it, then turned into place.
-			WaterFold fold = waterFold(source, region, state, fluid);
-			fluidRenderer.tesselate(region, source,
-					layer -> FoldedVertices.of(new TurnedVertices(fluidOutput.getBuilder(layer), fluidOutput.getBuilder(net.minecraft.client.renderer.chunk.ChunkSectionLayer.SOLID),
-							turn, sx, sy, sz, cx, cy, cz), fold, sx, sy, sz),
-					state, fluid);
-		}
-
-		if (state.getRenderShape() == RenderShape.MODEL) {
-			BlockQuadOutput target = ModelBlockRenderer.forceOpaque(cutoutLeaves, state) ? opaqueQuadOutput : quadOutput;
-
-			if (state.hasOffsetFunction()) {
-				// Plants and the like, nudged a little at random: built where their own face stores them, so the
-				// nudge is along that face's ground, then turned into place.
-				blockRenderer.tesselateBlock(new TurnedQuads(target, turn, cx, cy, cz), 0, 0, 0, region, source, state, models.get(state), state.getSeed(source));
-			} else {
-				// Built where it is seen, turned, as with Sodium (see SeamCells#foreignModel): which of its sides
-				// are hidden, and its shadows and light, are looked up round it here. (Looked up round where
-				// its own face stores it, a step past that face's map runs into another part of the world.)
-				// (Looking things up moves the view on; it is brought back to this cell first.)
-				view.resolve(pos.getX(), pos.getY(), pos.getZ());
-				BlockStateModel model = SeamCells.foreignModel(view, state, models.get(state), region, pos);
-				blockRenderer.tesselateBlock(target, cx, cy, cz, region, pos, state, model, state.getSeed(source));
-			}
-		}
-
-		return true;
-	}
-
-	/**
 	 * Called for a cell that is the section's own. Blocks lying exactly on an edge are built here
 	 * (with the game's own block renderer, which shows their edge side as a top, see
 	 * {@link #edgeTopTurn}) and true is returned; the caller must then treat the cell as empty. This is
@@ -352,16 +295,16 @@ public final class SeamMeshing {
 	/** Whether a cell of a face's map lies exactly on an edge with a neighboring face. */
 	static boolean isOnEdge(BlockPos pos) {
 		int x = pos.getX(), z = pos.getZ();
-		int index = dev.outercraft.universe.Universe.layout().geometry().bodyIndexAt(x, z);
-		BodySpec body = index < 0 ? null : dev.outercraft.client.ClientSystem.current().bodyOfNumber(index);
+		int index = Universe.layout().geometry().bodyIndexAt(x, z);
+		BodySpec body = index < 0 ? null : ClientSystem.current().bodyOfNumber(index);
 
 		if (body == null || !body.hasGround()) {
 			return false;
 		}
 
-		CubeFace here = dev.outercraft.universe.Universe.layout().geometry().faceAt(x);
-		Vector3i cell = here.localToBody().applyCell(x - dev.outercraft.universe.Universe.layout().geometry().originX(index, here), pos.getY() - PlotLayout.originY(body.halfWidth()),
-				z - dev.outercraft.universe.Universe.layout().geometry().originZ(index), SCRATCH.get());
+		CubeFace here = Universe.layout().geometry().faceAt(x);
+		Vector3i cell = here.localToBody().applyCell(x - Universe.layout().geometry().originX(index, here), pos.getY() - PlotLayout.originY(body.halfWidth()),
+				z - Universe.layout().geometry().originZ(index), SCRATCH.get());
 		int height = here.sign() * (2 * cell.get(here.axis()) + 1);
 
 		for (int axis = 0; axis < 3; axis++) {
@@ -378,13 +321,13 @@ public final class SeamMeshing {
 	 * must be rebuilt too. Empty when it is not in a planet face's map.
 	 */
 	public static long[] viewsOf(int sx, int sy, int sz) {
-		BodySpec body = dev.outercraft.client.ClientSystem.current().bodyAt(sx << 4, sz << 4);
+		BodySpec body = ClientSystem.current().bodyAt(sx << 4, sz << 4);
 
 		if (body == null) {
 			return new long[0];
 		}
 
-		CubeFace face = dev.outercraft.universe.Universe.layout().geometry().faceAt(sx << 4);
+		CubeFace face = Universe.layout().geometry().faceAt(sx << 4);
 		Vector3i cell = body.faceTransform(face).plotCellToBody((sx << 4) + 8, (sy << 4) + 8, (sz << 4) + 8, new Vector3i());
 		long[] out = new long[5];
 		int n = 0;
@@ -407,7 +350,7 @@ public final class SeamMeshing {
 	 */
 	public static long[] loadedViewsOf(int sx, int sy, int sz) {
 		long[] all = viewsOf(sx, sy, sz);
-		ClientLevel level = net.minecraft.client.Minecraft.getInstance().level;
+		ClientLevel level = Minecraft.getInstance().level;
 
 		if (all.length == 0 || level == null) {
 			return all;
@@ -421,7 +364,7 @@ public final class SeamMeshing {
 			}
 		}
 
-		return n == all.length ? all : java.util.Arrays.copyOf(all, n);
+		return n == all.length ? all : Arrays.copyOf(all, n);
 	}
 
 	// ---- Blocks lying exactly on an edge ----
@@ -458,8 +401,8 @@ public final class SeamMeshing {
 	 *
 	 * @param level answers for the cells round it, in its own face's map
 	 */
-	public static @Nullable WaterFold waterFold(BlockPos pos, net.minecraft.world.level.BlockGetter level, BlockState state, FluidState fluid) {
-		if (fluid.isEmpty() || !(state.getBlock() instanceof net.minecraft.world.level.block.LiquidBlock) || !isOnEdge(pos)
+	public static @Nullable WaterFold waterFold(BlockPos pos, BlockGetter level, BlockState state, FluidState fluid) {
+		if (fluid.isEmpty() || !(state.getBlock() instanceof LiquidBlock) || !isOnEdge(pos)
 				|| level.getBlockState(pos.above()).getFluidState().getType().isSame(fluid.getType())) {
 			return null;
 		}
@@ -479,21 +422,21 @@ public final class SeamMeshing {
 	/** If the cell at {@code pos} lies exactly on a cube edge and {@code direction} points into the neighboring face's sky, the turn that brings that face's "up" onto it. */
 	private static @Nullable Rot90 edgeSkyTurn(BlockPos pos, Direction direction) {
 		int x = pos.getX(), z = pos.getZ();
-		int index = dev.outercraft.universe.Universe.layout().geometry().bodyIndexAt(x, z);
+		int index = Universe.layout().geometry().bodyIndexAt(x, z);
 
 		if (index < 0) {
 			return null;
 		}
 
-		BodySpec body = dev.outercraft.client.ClientSystem.current().bodyOfNumber(index);
+		BodySpec body = ClientSystem.current().bodyOfNumber(index);
 
 		if (body == null || !body.hasGround()) {
 			return null;
 		}
 
-		CubeFace here = dev.outercraft.universe.Universe.layout().geometry().faceAt(x);
-		Vector3i cell = here.localToBody().applyCell(x - dev.outercraft.universe.Universe.layout().geometry().originX(index, here), pos.getY() - PlotLayout.originY(body.halfWidth()),
-				z - dev.outercraft.universe.Universe.layout().geometry().originZ(index), SCRATCH.get());
+		CubeFace here = Universe.layout().geometry().faceAt(x);
+		Vector3i cell = here.localToBody().applyCell(x - Universe.layout().geometry().originX(index, here), pos.getY() - PlotLayout.originY(body.halfWidth()),
+				z - Universe.layout().geometry().originZ(index), SCRATCH.get());
 
 		// Which way the side points, in the body's axes, and so which face's sky it looks into.
 		Rot90 toBody = here.localToBody();
@@ -527,7 +470,7 @@ public final class SeamMeshing {
 	}
 
 	/** The block's top quads, turned onto the edge side and shaded as a top. */
-	public static final java.util.concurrent.atomic.LongAdder edgeSidesReplaced = new java.util.concurrent.atomic.LongAdder();
+	public static final LongAdder edgeSidesReplaced = new LongAdder();
 
 	public static List<BakedQuad> edgeTops(List<BakedQuad> tops, Rot90 turn) {
 		edgeSidesReplaced.increment();
@@ -629,7 +572,7 @@ public final class SeamMeshing {
 	/** Puts another face's block quads into this section: turned, and moved to the cell they really occupy here. */
 	private record TurnedQuads(BlockQuadOutput target, Rot90 turn, int cx, int cy, int cz) implements BlockQuadOutput {
 		@Override
-		public void put(float x, float y, float z, BakedQuad quad, com.mojang.blaze3d.vertex.QuadInstance instance) {
+		public void put(float x, float y, float z, BakedQuad quad, QuadInstance instance) {
 			// x, y, z is the block's own small random offset (flowers and the like); it turns with the block.
 			Vector3f offset = turnPoint(turn, x, y, z);
 			foreignQuadsBuilt.increment();
@@ -751,16 +694,16 @@ public final class SeamMeshing {
 		}
 	}
 
+	/** How a neighboring face's water surface looks from under it, from this face's sea: the deep's dark blue. */
+	public static final int DEEP = 0xFF4A6496;
+	/** For tests: how many such undersides have been built. */
+	public static final LongAdder undersidesDarkened = new LongAdder();
+
 	/**
 	 * Vertices written by the fluid renderer, which places them relative to the corner of the
 	 * section it thinks it is building: turned about the source cell's center and moved to the cell
 	 * they really occupy in this section.
 	 */
-	/** How a neighboring face's water surface looks from under it, from this face's sea: the deep's dark blue. */
-	public static final int DEEP = 0xFF4A6496;
-	/** For tests: how many such undersides have been built. */
-	public static final java.util.concurrent.atomic.LongAdder undersidesDarkened = new java.util.concurrent.atomic.LongAdder();
-
 	private static final class TurnedVertices implements VertexConsumer {
 		private final VertexConsumer target, solid;
 		private final Rot90 turn;

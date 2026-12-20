@@ -2,14 +2,15 @@ package dev.outercraft.mixin;
 
 import java.util.List;
 
-import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
-import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.ModifyArg;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
@@ -18,6 +19,8 @@ import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.WorldGenLevel;
 import net.minecraft.world.level.dimension.end.EnderDragonFight;
 import net.minecraft.world.level.levelgen.feature.EndSpikeFeature;
+
+import dev.outercraft.galaxy.GalaxyFights;
 
 /**
  * The game's dragon fight, made for one dragon at the End's middle, kept to its own middle for other galaxies' fights
@@ -48,7 +51,7 @@ abstract class EnderDragonFightMixin {
 	@WrapOperation(method = {"updateCrystalCount", "resetSpikeCrystals"}, at = @At(value = "INVOKE",
 			target = "Lnet/minecraft/world/level/levelgen/feature/EndSpikeFeature;getSpikesForLevel(Lnet/minecraft/world/level/WorldGenLevel;)Ljava/util/List;"))
 	private List<EndSpikeFeature.EndSpike> outercraft$ownSpikes(WorldGenLevel level, Operation<List<EndSpikeFeature.EndSpike>> original) {
-		return dev.outercraft.galaxy.GalaxyFights.moved(original.call(level), origin);
+		return GalaxyFights.moved(original.call(level), origin);
 	}
 
 	@Inject(method = "spawnNewGateway()V", at = @At("HEAD"), cancellable = true)

@@ -5,10 +5,14 @@ import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
 
+import org.joml.Vector3f;
+
+import dev.outercraft.galaxy.StarColor;
 import dev.outercraft.math.CubeFace;
 import dev.outercraft.math.Rot90;
 import dev.outercraft.universe.BodySpec;
 import dev.outercraft.universe.Universe;
+import dev.outercraft.worldgen.MoonGround;
 import dev.outercraft.worldgen.PlanetBiome;
 import dev.outercraft.worldgen.PlanetClimate;
 import dev.outercraft.worldgen.PlanetTerrain;
@@ -53,7 +57,7 @@ public record BodyLod(BodySpec body, float[] positions, int[] colors, double bou
 	}
 
 	/** A color times a tint. */
-	private static int tinted(int rgb, org.joml.Vector3f tint) {
+	private static int tinted(int rgb, Vector3f tint) {
 		int r = Math.round((rgb >> 16 & 0xFF) * tint.x), g = Math.round((rgb >> 8 & 0xFF) * tint.y), b = Math.round((rgb & 0xFF) * tint.z);
 		return r << 16 | g << 8 | b;
 	}
@@ -67,7 +71,7 @@ public record BodyLod(BodySpec body, float[] positions, int[] colors, double bou
 		PlanetTerrain terrain = PlanetTerrain.of(body);
 		PlanetClimate climate = body.isStar() ? null : PlanetClimate.of(Universe.layout(), body);
 		int r = body.halfWidth();
-		int starlight = body.isStar() ? tinted(STARLIGHT, dev.outercraft.galaxy.StarColor.tint(body)) : STARLIGHT;
+		int starlight = body.isStar() ? tinted(STARLIGHT, StarColor.tint(body)) : STARLIGHT;
 		int tile = tileSize(r, maxTilesPerSide);
 		int n = 2 * r / tile;
 		CubeFace[] faces = CubeFace.ALL;
@@ -239,7 +243,7 @@ public record BodyLod(BodySpec body, float[] positions, int[] colors, double bou
 
 		// Moons: highlands, dark seas and craters (dark floors, bright ejecta), higher ground a little lighter.
 		if (terrain.craters() != null) {
-			return 0xFF000000 | scale(dev.outercraft.worldgen.MoonGround.of(body).colorAt(sx, sy, sz), 0.9 + 0.2 * Math.clamp((groundOffset + amplitude) / (2 * amplitude), 0, 1));
+			return 0xFF000000 | scale(MoonGround.of(body).colorAt(sx, sy, sz), 0.9 + 0.2 * Math.clamp((groundOffset + amplitude) / (2 * amplitude), 0, 1));
 		}
 
 		PlanetBiome biome = climate.surfaceBiomeAt(sx, sy, sz, groundOffset);

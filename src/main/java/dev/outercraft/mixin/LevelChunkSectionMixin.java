@@ -12,6 +12,7 @@ import net.minecraft.world.level.biome.BiomeResolver;
 import net.minecraft.world.level.chunk.LevelChunkSection;
 import net.minecraft.world.level.chunk.PalettedContainer;
 import net.minecraft.world.level.chunk.PalettedContainerRO;
+import net.minecraft.world.level.chunk.Strategy;
 
 /**
  * A sub-chunk's biomes, once worked out, kept as one value when they are all the same biome. The game
@@ -43,7 +44,7 @@ abstract class LevelChunkSectionMixin {
 		}
 
 		@SuppressWarnings("unchecked")
-		net.minecraft.world.level.chunk.Strategy<Holder<Biome>> strategy = (net.minecraft.world.level.chunk.Strategy<Holder<Biome>>) ((PalettedContainerAccessor) (Object) container).outercraft$strategy();
+		Strategy<Holder<Biome>> strategy = (Strategy<Holder<Biome>>) ((PalettedContainerAccessor) (Object) container).outercraft$strategy();
 		biomes = new PalettedContainer<>(first, strategy);
 	}
 }

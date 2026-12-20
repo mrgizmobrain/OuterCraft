@@ -1,15 +1,16 @@
 package dev.outercraft.worldgen;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-
 import java.util.EnumMap;
 import java.util.Map;
+import java.util.Random;
 
 import org.junit.jupiter.api.Test;
 
 import dev.outercraft.universe.OrbitingPlot;
 import dev.outercraft.universe.Universe;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class AsteroidFieldTest {
 	private static final Universe UNIVERSE = Universe.forSeed(20261120L, 1.5);
@@ -83,7 +84,7 @@ class AsteroidFieldTest {
 		AsteroidField field = AsteroidField.of(UNIVERSE.plots().get(0));
 		AsteroidField.Rock rock = field.rocks().get(0);
 		double low = Double.POSITIVE_INFINITY, high = 0;
-		java.util.Random random = new java.util.Random(1);
+		Random random = new Random(1);
 
 		for (int i = 0; i < 2000; i++) {
 			double x = random.nextGaussian(), y = random.nextGaussian(), z = random.nextGaussian(), n = Math.sqrt(x * x + y * y + z * z);

@@ -1,17 +1,15 @@
 package dev.outercraft.universe;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertSame;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.EnumMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Pattern;
+import java.util.stream.IntStream;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -19,6 +17,11 @@ import org.junit.jupiter.api.Test;
 import dev.outercraft.galaxy.Galaxy;
 import dev.outercraft.math.CubeFace;
 import dev.outercraft.math.FaceTransform;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** The systems round the galaxy's other stars (Phase 7b): made on demand, by the same rules as home's, by their star's kind. */
 class OtherSystemsTest {
@@ -64,14 +67,14 @@ class OtherSystemsTest {
 				String star = SystemGenerator.CATALOG + "-" + number;
 				assertEquals(star, system.star().name());
 				List<BodySpec> planets = system.bodies().stream().filter(b -> b.kind() == BodySpec.Kind.PLANET)
-						.sorted(java.util.Comparator.comparingDouble(b -> b.orbit().semiMajorAxis())).toList();
+						.sorted(Comparator.comparingDouble(b -> b.orbit().semiMajorAxis())).toList();
 
 				for (int i = 0; i < planets.size(); i++) {
 					assertEquals(star + "-" + (char) ('b' + i), planets.get(i).name(), "planets b, c, d outward");
 				}
 
 				for (BodySpec moon : system.bodies().stream().filter(b -> b.kind() == BodySpec.Kind.MOON).toList()) {
-					assertTrue(moon.name().matches(java.util.regex.Pattern.quote(system.body(moon.orbit().parent()).name()) + "-\\d+"), "a moon after its planet: " + moon.name());
+					assertTrue(moon.name().matches(Pattern.quote(system.body(moon.orbit().parent()).name()) + "-\\d+"), "a moon after its planet: " + moon.name());
 				}
 
 				for (OrbitingPlot plot : system.plots()) {
@@ -179,10 +182,10 @@ class OtherSystemsTest {
 				Interstellar map = Interstellar.of(home);
 				int count = map.count();
 				// Only the systems that can be flown to are systems at all, numbered first; the rest are only in the sky.
-				int[] real = java.util.stream.IntStream.range(1, count).toArray();
+				int[] real = IntStream.range(1, count).toArray();
 				System.out.printf("%.2fx, orbits %.2f: %d systems can be flown to%n", scale, orbits, real.length);
 				assertTrue(real.length >= 500, scale + "x, orbits " + orbits + ": only " + real.length);
-				java.util.stream.IntStream.range(count, count + 3).forEach(i -> assertEquals(null, Universe.system(i), "far off: " + i));
+				IntStream.range(count, count + 3).forEach(i -> assertEquals(null, Universe.system(i), "far off: " + i));
 
 				for (int number : new int[] {real[0], real[Math.min(1, real.length - 1)], real[real.length / 2], real[real.length - 1]}) {
 					Universe system = Universe.system(number);

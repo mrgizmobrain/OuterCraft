@@ -1,17 +1,19 @@
 package dev.outercraft.client.mixin.sodium;
 
-import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
-import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
-import com.llamalad7.mixinextras.sugar.Local;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
+
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+import com.llamalad7.mixinextras.sugar.Local;
 
 import net.caffeinemc.mods.sodium.client.render.chunk.compile.ChunkBuildBuffers;
 import net.caffeinemc.mods.sodium.client.render.chunk.compile.pipeline.BlockRenderCache;
 import net.caffeinemc.mods.sodium.client.render.chunk.compile.pipeline.BlockRenderer;
 import net.caffeinemc.mods.sodium.client.render.chunk.compile.tasks.ChunkBuilderMeshingTask;
 import net.caffeinemc.mods.sodium.client.render.chunk.occlusion.DirectionalVisGraph;
+import net.caffeinemc.mods.sodium.client.render.chunk.terrain.material.DefaultMaterials;
 import net.caffeinemc.mods.sodium.client.render.chunk.translucent_sorting.TranslucentGeometryCollector;
 import net.caffeinemc.mods.sodium.client.world.LevelSlice;
 import net.minecraft.client.renderer.block.dispatch.BlockStateModel;
@@ -24,9 +26,11 @@ import net.minecraft.world.level.material.FluidState;
 import dev.outercraft.client.compat.sodium.FluidFold;
 import dev.outercraft.client.compat.sodium.FluidTurn;
 import dev.outercraft.client.compat.sodium.SeamContext;
+import dev.outercraft.client.render.seam.FoldedFaces;
 import dev.outercraft.client.render.seam.SeamCells;
 import dev.outercraft.client.render.seam.SeamMeshing;
 import dev.outercraft.client.render.seam.SeamView;
+import dev.outercraft.client.render.seam.WaterFold;
 import dev.outercraft.math.Rot90;
 
 /**
@@ -53,7 +57,7 @@ abstract class ChunkBuilderMeshingTaskMixin {
 		SeamMeshing.useModels(cache.getBlockModels());
 
 		if (SeamCells.foreign(view, x, y, z)) {
-			if (dev.outercraft.client.render.seam.FoldedFaces.FOLDED) {
+			if (FoldedFaces.FOLDED) {
 				// Its own face's manager builds it, in its own map (see FoldedSodium).
 				return AIR;
 			}
@@ -82,7 +86,7 @@ abstract class ChunkBuilderMeshingTaskMixin {
 				// folded over it), then turned into place.
 				int fx = source.getX() & 15, fy = source.getY() & 15, fz = source.getZ() & 15;
 				FluidFold.begin(SeamMeshing.waterFold(source, slice, state, fluid));
-				FluidTurn.begin(turn, fx, fy, fz, x & 15, y & 15, z & 15, buffers.get(net.caffeinemc.mods.sodium.client.render.chunk.terrain.material.DefaultMaterials.SOLID));
+				FluidTurn.begin(turn, fx, fy, fz, x & 15, y & 15, z & 15, buffers.get(DefaultMaterials.SOLID));
 
 				try {
 					cache.getFluidRenderer().render(slice, state, fluid, source, new BlockPos(fx, fy, fz), collector, buffers);
@@ -102,7 +106,7 @@ abstract class ChunkBuilderMeshingTaskMixin {
 		BlockState own = original.call(slice, x, y, z);
 		BlockPos pos = new BlockPos(x, y, z);
 		// Water lying on the edge, folded over it.
-		dev.outercraft.client.render.seam.WaterFold fold = SeamMeshing.waterFold(pos, slice, own, own.getFluidState());
+		WaterFold fold = SeamMeshing.waterFold(pos, slice, own, own.getFluidState());
 
 		if (fold != null) {
 			FluidFold.begin(fold);

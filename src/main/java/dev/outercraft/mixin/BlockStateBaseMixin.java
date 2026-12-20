@@ -15,6 +15,8 @@ import net.minecraft.world.level.block.state.BlockBehaviour;
 import net.minecraft.world.level.block.state.BlockState;
 
 import dev.outercraft.environment.Flames;
+import dev.outercraft.universe.Seams;
+import dev.outercraft.universe.UniverseDimension;
 
 /**
  * A flame cannot survive in a vacuum ({@link Flames}): torches and lanterns cannot be placed there, fire
@@ -38,8 +40,8 @@ abstract class BlockStateBaseMixin {
 	 */
 	@Inject(method = "canSurvive", at = @At("RETURN"), cancellable = true)
 	private void outercraft$heldUpAtTheSeam(LevelReader level, BlockPos pos, CallbackInfoReturnable<Boolean> cir) {
-		if (!cir.getReturnValueZ() && level instanceof ServerLevel server && dev.outercraft.universe.UniverseDimension.is(server)
-				&& dev.outercraft.universe.Seams.restsOnSeam(pos.getX(), pos.getY(), pos.getZ())) {
+		if (!cir.getReturnValueZ() && level instanceof ServerLevel server && UniverseDimension.is(server)
+				&& Seams.restsOnSeam(pos.getX(), pos.getY(), pos.getZ())) {
 			cir.setReturnValue(true);
 		}
 	}

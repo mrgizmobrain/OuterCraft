@@ -8,6 +8,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Relative;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.levelgen.feature.EndPlatformFeature;
 import net.minecraft.world.level.portal.TeleportTransition;
@@ -58,7 +59,7 @@ public final class GalaxyArrival {
 
 	/** Onto galaxy {@code galaxy}'s island in home's End, beside its exit portal, facing it. */
 	public static @Nullable TeleportTransition intoEnd(ServerLevel from, int galaxy) {
-		ServerLevel end = from.getServer().getLevel(net.minecraft.world.level.Level.END);
+		ServerLevel end = from.getServer().getLevel(Level.END);
 
 		if (end == null || galaxy <= 0) {
 			return null;

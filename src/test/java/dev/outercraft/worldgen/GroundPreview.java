@@ -2,19 +2,22 @@ package dev.outercraft.worldgen;
 
 import java.awt.image.BufferedImage;
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Arrays;
 import java.util.EnumMap;
 import java.util.Map;
 
 import javax.imageio.ImageIO;
 
-import net.minecraft.SharedConstants;
-import net.minecraft.server.Bootstrap;
 import org.joml.Vector3d;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+
+import net.minecraft.SharedConstants;
+import net.minecraft.server.Bootstrap;
 
 import dev.outercraft.math.CubeFace;
 import dev.outercraft.universe.BodySpec;
@@ -40,7 +43,7 @@ class GroundPreview {
 	@Test
 	void drawCradles() throws IOException {
 		String wanted = System.getenv("OUTERCRAFT_PREVIEW3D");
-		long[] seeds = wanted.equals("1") ? new long[] {0, 42, 20261121} : java.util.Arrays.stream(wanted.split(",")).mapToLong(Long::parseLong).toArray();
+		long[] seeds = wanted.equals("1") ? new long[] {0, 42, 20261121} : Arrays.stream(wanted.split(",")).mapToLong(Long::parseLong).toArray();
 		Path out = Path.of("build", "ground-preview");
 		Files.createDirectories(out);
 
@@ -50,7 +53,7 @@ class GroundPreview {
 				try {
 					draw(universe, universe.bodies().get(SystemGenerator.HOME), out, "seed" + seed);
 				} catch (IOException e) {
-					throw new java.io.UncheckedIOException(e);
+					throw new UncheckedIOException(e);
 				}
 
 				return null;
@@ -121,14 +124,14 @@ class GroundPreview {
 
 					if (off > offFromHeight) {
 						offFromHeight = off;
-						offAt = face + " " + lx + "," + lz + " ground " + height + " 2D " + terrain.heightAt(s.x, s.y, s.z) + " runs " + java.util.Arrays.toString(runs);
+						offAt = face + " " + lx + "," + lz + " ground " + height + " 2D " + terrain.heightAt(s.x, s.y, s.z) + " runs " + Arrays.toString(runs);
 					}
 
 					int dx = i + 1 < n ? h[i + 1][j] - height : 0, dz = j + 1 < n ? h[i][j + 1] - height : 0;
 
 					if (Math.max(Math.abs(dx), Math.abs(dz)) > biggestStep) {
 						biggestStep = Math.max(Math.abs(dx), Math.abs(dz));
-						stepAt = face + " " + lx + "," + lz + " ground " + height + " next " + (height + dx) + "/" + (height + dz) + " runs " + java.util.Arrays.toString(runs);
+						stepAt = face + " " + lx + "," + lz + " ground " + height + " next " + (height + dx) + "/" + (height + dz) + " runs " + Arrays.toString(runs);
 					}
 					cliffs += Math.max(Math.abs(dx), Math.abs(dz)) >= 3 ? 1 : 0;
 					image.setRGB(at[face.ordinal()][0] * n + i, at[face.ordinal()][1] * n + j, shade(color(biome, height, body.terrainAmplitude()), dx, dz));

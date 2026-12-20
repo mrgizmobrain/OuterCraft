@@ -1,15 +1,17 @@
 package dev.outercraft.universe;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertSame;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import java.util.Random;
 
 import org.joml.Vector3d;
 import org.junit.jupiter.api.Test;
 
 import dev.outercraft.math.CubeFace;
 import dev.outercraft.physics.GravityField;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class EclipsesTest {
 	private static final Universe UNIVERSE = Universe.forSeed(20261117L, 1.5);
@@ -82,7 +84,7 @@ class EclipsesTest {
 	@Test
 	void narrowingDownTheBodiesMissesNothing() {
 		double t0 = nextShadowOnCradle(UNIVERSE, 0);
-		java.util.Random random = new java.util.Random(7);
+		Random random = new Random(7);
 
 		for (double t = t0 - 3000; t < t0 + 3000; t += 37) {
 			for (int i = 0; i < 20; i++) {

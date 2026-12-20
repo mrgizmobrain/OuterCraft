@@ -1,12 +1,18 @@
 package dev.outercraft.debug;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentSkipListMap;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.LongAdder;
 
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
+import net.minecraft.network.protocol.Packet;
+import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket;
+import net.minecraft.network.protocol.common.ServerboundCustomPayloadPacket;
 
 /**
  * What OuterCraft's own work costs (the performance pass, asked for on 2026-12-19): the time spent in its hooks, by
@@ -48,7 +54,13 @@ public final class Costs {
 	}
 
 	private static final Map<String, Meter> METERS = new ConcurrentSkipListMap<>();
-	private static final Map<String, Traffic> TRAFFIC = new ConcurrentSkipListMap<>();
+	/**
+	 * Traffic by packet name, each way: the server's sent and received, then the client's. Counted for every packet,
+	 * so kept cheap: no name put together per packet, a payload's name worked out once.
+	 */
+	@SuppressWarnings("unchecked")
+	private static final Map<String, Traffic>[] TRAFFIC = new Map[] {new ConcurrentHashMap<>(), new ConcurrentHashMap<>(), new ConcurrentHashMap<>(), new ConcurrentHashMap<>()};
+	private static final Map<Object, String> PAYLOAD_NAMES = new ConcurrentHashMap<>();
 	private static volatile long since = System.nanoTime();
 
 	private Costs() {
@@ -103,19 +115,19 @@ public final class Costs {
 
 	/** A packet gone out of or come into this side ({@code side} "server" or "client"), {@code bytes} long before compression. */
 	public static void packet(String side, boolean sent, String name, int bytes) {
-		Traffic traffic = TRAFFIC.computeIfAbsent(side + (sent ? " sent " : " received ") + name, key -> new Traffic());
+		Traffic traffic = TRAFFIC[way(side, sent)].computeIfAbsent(name, key -> new Traffic());
 		traffic.bytes.add(bytes);
 		traffic.packets.increment();
 	}
 
 	/** A packet's name: its own, or for a mod's payload, the payload's. */
-	public static String nameOf(net.minecraft.network.protocol.Packet<?> packet) {
-		if (packet instanceof net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket custom) {
-			return custom.payload().type().id().toString();
+	public static String nameOf(Packet<?> packet) {
+		if (packet instanceof ClientboundCustomPayloadPacket custom) {
+			return PAYLOAD_NAMES.computeIfAbsent(custom.payload().type(), type -> custom.payload().type().id().toString());
 		}
 
-		if (packet instanceof net.minecraft.network.protocol.common.ServerboundCustomPayloadPacket custom) {
-			return custom.payload().type().id().toString();
+		if (packet instanceof ServerboundCustomPayloadPacket custom) {
+			return PAYLOAD_NAMES.computeIfAbsent(custom.payload().type(), type -> custom.payload().type().id().toString());
 		}
 
 		return packet.type().id().getPath();
@@ -124,8 +136,17 @@ public final class Costs {
 	/** Starts counting again from now. */
 	public static void reset() {
 		METERS.values().forEach(Meter::reset);
-		TRAFFIC.clear();
+
+		for (Map<String, Traffic> way : TRAFFIC) {
+			way.clear();
+		}
+
 		since = System.nanoTime();
+	}
+
+	/** Which of {@link #TRAFFIC} counts a side's packets one way. */
+	private static int way(String side, boolean sent) {
+		return ("server".equals(side) ? 0 : 2) + (sent ? 0 : 1);
 	}
 
 	/** Seconds since the last reset. */
@@ -157,14 +178,18 @@ public final class Costs {
 		double seconds = seconds();
 		StringBuilder out = new StringBuilder();
 		long[] totals = new long[2];
-		TRAFFIC.entrySet().stream()
-				.filter(e -> e.getKey().startsWith(side + " "))
+		List<Map.Entry<String, Traffic>> both = new ArrayList<>();
+
+		for (boolean sent : new boolean[] {true, false}) {
+			for (Map.Entry<String, Traffic> e : TRAFFIC[way(side, sent)].entrySet()) {
+				both.add(Map.entry((sent ? "sent " : "received ") + e.getKey(), e.getValue()));
+				totals[sent ? 0 : 1] += e.getValue().bytes.sum();
+			}
+		}
+
+		both.stream()
 				.sorted((a, b) -> Long.compare(b.getValue().bytes.sum(), a.getValue().bytes.sum()))
-				.forEach(e -> {
-					Traffic t = e.getValue();
-					totals[e.getKey().startsWith(side + " sent ") ? 0 : 1] += t.bytes.sum();
-					out.append(String.format(Locale.ROOT, "%n    %-60s %9.0f B/s %7.1f packets/s", e.getKey().substring(side.length() + 1), t.bytes.sum() / seconds, t.packets.sum() / seconds));
-				});
+				.forEach(e -> out.append(String.format(Locale.ROOT, "%n    %-60s %9.0f B/s %7.1f packets/s", e.getKey(), e.getValue().bytes.sum() / seconds, e.getValue().packets.sum() / seconds)));
 		return String.format(Locale.ROOT, " %.0f B/s sent, %.0f B/s received (before compression)", totals[0] / seconds, totals[1] / seconds) + out;
 	}
 }

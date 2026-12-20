@@ -11,6 +11,7 @@ import dev.outercraft.universe.BodySpec;
 import dev.outercraft.universe.Frame;
 import dev.outercraft.universe.OrbitingPlot;
 import dev.outercraft.universe.Universe;
+import dev.outercraft.worldgen.StarGround;
 
 /**
  * The math of moving something from one frame of a body to another: from one face's map to a
@@ -52,11 +53,11 @@ public final class Handoff {
 
 		// A star's ground is a thin shell over its cube, out to {@link StarGround#SHELL} above it (Phase 7d).
 		if (body.isStar()) {
-			if (!dev.outercraft.worldgen.StarGround.fits(body)) {
+			if (!StarGround.fits(body)) {
 				return here;
 			}
 
-			double top = body.halfWidth() + dev.outercraft.worldgen.StarGround.SHELL;
+			double top = body.halfWidth() + StarGround.SHELL;
 
 			if (here.isSpace()) {
 				body.spin().toBody(b, t, b);
@@ -210,11 +211,11 @@ public final class Handoff {
 				body.spin().toBody(at, t, at);
 				into = body.frame(CubeFace.owner(at.x, at.y, at.z));
 			}
-		} else if (dev.outercraft.worldgen.StarGround.fits(body)) {
+		} else if (StarGround.fits(body)) {
 			// Into the star's shell, a cube turned as the star has.
 			Vector3d spunFrom = body.spin().toBody(new Vector3d(from), t, new Vector3d());
 			Vector3d spunTo = body.spin().toBody(new Vector3d(from).add(step), t, new Vector3d());
-			double along = boxEntry(spunFrom, spunTo.sub(spunFrom), body.halfWidth() + dev.outercraft.worldgen.StarGround.SHELL - CEILING_HYSTERESIS - 0.01);
+			double along = boxEntry(spunFrom, spunTo.sub(spunFrom), body.halfWidth() + StarGround.SHELL - CEILING_HYSTERESIS - 0.01);
 
 			if (along < first) {
 				first = along;

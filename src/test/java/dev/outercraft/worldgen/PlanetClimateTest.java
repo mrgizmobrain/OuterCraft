@@ -1,12 +1,9 @@
 package dev.outercraft.worldgen;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-
 import java.util.EnumMap;
 import java.util.Map;
 
+import org.joml.Vector3d;
 import org.junit.jupiter.api.Test;
 
 import dev.outercraft.math.CubeFace;
@@ -14,6 +11,10 @@ import dev.outercraft.universe.BodySpec;
 import dev.outercraft.universe.PlanetType;
 import dev.outercraft.universe.SystemGenerator;
 import dev.outercraft.universe.Universe;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class PlanetClimateTest {
 	/** How much of a body's surface each biome covers. */
@@ -220,7 +221,7 @@ class PlanetClimateTest {
 				}
 
 				// Just above the ground, in the body's axes (the face's own are turned).
-				org.joml.Vector3d s = terrain.surfacePoint(CubeFace.POS_Y, x, z, ground, new org.joml.Vector3d()).mul((r + ground + 0.5) / r);
+				Vector3d s = terrain.surfacePoint(CubeFace.POS_Y, x, z, ground, new Vector3d()).mul((r + ground + 0.5) / r);
 				PlanetClimate.LandClimate c = climate.landClimate(s.x, s.y, s.z);
 
 				if (climate.biomeAt(s.x, s.y, s.z).name().contains("OCEAN")) {

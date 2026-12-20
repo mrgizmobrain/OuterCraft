@@ -9,6 +9,7 @@ import org.jspecify.annotations.Nullable;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.client.Minecraft;
 
+import dev.outercraft.nether.NetherLayers;
 import dev.outercraft.players.TiltPayload;
 import dev.outercraft.universe.UniverseDimension;
 
@@ -46,7 +47,7 @@ public final class PlayerTilts {
 	public static void tick(Minecraft minecraft) {
 		sinceTold++;
 
-		if (minecraft.player == null || minecraft.level == null || !UniverseDimension.is(minecraft.level) && !dev.outercraft.nether.NetherLayers.is(minecraft.level) || sinceTold < EVERY
+		if (minecraft.player == null || minecraft.level == null || !UniverseDimension.is(minecraft.level) && !NetherLayers.is(minecraft.level) || sinceTold < EVERY
 				|| !ClientPlayNetworking.canSend(TiltPayload.TYPE)) {
 			return;
 		}

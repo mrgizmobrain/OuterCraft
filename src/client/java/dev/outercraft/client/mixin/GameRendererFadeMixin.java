@@ -6,8 +6,7 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 import net.minecraft.client.renderer.GameRenderer;
-
-import dev.outercraft.client.render.DistantBodies;
+import dev.outercraft.client.render.FarGroundRenderer;
 
 /**
  * The game fades a newly built chunk in from the fog's color. Where the far ground is drawn past the
@@ -18,7 +17,7 @@ import dev.outercraft.client.render.DistantBodies;
 abstract class GameRendererFadeMixin {
 	@Inject(method = "extractOptions", at = @At("TAIL"))
 	private void outercraft$noFadeOverTheFarGround(CallbackInfo ci) {
-		if (DistantBodies.groundFar() > 0) {
+		if (FarGroundRenderer.groundFar() > 0) {
 			((GameRenderer) (Object) this).gameRenderState().optionsRenderState.chunkSectionFadeInTime = 0;
 		}
 	}

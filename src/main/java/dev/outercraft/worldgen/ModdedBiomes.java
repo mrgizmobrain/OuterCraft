@@ -5,8 +5,9 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 
-import com.mojang.datafixers.util.Pair;
 import org.jspecify.annotations.Nullable;
+
+import com.mojang.datafixers.util.Pair;
 
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.loader.api.FabricLoader;
@@ -19,6 +20,7 @@ import net.minecraft.world.level.biome.Climate;
 import net.minecraft.world.level.biome.MultiNoiseBiomeSourceParameterLists;
 
 import dev.outercraft.OuterCraft;
+import dev.outercraft.compat.terrablender.TerraBlenderRegions;
 
 /**
  * Biome mods on planets. The game picks the overworld's biomes from a table, by its climate values
@@ -77,7 +79,7 @@ public final class ModdedBiomes {
 
 		if (FabricLoader.getInstance().isModLoaded("terrablender")) {
 			try {
-				regions.addAll(dev.outercraft.compat.terrablender.TerraBlenderRegions.regions(access));
+				regions.addAll(TerraBlenderRegions.regions(access));
 			} catch (RuntimeException | LinkageError e) {
 				OuterCraft.LOGGER.warn("TerraBlender's regions could not be read; planets use the overworld's table alone", e);
 				regions.clear();

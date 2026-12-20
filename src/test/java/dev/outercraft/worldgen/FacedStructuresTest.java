@@ -1,9 +1,6 @@
 package dev.outercraft.worldgen;
 
-import static org.junit.jupiter.api.Assertions.assertArrayEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-
+import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
 import net.minecraft.world.level.levelgen.structure.BoundingBox;
@@ -14,6 +11,10 @@ import dev.outercraft.universe.BodySpec;
 import dev.outercraft.universe.PlanetType;
 import dev.outercraft.universe.PlotLayout;
 import dev.outercraft.universe.Universe;
+
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class FacedStructuresTest {
 	private static final Universe UNIVERSE = Universe.layout();
@@ -41,12 +42,12 @@ class FacedStructuresTest {
 	@Test
 	void deepStructuresLessDeepInSmallBodies() {
 		// Trial chambers' deepest start (-40, 104 under the ground) in a big body, Cradle's size at 1.5x, and a small moon.
-		org.junit.jupiter.api.Assertions.assertEquals(-40, FacedStructures.deepStart(-40, 400));
-		org.junit.jupiter.api.Assertions.assertEquals(-40, FacedStructures.deepStart(-40, FacedStructures.FULL_DEPTH_HALF_WIDTH));
-		org.junit.jupiter.api.Assertions.assertEquals(64 - 67, FacedStructures.deepStart(-40, 192));
-		org.junit.jupiter.api.Assertions.assertEquals(64 - 21, FacedStructures.deepStart(-40, 60));
+		Assertions.assertEquals(-40, FacedStructures.deepStart(-40, 400));
+		Assertions.assertEquals(-40, FacedStructures.deepStart(-40, FacedStructures.FULL_DEPTH_HALF_WIDTH));
+		Assertions.assertEquals(64 - 67, FacedStructures.deepStart(-40, 192));
+		Assertions.assertEquals(64 - 21, FacedStructures.deepStart(-40, 60));
 		// Above the ground, as it was.
-		org.junit.jupiter.api.Assertions.assertEquals(90, FacedStructures.deepStart(90, 60));
+		Assertions.assertEquals(90, FacedStructures.deepStart(90, 60));
 	}
 
 	@Test

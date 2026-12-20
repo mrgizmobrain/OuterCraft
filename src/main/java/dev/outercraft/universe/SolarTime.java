@@ -1,5 +1,7 @@
 package dev.outercraft.universe;
 
+import java.util.Locale;
+
 import org.joml.Vector3d;
 import org.joml.Vector3dc;
 
@@ -181,6 +183,6 @@ public final class SolarTime {
 	/** A time of day as a 24-hour clock, sunrise being 06:00. */
 	public static String clock(double dayTicks) {
 		int minutes = (int) Math.floor(wrap(dayTicks + 6000) / 1000 * 60);
-		return String.format(java.util.Locale.ROOT, "%02d:%02d", minutes / 60, minutes % 60);
+		return String.format(Locale.ROOT, "%02d:%02d", minutes / 60, minutes % 60);
 	}
 }

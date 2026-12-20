@@ -2,10 +2,11 @@ package dev.outercraft.mixin;
 
 import java.util.function.Predicate;
 
-import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
-import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
+
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
@@ -20,12 +21,14 @@ import net.minecraft.world.level.biome.BiomeSource;
 import net.minecraft.world.level.biome.Climate;
 import net.minecraft.world.level.chunk.ChunkGenerator;
 import net.minecraft.world.level.levelgen.RandomState;
+import net.minecraft.world.level.levelgen.feature.MonsterRoomFeature;
 import net.minecraft.world.level.levelgen.placement.FeaturePlacer;
 import net.minecraft.world.level.levelgen.placement.PlacedFeature;
 import net.minecraft.world.level.levelgen.structure.Structure;
 import net.minecraft.world.level.levelgen.structure.StructureStart;
 import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplateManager;
 
+import dev.outercraft.worldgen.Dungeons;
 import dev.outercraft.worldgen.UniverseChunkGenerator;
 
 /**
@@ -51,8 +54,8 @@ abstract class ChunkGeneratorMixin {
 		boolean placed = original.call(placer, feature, random, origin);
 
 		// More dungeons than the game's (see Dungeons): tried again, further on in the same random.
-		if (feature.feature().value() instanceof net.minecraft.world.level.levelgen.feature.MonsterRoomFeature) {
-			for (int more = 1; more < dev.outercraft.worldgen.Dungeons.TIMES; more++) {
+		if (feature.feature().value() instanceof MonsterRoomFeature) {
+			for (int more = 1; more < Dungeons.TIMES; more++) {
 				placed |= original.call(placer, feature, random, origin);
 			}
 		}

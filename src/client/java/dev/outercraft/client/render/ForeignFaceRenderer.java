@@ -1,9 +1,10 @@
 package dev.outercraft.client.render;
 
-import com.mojang.blaze3d.vertex.PoseStack;
 import org.joml.Matrix3d;
 import org.joml.Matrix4f;
 import org.joml.Vector3d;
+
+import com.mojang.blaze3d.vertex.PoseStack;
 
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderContext;
 import net.minecraft.client.Minecraft;
@@ -20,11 +21,11 @@ import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.chunk.status.ChunkStatus;
 import net.minecraft.world.phys.Vec3;
 
+import dev.outercraft.client.ClientSystem;
 import dev.outercraft.math.CubeFace;
 import dev.outercraft.math.FaceTransform;
 import dev.outercraft.universe.BodySpec;
 import dev.outercraft.universe.Frame;
-import dev.outercraft.universe.Universe;
 import dev.outercraft.universe.UniverseClock;
 import dev.outercraft.universe.UniverseDimension;
 
@@ -60,7 +61,7 @@ public final class ForeignFaceRenderer {
 		}
 
 		Vec3 camera = minecraft.gameRenderer.mainCamera().position();
-		Frame here = dev.outercraft.client.ClientSystem.current().frameAt(camera.x, camera.y, camera.z);
+		Frame here = ClientSystem.current().frameAt(camera.x, camera.y, camera.z);
 
 		if (here == null) {
 			foreignEntitiesDrawn = foreignPlayersDrawn = foreignBlockEntitiesDrawn = 0;
@@ -85,7 +86,7 @@ public final class ForeignFaceRenderer {
 				continue;
 			}
 
-			Frame there = dev.outercraft.client.ClientSystem.current().frameAt(entity.getX(), entity.getY(), entity.getZ());
+			Frame there = ClientSystem.current().frameAt(entity.getX(), entity.getY(), entity.getZ());
 
 			if (there == null || there.body() != here.body() || there.id() == here.id()) {
 				continue;

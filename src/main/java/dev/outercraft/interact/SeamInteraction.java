@@ -1,5 +1,6 @@
 package dev.outercraft.interact;
 
+import java.util.List;
 import java.util.function.Function;
 import java.util.function.Supplier;
 
@@ -25,7 +26,6 @@ import dev.outercraft.handoff.Handoff;
 import dev.outercraft.math.CubeFace;
 import dev.outercraft.math.FaceTransform;
 import dev.outercraft.universe.BodySpec;
-import dev.outercraft.universe.PlotLayout;
 import dev.outercraft.universe.Seams;
 import dev.outercraft.universe.Universe;
 import dev.outercraft.universe.UniverseDimension;
@@ -125,7 +125,7 @@ public final class SeamInteraction {
 		}
 
 		BlockPos pos = block.getBlockPos();
-		java.util.List<Seams.Copy> copies = Seams.copiesOf(pos.getX(), pos.getY(), pos.getZ());
+		List<Seams.Copy> copies = Seams.copiesOf(pos.getX(), pos.getY(), pos.getZ());
 
 		if (copies.isEmpty() || !copies.getFirst().owner()) {
 			return hit;

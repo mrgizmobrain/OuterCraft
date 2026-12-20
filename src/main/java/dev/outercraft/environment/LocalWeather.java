@@ -8,7 +8,6 @@ import net.minecraft.world.level.biome.Biome;
 import dev.outercraft.universe.BodySpec;
 import dev.outercraft.universe.Frame;
 import dev.outercraft.universe.PlanetTraits;
-import dev.outercraft.universe.PlanetType;
 import dev.outercraft.universe.Universe;
 
 /**

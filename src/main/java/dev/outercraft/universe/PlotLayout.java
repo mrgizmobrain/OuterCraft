@@ -1,11 +1,15 @@
 package dev.outercraft.universe;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
+import org.jspecify.annotations.Nullable;
+
+import dev.outercraft.galaxy.Galaxy;
 import dev.outercraft.math.CubeFace;
 import dev.outercraft.math.FaceTransform;
 
@@ -105,6 +109,7 @@ public final class PlotLayout {
 		}
 
 		private static final Map<Key, Geometry> MADE = new ConcurrentHashMap<>();
+		private static volatile @Nullable Geometry lastMade;
 
 		private final int plotSize, minY, maxY, spaceOriginY, spaceRadius, cube, cubeColumns, cubeRows, cubeLayers, cubeLow, homeCube;
 		private final double scale, orbits, blocksPerParsec;
@@ -138,7 +143,7 @@ public final class PlotLayout {
 			// The star's space holds the whole system; a margin for anything flying out past the last planet.
 			spaceRadius = Math.max(120000, (int) Math.ceil(SystemGenerator.reach(scale, orbits) * 1.1 / 1000) * 1000);
 			// The galaxy's disk as wide as the circle, its edge's spheres just inside it.
-			blocksPerParsec = (Interstellar.REACH - spaceRadius - CORNER_MARGIN) / dev.outercraft.galaxy.Galaxy.RADIUS;
+			blocksPerParsec = (Interstellar.REACH - spaceRadius - CORNER_MARGIN) / Galaxy.RADIUS;
 
 			// Planets' and moons' spaces: cubes in a square within the circle, layers going up.
 			cube = (int) Math.ceil((2 * SystemGenerator.largestRegion(scale, orbits) + 2 * CUBE_MARGIN) / 4096) * 4096;
@@ -173,7 +178,7 @@ public final class PlotLayout {
 			rankX = new int[corner.size()];
 			rankZ = new int[corner.size()];
 			rankOf = new int[tilesOut * tilesOut];
-			java.util.Arrays.fill(rankOf, -1);
+			Arrays.fill(rankOf, -1);
 
 			for (int i = 0; i < corner.size(); i++) {
 				rankX[i] = corner.get(i)[0];
@@ -188,7 +193,16 @@ public final class PlotLayout {
 
 		/** {@link #of(double)} for a world whose bodies are this much nearer or farther apart ({@link WorldScale#ORBITS_DEFAULT}). */
 		public static Geometry of(double scale, double orbits) {
-			return MADE.computeIfAbsent(new Key(scale, orbits), k -> new Geometry(k.scale(), k.orbits()));
+			// The last one asked for first: it is asked for many times a frame, nearly always the same.
+			Geometry last = lastMade;
+
+			if (last != null && last.scale == scale && last.orbits == orbits) {
+				return last;
+			}
+
+			Geometry made = MADE.computeIfAbsent(new Key(scale, orbits), k -> new Geometry(k.scale(), k.orbits()));
+			lastMade = made;
+			return made;
 		}
 
 		/** Side of one face plot (and belt plot), in blocks. */
@@ -426,11 +440,6 @@ public final class PlotLayout {
 			long k = ((long) layer * cubeRows + row) * cubeColumns + column;
 			long system = 1 + k / SPACES_PER_SYSTEM;
 			return system >= Integer.MAX_VALUE / BodySpec.PER_SYSTEM ? -1 : (int) (system * BodySpec.PER_SYSTEM + indexOfSlot((int) system, (int) (k % SPACES_PER_SYSTEM)));
-		}
-
-		/** Whether a place is where the planets' and moons' spaces are: over the circle, above the galaxy. */
-		public boolean inSpaces(double x, double y, double z) {
-			return y >= SPACE_FLOOR && x >= cubeLow && z >= cubeLow && x < -cubeLow && z < -cubeLow;
 		}
 
 		// --- Belt plots ---

@@ -12,6 +12,7 @@ import net.minecraft.world.phys.Vec3;
 
 import dev.outercraft.handoff.Handoff;
 import dev.outercraft.universe.Frame;
+import dev.outercraft.universe.Interstellar;
 import dev.outercraft.universe.Universe;
 import dev.outercraft.universe.UniverseClock;
 import dev.outercraft.universe.UniverseDimension;
@@ -45,7 +46,7 @@ public final class FlightReadout {
 
 		Frame frame = Universe.layout().frameAt(player.getX(), player.getY(), player.getZ());
 		// Between the stars, as in space, with nothing ahead to hit.
-		boolean between = frame == null && dev.outercraft.universe.Interstellar.isIn(player.getX(), player.getY(), player.getZ());
+		boolean between = frame == null && Interstellar.isIn(player.getX(), player.getY(), player.getZ());
 
 		if (!between && (frame == null || frame.isFace())) {
 			return null;

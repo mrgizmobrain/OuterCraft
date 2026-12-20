@@ -5,10 +5,18 @@
 #include <minecraft:projection.glsl>
 #include <minecraft:sample_lightmap.glsl>
 
+#ifdef PACKED
+// Packed (FarGroundRenderer.PACKED, without a shader pack): the place in the body to the nearest eighth of a block, and the light
+// (block light times 16 plus sky light); the color; the place in the atlas.
+layout(location = 0) in ivec4 Position;
+layout(location = 1) in vec4 Color;
+layout(location = 2) in vec2 UV0;
+#else
 layout(location = 0) in vec3 Position;
 layout(location = 1) in vec4 Color;
 layout(location = 2) in vec2 UV0;
 layout(location = 3) in ivec2 UV2;
+#endif
 
 uniform sampler2D Sampler2;
 
@@ -67,11 +75,18 @@ float lightAt(vec3 p) {
 // Lit as the game lights its terrain: by the lightmap, at the light the vertex has (sky light full in the
 // open, less under water; block light where the real ground there has lights).
 void main() {
-    vec4 view = ModelViewMat * vec4(Position, 1.0);
+#ifdef PACKED
+    vec3 position = vec3(Position.xyz) / 8.0;
+    ivec2 light = ivec2(Position.w >> 4, Position.w & 15) * 16;
+#else
+    vec3 position = Position;
+    ivec2 light = UV2;
+#endif
+    vec4 view = ModelViewMat * vec4(position, 1.0);
     gl_Position = ProjMat * view;
     viewPosition = view.xyz;
 
-    vertexColor = vec4(Color.rgb * lightAt(Position), Color.a);
-    vertexLight = sample_lightmap(Sampler2, UV2).rgb;
+    vertexColor = vec4(Color.rgb * lightAt(position), Color.a);
+    vertexLight = sample_lightmap(Sampler2, light).rgb;
     texCoord = UV0;
 }

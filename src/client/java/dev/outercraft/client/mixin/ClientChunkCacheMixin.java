@@ -1,10 +1,5 @@
 package dev.outercraft.client.mixin;
 
-import com.llamalad7.mixinextras.injector.ModifyReturnValue;
-import com.llamalad7.mixinextras.sugar.Local;
-import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
-import it.unimi.dsi.fastutil.longs.Long2ObjectMaps;
-import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -14,15 +9,26 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
+import com.llamalad7.mixinextras.injector.ModifyReturnValue;
+import com.llamalad7.mixinextras.sugar.Local;
+
+import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
+import it.unimi.dsi.fastutil.longs.Long2ObjectMaps;
+import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
+
 import net.minecraft.client.multiplayer.ClientChunkCache;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.SectionPos;
 import net.minecraft.network.protocol.game.ClientboundLevelChunkPacketData;
 import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.chunk.EmptyLevelChunk;
 import net.minecraft.world.level.chunk.LevelChunk;
-import net.minecraft.world.level.chunk.status.ChunkStatus;
 
+import dev.outercraft.client.compat.sodium.FoldedSodium;
+import dev.outercraft.client.render.FarChunks;
+import dev.outercraft.client.render.seam.FoldedFaces;
 import dev.outercraft.client.render.seam.SeamMeshing;
+import dev.outercraft.nether.NetherLayers;
 import dev.outercraft.universe.UniverseDimension;
 
 /**
@@ -32,7 +38,7 @@ import dev.outercraft.universe.UniverseDimension;
  * client (block updates, lighting, entities, our renderer) can find them like any other chunk.
  */
 @Mixin(ClientChunkCache.class)
-abstract class ClientChunkCacheMixin implements dev.outercraft.client.render.FarChunks {
+abstract class ClientChunkCacheMixin implements FarChunks {
 	@Override
 	public long[] outercraft$farChunkKeys() {
 		synchronized (outercraft$farChunks) {
@@ -54,7 +60,7 @@ abstract class ClientChunkCacheMixin implements dev.outercraft.client.render.Far
 			at = @At(value = "INVOKE", target = "Lorg/slf4j/Logger;warn(Ljava/lang/String;Ljava/lang/Object;Ljava/lang/Object;)V", remap = false),
 			cancellable = true)
 	private void outercraft$keepFarChunk(int chunkX, int chunkZ, ClientboundLevelChunkPacketData chunkData, CallbackInfoReturnable<LevelChunk> cir) {
-		if (!UniverseDimension.is(level) && !dev.outercraft.nether.NetherLayers.is(level)) {
+		if (!UniverseDimension.is(level) && !NetherLayers.is(level)) {
 			return;
 		}
 
@@ -70,11 +76,11 @@ abstract class ClientChunkCacheMixin implements dev.outercraft.client.render.Far
 		chunk.replaceWithPacketData(chunkX, chunkZ, chunkData);
 		level.onChunkLoaded(pos);
 		outercraft$revealIn(chunk);
-		dev.outercraft.client.render.seam.FoldedFaces.onChunkLoaded(pos);
+		FoldedFaces.onChunkLoaded(pos);
 
-		if (dev.outercraft.client.render.seam.FoldedFaces.SODIUM) {
+		if (FoldedFaces.SODIUM) {
 			// Sodium hears of a chunk where the game stores it, which a kept one skips; its own face's manager builds it.
-			dev.outercraft.client.compat.sodium.FoldedSodium.onKeptChunk(level, chunkX, chunkZ);
+			FoldedSodium.onKeptChunk(level, chunkX, chunkZ);
 		}
 
 		cir.setReturnValue(chunk);
@@ -86,7 +92,7 @@ abstract class ClientChunkCacheMixin implements dev.outercraft.client.render.Far
 	 */
 	@Unique
 	private void outercraft$revealIn(LevelChunk farChunk) {
-		if (dev.outercraft.client.render.seam.FoldedFaces.FOLDED) {
+		if (FoldedFaces.FOLDED) {
 			// Folded faces: a section builds only its own blocks, so a neighboring face's make none of it non-empty.
 			return;
 		}
@@ -117,7 +123,7 @@ abstract class ClientChunkCacheMixin implements dev.outercraft.client.render.Far
 	 */
 	@Inject(method = "onSectionEmptinessChanged", at = @At("HEAD"))
 	private void outercraft$revealWhereSeen(int sectionX, int sectionY, int sectionZ, boolean empty, CallbackInfo ci) {
-		if (empty || !UniverseDimension.is(level) || dev.outercraft.client.render.seam.FoldedFaces.FOLDED) {
+		if (empty || !UniverseDimension.is(level) || FoldedFaces.FOLDED) {
 			return;
 		}
 
@@ -147,7 +153,7 @@ abstract class ClientChunkCacheMixin implements dev.outercraft.client.render.Far
 	// one of these lookups, a great many; found on 2026-12-02. A chunk kept aside is never in its own square.)
 	@ModifyReturnValue(method = "getChunk(IILnet/minecraft/world/level/chunk/status/ChunkStatus;Z)Lnet/minecraft/world/level/chunk/LevelChunk;", at = @At("RETURN"))
 	private LevelChunk outercraft$findFarChunk(LevelChunk found, @Local(argsOnly = true, ordinal = 0) int x, @Local(argsOnly = true, ordinal = 1) int z) {
-		if ((found == null || found instanceof net.minecraft.world.level.chunk.EmptyLevelChunk) && !outercraft$farChunks.isEmpty()) {
+		if ((found == null || found instanceof EmptyLevelChunk) && !outercraft$farChunks.isEmpty()) {
 			LevelChunk far = outercraft$farChunks.get(ChunkPos.pack(x, z));
 
 			if (far != null) {
@@ -168,7 +174,7 @@ abstract class ClientChunkCacheMixin implements dev.outercraft.client.render.Far
 	 */
 	@Inject(method = "updateViewCenter", at = @At("HEAD"))
 	private void outercraft$keepChunksLeavingTheSquare(int x, int z, CallbackInfo ci) {
-		if (!UniverseDimension.is(level) && !dev.outercraft.nether.NetherLayers.is(level)) {
+		if (!UniverseDimension.is(level) && !NetherLayers.is(level)) {
 			return;
 		}
 
@@ -182,7 +188,7 @@ abstract class ClientChunkCacheMixin implements dev.outercraft.client.render.Far
 				s.chunkCount--;
 				s.onChunkRemoved(chunk);
 				outercraft$farChunks.put(chunk.getPos().pack(), chunk);
-				dev.outercraft.client.render.seam.FoldedFaces.onChunkLoaded(chunk.getPos());
+				FoldedFaces.onChunkLoaded(chunk.getPos());
 			}
 		}
 	}
@@ -204,7 +210,7 @@ abstract class ClientChunkCacheMixin implements dev.outercraft.client.render.Far
 
 				if (chunk != null) {
 					s.replace(s.getIndex(pos.x(), pos.z()), chunk);
-					dev.outercraft.client.render.seam.FoldedFaces.onChunkToGame(pos);
+					FoldedFaces.onChunkToGame(pos);
 				}
 			}
 		}
@@ -212,7 +218,7 @@ abstract class ClientChunkCacheMixin implements dev.outercraft.client.render.Far
 
 	@Inject(method = "drop", at = @At("HEAD"))
 	private void outercraft$dropFarChunk(ChunkPos pos, CallbackInfo ci) {
-		dev.outercraft.client.render.seam.FoldedFaces.onChunkUnloaded(pos);
+		FoldedFaces.onChunkUnloaded(pos);
 		LevelChunk far = outercraft$farChunks.remove(pos.pack());
 
 		if (far != null) {

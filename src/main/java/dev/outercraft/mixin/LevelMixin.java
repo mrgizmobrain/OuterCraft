@@ -1,8 +1,5 @@
 package dev.outercraft.mixin;
 
-import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
-import com.llamalad7.mixinextras.sugar.Local;
-import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import org.jspecify.annotations.Nullable;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -13,6 +10,10 @@ import org.spongepowered.asm.mixin.injection.ModifyVariable;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+import com.llamalad7.mixinextras.sugar.Local;
+
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.biome.Biome;
@@ -22,8 +23,11 @@ import net.minecraft.world.phys.Vec3;
 import dev.outercraft.environment.Flames;
 import dev.outercraft.environment.LocalSky;
 import dev.outercraft.environment.LocalWeather;
+import dev.outercraft.environment.SealedRooms;
 import dev.outercraft.environment.SkyContext;
+import dev.outercraft.lod.FarGround;
 import dev.outercraft.universe.Seams;
+import dev.outercraft.universe.SharedCells;
 import dev.outercraft.universe.UniverseDimension;
 
 /**
@@ -64,7 +68,7 @@ abstract class LevelMixin implements SkyContext {
 	/** Before a block near the top of a column is set, its chunk's ground is kept as it was, for the far model (see {@link dev.outercraft.lod.FarGround}). */
 	@Inject(method = "setBlock(Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/block/state/BlockState;II)Z", at = @At("HEAD"))
 	private void outercraft$farGround(BlockPos pos, BlockState state, int flags, int limit, CallbackInfoReturnable<Boolean> cir) {
-		dev.outercraft.lod.FarGround.changing((Level) (Object) this, pos);
+		FarGround.changing((Level) (Object) this, pos);
 	}
 
 	/** The world-wide figure, kept for code that asks without a place: measured where the camera is, or on the home planet. */
@@ -124,8 +128,8 @@ abstract class LevelMixin implements SkyContext {
 	@Inject(method = "setBlock(Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/block/state/BlockState;II)Z", at = @At("RETURN"))
 	private void outercraft$roomsChanged(BlockPos pos, BlockState state, int flags, int limit, CallbackInfoReturnable<Boolean> cir) {
 		if (cir.getReturnValueZ()) {
-			dev.outercraft.universe.SharedCells.changed((Level) (Object) this, pos);
-			dev.outercraft.environment.SealedRooms.changed((Level) (Object) this, pos, state);
+			SharedCells.changed((Level) (Object) this, pos);
+			SealedRooms.changed((Level) (Object) this, pos, state);
 		}
 	}
 

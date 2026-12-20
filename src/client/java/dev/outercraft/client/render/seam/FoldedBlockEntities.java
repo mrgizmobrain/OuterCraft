@@ -16,9 +16,9 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.phys.Vec3;
 
+import dev.outercraft.client.ClientSystem;
 import dev.outercraft.math.CubeFace;
 import dev.outercraft.universe.Frame;
-import dev.outercraft.universe.Universe;
 
 /**
  * Chests, signs, banners and the like on the faces drawn folded. The game draws them apart from the
@@ -44,7 +44,7 @@ public final class FoldedBlockEntities {
 
 	/** The face of the camera's body that {@code camera} is on, or null. */
 	public static @Nullable Frame viewOf(Vec3 camera) {
-		Frame frame = dev.outercraft.client.ClientSystem.current().frameAt(camera.x, camera.y, camera.z);
+		Frame frame = ClientSystem.current().frameAt(camera.x, camera.y, camera.z);
 		return frame != null && frame.face() != null && frame.plot() == null ? frame : null;
 	}
 

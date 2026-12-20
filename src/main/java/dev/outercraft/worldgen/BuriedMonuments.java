@@ -1,5 +1,8 @@
 package dev.outercraft.worldgen;
 
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
@@ -16,7 +19,6 @@ import dev.outercraft.math.CubeFace;
 import dev.outercraft.universe.BodySpec;
 import dev.outercraft.universe.Frame;
 import dev.outercraft.universe.PlanetTraits;
-import dev.outercraft.universe.PlanetType;
 import dev.outercraft.universe.PlotLayout;
 import dev.outercraft.universe.Universe;
 
@@ -154,7 +156,7 @@ public final class BuriedMonuments {
 	 */
 	private static Optional<int[]> chooseOceanCell(BodySpec body, CubeFace face) {
 		int r = body.halfWidth(), first = oceanCellOf(-r), last = oceanCellOf(r - 1);
-		java.util.List<int[]> cells = new java.util.ArrayList<>();
+		List<int[]> cells = new ArrayList<>();
 
 		for (int cx = first; cx <= last; cx++) {
 			for (int cz = first; cz <= last; cz++) {
@@ -162,7 +164,7 @@ public final class BuriedMonuments {
 			}
 		}
 
-		cells.sort(java.util.Comparator.comparingLong(c -> PlanetUnderground.hash(body.seed() ^ 0x0CEA_0FACEL, c[0], face.ordinal(), c[1])));
+		cells.sort(Comparator.comparingLong(c -> PlanetUnderground.hash(body.seed() ^ 0x0CEA_0FACEL, c[0], face.ordinal(), c[1])));
 
 		for (int[] cell : cells) {
 			if (oceanCellSite(body, face, cell[0], cell[1]) != null) {

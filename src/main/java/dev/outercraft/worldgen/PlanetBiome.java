@@ -1,5 +1,10 @@
 package dev.outercraft.worldgen;
 
+import java.util.HashMap;
+import java.util.Map;
+
+import org.jspecify.annotations.Nullable;
+
 /**
  * The biomes planets are made of: the game's own (with their trees, plants, animals, weather and
  * colors), plus OuterCraft's own lifeless ones for moons and lifeless worlds. Pure data, so clients
@@ -120,7 +125,7 @@ public enum PlanetBiome {
 		this.color = color;
 	}
 
-	private static final java.util.Map<String, PlanetBiome> BY_KEY = new java.util.HashMap<>();
+	private static final Map<String, PlanetBiome> BY_KEY = new HashMap<>();
 
 	static {
 		for (PlanetBiome biome : values()) {
@@ -129,7 +134,7 @@ public enum PlanetBiome {
 	}
 
 	/** The biome with this registry name, or null for one not of planets. */
-	public static @org.jspecify.annotations.Nullable PlanetBiome byKey(String key) {
+	public static @Nullable PlanetBiome byKey(String key) {
 		return BY_KEY.get(key);
 	}
 
@@ -147,13 +152,6 @@ public enum PlanetBiome {
 		return color;
 	}
 
-	public boolean isOcean() {
-		return switch (this) {
-			case FROZEN_OCEAN, COLD_OCEAN, OCEAN, LUKEWARM_OCEAN, WARM_OCEAN, DEEP_FROZEN_OCEAN, DEEP_COLD_OCEAN, DEEP_OCEAN, DEEP_LUKEWARM_OCEAN -> true;
-			default -> false;
-		};
-	}
-
 	/** OuterCraft's own biomes of lifeless ground: no animals, no plants. */
 	public boolean lifeless() {
 		return this == BARREN || this == RED_WASTE || this == FROZEN_WASTE || this == CLOUD_DECK;
@@ -161,10 +159,5 @@ public enum PlanetBiome {
 
 	public boolean isCave() {
 		return this == LUSH_CAVES || this == DRIPSTONE_CAVES || this == SULFUR_CAVES;
-	}
-
-	/** The biomes of mountain peaks, only ranges reach. */
-	public boolean isPeak() {
-		return this == FROZEN_PEAKS || this == JAGGED_PEAKS || this == STONY_PEAKS;
 	}
 }

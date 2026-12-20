@@ -13,7 +13,6 @@ import net.minecraft.world.level.material.FluidState;
 
 import dev.outercraft.universe.Frame;
 import dev.outercraft.universe.PlanetTraits;
-import dev.outercraft.universe.PlanetType;
 import dev.outercraft.universe.Universe;
 import dev.outercraft.universe.UniverseDimension;
 

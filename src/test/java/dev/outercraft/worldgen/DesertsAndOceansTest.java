@@ -1,9 +1,6 @@
 package dev.outercraft.worldgen;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.List;
@@ -18,6 +15,10 @@ import dev.outercraft.math.FaceTransform;
 import dev.outercraft.universe.BodySpec;
 import dev.outercraft.universe.PlanetType;
 import dev.outercraft.universe.Universe;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** Desert and ocean worlds (6c.4 milestone 3): their climates by warmth and latitude, dunes, archipelagos and deep seas, ore. */
 class DesertsAndOceansTest {
@@ -188,7 +189,7 @@ class DesertsAndOceansTest {
 				}
 
 				count++;
-				java.util.ArrayDeque<Integer> queue = new java.util.ArrayDeque<>(List.of(start));
+				ArrayDeque<Integer> queue = new ArrayDeque<>(List.of(start));
 				seen[start] = true;
 
 				while (!queue.isEmpty()) {

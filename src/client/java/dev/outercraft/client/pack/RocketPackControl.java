@@ -2,13 +2,13 @@ package dev.outercraft.client.pack;
 
 import java.util.Locale;
 
-import com.mojang.blaze3d.platform.InputConstants;
 import org.jspecify.annotations.Nullable;
+
+import com.mojang.blaze3d.platform.InputConstants;
 
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
-
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
@@ -22,6 +22,7 @@ import dev.outercraft.OuterCraft;
 import dev.outercraft.client.view.PlayerOrientation;
 import dev.outercraft.item.FuelTank;
 import dev.outercraft.item.RocketPackItem;
+import dev.outercraft.pack.FlightReadout;
 import dev.outercraft.pack.RocketPack;
 import dev.outercraft.pack.RocketPackPayload;
 
@@ -106,7 +107,7 @@ public final class RocketPackControl {
 		readoutIn = READOUT_EVERY;
 		int fuel = FuelTank.fuel(pack);
 		// Out in space, with how far it takes to stop and what is ahead; under a ceiling, as it was.
-		Component inSpace = fuel <= 0 ? null : dev.outercraft.pack.FlightReadout.line(player, Component.translatable("item.outercraft.rocket_pack"), fuel / 20.0, RocketPack.BRAKE);
+		Component inSpace = fuel <= 0 ? null : FlightReadout.line(player, Component.translatable("item.outercraft.rocket_pack"), fuel / 20.0, RocketPack.BRAKE);
 		Component readout = fuel <= 0 ? Component.translatable("outercraft.rocket_pack.empty").withStyle(ChatFormatting.RED)
 				: inSpace != null ? inSpace
 				: Component.translatable("outercraft.rocket_pack.firing", String.format(Locale.ROOT, "%.1f", fuel / 20.0),

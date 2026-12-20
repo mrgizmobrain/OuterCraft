@@ -3,6 +3,12 @@ package dev.outercraft.client.nether;
 import java.util.Optional;
 import java.util.OptionalDouble;
 
+import org.joml.Matrix4f;
+import org.joml.Vector3d;
+import org.joml.Vector3f;
+import org.joml.Vector4f;
+import org.jspecify.annotations.Nullable;
+
 import com.mojang.blaze3d.buffers.Std140Builder;
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.pipeline.TextureTarget;
@@ -19,10 +25,6 @@ import com.mojang.renderpearl.api.pipeline.RenderPipeline;
 import com.mojang.renderpearl.api.pipeline.UniformType;
 import com.mojang.renderpearl.api.textures.FilterMode;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
-import org.joml.Matrix4f;
-import org.joml.Vector3d;
-import org.joml.Vector4f;
-import org.jspecify.annotations.Nullable;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.BindGroupLayouts;
@@ -31,6 +33,9 @@ import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
 
 import dev.outercraft.OuterCraft;
+import dev.outercraft.client.render.AtmosphereSky;
+import dev.outercraft.client.render.PackTargets;
+import dev.outercraft.client.render.SpaceBackdrop;
 import dev.outercraft.nether.BlackHole;
 import dev.outercraft.physics.LightBending;
 
@@ -105,7 +110,7 @@ public final class BlackHoleLens {
 	static float drawnScale = 1;
 	static boolean wanted, inNether, turned;
 	static double worldDistance;
-	static final org.joml.Vector3f diskE1 = new org.joml.Vector3f(), diskE2 = new org.joml.Vector3f();
+	static final Vector3f diskE1 = new Vector3f(), diskE2 = new Vector3f();
 
 	/** The table last worked out, and for how far off and how far round. */
 	private static float @Nullable [] table;
@@ -133,8 +138,8 @@ public final class BlackHoleLens {
 		}
 
 		RenderTarget main = Minecraft.getInstance().gameRenderer.mainRenderTarget();
-		boolean pack = dev.outercraft.client.render.PackTargets.throughPack.getAsBoolean();
-		GpuTextureView depth = pack ? dev.outercraft.client.render.SpaceBackdrop.packDepth.get() : main.getDepthTextureView();
+		boolean pack = PackTargets.throughPack.getAsBoolean();
+		GpuTextureView depth = pack ? SpaceBackdrop.packDepth.get() : main.getDepthTextureView();
 
 		if (depth == null || main.getColorTextureView() == null) {
 			return;
@@ -213,7 +218,7 @@ public final class BlackHoleLens {
 		}
 
 		RenderSystem.AutoStorageIndexBuffer quadIndices = RenderSystem.getSequentialBuffer(PrimitiveTopology.QUADS);
-		GpuBuffer screen = dev.outercraft.client.render.AtmosphereSky.screen();
+		GpuBuffer screen = AtmosphereSky.screen();
 
 		try (RenderPass pass = RenderSystem.getDevice().createCommandEncoder()
 				.createRenderPass(() -> "OuterCraft picture copied for the black hole", copy.getColorTextureView(), Optional.empty(), null, OptionalDouble.empty())) {

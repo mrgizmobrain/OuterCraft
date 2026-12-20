@@ -9,6 +9,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
+import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.chunk.RenderSectionRegion;
 import net.minecraft.client.renderer.chunk.SectionCopy;
 import net.minecraft.core.BlockPos;
@@ -19,6 +20,7 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.lighting.LevelLightEngine;
 import net.minecraft.world.level.material.FluidState;
 
+import dev.outercraft.client.render.seam.SeamLookup;
 import dev.outercraft.client.render.seam.SeamRegion;
 import dev.outercraft.client.render.seam.SeamView;
 
@@ -36,7 +38,7 @@ abstract class RenderSectionRegionMixin implements SeamRegion {
 
 	@Shadow
 	@Final
-	private net.minecraft.client.multiplayer.ClientLevel level;
+	private ClientLevel level;
 
 	@Unique
 	private @Nullable SeamView outercraft$view;
@@ -66,7 +68,7 @@ abstract class RenderSectionRegionMixin implements SeamRegion {
 		SeamView view = outercraft$view;
 
 		if (view != null) {
-			cir.setReturnValue(dev.outercraft.client.render.seam.SeamLookup.state(view, this, pos));
+			cir.setReturnValue(SeamLookup.state(view, this, pos));
 		}
 	}
 
@@ -75,7 +77,7 @@ abstract class RenderSectionRegionMixin implements SeamRegion {
 		SeamView view = outercraft$view;
 
 		if (view != null) {
-			cir.setReturnValue(dev.outercraft.client.render.seam.SeamLookup.state(view, this, pos).getFluidState());
+			cir.setReturnValue(SeamLookup.state(view, this, pos).getFluidState());
 		}
 	}
 
@@ -83,7 +85,7 @@ abstract class RenderSectionRegionMixin implements SeamRegion {
 	private void outercraft$noForeignBlockEntities(BlockPos pos, CallbackInfoReturnable<@Nullable BlockEntity> cir) {
 		SeamView view = outercraft$view;
 
-		if (view != null && !dev.outercraft.client.render.seam.SeamLookup.isOwnCell(view, pos)) {
+		if (view != null && !SeamLookup.isOwnCell(view, pos)) {
 			cir.setReturnValue(null);
 		}
 	}
@@ -94,7 +96,7 @@ abstract class RenderSectionRegionMixin implements SeamRegion {
 		SeamView view = outercraft$view;
 
 		if (view != null) {
-			BlockPos at = dev.outercraft.client.render.seam.SeamLookup.storedAt(view, pos);
+			BlockPos at = SeamLookup.storedAt(view, pos);
 
 			if (!at.equals(pos)) {
 				cir.setReturnValue(level.getBlockTint(at.immutable(), resolver));
@@ -105,7 +107,7 @@ abstract class RenderSectionRegionMixin implements SeamRegion {
 	/** Light, too, comes from the face that owns the cell (otherwise space under a face's ground would count as open sky). */
 	public int getBrightness(LightLayer layer, BlockPos pos) {
 		SeamView view = outercraft$view;
-		BlockPos at = view == null ? pos : dev.outercraft.client.render.seam.SeamLookup.storedAt(view, pos);
+		BlockPos at = view == null ? pos : SeamLookup.storedAt(view, pos);
 		return lightEngine.getLayerListener(layer).getLightValue(at);
 	}
 

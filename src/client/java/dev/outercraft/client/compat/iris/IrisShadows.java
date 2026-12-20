@@ -1,6 +1,9 @@
 package dev.outercraft.client.compat.iris;
 
+import org.joml.Matrix4f;
+
 import net.irisshaders.iris.mixinterface.ShadowRenderListAccess;
+import net.irisshaders.iris.shadows.ShadowRenderer;
 import net.irisshaders.iris.shadows.ShadowRenderingState;
 
 /**
@@ -22,8 +25,8 @@ public final class IrisShadows {
 	 * What the shadow map sees: its projection times its view (from the star, as OuterCraft turns it).
 	 * The matrix Iris hands Sodium for the pass is its frustum's own, which is not this one.
 	 */
-	public static org.joml.Matrix4f cullMatrix() {
-		return new org.joml.Matrix4f(net.irisshaders.iris.shadows.ShadowRenderer.PROJECTION).mul(net.irisshaders.iris.shadows.ShadowRenderer.MODELVIEW);
+	public static Matrix4f cullMatrix() {
+		return new Matrix4f(ShadowRenderer.PROJECTION).mul(ShadowRenderer.MODELVIEW);
 	}
 
 	/** Swaps a manager's lists (and its uniforms') to the shadow pass's set, or back. */

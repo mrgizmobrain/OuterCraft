@@ -1,5 +1,15 @@
 package dev.outercraft.galaxy;
 
+import org.jspecify.annotations.Nullable;
+
+import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.server.level.ServerLevel;
+
+import dev.outercraft.OuterCraft;
+import dev.outercraft.universe.UniverseDimension;
+
 /**
  * The galaxies of a world (Phase 7f, asked for on 2026-12-10: "The end dimension, you will be able to go between
  * different galaxies"): home's, number 0, in the world's own dimensions, and endlessly many others, each in dimensions
@@ -25,7 +35,7 @@ public final class Galaxies {
 	}
 
 	/** The dimension of a galaxy's part: home's the game's own three; another's {@code outercraft:galaxy_<n>/<part>}. */
-	public static net.minecraft.resources.ResourceKey<net.minecraft.world.level.Level> key(int galaxy, Part part) {
+	public static ResourceKey<net.minecraft.world.level.Level> key(int galaxy, Part part) {
 		if (galaxy == 0) {
 			return switch (part) {
 				case UNIVERSE -> net.minecraft.world.level.Level.OVERWORLD;
@@ -34,11 +44,11 @@ public final class Galaxies {
 			};
 		}
 
-		return net.minecraft.resources.ResourceKey.create(net.minecraft.core.registries.Registries.DIMENSION, dev.outercraft.OuterCraft.id("galaxy_" + galaxy + "/" + part.path));
+		return ResourceKey.create(Registries.DIMENSION, OuterCraft.id("galaxy_" + galaxy + "/" + part.path));
 	}
 
 	/** Which galaxy and part a dimension is (on the server and on clients alike), or null. */
-	public static @org.jspecify.annotations.Nullable Place place(net.minecraft.resources.ResourceKey<net.minecraft.world.level.Level> dimension) {
+	public static @Nullable Place place(ResourceKey<net.minecraft.world.level.Level> dimension) {
 		if (dimension == net.minecraft.world.level.Level.OVERWORLD) {
 			return new Place(0, Part.UNIVERSE);
 		}
@@ -51,11 +61,11 @@ public final class Galaxies {
 			return new Place(0, Part.END);
 		}
 
-		net.minecraft.resources.Identifier id = dimension.identifier();
+		Identifier id = dimension.identifier();
 		String path = id.getPath();
 		int slash = path.indexOf('/');
 
-		if (!id.getNamespace().equals(dev.outercraft.OuterCraft.MOD_ID) || !path.startsWith("galaxy_") || slash < 0) {
+		if (!id.getNamespace().equals(OuterCraft.MOD_ID) || !path.startsWith("galaxy_") || slash < 0) {
 			return null;
 		}
 
@@ -76,19 +86,19 @@ public final class Galaxies {
 	}
 
 	/** Which galaxy a level is in: 0 for home's (and for any level of none). */
-	public static int number(net.minecraft.world.level.@org.jspecify.annotations.Nullable Level level) {
+	public static int number(net.minecraft.world.level.@Nullable Level level) {
 		Place place = level == null ? null : place(level.dimension());
 		return place == null ? 0 : place.galaxy();
 	}
 
 	/** Whether a level is some galaxy's Nether (home's, the game's own, or another's). */
-	public static boolean isNether(net.minecraft.world.level.@org.jspecify.annotations.Nullable Level level) {
+	public static boolean isNether(net.minecraft.world.level.@Nullable Level level) {
 		Place place = level == null ? null : place(level.dimension());
 		return place != null && place.part() == Part.NETHER;
 	}
 
 	/** Whether a level is some galaxy's End. */
-	public static boolean isEnd(net.minecraft.world.level.@org.jspecify.annotations.Nullable Level level) {
+	public static boolean isEnd(net.minecraft.world.level.@Nullable Level level) {
 		Place place = level == null ? null : place(level.dimension());
 		return place != null && place.part() == Part.END;
 	}
@@ -107,8 +117,8 @@ public final class Galaxies {
 	 * The universe of the galaxy a level is in, for what runs in it: a universe dimension's own; null for any other
 	 * level of home's galaxy (its Nether and End), whose universe is the one played in.
 	 */
-	public static dev.outercraft.universe.@org.jspecify.annotations.Nullable Universe universeOf(net.minecraft.world.level.@org.jspecify.annotations.Nullable Level level) {
-		dev.outercraft.universe.Universe own = dev.outercraft.universe.UniverseDimension.of(level);
+	public static dev.outercraft.universe.@Nullable Universe universeOf(net.minecraft.world.level.@Nullable Level level) {
+		dev.outercraft.universe.Universe own = UniverseDimension.of(level);
 
 		if (own != null || level == null) {
 			return own;
@@ -122,9 +132,9 @@ public final class Galaxies {
 
 		int galaxy = place.galaxy();
 
-		if (level instanceof net.minecraft.server.level.ServerLevel server) {
-			net.minecraft.server.level.ServerLevel universe = server.getServer().getLevel(key(galaxy, Part.UNIVERSE));
-			return universe == null ? null : dev.outercraft.universe.UniverseDimension.of(universe);
+		if (level instanceof ServerLevel server) {
+			ServerLevel universe = server.getServer().getLevel(key(galaxy, Part.UNIVERSE));
+			return universe == null ? null : UniverseDimension.of(universe);
 		}
 
 		// A client in another galaxy's Nether or End: the universe it was told of.

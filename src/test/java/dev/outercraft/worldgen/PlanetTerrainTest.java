@@ -1,9 +1,5 @@
 package dev.outercraft.worldgen;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNotEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-
 import org.joml.Vector3i;
 import org.junit.jupiter.api.Test;
 
@@ -11,7 +7,12 @@ import dev.outercraft.math.CubeFace;
 import dev.outercraft.math.FaceTransform;
 import dev.outercraft.math.Noise3;
 import dev.outercraft.universe.BodySpec;
+import dev.outercraft.universe.Orbit;
 import dev.outercraft.worldgen.PlanetTerrain.Material;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class PlanetTerrainTest {
 	private static final int R = 64;
@@ -20,7 +21,7 @@ class PlanetTerrainTest {
 
 	/** A moon (hills, dark seas and craters) as hilly for its size as the hilliest the game makes. */
 	private static BodySpec tallMoon() {
-		return new BodySpec(1, "Moon", R, 5L, 8, BodySpec.Kind.MOON, new dev.outercraft.universe.Orbit(Integer.MAX_VALUE, 1e9, 0, 0, 0, 0, 0));
+		return new BodySpec(1, "Moon", R, 5L, 8, BodySpec.Kind.MOON, new Orbit(Integer.MAX_VALUE, 1e9, 0, 0, 0, 0, 0));
 	}
 
 	@Test
@@ -167,7 +168,7 @@ class PlanetTerrainTest {
 	 */
 	@Test
 	void terrainHasReliefButNoSpikes() {
-		BodySpec moon = new BodySpec(1, "Hills", R, 1234L, 8, BodySpec.Kind.MOON, new dev.outercraft.universe.Orbit(Integer.MAX_VALUE, 1e9, 0, 0, 0, 0, 0));
+		BodySpec moon = new BodySpec(1, "Hills", R, 1234L, 8, BodySpec.Kind.MOON, new Orbit(Integer.MAX_VALUE, 1e9, 0, 0, 0, 0, 0));
 
 		for (PlanetTerrain terrain : new PlanetTerrain[] {TERRAIN, new PlanetTerrain(moon)}) {
 			boolean hillsOnly = terrain.body().kind() == BodySpec.Kind.MOON;

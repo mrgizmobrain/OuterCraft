@@ -74,6 +74,7 @@ public final class StarFlares {
 		Vector3d across = new Vector3d(toward).cross(Math.abs(toward.y) < 0.9 ? new Vector3d(0, 1, 0) : new Vector3d(1, 0, 0)).normalize();
 		Vector3d up = new Vector3d(across).cross(toward).normalize();
 		Vector3d at = new Vector3d();
+		DistantBodies.beginGlows(target);
 
 		for (Loop loop : at(seed, ticks)) {
 			for (int k = 0; k <= GLOWS; k++) {
@@ -85,6 +86,8 @@ public final class StarFlares {
 				DistantBodies.glow(target, at, edge * 0.075, bright * 0.7f, 2.2f, new Vector3f(color));
 			}
 		}
+
+		DistantBodies.endGlows();
 	}
 
 	private static long mix(long z) {

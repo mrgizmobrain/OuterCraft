@@ -1,5 +1,8 @@
 package dev.outercraft.physics;
 
+import java.util.ArrayList;
+import java.util.List;
+
 import org.jspecify.annotations.Nullable;
 
 import net.minecraft.world.entity.Entity;
@@ -139,7 +142,7 @@ public final class Weightless {
 	private static final Vec3[] AROUND = around();
 
 	private static Vec3[] around() {
-		java.util.List<Vec3> faces = new java.util.ArrayList<>(), others = new java.util.ArrayList<>();
+		List<Vec3> faces = new ArrayList<>(), others = new ArrayList<>();
 
 		for (int x = -1; x <= 1; x++) {
 			for (int y = -1; y <= 1; y++) {

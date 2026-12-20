@@ -6,9 +6,15 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
+import net.minecraft.core.BlockPos;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.item.FallingBlockEntity;
+import net.minecraft.world.level.block.Block;
 
 import dev.outercraft.nether.BlackHole;
+import dev.outercraft.universe.Seams;
+import dev.outercraft.universe.Universe;
+import dev.outercraft.universe.UniverseDimension;
 
 /**
  * Blocks the black hole tears up (Phase 7e) are pulled toward it on both sides, client and server alike, at the start
@@ -48,20 +54,20 @@ abstract class FallingBlockEntityMixin {
 	private void outercraft$setDownAtTheSeam(CallbackInfo ci) {
 		FallingBlockEntity self = (FallingBlockEntity) (Object) this;
 
-		if (self.isRemoved() || !(self.level() instanceof net.minecraft.server.level.ServerLevel level) || !dev.outercraft.universe.UniverseDimension.is(level)) {
+		if (self.isRemoved() || !(self.level() instanceof ServerLevel level) || !UniverseDimension.is(level)) {
 			return;
 		}
 
-		net.minecraft.core.BlockPos at = self.blockPosition();
+		BlockPos at = self.blockPosition();
 
-		if (dev.outercraft.universe.Universe.layout().bodyAt(at.getX(), at.getZ()) == null || dev.outercraft.universe.Seams.holdsCell(at.getX(), at.getY(), at.getZ())) {
+		if (Universe.layout().bodyAt(at.getX(), at.getZ()) == null || Seams.holdsCell(at.getX(), at.getY(), at.getZ())) {
 			return;
 		}
 
-		net.minecraft.core.BlockPos above = at.above();
+		BlockPos above = at.above();
 
-		if (dev.outercraft.universe.Seams.holdsCell(above.getX(), above.getY(), above.getZ()) && level.getBlockState(above).canBeReplaced()) {
-			level.setBlock(above, self.getBlockState(), net.minecraft.world.level.block.Block.UPDATE_ALL);
+		if (Seams.holdsCell(above.getX(), above.getY(), above.getZ()) && level.getBlockState(above).canBeReplaced()) {
+			level.setBlock(above, self.getBlockState(), Block.UPDATE_ALL);
 		} else {
 			self.spawnAtLocation(level, self.getBlockState().getBlock());
 		}

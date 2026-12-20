@@ -8,6 +8,7 @@ import org.joml.Vector3fc;
 
 import dev.outercraft.universe.BodySpec;
 import dev.outercraft.universe.Frame;
+import dev.outercraft.worldgen.PlanetTerrain;
 
 /**
  * Which way is "up" for something high above a body, and how to keep a viewpoint upright as that
@@ -91,7 +92,7 @@ public final class Orientation {
 		int r = frame.body().halfWidth();
 		double k = r / most;
 
-		if (most < r + dev.outercraft.worldgen.PlanetTerrain.of(frame.body()).heightAt(b.x * k, b.y * k, b.z * k) - UNDERGROUND) {
+		if (most < r + PlanetTerrain.of(frame.body()).heightAt(b.x * k, b.y * k, b.z * k) - UNDERGROUND) {
 			return false;
 		}
 

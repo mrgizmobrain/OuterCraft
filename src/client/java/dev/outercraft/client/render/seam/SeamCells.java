@@ -2,6 +2,7 @@ package dev.outercraft.client.render.seam;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.UnaryOperator;
 
 import org.jspecify.annotations.Nullable;
 
@@ -14,6 +15,7 @@ import net.minecraft.core.Direction;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.RenderShape;
 import net.minecraft.world.level.block.state.BlockState;
 
@@ -104,7 +106,7 @@ public final class SeamCells {
 		boolean side(Direction side);
 	}
 
-	private static final BlockState AIR = net.minecraft.world.level.block.Blocks.AIR.defaultBlockState();
+	private static final BlockState AIR = Blocks.AIR.defaultBlockState();
 
 	/**
 	 * After {@link #resolve}, for a cell another face owns: its block as the section's snapshot answers for
@@ -133,7 +135,7 @@ public final class SeamCells {
 	}
 
 	/** A model whose parts are each wrapped. */
-	private record PartsModel(BlockStateModel model, java.util.function.UnaryOperator<BlockStateModelPart> wrap) implements BlockStateModel {
+	private record PartsModel(BlockStateModel model, UnaryOperator<BlockStateModelPart> wrap) implements BlockStateModel {
 		@Override
 		public void collectParts(RandomSource random, List<BlockStateModelPart> output) {
 			int from = output.size();
@@ -159,7 +161,7 @@ public final class SeamCells {
 	 * Wraps parts so they are turned by one turn; which of the part's sides show is worked out once per
 	 * block, in its own face's directions.
 	 */
-	private static final class Turning implements java.util.function.UnaryOperator<BlockStateModelPart> {
+	private static final class Turning implements UnaryOperator<BlockStateModelPart> {
 		final Rot90 turn;
 		private final Shows shows;
 		/** Per side (its own face's), bit 0 if worked out yet, bit 1 if it shows. */

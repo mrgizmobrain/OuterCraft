@@ -7,8 +7,10 @@ import java.util.Map;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.util.RandomSource;
+import net.minecraft.world.level.block.AbstractFurnaceBlock;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.ButtonBlock;
@@ -32,7 +34,7 @@ import dev.outercraft.OuterCraft;
  */
 public final class AlienBlueprints {
 	/** The supplies left in an outpost. */
-	public static final ResourceKey<LootTable> OUTPOST_SUPPLIES = ResourceKey.create(net.minecraft.core.registries.Registries.LOOT_TABLE, OuterCraft.id("chests/alien_outpost"));
+	public static final ResourceKey<LootTable> OUTPOST_SUPPLIES = ResourceKey.create(Registries.LOOT_TABLE, OuterCraft.id("chests/alien_outpost"));
 
 	/** A structure's blocks (later ones over earlier ones), and its chests and what fills them. */
 	public static final class Blueprint {
@@ -320,8 +322,8 @@ public final class AlienBlueprints {
 		b.set(0, DOME, 0, Blocks.LIGHTNING_ROD.waxed().unaffected());
 
 		// The broken machines and the supplies, on the near half of the floor.
-		b.set(-3, 0, 3, Blocks.BLAST_FURNACE.defaultBlockState().setValue(net.minecraft.world.level.block.AbstractFurnaceBlock.FACING, Direction.NORTH));
-		b.set(-4, 0, 2, Blocks.SMOKER.defaultBlockState().setValue(net.minecraft.world.level.block.AbstractFurnaceBlock.FACING, Direction.EAST));
+		b.set(-3, 0, 3, Blocks.BLAST_FURNACE.defaultBlockState().setValue(AbstractFurnaceBlock.FACING, Direction.NORTH));
+		b.set(-4, 0, 2, Blocks.SMOKER.defaultBlockState().setValue(AbstractFurnaceBlock.FACING, Direction.EAST));
 		b.set(-3, 1, 3, Blocks.REDSTONE_LAMP);
 		b.set(3, 0, 3, Blocks.CRAFTING_TABLE);
 		b.set(4, 0, 2, random.nextBoolean() ? Blocks.CHIPPED_ANVIL : Blocks.DAMAGED_ANVIL);

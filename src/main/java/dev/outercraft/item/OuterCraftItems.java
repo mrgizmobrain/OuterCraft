@@ -3,7 +3,6 @@ package dev.outercraft.item;
 import com.mojang.serialization.Codec;
 
 import net.fabricmc.fabric.api.creativetab.v1.CreativeModeTabEvents;
-
 import net.minecraft.core.Registry;
 import net.minecraft.core.component.DataComponentType;
 import net.minecraft.core.component.DataComponents;
@@ -20,6 +19,7 @@ import net.minecraft.world.item.component.UseEffects;
 import net.minecraft.world.item.equipment.Equippable;
 
 import dev.outercraft.OuterCraft;
+import dev.outercraft.physics.ThrusterPush;
 
 /** OuterCraft's items, the data they carry, and their recipes. */
 public final class OuterCraftItems {
@@ -29,7 +29,7 @@ public final class OuterCraftItems {
 
 	/** A thruster's strength, 1 to {@link dev.outercraft.physics.ThrusterPush#MAX_TIER}. */
 	public static final DataComponentType<Integer> THRUST = Registry.register(BuiltInRegistries.DATA_COMPONENT_TYPE, OuterCraft.id("thrust"),
-			DataComponentType.<Integer>builder().persistent(Codec.intRange(1, dev.outercraft.physics.ThrusterPush.MAX_TIER)).networkSynchronized(ByteBufCodecs.VAR_INT).build());
+			DataComponentType.<Integer>builder().persistent(Codec.intRange(1, ThrusterPush.MAX_TIER)).networkSynchronized(ByteBufCodecs.VAR_INT).build());
 
 	public static final Item THRUSTER = register("thruster", new ThrusterItem(properties("thruster").stacksTo(1).component(FUEL, 0).component(THRUST, 1)
 			// No slowing down while it fires, unlike drawing a bow or eating.

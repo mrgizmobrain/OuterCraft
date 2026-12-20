@@ -3,7 +3,11 @@ package dev.outercraft.nether;
 import org.joml.Vector3d;
 import org.jspecify.annotations.Nullable;
 
+import net.minecraft.core.BlockPos;
+import net.minecraft.util.Mth;
 import net.minecraft.world.level.Level;
+
+import dev.outercraft.galaxy.Galaxies;
 
 /**
  * The Nether's three layers (Phase 7d): its floor, the game's Nether; the band above it, with no gravity,
@@ -43,7 +47,7 @@ public final class NetherLayers {
 
 	/** Whether a level is the Nether, laid out in layers. */
 	public static boolean is(@Nullable Level level) {
-		return dev.outercraft.galaxy.Galaxies.isNether(level);
+		return Galaxies.isNether(level);
 	}
 
 	/** The layer whose area a column of the map is in. */
@@ -62,7 +66,7 @@ public final class NetherLayers {
 	 * edge, built up out of the floor into the band, say). The layers slide by fractions of a block, so it is
 	 * the cell its middle is in there.
 	 */
-	public static net.minecraft.core.BlockPos placeFor(net.minecraft.core.BlockPos pos, double ticks) {
+	public static BlockPos placeFor(BlockPos pos, double ticks) {
 		Layer layer = layerAt(pos.getZ() + 0.5);
 
 		if (ownHeight(layer, pos.getY())) {
@@ -72,7 +76,7 @@ public final class NetherLayers {
 		Vector3d at = toSpace(layer, pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5, ticks, new Vector3d());
 		Layer seen = layerOfHeight(at.y);
 		toMap(seen, at.x, at.y, at.z, ticks, at);
-		return net.minecraft.core.BlockPos.containing(at.x, at.y, at.z);
+		return BlockPos.containing(at.x, at.y, at.z);
 	}
 
 	/** The layer a height in the Nether's space is in. */
@@ -149,7 +153,7 @@ public final class NetherLayers {
 
 	/** A yaw (degrees) in one layer's map, in another's: reversing z turns a heading round from {@code yaw} to {@code 180 - yaw}. */
 	public static float yawBetween(Layer from, Layer to, float yaw) {
-		return turned(from, to) ? net.minecraft.util.Mth.wrapDegrees(180 - yaw) : yaw;
+		return turned(from, to) ? Mth.wrapDegrees(180 - yaw) : yaw;
 	}
 
 	/** A pitch (degrees) in one layer's map, in another's: reversing y turns looking up into looking down. */

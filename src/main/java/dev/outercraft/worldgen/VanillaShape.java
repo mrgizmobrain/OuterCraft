@@ -1,5 +1,8 @@
 package dev.outercraft.worldgen;
 
+import java.util.Arrays;
+import java.util.function.ToDoubleFunction;
+
 import org.jspecify.annotations.Nullable;
 
 import net.minecraft.data.worldgen.TerrainProvider;
@@ -43,7 +46,7 @@ public final class VanillaShape {
 	}
 
 	/** One coordinate of the climate, as a spline reads it. */
-	private record Coordinate(String name, java.util.function.ToDoubleFunction<Climb> value) implements BoundedFloatFunction<Climb> {
+	private record Coordinate(String name, ToDoubleFunction<Climb> value) implements BoundedFloatFunction<Climb> {
 		@Override
 		public float apply(Climb climb) {
 			return (float) value.applyAsDouble(climb);
@@ -106,7 +109,7 @@ public final class VanillaShape {
 		this.vegetation = noise(seed, 5, -8, 0.9494731054427978, 1, 1, 0, 0, 0, 0);
 		this.shift = noise(seed, 6, -3, 0.9381732587751005, 1, 1, 1, 0);
 		double[] ones = new double[16];
-		java.util.Arrays.fill(ones, 1);
+		Arrays.fill(ones, 1);
 		this.jagged = noise(seed, 7, -16, 1.0383104856073737, ones);
 	}
 

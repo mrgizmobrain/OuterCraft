@@ -3,8 +3,12 @@ package dev.outercraft.physics;
 import java.util.function.Consumer;
 
 import org.joml.Vector3d;
+import org.joml.Vector3dc;
 import org.jspecify.annotations.Nullable;
 
+import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.MoverType;
@@ -12,10 +16,15 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.Vec3;
 
 import dev.outercraft.math.FaceTransform;
+import dev.outercraft.mixin.LivingEntityAccessor;
+import dev.outercraft.nether.BandMovement;
+import dev.outercraft.nether.BlackHole;
 import dev.outercraft.nether.NetherLayers;
 import dev.outercraft.pack.RocketPack;
 import dev.outercraft.universe.BodySpec;
 import dev.outercraft.universe.Frame;
+import dev.outercraft.universe.GalacticCenter;
+import dev.outercraft.universe.Interstellar;
 import dev.outercraft.universe.Universe;
 import dev.outercraft.universe.UniverseDimension;
 import dev.outercraft.universe.WorldScale;
@@ -59,7 +68,7 @@ public final class SpacePhysics {
 		if (UniverseDimension.is(entity.level())) {
 			Frame frame = Universe.layout().frameAt(entity.getX(), entity.getY(), entity.getZ());
 
-			if (frame != null && !frame.isFace() || dev.outercraft.universe.Interstellar.isIn(entity.getX(), entity.getY(), entity.getZ())) {
+			if (frame != null && !frame.isFace() || Interstellar.isIn(entity.getX(), entity.getY(), entity.getZ())) {
 				return Double.POSITIVE_INFINITY;
 			}
 		}
@@ -125,7 +134,7 @@ public final class SpacePhysics {
 
 		entity.playSound(damage > 4 ? entity.getFallSounds().big() : entity.getFallSounds().small(), 1.0f, 1.0f);
 
-		if (entity.level() instanceof net.minecraft.server.level.ServerLevel level) {
+		if (entity.level() instanceof ServerLevel level) {
 			entity.hurtServer(level, entity.damageSources().flyIntoWall(), damage);
 		} else if (entity instanceof Player && crashReporter != null) {
 			lastCrashDamage = damage;
@@ -146,8 +155,6 @@ public final class SpacePhysics {
 	/**
 	 * @param blend 0 to 1, how orbital the physics is where the entity is
 	 * @param gravity orbital gravity there, in the directions of the entity's own plot, blocks per tick²
-	 */
-	/**
 	 * @param share how much of its speed something moves this tick: less round the galaxy's black hole, where time runs
 	 *     slower (see {@link dev.outercraft.universe.GalacticCenter})
 	 */
@@ -161,24 +168,24 @@ public final class SpacePhysics {
 	 * Out between the stars, round the galaxy's black hole (Phase 7e; see {@link dev.outercraft.universe.GalacticCenter}):
 	 * within its zone one moves only as much of one's speed as time runs there; and near it, it pulls.
 	 */
-	private static Pull nearTheCenter(dev.outercraft.universe.Interstellar map, Entity entity) {
-		org.joml.Vector3dc hole = map.blackHole();
+	private static Pull nearTheCenter(Interstellar map, Entity entity) {
+		Vector3dc hole = map.blackHole();
 		double dx = hole.x() - entity.getX(), dy = hole.y() - (entity.getY() + entity.getBbHeight() / 2), dz = hole.z() - entity.getZ();
 		double rho = Math.sqrt(dx * dx + dy * dy + dz * dz);
 
-		if (rho >= dev.outercraft.universe.GalacticCenter.ZONE || rho < 1e-9) {
+		if (rho >= GalacticCenter.ZONE || rho < 1e-9) {
 			return new Pull(1, Vec3.ZERO);
 		}
 
 		// Past its horizon, only in (Phase 7e.2), at its own pace, not slowed.
-		Vec3 inside = dev.outercraft.nether.BlackHole.within(entity.getDeltaMovement(), new Vector3d(dx, dy, dz), dev.outercraft.universe.GalacticCenter.HORIZON);
+		Vec3 inside = BlackHole.within(entity.getDeltaMovement(), new Vector3d(dx, dy, dz), GalacticCenter.HORIZON);
 
 		if (inside != null) {
 			return new Pull(1, inside.subtract(entity.getDeltaMovement()), 1);
 		}
 
-		double rate = dev.outercraft.universe.GalacticCenter.timeRate(rho);
-		double a = dev.outercraft.universe.GalacticCenter.pull(rho) * rate / rho;
+		double rate = GalacticCenter.timeRate(rho);
+		double a = GalacticCenter.pull(rho) * rate / rho;
 		return new Pull(1, new Vec3(dx * a, dy * a, dz * a), rate);
 	}
 
@@ -192,8 +199,8 @@ public final class SpacePhysics {
 		Frame frame = universe == null ? null : universe.frameAt(entity.getX(), entity.getY(), entity.getZ());
 
 		// Out between the stars (Phase 7c), past every star's sphere: free flight with nothing pulling.
-		if (frame == null && dev.outercraft.universe.Interstellar.isIn(entity.getX(), entity.getY(), entity.getZ())) {
-			return universe == null ? new Pull(1, Vec3.ZERO) : nearTheCenter(dev.outercraft.universe.Interstellar.of(universe), entity);
+		if (frame == null && Interstellar.isIn(entity.getX(), entity.getY(), entity.getZ())) {
+			return universe == null ? new Pull(1, Vec3.ZERO) : nearTheCenter(Interstellar.of(universe), entity);
 		}
 
 		// Weightless: free flight with nothing pulling, touching rock or not.
@@ -249,8 +256,8 @@ public final class SpacePhysics {
 	 * @param input the movement keys, or a mob's wish to move
 	 */
 	public static void travel(LivingEntity entity, Vec3 input, Consumer<Vec3> vanilla) {
-		if (dev.outercraft.nether.BandMovement.applies(entity)) {
-			dev.outercraft.nether.BandMovement.move(entity, input, ((dev.outercraft.mixin.LivingEntityAccessor) entity).outercraft$jumping());
+		if (BandMovement.applies(entity)) {
+			BandMovement.move(entity, input, ((LivingEntityAccessor) entity).outercraft$jumping());
 			return;
 		}
 
@@ -258,14 +265,14 @@ public final class SpacePhysics {
 		// the game's gravity, and up near enough lifts them off to it. (Mobs there are pulled by NetherService.)
 		if (entity instanceof Player player && NetherLayers.is(entity.level()) && NetherLayers.layerAt(entity.getZ()) != NetherLayers.Layer.BAND
 				&& !player.getAbilities().flying && !player.isSpectator() && !player.isPassenger()) {
-			dev.outercraft.nether.BlackHole.pullHere(entity);
+			BlackHole.pullHere(entity);
 		}
 
 		boolean firing = RocketPack.fire(entity);
 		Vec3 before = entity.getDeltaMovement();
 
 		if (!exempt(entity) && Weightless.of(entity)) {
-			Weightless.move(entity, firing ? Vec3.ZERO : input, !firing && ((dev.outercraft.mixin.LivingEntityAccessor) entity).outercraft$jumping(), firing);
+			Weightless.move(entity, firing ? Vec3.ZERO : input, !firing && ((LivingEntityAccessor) entity).outercraft$jumping(), firing);
 			checkCrash(entity, before);
 			return;
 		}
@@ -299,7 +306,7 @@ public final class SpacePhysics {
 	 * stars (Phase 7c). Elsewhere the speed is as it was.
 	 */
 	static Vec3 holdIn(Entity entity, Vec3 speed) {
-		if (!dev.outercraft.universe.Interstellar.isIn(entity.getX(), entity.getY(), entity.getZ())) {
+		if (!Interstellar.isIn(entity.getX(), entity.getY(), entity.getZ())) {
 			return speed;
 		}
 
@@ -315,7 +322,7 @@ public final class SpacePhysics {
 			return speed;
 		}
 
-		dev.outercraft.universe.Interstellar map = dev.outercraft.universe.Interstellar.of(universe);
+		Interstellar map = Interstellar.of(universe);
 		int near = map.nearest(entity.getX(), entity.getY(), entity.getZ());
 
 		if (near < 0) {
@@ -341,9 +348,9 @@ public final class SpacePhysics {
 
 		v.fma(-outward, p);
 
-		if (entity.getFirstPassenger() instanceof net.minecraft.server.level.ServerPlayer player && player.tickCount % 40 == 0) {
+		if (entity.getFirstPassenger() instanceof ServerPlayer player && player.tickCount % 40 == 0) {
 			Universe there = universe.systemFor(near);
-			player.sendOverlayMessage(net.minecraft.network.chat.Component.literal("The edge of " + (there == null ? "this" : there.star().name() + "'s")
+			player.sendOverlayMessage(Component.literal("The edge of " + (there == null ? "this" : there.star().name() + "'s")
 					+ " system: no farther, for now."));
 		}
 
@@ -358,28 +365,28 @@ public final class SpacePhysics {
 	static Vec3 atTheGalaxysEdges(Entity entity, Vec3 speed) {
 		double x = entity.getX(), y = entity.getY(), z = entity.getZ();
 
-		if (!dev.outercraft.universe.Interstellar.pastTheEdges(x, y, z)) {
+		if (!Interstellar.pastTheEdges(x, y, z)) {
 			return speed;
 		}
 
 		double vx = speed.x, vy = speed.y, vz = speed.z;
 
-		if (Math.abs(y) > dev.outercraft.universe.Interstellar.TOP - dev.outercraft.universe.Interstellar.HELD && vy * y > 0) {
+		if (Math.abs(y) > Interstellar.TOP - Interstellar.HELD && vy * y > 0) {
 			vy = 0;
 		}
 
 		double across = Math.hypot(x, z), out = across < 1e-9 ? 0 : (vx * x + vz * z) / across;
 
-		if (across > dev.outercraft.universe.Interstellar.REACH - dev.outercraft.universe.Interstellar.HELD && out > 0) {
+		if (across > Interstellar.REACH - Interstellar.HELD && out > 0) {
 			vx -= out * x / across;
 			vz -= out * z / across;
 		}
 
-		net.minecraft.server.level.ServerPlayer told = entity instanceof net.minecraft.server.level.ServerPlayer self ? self
-				: entity.getFirstPassenger() instanceof net.minecraft.server.level.ServerPlayer rider ? rider : null;
+		ServerPlayer told = entity instanceof ServerPlayer self ? self
+				: entity.getFirstPassenger() instanceof ServerPlayer rider ? rider : null;
 
 		if (told != null && told.tickCount % 40 == 0) {
-			told.sendOverlayMessage(net.minecraft.network.chat.Component.literal("The edge of the galaxy: no farther."));
+			told.sendOverlayMessage(Component.literal("The edge of the galaxy: no farther."));
 		}
 
 		return new Vec3(vx, vy, vz);

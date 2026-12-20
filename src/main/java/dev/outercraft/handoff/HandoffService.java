@@ -3,6 +3,7 @@ package dev.outercraft.handoff;
 import java.util.ArrayList;
 import java.util.List;
 
+import net.minecraft.network.protocol.game.ClientboundMoveVehiclePacket;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
@@ -12,12 +13,15 @@ import net.minecraft.world.phys.Vec3;
 import dev.outercraft.OuterCraft;
 import dev.outercraft.environment.LocalAir;
 import dev.outercraft.environment.StarHeat;
+import dev.outercraft.mixin.ServerGamePacketListenerAccessor;
+import dev.outercraft.nether.StarCrossings;
 import dev.outercraft.physics.SpacePhysics;
 import dev.outercraft.universe.BodySpec;
 import dev.outercraft.universe.Frame;
 import dev.outercraft.universe.Universe;
 import dev.outercraft.universe.UniverseClock;
 import dev.outercraft.universe.UniverseDimension;
+import dev.outercraft.worldgen.StarGround;
 
 /**
  * Server side of moving things between frames: across cube edges, up into or down out of a body's
@@ -115,7 +119,7 @@ public final class HandoffService {
 				player.setYHeadRot(payload.yaw());
 				level.getChunkSource().move(player);
 				// The client's moves of the vehicle are checked against where it last was; start again from here.
-				var check = (dev.outercraft.mixin.ServerGamePacketListenerAccessor) player.connection;
+				var check = (ServerGamePacketListenerAccessor) player.connection;
 				check.outercraft$setVehicleFirstGoodX(vehicle.getX());
 				check.outercraft$setVehicleFirstGoodY(vehicle.getY());
 				check.outercraft$setVehicleFirstGoodZ(vehicle.getZ());
@@ -128,7 +132,7 @@ public final class HandoffService {
 		}
 
 		OuterCraft.LOGGER.warn("Rejected vehicle handoff from {}: claimed {} {} {}", player.getPlainTextName(), payload.x(), payload.y(), payload.z());
-		player.connection.send(net.minecraft.network.protocol.game.ClientboundMoveVehiclePacket.fromEntity(vehicle));
+		player.connection.send(ClientboundMoveVehiclePacket.fromEntity(vehicle));
 	}
 
 	/**
@@ -166,13 +170,13 @@ public final class HandoffService {
 
 				// Down through its sea: out of its gateway in the Nether (Phase 7d). Only players: its striders and magma cubes
 				// swim in it, and would end up in the Nether.
-				if (entity instanceof Player && from.isFace() && entity.getY() < dev.outercraft.worldgen.StarGround.SEA - dev.outercraft.worldgen.StarGround.DIVE && !entity.isPassenger()) {
+				if (entity instanceof Player && from.isFace() && entity.getY() < StarGround.SEA - StarGround.DIVE && !entity.isPassenger()) {
 					if (moves == null) {
 						moves = new ArrayList<>();
 					}
 
 					BodySpec star = from.body();
-					moves.add(() -> dev.outercraft.nether.StarCrossings.toNether(entity, star));
+					moves.add(() -> StarCrossings.toNether(entity, star));
 					continue;
 				}
 			}

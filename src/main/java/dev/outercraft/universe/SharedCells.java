@@ -18,6 +18,7 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.Property;
 import net.minecraft.world.level.chunk.LevelChunk;
 
+import dev.outercraft.debug.Costs;
 import dev.outercraft.math.CubeFace;
 import dev.outercraft.math.FaceTransform;
 import dev.outercraft.math.Rot90;
@@ -50,7 +51,7 @@ public final class SharedCells {
 	private static final int CHUNKS_PER_TICK = 64;
 	private static final long NANOS_PER_TICK = 3_000_000L;
 	/** The blocks set to put cells in step, timed (the performance pass, see {@code Costs}). */
-	private static final dev.outercraft.debug.Costs.Meter PUTS = dev.outercraft.debug.Costs.meter("server", "SharedCells cells set");
+	private static final Costs.Meter PUTS = Costs.meter("server", "SharedCells cells set");
 	/** Set while copying, so a copy set in place is not copied back. */
 	private static final ThreadLocal<Boolean> COPYING = ThreadLocal.withInitial(() -> false);
 

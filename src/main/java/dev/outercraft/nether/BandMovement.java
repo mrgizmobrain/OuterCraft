@@ -1,9 +1,18 @@
 package dev.outercraft.nether;
 
+import java.util.function.Function;
+
+import org.joml.Quaternionfc;
+import org.joml.Vector3d;
+import org.joml.Vector3dc;
+import org.joml.Vector3f;
+
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.MoverType;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.Vec3;
+
+import dev.outercraft.universe.Universe;
 
 /**
  * How a player moves in the Nether's band, where nothing pulls (Phase 7d, asked for on 2026-12-14): the movement
@@ -20,7 +29,7 @@ public final class BandMovement {
 	 * jump and sneak go along their own up, and the movement keys the way their tilted view points (asked for on
 	 * 2026-12-16, "keep your up": floating the roof's way up, up is the roof's). Set by the client for its own player.
 	 */
-	public static volatile java.util.function.Function<LivingEntity, org.joml.Quaternionfc> tiltOf = entity -> null;
+	public static volatile Function<LivingEntity, Quaternionfc> tiltOf = entity -> null;
 
 	private BandMovement() {
 	}
@@ -39,7 +48,7 @@ public final class BandMovement {
 		// Across, the way the player faces, as the game moves anything (Entity.getInputVector), and up or down along
 		// their own up; all turned by their tilt.
 		double across = input.x * input.x + input.z * input.z;
-		org.joml.Vector3f way = new org.joml.Vector3f();
+		Vector3f way = new Vector3f();
 
 		if (across >= 1e-7) {
 			double scale = push / Math.max(1, Math.sqrt(across)), sin = Math.sin(Math.toRadians(entity.getYRot())), cos = Math.cos(Math.toRadians(entity.getYRot()));
@@ -47,7 +56,7 @@ public final class BandMovement {
 		}
 
 		way.y = ((jumping ? 1 : 0) - (entity.isShiftKeyDown() ? 1 : 0)) * push;
-		org.joml.Quaternionfc tilt = tiltOf.apply(entity);
+		Quaternionfc tilt = tiltOf.apply(entity);
 
 		if (tilt != null) {
 			tilt.transform(way);
@@ -55,16 +64,16 @@ public final class BandMovement {
 
 		Vec3 v = entity.getDeltaMovement().add(way.x, way.y, way.z);
 		// The black hole's pull (Phase 7e), as everything else in the band is pulled (see NetherService).
-		org.joml.Vector3dc hole = NetherGateways.of(dev.outercraft.universe.Universe.layout()).blackHole();
+		Vector3dc hole = NetherGateways.of(Universe.layout()).blackHole();
 
 		if (Math.abs(entity.getX() - hole.x()) < BlackHole.REACH && Math.abs(entity.getZ() - hole.z()) < BlackHole.REACH) {
-			org.joml.Vector3d pulled = new org.joml.Vector3d(v.x, v.y, v.z);
+			Vector3d pulled = new Vector3d(v.x, v.y, v.z);
 			BlackHole.pullOn(hole, entity.getX(), entity.getY() + entity.getBbHeight() / 2, entity.getZ(), pulled);
 			v = v.add(new Vec3(pulled.x, pulled.y, pulled.z).subtract(v).scale(rate));
 		}
 
 		// Past its horizon, only in (Phase 7e.2), at its own pace, not slowed.
-		org.joml.Vector3d toward = new org.joml.Vector3d(hole).sub(entity.getX(), entity.getY() + entity.getBbHeight() / 2, entity.getZ());
+		Vector3d toward = new Vector3d(hole).sub(entity.getX(), entity.getY() + entity.getBbHeight() / 2, entity.getZ());
 		Vec3 inside = BlackHole.within(v, toward, BlackHole.HORIZON);
 
 		if (inside != null) {

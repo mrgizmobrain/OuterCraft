@@ -1,10 +1,13 @@
 package dev.outercraft.galaxy;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 import org.joml.Matrix3d;
 import org.joml.Matrix3dc;
@@ -12,8 +15,10 @@ import org.joml.Vector3d;
 import org.joml.Vector3dc;
 import org.jspecify.annotations.Nullable;
 
-import dev.outercraft.universe.BodySpec;
 import dev.outercraft.universe.Ecliptic;
+import dev.outercraft.universe.Interstellar;
+import dev.outercraft.universe.PlotLayout;
+import dev.outercraft.universe.SystemGenerator;
 import dev.outercraft.universe.Universe;
 
 /**
@@ -191,7 +196,7 @@ public final class Galaxy {
 			byDistance[i - 1] = i;
 		}
 
-		java.util.Arrays.sort(byDistance, (a, b) -> Double.compare(distance[a], distance[b]));
+		Arrays.sort(byDistance, (a, b) -> Double.compare(distance[a], distance[b]));
 		List<StarSystem> numbered = new ArrayList<>(list.size());
 		numbered.add(home);
 
@@ -245,7 +250,7 @@ public final class Galaxy {
 	 */
 	private Fill fill(StarSystem home, int target, Random random) {
 		double radius = shape.radius();
-		double hole = (HOLE_CLEARING + edge) / perParsec, most = Math.max(apart, (dev.outercraft.universe.Interstellar.TOP - edge) / perParsec);
+		double hole = (HOLE_CLEARING + edge) / perParsec, most = Math.max(apart, (Interstellar.TOP - edge) / perParsec);
 		double area = Math.PI * (radius * radius - hole * hole);
 		// A first guess at the slab: as thick as the systems wanted fill, packed (an elliptical's as thick as it is, or as the world allows).
 		double slab = shape.type() == GalaxyShape.Type.ELLIPTICAL ? Math.clamp(shape.flattening() * radius, apart, most)
@@ -253,7 +258,7 @@ public final class Galaxy {
 		int across = (int) Math.ceil(2 * radius / apart) + 3, up = (int) Math.ceil(2 * most / apart) + 3;
 		// The systems by cell of a grid apart across: each cell's first, and each system's next in its cell.
 		int[] first = new int[across * across * up];
-		java.util.Arrays.fill(first, -1);
+		Arrays.fill(first, -1);
 		int[] next = new int[Math.max(16, target)];
 		double[] xs = new double[next.length], ys = new double[next.length], zs = new double[next.length];
 		List<StarSystem> list = new ArrayList<>();
@@ -346,7 +351,7 @@ public final class Galaxy {
 	 * Cached; safe from any thread.
 	 */
 	public static Galaxy of(long seed, int target) {
-		return of(seed, EDGE, dev.outercraft.universe.PlotLayout.Geometry.of(1).blocksPerParsec(), target);
+		return of(seed, EDGE, PlotLayout.Geometry.of(1).blocksPerParsec(), target);
 	}
 
 	/**
@@ -375,7 +380,7 @@ public final class Galaxy {
 	 * as many more blocks to a parsec as it is smaller, and as many systems as its shape has at most.
 	 */
 	public static Galaxy of(long seed, double scale, double orbits, GalaxyShape shape) {
-		dev.outercraft.universe.PlotLayout.Geometry geometry = dev.outercraft.universe.PlotLayout.Geometry.of(scale, orbits);
+		PlotLayout.Geometry geometry = PlotLayout.Geometry.of(scale, orbits);
 		return of(seed, geometry.spaceRadius(), geometry.blocksPerParsec() * RADIUS / shape.radius(), Math.min(shape.target(), geometry.systemRoom()), shape);
 	}
 
@@ -435,7 +440,7 @@ public final class Galaxy {
 		List<String> known = names;
 
 		if (known == null) {
-			known = dev.outercraft.universe.SystemGenerator.starNames(seed, systems.size());
+			known = SystemGenerator.starNames(seed, systems.size());
 			names = known;
 		}
 
@@ -667,7 +672,7 @@ public final class Galaxy {
 	/** Whether the dust in front of every star is being worked out again, in the background. */
 	private boolean depthsComing;
 	/** Where every star's dust is worked out again: one thread of low priority, so as not to hold up the game. */
-	private static final java.util.concurrent.ExecutorService DEPTHS = java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
+	private static final ExecutorService DEPTHS = Executors.newSingleThreadExecutor(r -> {
 		Thread thread = new Thread(r, "OuterCraft galaxy dust");
 		thread.setDaemon(true);
 		thread.setPriority(Thread.MIN_PRIORITY);

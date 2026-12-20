@@ -1,10 +1,7 @@
 package dev.outercraft.client.mixin;
 
-import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
-import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
-import com.llamalad7.mixinextras.sugar.Local;
-import com.mojang.blaze3d.vertex.PoseStack;
 import org.joml.Matrix4f;
+import org.joml.Matrix4fc;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -13,23 +10,37 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+import com.llamalad7.mixinextras.sugar.Local;
+import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.renderpearl.api.commands.RenderPass;
 import com.mojang.renderpearl.api.textures.GpuSampler;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
-import org.joml.Matrix4fc;
 
 import net.minecraft.client.renderer.LevelRenderer;
+import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.client.renderer.chunk.ChunkSectionLayerGroup;
 import net.minecraft.client.renderer.chunk.ChunkSectionsToRender;
 import net.minecraft.client.renderer.oit.OitRenderPassProvider;
 import net.minecraft.client.renderer.oit.OitStage;
 import net.minecraft.client.renderer.state.level.LevelRenderState;
+import net.minecraft.client.renderer.state.level.SectionUpdateRenderState;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.phys.Vec3;
 
 import dev.outercraft.client.ClientSeams;
+import dev.outercraft.client.debug.ClientCosts;
+import dev.outercraft.client.nether.BlackHoleLens;
+import dev.outercraft.client.nether.GatewaysOverPicture;
+import dev.outercraft.client.nether.GlowOverPicture;
+import dev.outercraft.client.render.AtmosphereSky;
+import dev.outercraft.client.render.CloudShellRenderer;
+import dev.outercraft.client.render.SpaceBackdrop;
 import dev.outercraft.client.render.seam.FaceLightmaps;
+import dev.outercraft.client.render.seam.FoldedBlockEntities;
 import dev.outercraft.client.render.seam.FoldedFaces;
+import dev.outercraft.debug.Costs;
 import dev.outercraft.universe.Seams;
 
 /** Seam fixes in the game's world renderer, and where planets' clouds go in. */
@@ -66,7 +77,7 @@ abstract class LevelRendererMixin {
 	/** Planets' clouds go in before what is drawn on top of everything, which clears the depth (see {@link dev.outercraft.client.render.CloudShellRenderer#renderNearBeforeOnTop}). */
 	@Inject(method = "executeAlwaysOnTop", at = @At("HEAD"))
 	private void outercraft$cloudsBeforeOnTop(CallbackInfo ci) {
-		dev.outercraft.client.render.CloudShellRenderer.renderNearBeforeOnTop(levelRenderState.cameraRenderState.pos);
+		CloudShellRenderer.renderNearBeforeOnTop(levelRenderState.cameraRenderState.pos);
 	}
 
 	// ---- Folded faces (Phase 6i, see FoldedFaces) ----
@@ -75,7 +86,7 @@ abstract class LevelRendererMixin {
 	@Inject(method = "render", at = @At("HEAD"))
 	private void outercraft$noteCameraFace(CallbackInfo ci) {
 		FoldedFaces.beginFrame(levelRenderState.cameraRenderState.pos);
-		dev.outercraft.client.render.AtmosphereSky.camera = levelRenderState.cameraRenderState;
+		AtmosphereSky.camera = levelRenderState.cameraRenderState;
 	}
 
 	/** Beside the game's terrain draw, one for each folded face, made the same way. */
@@ -129,36 +140,36 @@ abstract class LevelRendererMixin {
 
 	/** After the game draws its block entities, those of the folded faces, turned into place (see {@link dev.outercraft.client.render.seam.FoldedBlockEntities}). */
 	@Inject(method = "submitBlockEntities", at = @At("TAIL"))
-	private void outercraft$submitFoldedBlockEntities(com.mojang.blaze3d.vertex.PoseStack poseStack, LevelRenderState state, net.minecraft.client.renderer.SubmitNodeCollector collector,
+	private void outercraft$submitFoldedBlockEntities(PoseStack poseStack, LevelRenderState state, SubmitNodeCollector collector,
 			CallbackInfo ci) {
-		dev.outercraft.client.render.seam.FoldedBlockEntities.submit(poseStack, state, collector, ((LevelRenderer) (Object) this).blockEntityRenderDispatcher());
+		FoldedBlockEntities.submit(poseStack, state, collector, ((LevelRenderer) (Object) this).blockEntityRenderDispatcher());
 	}
 
 	/** For tests: the game building its own sections (see {@link FoldedFaces#gameBuilds}). */
 	@Inject(method = "compileSections", at = @At("HEAD"))
 	private void outercraft$countGameBuilds(CallbackInfo ci) {
-		for (net.minecraft.client.renderer.state.level.SectionUpdateRenderState state : levelRenderState.sectionUpdateRenderStates) {
+		for (SectionUpdateRenderState state : levelRenderState.sectionUpdateRenderStates) {
 			FoldedFaces.onGameBuild(state.sectionNode(), levelRenderState.cameraRenderState.pos);
 		}
 	}
 
 	/** The time spent drawing over the finished picture, and of it the black hole's lens (see Costs). */
-	@org.spongepowered.asm.mixin.Unique
-	private static final dev.outercraft.debug.Costs.Meter OVER_PICTURE = dev.outercraft.client.debug.ClientCosts.meter("frame over the picture"),
-			LENS = dev.outercraft.client.debug.ClientCosts.meter("frame black hole lens"),
-			FOLDED = dev.outercraft.client.debug.ClientCosts.meter("frame folded faces prepared");
+	@Unique
+	private static final Costs.Meter OVER_PICTURE = ClientCosts.meter("frame over the picture"),
+			LENS = ClientCosts.meter("frame black hole lens"),
+			FOLDED = ClientCosts.meter("frame folded faces prepared");
 
 	/** The world drawn (with a shader pack, its last pass too): out in space, space laid over the pack's sky (see SpaceBackdrop). */
 	@Inject(method = "render", at = @At("RETURN"))
 	private void outercraft$spaceBehindThePack(CallbackInfo ci) {
 		long start = OVER_PICTURE.start();
-		dev.outercraft.client.render.SpaceBackdrop.afterTheWorld(levelRenderState.cameraRenderState);
+		SpaceBackdrop.afterTheWorld(levelRenderState.cameraRenderState);
 		// The Nether's gateways' spheres and flares (see GatewaysOverPicture), the black hole's jets and glow and the
 		// gateways' coronas (see GlowOverPicture); then its bending of light, of them too (see BlackHoleLens).
-		dev.outercraft.client.nether.GatewaysOverPicture.afterTheWorld(levelRenderState.cameraRenderState);
-		dev.outercraft.client.nether.GlowOverPicture.afterTheWorld(levelRenderState.cameraRenderState);
+		GatewaysOverPicture.afterTheWorld(levelRenderState.cameraRenderState);
+		GlowOverPicture.afterTheWorld(levelRenderState.cameraRenderState);
 		long lens = LENS.start();
-		dev.outercraft.client.nether.BlackHoleLens.afterTheWorld(levelRenderState.cameraRenderState);
+		BlackHoleLens.afterTheWorld(levelRenderState.cameraRenderState);
 		LENS.stop(lens);
 		OVER_PICTURE.stop(start);
 	}

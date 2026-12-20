@@ -23,6 +23,7 @@ import net.minecraft.world.phys.Vec3;
 
 import dev.outercraft.OuterCraft;
 import dev.outercraft.universe.BodySpec;
+import dev.outercraft.universe.Frame;
 
 /**
  * The star's heat. It rises from nothing at {@link BodySpec#scorchRadius()} to 1 at the star's
@@ -74,7 +75,7 @@ public final class StarHeat {
 	 * at most the surface's, 1, even in its sea: full Fire Protection IV bears it, and the lava's own burns are
 	 * all there is to a short swim.
 	 */
-	public static void tick(ServerLevel level, dev.outercraft.universe.Frame frame, Entity entity) {
+	public static void tick(ServerLevel level, Frame frame, Entity entity) {
 		BodySpec star = frame.body();
 		double distance = frame.transform().plotToBody(new Vector3d(entity.getX(), entity.getY(), entity.getZ()), new Vector3d()).length();
 		double heat = frame.isFace() ? Math.min(1, heat(star, distance)) : heat(star, distance);

@@ -15,7 +15,6 @@ import net.minecraft.world.phys.shapes.VoxelShape;
 import dev.outercraft.math.CubeFace;
 import dev.outercraft.math.FaceTransform;
 import dev.outercraft.universe.BodySpec;
-import dev.outercraft.universe.PlotLayout;
 import dev.outercraft.universe.Universe;
 
 /**

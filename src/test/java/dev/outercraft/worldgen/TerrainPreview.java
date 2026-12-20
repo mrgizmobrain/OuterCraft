@@ -4,6 +4,7 @@ import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Arrays;
 import java.util.EnumMap;
 import java.util.Map;
 
@@ -30,7 +31,7 @@ class TerrainPreview {
 	@Test
 	void drawPlanets() throws IOException {
 		String wanted = System.getenv("OUTERCRAFT_PREVIEW");
-		long[] seeds = wanted.equals("1") ? new long[] {0, 42, 20261121} : java.util.Arrays.stream(wanted.split(",")).mapToLong(Long::parseLong).toArray();
+		long[] seeds = wanted.equals("1") ? new long[] {0, 42, 20261121} : Arrays.stream(wanted.split(",")).mapToLong(Long::parseLong).toArray();
 		Path out = Path.of("build", "terrain-preview");
 		Files.createDirectories(out);
 

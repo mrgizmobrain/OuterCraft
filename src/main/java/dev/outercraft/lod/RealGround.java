@@ -1,5 +1,7 @@
 package dev.outercraft.lod;
 
+import java.io.BufferedInputStream;
+import java.io.BufferedOutputStream;
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.io.IOException;
@@ -9,12 +11,16 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.zip.GZIPInputStream;
 import java.util.zip.GZIPOutputStream;
 
@@ -23,25 +29,33 @@ import org.jspecify.annotations.Nullable;
 
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Holder;
+import net.minecraft.core.QuartPos;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.LiquidBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.storage.LevelResource;
 
 import dev.outercraft.OuterCraft;
+import dev.outercraft.galaxy.Galaxies;
 import dev.outercraft.math.CubeFace;
 import dev.outercraft.math.FaceTransform;
 import dev.outercraft.universe.BodySpec;
 import dev.outercraft.universe.Frame;
 import dev.outercraft.universe.Universe;
 import dev.outercraft.universe.UniverseDimension;
+import dev.outercraft.worldgen.PlanetBiome;
 import dev.outercraft.worldgen.PlanetTerrain;
 
 /**
@@ -171,12 +185,12 @@ public final class RealGround {
 	}
 
 	/** A universe level's store, or null for a level that is none (or none is running). */
-	private static @Nullable Store store(net.minecraft.world.level.Level level) {
+	private static @Nullable Store store(Level level) {
 		if (root == null || !(level instanceof ServerLevel server) || !UniverseDimension.is(level)) {
 			return null;
 		}
 
-		int galaxy = dev.outercraft.galaxy.Galaxies.number(level);
+		int galaxy = Galaxies.number(level);
 		Store store = STORES.get(galaxy);
 
 		if (store == null || store.level != server) {
@@ -260,7 +274,7 @@ public final class RealGround {
 		summed++;
 
 		// Unchanged (a chunk let go of as it was, or changed out of sight below its top): not sent again.
-		if (java.util.Arrays.equals(summary(store, key), summary)) {
+		if (Arrays.equals(summary(store, key), summary)) {
 			return;
 		}
 
@@ -343,14 +357,14 @@ public final class RealGround {
 					if (leaves != null && onIt.is(BlockTags.LOGS)) {
 						log = onIt;
 					}
-					net.minecraft.core.Holder<net.minecraft.world.level.biome.Biome> real = chunk.getNoiseBiome(net.minecraft.core.QuartPos.fromBlock(x0 + x),
-							net.minecraft.core.QuartPos.fromBlock(y), net.minecraft.core.QuartPos.fromBlock(z0 + z));
-					dev.outercraft.worldgen.PlanetBiome biome = real.unwrapKey().map(key -> dev.outercraft.worldgen.PlanetBiome.byKey(key.identifier().toString())).orElse(null);
-					int realId = chunk.getLevel().registryAccess().lookupOrThrow(net.minecraft.core.registries.Registries.BIOME).getId(real.value());
+					Holder<Biome> real = chunk.getNoiseBiome(QuartPos.fromBlock(x0 + x),
+							QuartPos.fromBlock(y), QuartPos.fromBlock(z0 + z));
+					PlanetBiome biome = real.unwrapKey().map(key -> PlanetBiome.byKey(key.identifier().toString())).orElse(null);
+					int realId = chunk.getLevel().registryAccess().lookupOrThrow(Registries.BIOME).getId(real.value());
 					summary[at + 7] = (biome == null ? 0 : biome.ordinal() + 1) | (realId >= 0 && realId < REAL_BIOMES - 1 ? realId + 1 : 0) << 20;
 
 					// Under water, its floor.
-					if (state.getBlock() instanceof net.minecraft.world.level.block.LiquidBlock) {
+					if (state.getBlock() instanceof LiquidBlock) {
 						for (int below = y - 1; below >= Math.max(y - SCAN, chunk.getMinY()); below--) {
 							BlockState under = chunk.getBlockState(pos.set(x0 + x, below, z0 + z));
 
@@ -529,62 +543,96 @@ public final class RealGround {
 		}
 	}
 
-	/** Writes out the summaries changed since they last were, in every galaxy. */
+	/**
+	 * Writes out the summaries changed since they last were, in every galaxy: what to write is taken on the server's
+	 * thread, and written on a thread of its own (the performance pass, round 2, 2026-12-19: written there, each region
+	 * file gzipped an int at a time after a search of every summary for the region's, it held up a tick by up to a
+	 * second, once a minute while exploring).
+	 */
 	public static void save() {
 		for (Store store : STORES.values()) {
 			save(store);
 		}
 	}
 
+	/** Waits for what is being written out (as the server stops, before the next world may read it). */
+	public static void finishSaving() {
+		writing.join();
+	}
+
+	/** The thread the summaries are written on, in turn, and the last writing given it. */
+	private static final ExecutorService WRITER = Executors.newSingleThreadExecutor(task -> {
+		Thread thread = new Thread(task, "OuterCraft far ground saving");
+		thread.setDaemon(true);
+		return thread;
+	});
+	private static CompletableFuture<Void> writing = CompletableFuture.completedFuture(null);
+
 	private static void save(Store store) {
+		if (store.regionsChanged.isEmpty()) {
+			return;
+		}
+
+		// Each changed region's chunks, in one look over them all, with their summaries as they are now (a changed
+		// summary is a new array, never changed in place, so these stay as they are while written).
+		Map<Long, List<Map.Entry<Long, int[]>>> byRegion = new HashMap<>();
+
 		for (long region : store.regionsChanged) {
-			int rx = ChunkPos.getX(region), rz = ChunkPos.getZ(region);
-			List<Long> chunks = new ArrayList<>();
+			byRegion.put(region, new ArrayList<>());
+		}
 
-			for (long chunk : store.summaries.keySet()) {
-				if (region(chunk) == region) {
-					chunks.add(chunk);
-				}
-			}
+		for (Map.Entry<Long, int[]> entry : store.summaries.entrySet()) {
+			List<Map.Entry<Long, int[]>> chunks = byRegion.get(region(entry.getKey()));
 
-			try {
-				Files.createDirectories(store.folder);
-				Path file = file(store, region), temporary = store.folder.resolve(rx + "." + rz + ".tmp");
-
-				try (OutputStream out = Files.newOutputStream(temporary); DataOutputStream data = new DataOutputStream(new GZIPOutputStream(out))) {
-					data.writeInt(SIZE);
-					data.writeInt(chunks.size());
-
-					for (long chunk : chunks) {
-						data.writeLong(chunk);
-
-						for (int value : store.summaries.get(chunk)) {
-							data.writeInt(value);
-						}
-					}
-				}
-
-				Files.move(temporary, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
-			} catch (IOException e) {
-				OuterCraft.LOGGER.warn("Could not save the far ground's summaries of region {}, {} in {}", rx, rz, store.folder, e);
+			if (chunks != null) {
+				chunks.add(Map.entry(entry.getKey(), entry.getValue()));
 			}
 		}
 
 		store.regionsChanged.clear();
+		Path folder = store.folder;
+		writing = writing.thenRunAsync(() -> byRegion.forEach((region, chunks) -> write(folder, region, chunks)), WRITER);
 	}
 
-	private static Path file(Store store, long region) {
-		return store.folder.resolve(ChunkPos.getX(region) + "." + ChunkPos.getZ(region) + ".bin");
+	private static void write(Path folder, long region, List<Map.Entry<Long, int[]>> chunks) {
+		int rx = ChunkPos.getX(region), rz = ChunkPos.getZ(region);
+
+		try {
+			Files.createDirectories(folder);
+			Path file = file(folder, region), temporary = folder.resolve(rx + "." + rz + ".tmp");
+
+			try (OutputStream out = Files.newOutputStream(temporary);
+					DataOutputStream data = new DataOutputStream(new BufferedOutputStream(new GZIPOutputStream(out), 1 << 16))) {
+				data.writeInt(SIZE);
+				data.writeInt(chunks.size());
+
+				for (Map.Entry<Long, int[]> chunk : chunks) {
+					data.writeLong(chunk.getKey());
+
+					for (int value : chunk.getValue()) {
+						data.writeInt(value);
+					}
+				}
+			}
+
+			Files.move(temporary, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+		} catch (IOException | RuntimeException e) {
+			OuterCraft.LOGGER.warn("Could not save the far ground's summaries of region {}, {} in {}", rx, rz, folder, e);
+		}
+	}
+
+	private static Path file(Path folder, long region) {
+		return folder.resolve(ChunkPos.getX(region) + "." + ChunkPos.getZ(region) + ".bin");
 	}
 
 	private static void read(Store store, long region) {
-		Path file = file(store, region);
+		Path file = file(store.folder, region);
 
 		if (!Files.exists(file)) {
 			return;
 		}
 
-		try (InputStream in = Files.newInputStream(file); DataInputStream data = new DataInputStream(new GZIPInputStream(in))) {
+		try (InputStream in = Files.newInputStream(file); DataInputStream data = new DataInputStream(new BufferedInputStream(new GZIPInputStream(in), 1 << 16))) {
 			if (data.readInt() != SIZE) {
 				return;
 			}

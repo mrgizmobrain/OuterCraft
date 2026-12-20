@@ -18,7 +18,11 @@ import net.minecraft.world.level.levelgen.NoiseBasedChunkGenerator;
 import net.minecraft.world.level.levelgen.RandomState;
 import net.minecraft.world.level.levelgen.blending.Blender;
 
+import dev.outercraft.galaxy.Galaxies;
+import dev.outercraft.nether.NetherGateways;
 import dev.outercraft.nether.NetherGeneration;
+import dev.outercraft.nether.NetherIslands;
+import dev.outercraft.universe.Universe;
 
 /** The Nether's band has none of the game's Nether terrain, only its floating islands (see {@link NetherGeneration}). */
 @Mixin(NoiseBasedChunkGenerator.class)
@@ -28,8 +32,8 @@ abstract class NetherTerrainMixin {
 			Set<Holder<Biome>> biomesThere, CallbackInfoReturnable<CompletableFuture<ChunkAccess>> cir) {
 		if (NetherGeneration.leftAlone((NoiseBasedChunkGenerator) (Object) this, chunk)) {
 			// Its own galaxy's (Phase 7f).
-			dev.outercraft.universe.Universe universe = dev.outercraft.galaxy.Galaxies.universeOf(region.getLevel());
-			dev.outercraft.nether.NetherIslands.of(region.getSeed()).fill(chunk, universe == null ? null : dev.outercraft.nether.NetherGateways.of(universe));
+			Universe universe = Galaxies.universeOf(region.getLevel());
+			NetherIslands.of(region.getSeed()).fill(chunk, universe == null ? null : NetherGateways.of(universe));
 			cir.setReturnValue(CompletableFuture.completedFuture(chunk));
 		}
 	}

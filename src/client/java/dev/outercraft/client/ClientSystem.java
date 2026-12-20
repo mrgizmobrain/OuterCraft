@@ -7,9 +7,11 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.phys.Vec3;
 
+import dev.outercraft.galaxy.Galaxy;
 import dev.outercraft.universe.Frame;
 import dev.outercraft.universe.Interstellar;
 import dev.outercraft.universe.Universe;
+import dev.outercraft.universe.UniverseClock;
 import dev.outercraft.universe.UniverseDimension;
 
 /**
@@ -65,14 +67,14 @@ public final class ClientSystem {
 		Universe system = current();
 		system.starSystem().position(into);
 		Minecraft minecraft = Minecraft.getInstance();
-		dev.outercraft.galaxy.Galaxy galaxy = dev.outercraft.galaxy.Galaxy.of(system);
+		Galaxy galaxy = Galaxy.of(system);
 		Frame frame = system.frameAt(camera.x, camera.y, camera.z);
 
 		if (frame == null || galaxy == null || minecraft.level == null) {
 			return into;
 		}
 
-		double t = dev.outercraft.universe.UniverseClock.time(minecraft.level) + minecraft.getDeltaTracker().getGameTimeDeltaPartialTick(true);
+		double t = UniverseClock.time(minecraft.level) + minecraft.getDeltaTracker().getGameTimeDeltaPartialTick(true);
 		Vector3d fromStar = frame.plotToSpace(new Vector3d(camera.x, camera.y, camera.z), t, new Vector3d());
 
 		if (!frame.body().isStar()) {
@@ -104,7 +106,7 @@ public final class ClientSystem {
 			return null;
 		}
 
-		double t = dev.outercraft.universe.UniverseClock.time(minecraft.level) + minecraft.getDeltaTracker().getGameTimeDeltaPartialTick(true);
+		double t = UniverseClock.time(minecraft.level) + minecraft.getDeltaTracker().getGameTimeDeltaPartialTick(true);
 		frame.plotToSpace(new Vector3d(camera.x, camera.y, camera.z), t, into);
 
 		if (!frame.body().isStar()) {

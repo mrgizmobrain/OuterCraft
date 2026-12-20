@@ -21,6 +21,7 @@ import net.minecraft.world.item.component.TooltipDisplay;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
 
+import dev.outercraft.pack.FlightReadout;
 import dev.outercraft.physics.SpacePhysics;
 import dev.outercraft.physics.ThrusterPush;
 
@@ -129,7 +130,7 @@ public final class ThrusterItem extends Item implements FuelTank {
 
 			// Out in space, how fast, how far it takes to stop (thrusting the other way) and what is ahead.
 			if (ticksRemaining % 5 == 0) {
-				net.minecraft.network.chat.Component readout = dev.outercraft.pack.FlightReadout.line(player, stack.getHoverName(), fuel / 20.0, thrust(tier));
+				Component readout = FlightReadout.line(player, stack.getHoverName(), fuel / 20.0, thrust(tier));
 
 				if (readout != null) {
 					player.sendOverlayMessage(readout);

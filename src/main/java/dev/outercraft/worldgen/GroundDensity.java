@@ -1,12 +1,14 @@
 package dev.outercraft.worldgen;
 
+import java.util.Arrays;
 import java.util.concurrent.atomic.AtomicReferenceArray;
+
+import org.joml.Vector3i;
+import org.jspecify.annotations.Nullable;
 
 import com.google.common.cache.CacheBuilder;
 import com.google.common.cache.CacheLoader;
 import com.google.common.cache.LoadingCache;
-import org.joml.Vector3i;
-import org.jspecify.annotations.Nullable;
 
 import dev.outercraft.math.CubeFace;
 import dev.outercraft.math.Noise3;
@@ -720,7 +722,7 @@ public final class GroundDensity {
 				}
 
 				runs[count++] = Integer.MIN_VALUE;
-				columns[dx * PATCH + dz] = java.util.Arrays.copyOf(runs, count);
+				columns[dx * PATCH + dz] = Arrays.copyOf(runs, count);
 			}
 		}
 

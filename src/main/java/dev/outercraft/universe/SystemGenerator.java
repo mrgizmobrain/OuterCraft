@@ -1,16 +1,21 @@
 package dev.outercraft.universe;
 
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Random;
 import java.util.Set;
 
 import org.joml.Vector3d;
 
+import dev.outercraft.galaxy.Galaxy;
 import dev.outercraft.math.CubeFace;
 import dev.outercraft.physics.GravityField;
+import dev.outercraft.worldgen.Stations;
 
 /**
  * Builds a star system from a seed and the world's size: the star, its planets and their moons, with
@@ -178,7 +183,7 @@ public final class SystemGenerator {
 		}
 
 		// Every body knows its galaxy, from its star's seed (Phase 7c.3): where its star's space is between the stars.
-		long galaxy = dev.outercraft.galaxy.Galaxy.seedFor(star.seed());
+		long galaxy = Galaxy.seedFor(star.seed());
 		return bodies.stream().map(b -> b.inGalaxy(galaxy)).toList();
 	}
 
@@ -261,12 +266,12 @@ public final class SystemGenerator {
 	 * @param catalog its star in the catalog
 	 * @param galaxySeed the galaxy's seed, for the star's name
 	 */
-	public static Generated otherSystem(long worldSeed, int number, dev.outercraft.galaxy.Galaxy.StarSystem catalog, double scale, double orbits, long galaxySeed) {
+	public static Generated otherSystem(long worldSeed, int number, Galaxy.StarSystem catalog, double scale, double orbits, long galaxySeed) {
 		long seed = bodySeed(worldSeed ^ OTHER_SALT, number);
 		double regions = Math.min(1, Math.max(orbits, 0.5));
 		Random random = new Random(seed ^ 0x5DEECE66DL);
 		List<BodySpec> bodies = new ArrayList<>();
-		String starName = dev.outercraft.galaxy.Galaxy.of(galaxySeed, scale, orbits).name(number);
+		String starName = Galaxy.of(galaxySeed, scale, orbits).name(number);
 		Set<String> names = new HashSet<>(Set.of("cradle", "pebble", "lantern", starName.toLowerCase(Locale.ROOT)));
 		int base = (int) Math.clamp(16 * Math.round(SUN_HALF_WIDTH / 16.0 * catalog.radius()), SMALLEST_STAR, BIGGEST_STAR);
 		BodySpec star = new BodySpec(PlotLayout.OTHER_STAR, starName, WorldScale.halfWidth(base, scale), bodySeed(seed, PlotLayout.OTHER_STAR), 0,
@@ -294,16 +299,16 @@ public final class SystemGenerator {
 	 * about the system changes.)
 	 */
 	private static Generated catalogNames(Generated system, BodySpec star) {
-		java.util.Map<String, String> renamed = new java.util.HashMap<>();
+		Map<String, String> renamed = new HashMap<>();
 		List<BodySpec> planets = system.bodies().stream().filter(b -> b.orbit() != null && b.orbit().parent() == star.index())
-				.sorted(java.util.Comparator.comparingDouble(b -> b.orbit().semiMajorAxis())).toList();
+				.sorted(Comparator.comparingDouble(b -> b.orbit().semiMajorAxis())).toList();
 
 		for (int i = 0; i < planets.size(); i++) {
 			BodySpec planet = planets.get(i);
 			String name = star.name() + "-" + (char) ('b' + Math.min(i, 24));
 			renamed.put(planet.name(), name);
 			List<BodySpec> moons = system.bodies().stream().filter(b -> b.orbit() != null && b.orbit().parent() == planet.index())
-					.sorted(java.util.Comparator.comparingDouble(b -> b.orbit().semiMajorAxis())).toList();
+					.sorted(Comparator.comparingDouble(b -> b.orbit().semiMajorAxis())).toList();
 
 			for (int k = 0; k < moons.size(); k++) {
 				renamed.put(moons.get(k).name(), name + "-" + (k + 1));
@@ -507,7 +512,7 @@ public final class SystemGenerator {
 
 			for (int k = 0; k < satellites + (station ? 1 : 0); k++) {
 				boolean isStation = station && k == 0;
-				int reach = isStation ? dev.outercraft.worldgen.Stations.STATION_REACH : dev.outercraft.worldgen.Stations.SATELLITE_REACH;
+				int reach = isStation ? Stations.STATION_REACH : Stations.SATELLITE_REACH;
 				double lowest = planet.ceilingRadius() + clearance + reach, highest = Universe.influenceRadius(planet) - clearance - reach;
 				// Stations and satellites keep low, where they are easy to reach: within a few skies' height.
 				highest = Math.min(highest, lowest + 4 * planet.ceilingRadius());

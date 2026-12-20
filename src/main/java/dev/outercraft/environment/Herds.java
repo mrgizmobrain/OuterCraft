@@ -16,7 +16,6 @@ import net.minecraft.world.level.levelgen.Heightmap;
 
 import dev.outercraft.universe.Frame;
 import dev.outercraft.universe.PlanetTraits;
-import dev.outercraft.universe.PlanetType;
 import dev.outercraft.universe.SystemGenerator;
 import dev.outercraft.universe.Universe;
 import dev.outercraft.universe.UniverseDimension;

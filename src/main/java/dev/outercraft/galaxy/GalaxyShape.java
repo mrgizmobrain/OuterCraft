@@ -1,5 +1,7 @@
 package dev.outercraft.galaxy;
 
+import java.util.Arrays;
+import java.util.Objects;
 import java.util.Random;
 
 /**
@@ -142,11 +144,11 @@ public record GalaxyShape(Type type, double radius, double diskScale, double thi
 	@Override
 	public boolean equals(Object other) {
 		return other instanceof GalaxyShape o && type == o.type && radius == o.radius && pitch == o.pitch && flattening == o.flattening && dustiness == o.dustiness
-				&& youngness == o.youngness && target == o.target && arrival == o.arrival && java.util.Arrays.equals(arms, o.arms) && java.util.Arrays.equals(clumps, o.clumps);
+				&& youngness == o.youngness && target == o.target && arrival == o.arrival && Arrays.equals(arms, o.arms) && Arrays.equals(clumps, o.clumps);
 	}
 
 	@Override
 	public int hashCode() {
-		return java.util.Objects.hash(type, radius, pitch, flattening, target, java.util.Arrays.hashCode(arms), java.util.Arrays.hashCode(clumps));
+		return Objects.hash(type, radius, pitch, flattening, target, Arrays.hashCode(arms), Arrays.hashCode(clumps));
 	}
 }

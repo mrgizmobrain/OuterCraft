@@ -107,6 +107,7 @@ public final class GalaxyGlows {
 		Vector3d at = new Vector3d();
 
 		// Its middle.
+		DistantBodies.beginGlows(target);
 		DistantBodies.glow(target, center, size * 0.55, strength, 2.2f, new Vector3f(color).lerp(new Vector3f(1), 0.4f));
 
 		switch (shape.type()) {
@@ -138,6 +139,8 @@ public final class GalaxyGlows {
 				}
 			}
 		}
+
+		DistantBodies.endGlows();
 	}
 
 	private static Vector3f color(GalaxyShape.Type type) {

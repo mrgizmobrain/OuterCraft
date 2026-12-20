@@ -3,15 +3,16 @@ package dev.outercraft.mixin;
 import java.util.ArrayList;
 import java.util.List;
 
-import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
-import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
-import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
+
+import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.Level;
@@ -21,6 +22,7 @@ import net.minecraft.world.phys.shapes.VoxelShape;
 
 import dev.outercraft.physics.CrossFrameCollision;
 import dev.outercraft.physics.SpacePhysics;
+import dev.outercraft.universe.Interstellar;
 import dev.outercraft.universe.Universe;
 import dev.outercraft.universe.UniverseDimension;
 
@@ -44,7 +46,7 @@ abstract class EntityMixin {
 	@WrapOperation(method = "move", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/Entity;collide(Lnet/minecraft/world/phys/Vec3;)Lnet/minecraft/world/phys/Vec3;"))
 	private Vec3 outercraft$nothingToHitInSpace(Entity self, Vec3 movement, Operation<Vec3> original) {
 		if (movement.lengthSqr() > LONG_MOVE * LONG_MOVE && UniverseDimension.is(self.level())
-				&& (Universe.layout().spaceBodyAt(self.getBlockX(), self.getBlockY(), self.getBlockZ()) != null || dev.outercraft.universe.Interstellar.isIn(self.getX(), self.getY(), self.getZ()))) {
+				&& (Universe.layout().spaceBodyAt(self.getBlockX(), self.getBlockY(), self.getBlockZ()) != null || Interstellar.isIn(self.getX(), self.getY(), self.getZ()))) {
 			return movement;
 		}
 
@@ -59,7 +61,7 @@ abstract class EntityMixin {
 	private void outercraft$noVoidBetweenTheStars(CallbackInfo ci) {
 		Entity self = (Entity) (Object) this;
 
-		if (dev.outercraft.universe.Interstellar.isIn(self.getX(), self.getY(), self.getZ()) && UniverseDimension.is(self.level())) {
+		if (Interstellar.isIn(self.getX(), self.getY(), self.getZ()) && UniverseDimension.is(self.level())) {
 			ci.cancel();
 		}
 	}
@@ -78,7 +80,7 @@ abstract class EntityMixin {
 		}
 
 		List<VoxelShape> extra = new ArrayList<>(0);
-		CrossFrameCollision.collect(level, dev.outercraft.universe.UniverseDimension.of(level), boundingBox, extra);
+		CrossFrameCollision.collect(level, UniverseDimension.of(level), boundingBox, extra);
 
 		if (!extra.isEmpty()) {
 			extra.addAll(cir.getReturnValue());

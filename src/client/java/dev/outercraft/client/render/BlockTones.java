@@ -2,16 +2,20 @@ package dev.outercraft.client.render;
 
 import java.util.ArrayList;
 import java.util.EnumMap;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
-import com.mojang.blaze3d.platform.NativeImage;
+import org.joml.Vector3fc;
 import org.jspecify.annotations.Nullable;
+
+import com.mojang.blaze3d.platform.NativeImage;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.color.block.BlockColors;
 import net.minecraft.client.color.block.BlockTintSource;
+import net.minecraft.client.model.geom.builders.UVPair;
 import net.minecraft.client.renderer.block.BlockAndTintGetter;
 import net.minecraft.client.renderer.block.FluidModel;
 import net.minecraft.client.renderer.block.dispatch.BlockStateModel;
@@ -21,16 +25,20 @@ import net.minecraft.client.resources.model.ModelManager;
 import net.minecraft.client.resources.model.geometry.BakedQuad;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.Registry;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.util.ARGB;
 import net.minecraft.util.RandomSource;
+import net.minecraft.world.item.DyeColor;
 import net.minecraft.world.level.CardinalLighting;
 import net.minecraft.world.level.ColorResolver;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.biome.Biome;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.LiquidBlock;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.lighting.LevelLightEngine;
@@ -52,7 +60,7 @@ final class BlockTones implements GroundPatch.Palette {
 	private final Map<PlanetBiome, Biome> biomes = new EnumMap<>(PlanetBiome.class);
 	private final Map<Long, Integer> tones = new ConcurrentHashMap<>(), realTones = new ConcurrentHashMap<>();
 	/** The world's biomes by their registry numbers, as the server sends them (see {@link dev.outercraft.lod.RealGround#realBiomeOf}). */
-	private final net.minecraft.core.Registry<Biome> realBiomes;
+	private final Registry<Biome> realBiomes;
 	private final Map<TextureAtlasSprite, Integer> averages = new ConcurrentHashMap<>();
 
 	/** Render thread: takes the game's models and the world's biomes as they are now. */
@@ -95,7 +103,7 @@ final class BlockTones implements GroundPatch.Palette {
 	}
 
 	private final List<Surface> surfaces = new ArrayList<>();
-	private final Map<Surface, Integer> surfaceNumbers = new java.util.HashMap<>();
+	private final Map<Surface, Integer> surfaceNumbers = new HashMap<>();
 	private final Map<Long, Integer> blockSprites = new ConcurrentHashMap<>();
 	private final Map<Long, Look> looks = new ConcurrentHashMap<>();
 	private volatile int plain = -1;
@@ -107,7 +115,7 @@ final class BlockTones implements GroundPatch.Palette {
 	 */
 	@Override
 	public int sprite(BlockState state, boolean top) {
-		long key = (long) net.minecraft.world.level.block.Block.getId(state) << 1 | (top ? 1 : 0);
+		long key = (long) Block.getId(state) << 1 | (top ? 1 : 0);
 		return blockSprites.computeIfAbsent(key, k -> number(new Surface(state, top)));
 	}
 
@@ -150,14 +158,14 @@ final class BlockTones implements GroundPatch.Palette {
 	}
 
 	private Look look(BlockState state, Direction way) {
-		long key = (long) net.minecraft.world.level.block.Block.getId(state) << 3 | way.ordinal();
+		long key = (long) Block.getId(state) << 3 | way.ordinal();
 		return looks.computeIfAbsent(key, k -> findLook(state, way));
 	}
 
 	private Look findLook(BlockState state, Direction way) {
 		FluidState fluid = state.getFluidState();
 
-		if (!fluid.isEmpty() && state.getBlock() instanceof net.minecraft.world.level.block.LiquidBlock) {
+		if (!fluid.isEmpty() && state.getBlock() instanceof LiquidBlock) {
 			FluidModel model = models.getFluidStateModelSet().get(fluid);
 			TextureAtlasSprite sprite = (way == Direction.UP ? model.stillMaterial() : model.flowingMaterial()).sprite();
 			return new Look(sprite, average(sprite), plainUv(sprite, way));
@@ -204,18 +212,18 @@ final class BlockTones implements GroundPatch.Palette {
 	}
 
 	/** A face's corner's place along its axes (see {@link Look}), from a model's position in its block (0 to 1). */
-	private static float alongA(org.joml.Vector3fc p, Direction way) {
+	private static float alongA(Vector3fc p, Direction way) {
 		return way.getAxis() == Direction.Axis.X ? p.z() : p.x();
 	}
 
-	private static float alongB(org.joml.Vector3fc p, Direction way) {
+	private static float alongB(Vector3fc p, Direction way) {
 		return way.getAxis().isVertical() ? p.z() : p.y();
 	}
 
 	/** How a model's quad's texture runs over it (see {@link Look}), from three of its corners; null if they do not span it. */
 	static float @Nullable [] modelUv(BakedQuad quad, Direction way) {
 		for (int[] corners : new int[][] {{0, 1, 3}, {0, 1, 2}, {1, 2, 3}}) {
-			org.joml.Vector3fc p0 = quad.position(corners[0]), p1 = quad.position(corners[1]), p2 = quad.position(corners[2]);
+			Vector3fc p0 = quad.position(corners[0]), p1 = quad.position(corners[1]), p2 = quad.position(corners[2]);
 			float a0 = alongA(p0, way), b0 = alongB(p0, way);
 			float a1 = alongA(p1, way) - a0, b1 = alongB(p1, way) - b0, a2 = alongA(p2, way) - a0, b2 = alongB(p2, way) - b0;
 			float det = a1 * b2 - a2 * b1;
@@ -225,9 +233,9 @@ final class BlockTones implements GroundPatch.Palette {
 			}
 
 			long uv0 = quad.packedUV(corners[0]), uv1 = quad.packedUV(corners[1]), uv2 = quad.packedUV(corners[2]);
-			float u0 = net.minecraft.client.model.geom.builders.UVPair.unpackU(uv0), v0 = net.minecraft.client.model.geom.builders.UVPair.unpackV(uv0);
-			float du1 = net.minecraft.client.model.geom.builders.UVPair.unpackU(uv1) - u0, dv1 = net.minecraft.client.model.geom.builders.UVPair.unpackV(uv1) - v0;
-			float du2 = net.minecraft.client.model.geom.builders.UVPair.unpackU(uv2) - u0, dv2 = net.minecraft.client.model.geom.builders.UVPair.unpackV(uv2) - v0;
+			float u0 = UVPair.unpackU(uv0), v0 = UVPair.unpackV(uv0);
+			float du1 = UVPair.unpackU(uv1) - u0, dv1 = UVPair.unpackV(uv1) - v0;
+			float du2 = UVPair.unpackU(uv2) - u0, dv2 = UVPair.unpackV(uv2) - v0;
 			// Solving (du, dv) = ga * a + gb * b for the two edges.
 			float uA = (du1 * b2 - du2 * b1) / det, uB = (du2 * a1 - du1 * a2) / det;
 			float vA = (dv1 * b2 - dv2 * b1) / det, vB = (dv2 * a1 - dv1 * a2) / det;
@@ -247,7 +255,7 @@ final class BlockTones implements GroundPatch.Palette {
 		Look look = plainLookCache;
 
 		if (look == null) {
-			TextureAtlasSprite sprite = models.getBlockStateModelSet().get(Blocks.CONCRETE.pick(net.minecraft.world.item.DyeColor.WHITE).defaultBlockState()).particleMaterial().sprite();
+			TextureAtlasSprite sprite = models.getBlockStateModelSet().get(Blocks.CONCRETE.pick(DyeColor.WHITE).defaultBlockState()).particleMaterial().sprite();
 			plainLookCache = look = new Look(sprite, average(sprite), plainUv(sprite, Direction.UP));
 		}
 
@@ -280,7 +288,7 @@ final class BlockTones implements GroundPatch.Palette {
 			return top ? top(state, biome) : side(state, biome);
 		}
 
-		long key = (long) net.minecraft.world.level.block.Block.getId(state) << 16 | (long) realBiome << 1 | (top ? 1 : 0);
+		long key = (long) Block.getId(state) << 16 | (long) realBiome << 1 | (top ? 1 : 0);
 		return realTones.computeIfAbsent(key, k -> work(state, real, top ? Direction.UP : Direction.NORTH));
 	}
 
@@ -290,7 +298,7 @@ final class BlockTones implements GroundPatch.Palette {
 	}
 
 	private int tone(BlockState state, PlanetBiome biome, Direction direction) {
-		long key = (long) net.minecraft.world.level.block.Block.getId(state) << 16 | (long) biome.ordinal() << 1 | (direction == Direction.UP ? 1 : 0);
+		long key = (long) Block.getId(state) << 16 | (long) biome.ordinal() << 1 | (direction == Direction.UP ? 1 : 0);
 		return tones.computeIfAbsent(key, k -> work(state, biome, direction));
 	}
 
@@ -302,7 +310,7 @@ final class BlockTones implements GroundPatch.Palette {
 		FluidState fluid = state.getFluidState();
 
 		// Water and lava are drawn from their own models.
-		if (!fluid.isEmpty() && state.getBlock() instanceof net.minecraft.world.level.block.LiquidBlock) {
+		if (!fluid.isEmpty() && state.getBlock() instanceof LiquidBlock) {
 			FluidModel model = models.getFluidStateModelSet().get(fluid);
 			int tone = average(model.stillMaterial().sprite());
 			BlockTintSource tint = model.tintSource();

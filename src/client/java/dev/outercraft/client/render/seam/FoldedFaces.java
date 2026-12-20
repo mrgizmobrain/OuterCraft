@@ -7,18 +7,20 @@ import java.util.Map;
 import java.util.WeakHashMap;
 import java.util.concurrent.atomic.LongAdder;
 
-import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
-import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
-import it.unimi.dsi.fastutil.longs.LongIterator;
-import it.unimi.dsi.fastutil.longs.LongLinkedOpenHashSet;
-import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
-import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import org.joml.Matrix4f;
 import org.joml.Matrix4fc;
 import org.joml.Vector3d;
 import org.jspecify.annotations.Nullable;
 
+import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
+import it.unimi.dsi.fastutil.longs.LongIterator;
+import it.unimi.dsi.fastutil.longs.LongLinkedOpenHashSet;
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
+import it.unimi.dsi.fastutil.objects.ObjectArrayList;
+
+import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.SectionUpdateTracker;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.client.renderer.chunk.ChunkSectionsToRender;
@@ -30,17 +32,21 @@ import net.minecraft.client.renderer.culling.Frustum;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
 import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.chunk.LevelChunkSection;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
+import dev.outercraft.client.ClientSystem;
+import dev.outercraft.client.mixin.LevelExtractorAccess;
+import dev.outercraft.client.mixin.RenderSectionAccess;
 import dev.outercraft.math.CubeFace;
 import dev.outercraft.math.FaceTransform;
 import dev.outercraft.math.Rot90;
+import dev.outercraft.nether.NetherLayers;
 import dev.outercraft.universe.BodySpec;
 import dev.outercraft.universe.Frame;
-import dev.outercraft.universe.Universe;
 import dev.outercraft.universe.UniverseDimension;
 
 /**
@@ -62,7 +68,7 @@ import dev.outercraft.universe.UniverseDimension;
  */
 public final class FoldedFaces {
 	/** Whether this is in use: with the game's own renderer only. */
-	public static final boolean ACTIVE = !net.fabricmc.loader.api.FabricLoader.getInstance().isModLoaded("sodium");
+	public static final boolean ACTIVE = !FabricLoader.getInstance().isModLoaded("sodium");
 	/**
 	 * Neighboring faces are drawn folded, from their own maps, with either renderer: here with the game's
 	 * own, and with Sodium by a terrain manager per face (see {@code FoldedSodium}). A section builds only
@@ -88,7 +94,7 @@ public final class FoldedFaces {
 	/** The frame the camera is in this frame: a face of a body, or null (anywhere else). */
 	private static @Nullable Frame cameraFrame;
 	/** In the Nether (Phase 7d), the layer the camera is in; its other two layers are drawn here, slid and turned into place. */
-	private static dev.outercraft.nether.NetherLayers.@Nullable Layer netherLayer;
+	private static NetherLayers.@Nullable Layer netherLayer;
 	/** This frame's camera as seen from each Nether layer's map. */
 	private static volatile Vec3 @Nullable [] netherCameras;
 	/** The roof's half turn about x. */
@@ -322,8 +328,8 @@ public final class FoldedFaces {
 		}
 
 		if (!stale) {
-			net.minecraft.client.SectionUpdateTracker tracker = ((dev.outercraft.client.mixin.LevelExtractorAccess) Minecraft.getInstance().levelExtractor).outercraft$sectionUpdateTracker();
-			net.minecraft.client.SectionUpdateTracker.SectionDirtyState state = tracker == null ? null : tracker.getDirtyState(node);
+			SectionUpdateTracker tracker = ((LevelExtractorAccess) Minecraft.getInstance().levelExtractor).outercraft$sectionUpdateTracker();
+			SectionUpdateTracker.SectionDirtyState state = tracker == null ? null : tracker.getDirtyState(node);
 
 			if (state != null) {
 				state.setNotDirty();
@@ -333,7 +339,7 @@ public final class FoldedFaces {
 
 	/** Moves a built mesh, with its place in the graphics card's buffers (which go by mesh), to another section; it shows at once, without fading in. */
 	private static void moveMesh(SectionRenderDispatcher.RenderSection from, SectionRenderDispatcher.RenderSection to) {
-		dev.outercraft.client.mixin.RenderSectionAccess access = (dev.outercraft.client.mixin.RenderSectionAccess) to;
+		RenderSectionAccess access = (RenderSectionAccess) to;
 		access.outercraft$setSectionMesh(from.sectionMesh.getAndSet(CompiledSectionMesh.UNCOMPILED));
 		access.outercraft$setUploadedTime(1L);
 	}
@@ -357,8 +363,8 @@ public final class FoldedFaces {
 
 		ClientLevel level = Minecraft.getInstance().level;
 
-		if (dev.outercraft.nether.NetherLayers.is(level)) {
-			dev.outercraft.nether.NetherLayers.Layer layer = dev.outercraft.nether.NetherLayers.layerAt(camera.z);
+		if (NetherLayers.is(level)) {
+			NetherLayers.Layer layer = NetherLayers.layerAt(camera.z);
 
 			if (netherLayer != null && layer != netherLayer) {
 				// Crossed into another layer: the chunks of the one left behind are now drawn here.
@@ -373,7 +379,7 @@ public final class FoldedFaces {
 
 		netherLayer = null;
 		netherCameras = null;
-		Frame frame = level == null || !UniverseDimension.is(level) ? null : dev.outercraft.client.ClientSystem.current().frameAt(camera.x, camera.y, camera.z);
+		Frame frame = level == null || !UniverseDimension.is(level) ? null : ClientSystem.current().frameAt(camera.x, camera.y, camera.z);
 		Frame before = cameraFrame;
 		cameraFrame = frame != null && frame.face() != null && frame.plot() == null ? frame : null;
 
@@ -499,14 +505,14 @@ public final class FoldedFaces {
 	 * the draw's matrix) and, between the roof and the others, turned over.
 	 */
 	private static void prepareNether(LevelRenderer renderer, Matrix4fc modelView, Vec3 camera, Frustum frustum, Preparer prepare, ClientLevel level,
-			dev.outercraft.nether.NetherLayers.Layer own) {
+			NetherLayers.Layer own) {
 		double ticks = level.getGameTime() + Minecraft.getInstance().getDeltaTracker().getGameTimeDeltaPartialTick(false);
 		BlockPos cameraBlock = BlockPos.containing(camera);
-		dev.outercraft.nether.NetherLayers.Layer[] layers = dev.outercraft.nether.NetherLayers.Layer.values();
+		NetherLayers.Layer[] layers = NetherLayers.Layer.values();
 		Vec3[] cameras = new Vec3[layers.length];
 		NetherFold[] folds = new NetherFold[layers.length];
 
-		for (dev.outercraft.nether.NetherLayers.Layer layer : layers) {
+		for (NetherLayers.Layer layer : layers) {
 			if (layer != own) {
 				folds[layer.ordinal()] = NetherFold.of(layer, own, cameraBlock, camera, ticks);
 				cameras[layer.ordinal()] = folds[layer.ordinal()].cameraExact;
@@ -531,7 +537,7 @@ public final class FoldedFaces {
 		TranslucencyPointOfView pointOfView = new TranslucencyPointOfView();
 
 		try {
-			for (dev.outercraft.nether.NetherLayers.Layer layer : layers) {
+			for (NetherLayers.Layer layer : layers) {
 				NetherFold fold = folds[layer.ordinal()];
 
 				if (fold == null) {
@@ -576,9 +582,9 @@ public final class FoldedFaces {
 	}
 
 	/** The Nether layer a section of the map is in, or null outside the Nether. */
-	private static dev.outercraft.nether.NetherLayers.@Nullable Layer layerOf(long node) {
+	private static NetherLayers.@Nullable Layer layerOf(long node) {
 		ClientLevel level = Minecraft.getInstance().level;
-		return dev.outercraft.nether.NetherLayers.is(level) ? dev.outercraft.nether.NetherLayers.layerAt((SectionPos.z(node) << 4) + 8) : null;
+		return NetherLayers.is(level) ? NetherLayers.layerAt((SectionPos.z(node) << 4) + 8) : null;
 	}
 
 	/**
@@ -587,10 +593,10 @@ public final class FoldedFaces {
 	 * {@code v = p - cameraThere - f}; it belongs at {@code R p + t - camera = R v + R f + (R cameraThere + t - camera)}.
 	 */
 	private record NetherFold(Rot90 turn, Vector3d move, BlockPos cameraThere, Vec3 cameraExact, Matrix4f matrix) {
-		static NetherFold of(dev.outercraft.nether.NetherLayers.Layer from, dev.outercraft.nether.NetherLayers.Layer into, BlockPos cameraBlock, Vec3 camera, double ticks) {
-			Rot90 turn = dev.outercraft.nether.NetherLayers.turned(from, into) ? HALF_TURN : Rot90.IDENTITY;
-			Vector3d t = dev.outercraft.nether.NetherLayers.between(from, into, 0, 0, 0, ticks, new Vector3d());
-			Vector3d exact = dev.outercraft.nether.NetherLayers.between(into, from, camera.x, camera.y, camera.z, ticks, new Vector3d());
+		static NetherFold of(NetherLayers.Layer from, NetherLayers.Layer into, BlockPos cameraBlock, Vec3 camera, double ticks) {
+			Rot90 turn = NetherLayers.turned(from, into) ? HALF_TURN : Rot90.IDENTITY;
+			Vector3d t = NetherLayers.between(from, into, 0, 0, 0, ticks, new Vector3d());
+			Vector3d exact = NetherLayers.between(into, from, camera.x, camera.y, camera.z, ticks, new Vector3d());
 			BlockPos cameraThere = BlockPos.containing(exact.x, exact.y, exact.z);
 			Vector3d f = new Vector3d(camera.x - cameraBlock.getX(), camera.y - cameraBlock.getY(), camera.z - cameraBlock.getZ());
 			Vector3d e = turn.apply(new Vector3d(cameraThere.getX(), cameraThere.getY(), cameraThere.getZ()), new Vector3d()).add(t).sub(camera.x, camera.y, camera.z);
@@ -620,10 +626,10 @@ public final class FoldedFaces {
 		while (iterator.hasNext()) {
 			long key = iterator.nextLong();
 			int chunkX = ChunkPos.getX(key), chunkZ = ChunkPos.getZ(key);
-			Frame frame = view == null ? null : dev.outercraft.client.ClientSystem.current().groundFrameAt(chunkX << 4, chunkZ << 4);
+			Frame frame = view == null ? null : ClientSystem.current().groundFrameAt(chunkX << 4, chunkZ << 4);
 
 			// The camera's own face (or Nether layer) is the game's to draw; kept for when the camera leaves it.
-			if (view == null ? dev.outercraft.nether.NetherLayers.layerAt((chunkZ << 4) + 8) == netherLayer
+			if (view == null ? NetherLayers.layerAt((chunkZ << 4) + 8) == netherLayer
 					: frame == null || frame.face() == null || frame.body() == view.body() && frame.face() == view.face()) {
 				iterator.remove();
 				continue;
@@ -705,7 +711,7 @@ public final class FoldedFaces {
 				continue;
 			}
 
-			List<net.minecraft.world.level.block.entity.BlockEntity> blockEntities = section.getSectionMesh().getRenderableBlockEntities();
+			List<BlockEntity> blockEntities = section.getSectionMesh().getRenderableBlockEntities();
 
 			if (blockEntities.isEmpty()) {
 				continue;
@@ -717,7 +723,7 @@ public final class FoldedFaces {
 				seenFrom = there[section.face.ordinal()] = folding(view, section.face, camera).there();
 			}
 
-			for (net.minecraft.world.level.block.entity.BlockEntity blockEntity : blockEntities) {
+			for (BlockEntity blockEntity : blockEntities) {
 				FoldedBlockEntities.extract(section.face, blockEntity, seenFrom, camera, partialTicks);
 			}
 		}
@@ -775,7 +781,7 @@ public final class FoldedFaces {
 		Vec3[] nether = netherCameras;
 
 		if (ACTIVE && nether != null) {
-			dev.outercraft.nether.NetherLayers.Layer layer = layerOf(node);
+			NetherLayers.Layer layer = layerOf(node);
 			Vec3 there = layer == null ? null : nether[layer.ordinal()];
 			return there != null ? there : camera;
 		}
@@ -816,7 +822,7 @@ public final class FoldedFaces {
 	}
 
 	private static @Nullable Frame frameOf(long node) {
-		return dev.outercraft.client.ClientSystem.current().groundFrameAt(SectionPos.x(node) << 4, SectionPos.z(node) << 4);
+		return ClientSystem.current().groundFrameAt(SectionPos.x(node) << 4, SectionPos.z(node) << 4);
 	}
 
 	@FunctionalInterface
@@ -830,7 +836,7 @@ public final class FoldedFaces {
 		final @Nullable BodySpec body;
 		final @Nullable CubeFace face;
 		/** Its Nether layer, in the Nether. */
-		final dev.outercraft.nether.NetherLayers.@Nullable Layer layer;
+		final NetherLayers.@Nullable Layer layer;
 		/** Where it is drawn this frame: its place relative to the camera, in its own face's map, plus the camera's block. */
 		volatile @Nullable BlockPos drawnAt;
 

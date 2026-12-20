@@ -7,13 +7,30 @@ import com.mojang.blaze3d.pipeline.TextureTarget;
 import com.mojang.renderpearl.api.GpuFormat;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 
+import it.unimi.dsi.fastutil.objects.Object2IntMap;
+
 import net.irisshaders.iris.Iris;
+import net.irisshaders.iris.api.v0.IrisApi;
+import net.irisshaders.iris.api.v0.IrisShadowProgram;
+import net.irisshaders.iris.pipeline.IrisPipelines;
 import net.irisshaders.iris.pipeline.IrisRenderingPipeline;
 import net.irisshaders.iris.pipeline.WorldRenderingPipeline;
+import net.irisshaders.iris.pipeline.programs.ShaderKey;
+import net.irisshaders.iris.shaderpack.materialmap.WorldRenderingSettings;
 import net.irisshaders.iris.targets.RenderTargets;
+import net.irisshaders.iris.vertices.BlockSensitiveBufferBuilder;
+import net.irisshaders.iris.vertices.ImmediateState;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.state.BlockState;
 
+import dev.outercraft.client.debug.ClientCosts;
 import dev.outercraft.client.mixin.iris.IrisRenderingPipelineAccessor;
+import dev.outercraft.client.nether.BlackHoleRenderer;
+import dev.outercraft.client.render.CloudShellRenderer;
+import dev.outercraft.client.render.FarGroundRenderer;
 import dev.outercraft.client.render.PackTargets;
+import dev.outercraft.client.render.SpaceBackdrop;
+import dev.outercraft.debug.Costs;
 
 /**
  * OuterCraft's own drawing with a shader pack on (see {@link PackTargets}). Iris draws only what the
@@ -25,7 +42,7 @@ import dev.outercraft.client.render.PackTargets;
  */
 public final class IrisTargets {
 	/** The time spent drawing the far ground into the pack's shadow map (see Costs). */
-	private static final dev.outercraft.debug.Costs.Meter SHADOW = dev.outercraft.client.debug.ClientCosts.meter("frame far ground shadows");
+	private static final Costs.Meter SHADOW = ClientCosts.meter("frame far ground shadows");
 
 	private IrisTargets() {
 	}
@@ -33,53 +50,53 @@ public final class IrisTargets {
 	public static void install() {
 		PackTargets.sky = IrisTargets::sky;
 		PackTargets.world = IrisTargets::world;
-		PackTargets.throughPack = () -> net.irisshaders.iris.api.v0.IrisApi.getInstance().isShaderPackInUse();
+		PackTargets.throughPack = () -> IrisApi.getInstance().isShaderPackInUse();
 		// Cloud shells overhead are drawn by the pack's cloud program, which lights and fogs them as the pack's own.
 		// As Sodium's clouds are (from a mesh, positions, colors and normals): the API's CLOUDS is the game's own
 		// clouds' program, which makes its cells from the game's cloud buffers and fails without them.
-		net.irisshaders.iris.pipeline.IrisPipelines.assignPipeline(dev.outercraft.client.render.CloudShellRenderer.nearPipeline(),
-				net.irisshaders.iris.pipeline.programs.ShaderKey.CLOUDS_SODIUM);
+		IrisPipelines.assignPipeline(CloudShellRenderer.nearPipeline(),
+				ShaderKey.CLOUDS_SODIUM);
 		// The black hole's light, as the lightning it is drawn like (without that, Iris skips it), and its shadow by the pack's plain colored program (which lays the pack's
 		// haze over it as over anything solid: a pack's thick Nether haze pales it some way off).
-		net.irisshaders.iris.pipeline.IrisPipelines.assignPipeline(dev.outercraft.client.nether.BlackHoleRenderer.glowPipeline(),
-				net.irisshaders.iris.pipeline.programs.ShaderKey.LIGHTNING);
-		net.irisshaders.iris.pipeline.IrisPipelines.assignPipeline(dev.outercraft.client.nether.BlackHoleRenderer.shadowPipeline(),
-				net.irisshaders.iris.pipeline.programs.ShaderKey.BASIC_COLOR);
+		IrisPipelines.assignPipeline(BlackHoleRenderer.glowPipeline(),
+				ShaderKey.LIGHTNING);
+		IrisPipelines.assignPipeline(BlackHoleRenderer.shadowPipeline(),
+				ShaderKey.BASIC_COLOR);
 		// The far ground is drawn by the pack's terrain programs (its water by the pack's water program), which
 		// light, shadow and fog it as the pack's own terrain, and keep its depths for the pack's later passes.
-		net.irisshaders.iris.pipeline.IrisPipelines.assignPipeline(dev.outercraft.client.render.DistantBodies.groundPipeline(),
-				net.irisshaders.iris.pipeline.programs.ShaderKey.TERRAIN_SOLID);
-		net.irisshaders.iris.pipeline.IrisPipelines.assignPipeline(dev.outercraft.client.render.DistantBodies.cutOutPipeline(),
-				net.irisshaders.iris.pipeline.programs.ShaderKey.TERRAIN_CUTOUT);
-		net.irisshaders.iris.pipeline.IrisPipelines.assignPipeline(dev.outercraft.client.render.DistantBodies.waterPipeline(),
-				net.irisshaders.iris.pipeline.programs.ShaderKey.TERRAIN_TRANSLUCENT);
+		IrisPipelines.assignPipeline(FarGroundRenderer.groundPipeline(),
+				ShaderKey.TERRAIN_SOLID);
+		IrisPipelines.assignPipeline(FarGroundRenderer.cutOutPipeline(),
+				ShaderKey.TERRAIN_CUTOUT);
+		IrisPipelines.assignPipeline(FarGroundRenderer.waterPipeline(),
+				ShaderKey.TERRAIN_TRANSLUCENT);
 		// And into the pack's shadow map, by its shadow program for terrain, as its own terrain is (Phase 6l).
-		net.irisshaders.iris.api.v0.IrisApi.getInstance().assignPipelineShadow(dev.outercraft.client.render.DistantBodies.groundPipeline(),
-				net.irisshaders.iris.api.v0.IrisShadowProgram.SHADOW_TERRAIN_CUTOUT);
-		net.irisshaders.iris.api.v0.IrisApi.getInstance().assignPipelineShadow(dev.outercraft.client.render.DistantBodies.cutOutPipeline(),
-				net.irisshaders.iris.api.v0.IrisShadowProgram.SHADOW_TERRAIN_CUTOUT);
-		net.irisshaders.iris.api.v0.IrisApi.getInstance().registerShadowRenderCallback(
+		IrisApi.getInstance().assignPipelineShadow(FarGroundRenderer.groundPipeline(),
+				IrisShadowProgram.SHADOW_TERRAIN_CUTOUT);
+		IrisApi.getInstance().assignPipelineShadow(FarGroundRenderer.cutOutPipeline(),
+				IrisShadowProgram.SHADOW_TERRAIN_CUTOUT);
+		IrisApi.getInstance().registerShadowRenderCallback(
 				(modelView, projection, x, y, z, partialTick) -> {
 					long start = SHADOW.start();
-					dev.outercraft.client.render.DistantBodies.drawShadow(modelView, projection, x, y, z);
+					FarGroundRenderer.drawShadow(modelView, projection, x, y, z);
 					SHADOW.stop(start);
 				});
 		PackTargets.extendedBlocks = upload -> {
-			boolean was = net.irisshaders.iris.vertices.ImmediateState.isRenderingLevel;
-			net.irisshaders.iris.vertices.ImmediateState.isRenderingLevel = true;
+			boolean was = ImmediateState.isRenderingLevel;
+			ImmediateState.isRenderingLevel = true;
 
 			try {
 				upload.run();
 			} finally {
-				net.irisshaders.iris.vertices.ImmediateState.isRenderingLevel = was;
+				ImmediateState.isRenderingLevel = was;
 			}
 		};
-		dev.outercraft.client.render.SpaceBackdrop.packDepth = () -> {
+		SpaceBackdrop.packDepth = () -> {
 			RenderTargets targets = packTargets();
 			return targets == null ? null : targets.getDepthTextureView(0);
 		};
 		PackTargets.blockMarker = (builder, block) -> {
-			if (!(builder instanceof net.irisshaders.iris.vertices.BlockSensitiveBufferBuilder sensitive)) {
+			if (!(builder instanceof BlockSensitiveBufferBuilder sensitive)) {
 				return;
 			}
 
@@ -90,19 +107,19 @@ public final class IrisTargets {
 			}
 
 			// As Iris marks the game's own terrain (with Sodium): the pack's number for the block, 1 for a fluid's, and the light it gives off.
-			net.minecraft.world.level.block.state.BlockState state = net.minecraft.world.level.block.Block.stateById(block);
-			it.unimi.dsi.fastutil.objects.Object2IntMap<net.minecraft.world.level.block.state.BlockState> ids =
-					net.irisshaders.iris.shaderpack.materialmap.WorldRenderingSettings.INSTANCE.getBlockStateIds();
+			BlockState state = Block.stateById(block);
+			Object2IntMap<BlockState> ids =
+					WorldRenderingSettings.INSTANCE.getBlockStateIds();
 			int id = ids == null ? -1 : ids.getOrDefault(state, -1);
 			sensitive.beginBlock(id, (byte) (state.getFluidState().isEmpty() ? 0 : 1), (byte) state.getLightEmission(), 0, 0, 0);
 		};
 		PackTargets.plainBlocks = upload -> {
-			net.irisshaders.iris.vertices.ImmediateState.skipExtension.set(true);
+			ImmediateState.skipExtension.set(true);
 
 			try {
 				upload.run();
 			} finally {
-				net.irisshaders.iris.vertices.ImmediateState.skipExtension.set(false);
+				ImmediateState.skipExtension.set(false);
 			}
 		};
 	}
@@ -140,8 +157,8 @@ public final class IrisTargets {
 
 	private static RenderTarget sky(RenderTarget main) {
 		// Out in space, the bodies go into a picture of their own, laid over the pack's sky once it is done.
-		if (dev.outercraft.client.render.SpaceBackdrop.ownPicture()) {
-			return dev.outercraft.client.render.SpaceBackdrop.sky(main);
+		if (SpaceBackdrop.ownPicture()) {
+			return SpaceBackdrop.sky(main);
 		}
 
 		RenderTargets targets = packTargets();

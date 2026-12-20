@@ -5,6 +5,7 @@ import java.io.DataOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.nio.file.AccessDeniedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
@@ -16,10 +17,13 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.regex.Pattern;
 import java.util.zip.GZIPInputStream;
 import java.util.zip.GZIPOutputStream;
 
 import org.jspecify.annotations.Nullable;
+
+import it.unimi.dsi.fastutil.longs.LongArrayList;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ServerData;
@@ -138,7 +142,7 @@ public final class KnownGround implements GroundPatch.Known {
 
 		try (var folders = Files.list(all)) {
 			for (Path other : folders.filter(path -> !path.equals(keep) && Files.isDirectory(path)
-					&& (path.getFileName().toString().equals(world) || path.getFileName().toString().matches(java.util.regex.Pattern.quote(world) + "-[0-9a-f]+"))).toList()) {
+					&& (path.getFileName().toString().equals(world) || path.getFileName().toString().matches(Pattern.quote(world) + "-[0-9a-f]+"))).toList()) {
 				try (var files = Files.list(other)) {
 					for (Path file : files.toList()) {
 						Files.deleteIfExists(file);
@@ -290,7 +294,7 @@ public final class KnownGround implements GroundPatch.Known {
 				try {
 					Files.move(temporary, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
 					break;
-				} catch (java.nio.file.AccessDeniedException e) {
+				} catch (AccessDeniedException e) {
 					if (attempt >= 4) {
 						throw e;
 					}
@@ -326,7 +330,7 @@ public final class KnownGround implements GroundPatch.Known {
 			return new long[0];
 		}
 
-		it.unimi.dsi.fastutil.longs.LongArrayList found = new it.unimi.dsi.fastutil.longs.LongArrayList();
+		LongArrayList found = new LongArrayList();
 
 		try (InputStream in = Files.newInputStream(file); DataInputStream data = new DataInputStream(new GZIPInputStream(in))) {
 			if (data.readInt() != RealGround.SIZE) {

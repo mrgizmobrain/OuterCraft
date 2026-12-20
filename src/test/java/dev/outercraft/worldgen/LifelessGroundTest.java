@@ -1,8 +1,6 @@
 package dev.outercraft.worldgen;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-
+import java.util.EnumSet;
 import java.util.List;
 
 import org.junit.jupiter.api.Test;
@@ -11,6 +9,9 @@ import dev.outercraft.math.CubeFace;
 import dev.outercraft.universe.BodySpec;
 import dev.outercraft.universe.PlanetType;
 import dev.outercraft.universe.Universe;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** The ground of lifeless worlds: frozen worlds' caverns and shards, gas giants' holes. */
 class LifelessGroundTest {
@@ -110,7 +111,7 @@ class LifelessGroundTest {
 				"the layers should be in order with a deep sky: " + clouds.rockTop() + ", " + clouds.seaTop() + ", " + clouds.deckBase() + ", " + clouds.deckTop());
 
 		int columns = 0, clouded = 0, based = 0, highest = 0, islands = 0, sky = 0;
-		java.util.EnumSet<GiantClouds.Band> bands = java.util.EnumSet.noneOf(GiantClouds.Band.class);
+		EnumSet<GiantClouds.Band> bands = EnumSet.noneOf(GiantClouds.Band.class);
 
 		for (int x = -r / 2; x < r / 2; x += 3) {
 			for (int z = -r / 2; z < r / 2; z += 3) {
@@ -146,7 +147,7 @@ class LifelessGroundTest {
 		assertTrue(cloudShare > 0.45 && cloudShare < 0.8, "the deck should cover most of the giant, with clear sky between clumps: " + cloudShare);
 		assertTrue(highest >= 10, "clumps should billow high: " + highest);
 		assertTrue(islandShare > 0.05 && islandShare < 0.16, "islands should be as rare as caves: " + islandShare);
-		assertEquals(java.util.EnumSet.allOf(GiantClouds.Band.class), bands);
+		assertEquals(EnumSet.allOf(GiantClouds.Band.class), bands);
 	}
 
 	/** Shards: clusters of ice and of obsidian, mostly small with some towers, none reaching over a face's edge. */

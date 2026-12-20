@@ -1,10 +1,12 @@
 package dev.outercraft.environment;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import java.util.Arrays;
 
 import org.joml.Vector3d;
 import org.junit.jupiter.api.Test;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class AirFlowTest {
 	private static final Vector3d OUT = new Vector3d(1, 0, 0);
@@ -50,7 +52,7 @@ class AirFlowTest {
 		for (double[] off : new double[][] {{0.4, 0}, {-0.4, 0}, {0, 0.7}, {0, -0.9}}) {
 			double[] flow = at(-0.6, off[0], off[1], 1);
 			assertTrue(flow[0] > 0, "the air should head out");
-			assertTrue(flow[1] * off[0] <= 0 && flow[2] * off[1] <= 0, "the air should head back onto the line: " + java.util.Arrays.toString(flow));
+			assertTrue(flow[1] * off[0] <= 0 && flow[2] * off[1] <= 0, "the air should head back onto the line: " + Arrays.toString(flow));
 		}
 	}
 

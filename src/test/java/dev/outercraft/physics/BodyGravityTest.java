@@ -1,9 +1,5 @@
 package dev.outercraft.physics;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-
 import java.util.List;
 
 import org.joml.Vector3d;
@@ -17,6 +13,11 @@ import dev.outercraft.universe.Frame;
 import dev.outercraft.universe.OrbitingPlot;
 import dev.outercraft.universe.SystemGenerator;
 import dev.outercraft.universe.Universe;
+import dev.outercraft.universe.WorldScale;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class BodyGravityTest {
 	private static final Universe UNIVERSE = Universe.forSeed(20261117L);
@@ -44,7 +45,7 @@ class BodyGravityTest {
 			assertTrue(jumpPeak(factor) >= 1.03, "at " + factor + "x a jump only reaches " + jumpPeak(factor));
 		}
 
-		for (double scale : dev.outercraft.universe.WorldScale.STEPS) {
+		for (double scale : WorldScale.STEPS) {
 			for (long seed = 0; seed < 10; seed++) {
 				for (BodySpec body : Universe.forSeed(seed, scale).bodies()) {
 					if (body.hasSurface()) {

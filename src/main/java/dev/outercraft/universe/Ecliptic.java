@@ -2,6 +2,7 @@ package dev.outercraft.universe;
 
 import org.joml.Matrix3d;
 import org.joml.Matrix3dc;
+import org.joml.Quaterniond;
 import org.joml.Vector3d;
 import org.joml.Vector3dc;
 
@@ -21,7 +22,7 @@ public final class Ecliptic {
 	public static final Vector3dc NORMAL = new Vector3d(1, 1, 1).normalize();
 
 	/** Turns the level plane (y up) onto the tilted one: the smallest turn that takes +y to {@link #NORMAL}. */
-	private static final Matrix3dc TILT = new Matrix3d().rotation(new org.joml.Quaterniond().rotationTo(new Vector3d(0, 1, 0), NORMAL));
+	private static final Matrix3dc TILT = new Matrix3d().rotation(new Quaterniond().rotationTo(new Vector3d(0, 1, 0), NORMAL));
 
 	private Ecliptic() {
 	}

@@ -2,16 +2,23 @@ package dev.outercraft.worldgen;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.EnumSet;
+import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.atomic.LongAdder;
+
+import org.joml.Vector3d;
+import org.joml.Vector3i;
+import org.jspecify.annotations.Nullable;
 
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.MapCodec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
-import org.joml.Vector3i;
-import org.jspecify.annotations.Nullable;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -19,28 +26,32 @@ import net.minecraft.core.Holder;
 import net.minecraft.core.HolderGetter;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.core.HolderSet;
+import net.minecraft.core.RegistryAccess;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.data.worldgen.features.AquaticFeatures;
 import net.minecraft.data.worldgen.features.TreeFeatures;
 import net.minecraft.resources.RegistryOps;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.WorldGenRegion;
+import net.minecraft.util.RandomSource;
+import net.minecraft.world.RandomizableContainer;
+import net.minecraft.world.item.DyeColor;
 import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.LevelHeightAccessor;
+import net.minecraft.world.level.NaturalSpawner;
 import net.minecraft.world.level.NoiseColumn;
 import net.minecraft.world.level.StructureManager;
 import net.minecraft.world.level.WorldGenLevel;
 import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.biome.BiomeManager;
-import net.minecraft.world.item.DyeColor;
-import net.minecraft.world.level.NaturalSpawner;
-import net.minecraft.world.level.levelgen.WorldgenRandom;
-import net.minecraft.world.level.levelgen.LegacyRandomSource;
-import net.minecraft.world.level.levelgen.RandomSupport;
+import net.minecraft.world.level.biome.Biomes;
 import net.minecraft.world.level.block.AmethystClusterBlock;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.BubbleColumnBlock;
 import net.minecraft.world.level.block.CaveVines;
+import net.minecraft.world.level.block.ChestBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.ChunkAccess;
 import net.minecraft.world.level.chunk.ChunkGenerator;
@@ -50,20 +61,36 @@ import net.minecraft.world.level.chunk.PalettedContainer;
 import net.minecraft.world.level.chunk.Strategy;
 import net.minecraft.world.level.levelgen.GenerationStep;
 import net.minecraft.world.level.levelgen.Heightmap;
+import net.minecraft.world.level.levelgen.LegacyRandomSource;
 import net.minecraft.world.level.levelgen.RandomState;
+import net.minecraft.world.level.levelgen.RandomSupport;
+import net.minecraft.world.level.levelgen.WorldgenRandom;
 import net.minecraft.world.level.levelgen.blending.Blender;
 import net.minecraft.world.level.levelgen.densityfunction.SamplerContext;
 import net.minecraft.world.level.levelgen.feature.Feature;
 import net.minecraft.world.level.levelgen.feature.RootSystemFeature;
 import net.minecraft.world.level.levelgen.placement.PlacedFeature;
+import net.minecraft.world.level.levelgen.structure.BoundingBox;
+import net.minecraft.world.level.levelgen.structure.BuiltinStructures;
+import net.minecraft.world.level.levelgen.structure.PoolElementStructurePiece;
+import net.minecraft.world.level.levelgen.structure.Structure;
+import net.minecraft.world.level.levelgen.structure.StructurePiece;
 import net.minecraft.world.level.levelgen.structure.StructureSet;
+import net.minecraft.world.level.levelgen.structure.StructureStart;
+import net.minecraft.world.level.levelgen.structure.TerrainAdjustment;
+import net.minecraft.world.level.levelgen.structure.pieces.PiecesContainer;
+import net.minecraft.world.level.levelgen.structure.pools.StructureTemplatePool;
+import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplateManager;
+import net.minecraft.world.level.storage.loot.BuiltInLootTables;
 
 import dev.outercraft.math.CubeFace;
 import dev.outercraft.math.FaceTransform;
 import dev.outercraft.universe.BodySpec;
+import dev.outercraft.universe.EndPortalCore;
 import dev.outercraft.universe.OrbitingPlot;
 import dev.outercraft.universe.PlanetTraits;
 import dev.outercraft.universe.PlotLayout;
+import dev.outercraft.universe.SharedCells;
 import dev.outercraft.universe.SystemGenerator;
 import dev.outercraft.universe.Universe;
 import dev.outercraft.universe.WorldScale;
@@ -262,7 +289,7 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 		 * What a column's surface is: on a moon or a scorched world, where it is among its craters and seas
 		 * (and on an icy moon its crust); on a volcano, where it is on it, and the top of any lava in its crater.
 		 */
-		Surface surfaceOf(int blockX, int blockZ, int groundOffset, org.joml.Vector3d scratch) {
+		Surface surfaceOf(int blockX, int blockZ, int groundOffset, Vector3d scratch) {
 			VolcanoField volcanoes = terrain.volcanoes();
 
 			boolean grounds = terrain.hasGrounds();
@@ -331,12 +358,12 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 					}
 
 					// The home moon's: the Orrery round the End portal frame, laid out in the body's terms and turned to this face's.
-					if (dev.outercraft.universe.EndPortalCore.holdsIt(body)) {
+					if (EndPortalCore.holdsIt(body)) {
 						transform.plotCellToBody(blockX, blockY, blockZ, scratch);
-						BlockState room = dev.outercraft.universe.EndPortalCore.roomAt(body, scratch.x, scratch.y, scratch.z);
+						BlockState room = EndPortalCore.roomAt(body, scratch.x, scratch.y, scratch.z);
 
 						if (room != null) {
-							return dev.outercraft.universe.SharedCells.turned(room, face.bodyToLocal());
+							return SharedCells.turned(room, face.bodyToLocal());
 						}
 					}
 
@@ -647,7 +674,7 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 				PlanetTerrain.Ground ground) {
 			// Phase 8d's landforms: salt plains white (a crust over calcite), the hills in them dark, mesas' walls banded.
 			if (ground == PlanetTerrain.Ground.SALT && material != Material.SHORE) {
-				return material == Material.TOP && !steep ? Blocks.CONCRETE_POWDER.pick(net.minecraft.world.item.DyeColor.WHITE).defaultBlockState() : Blocks.CALCITE.defaultBlockState();
+				return material == Material.TOP && !steep ? Blocks.CONCRETE_POWDER.pick(DyeColor.WHITE).defaultBlockState() : Blocks.CALCITE.defaultBlockState();
 			}
 
 			if (ground == PlanetTerrain.Ground.DARK_HILL && material != Material.SHORE) {
@@ -1027,7 +1054,7 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 	}
 
 	/** For measuring: time spent laying out chunks' blocks (see {@link #buildTerrain}), and how many chunks. */
-	public static final java.util.concurrent.atomic.LongAdder TERRAIN_NANOS = new java.util.concurrent.atomic.LongAdder(), TERRAIN_CHUNKS = new java.util.concurrent.atomic.LongAdder();
+	public static final LongAdder TERRAIN_NANOS = new LongAdder(), TERRAIN_CHUNKS = new LongAdder();
 
 	private CompletableFuture<ChunkAccess> buildTerrain(ChunkAccess chunk, RandomState randomState, StructureManager structureManager) {
 		ChunkPos chunkPos = chunk.getPos();
@@ -1091,7 +1118,7 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 			}
 		}
 
-		Heightmap.primeHeightmaps(chunk, java.util.EnumSet.of(Heightmap.Types.OCEAN_FLOOR_WG, Heightmap.Types.WORLD_SURFACE_WG));
+		Heightmap.primeHeightmaps(chunk, EnumSet.of(Heightmap.Types.OCEAN_FLOOR_WG, Heightmap.Types.WORLD_SURFACE_WG));
 
 		if (column.frozen()) {
 			addShards(chunk, column, x0, z0, grounds);
@@ -1116,8 +1143,8 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 	 * {@link #SETTLE_MOST} blocks.
 	 */
 	private static void settleUnderStructures(StructureManager structureManager, ChunkPos chunkPos, Column column, int x0, int z0, int[] grounds) {
-		List<net.minecraft.world.level.levelgen.structure.StructureStart> starts = structureManager.startsForStructure(chunkPos.x(), chunkPos.z(),
-				s -> s.terrainAdaptation() == net.minecraft.world.level.levelgen.structure.TerrainAdjustment.BEARD_THIN);
+		List<StructureStart> starts = structureManager.startsForStructure(chunkPos.x(), chunkPos.z(),
+				s -> s.terrainAdaptation() == TerrainAdjustment.BEARD_THIN);
 
 		if (starts.isEmpty()) {
 			return;
@@ -1127,8 +1154,8 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 
 		for (var start : starts) {
 			for (var piece : start.getPieces()) {
-				if (piece instanceof net.minecraft.world.level.levelgen.structure.PoolElementStructurePiece pool && piece.isCloseToChunk(chunkPos, SETTLE_REACH + 1)
-						&& pool.getElement().getProjection() == net.minecraft.world.level.levelgen.structure.pools.StructureTemplatePool.Projection.RIGID) {
+				if (piece instanceof PoolElementStructurePiece pool && piece.isCloseToChunk(chunkPos, SETTLE_REACH + 1)
+						&& pool.getElement().getProjection() == StructureTemplatePool.Projection.RIGID) {
 					var box = piece.getBoundingBox();
 					floors.add(new int[] {box.minX(), box.minZ(), box.maxX(), box.maxZ(), box.minY() + pool.getGroundLevelDelta() - PlotLayout.SURFACE_Y});
 				}
@@ -1175,7 +1202,7 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 	/** Every column of a chunk on a face, from the lowest cell it holds to the top of its ground (or sea), but for its plain sub-chunks. */
 	private static void fillColumns(ChunkAccess chunk, Column column, int x0, int z0, int[] grounds, int @Nullable [] natural, boolean[] plain, LevelChunkSection[] sections) {
 		Vector3i scratch = new Vector3i();
-		org.joml.Vector3d point = new org.joml.Vector3d();
+		Vector3d point = new Vector3d();
 		int r = column.body.halfWidth(), originY = column.transform.originY();
 
 		for (int dx = 0; dx < 16; dx++) {
@@ -1229,7 +1256,7 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 		}
 
 		int r = column.body.halfWidth(), originY = column.transform.originY();
-		java.util.Map<Long, Integer> feet = new java.util.HashMap<>();
+		Map<Long, Integer> feet = new HashMap<>();
 		BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
 		long seed = column.body.seed() ^ 0x5A2D_0B51L;
 
@@ -1281,7 +1308,7 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 		CrystalField field = CrystalField.of(column.body, column.world());
 		int r = column.body.halfWidth(), originY = column.transform.originY();
 		BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
-		org.joml.Vector3d point = new org.joml.Vector3d();
+		Vector3d point = new Vector3d();
 		Direction up = Direction.UP;
 
 		for (int dx = 0; dx < 16; dx++) {
@@ -1369,7 +1396,7 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 		}
 
 		PlanetBiome biome = column.surfaceBiome(x, z, groundOffset);
-		Surface surface = column.surfaceOf(x, z, groundOffset, new org.joml.Vector3d());
+		Surface surface = column.surfaceOf(x, z, groundOffset, new Vector3d());
 		int top = column.terrain().hasSeas() && !floor ? Math.max(groundOffset, PlanetTerrain.SEA_LEVEL_OFFSET) : groundOffset;
 		int y = transform.originY() + body.halfWidth() + top - 1;
 		Vector3i scratch = new Vector3i();
@@ -1585,7 +1612,7 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 		Column column = Column.at(universe(randomState), x, z);
 		int ground = column == null ? PlanetTerrain.NO_GROUND : column.groundOffset(x, z);
 		PlanetBiome biome = ground == PlanetTerrain.NO_GROUND ? null : column.surfaceBiome(x, z, ground);
-		Surface surface = biome == null ? Surface.PLAIN : column.surfaceOf(x, z, ground, new org.joml.Vector3d());
+		Surface surface = biome == null ? Surface.PLAIN : column.surfaceOf(x, z, ground, new Vector3d());
 		int[] runs = biome == null ? null : column.runs(x, z);
 		Vector3i scratch = new Vector3i();
 
@@ -1633,7 +1660,7 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 	 * Whether the game may try a structure starting in this chunk: only on a body (not in space or an
 	 * orbiting plot), and only where its world allows it (see {@link FacedStructures#allows}).
 	 */
-	public boolean mayStartStructure(Holder<net.minecraft.world.level.levelgen.structure.Structure> structure, ChunkPos chunkPos) {
+	public boolean mayStartStructure(Holder<Structure> structure, ChunkPos chunkPos) {
 		BodySpec body = universe().bodyAt(chunkPos.getMiddleBlockX(), chunkPos.getMiddleBlockZ());
 		return body != null && !body.isStar() && FacedStructures.allows(structure, PlanetTraits.of(universe(), body), scale);
 	}
@@ -1650,23 +1677,23 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 	 * (villages, mineshafts, ocean ruins), are kept if their first piece (their middle) fits, without the
 	 * pieces that do not. INVALID if it is not kept.
 	 */
-	public net.minecraft.world.level.levelgen.structure.StructureStart fitted(Holder<net.minecraft.world.level.levelgen.structure.Structure> structure,
-			net.minecraft.world.level.levelgen.structure.StructureStart start) {
-		var invalid = net.minecraft.world.level.levelgen.structure.StructureStart.INVALID_START;
+	public StructureStart fitted(Holder<Structure> structure,
+			StructureStart start) {
+		var invalid = StructureStart.INVALID_START;
 
 		if (FacedStructures.whole(structure)) {
 			return fitsFace(start.getBoundingBox()) ? start : invalid;
 		}
 
-		List<net.minecraft.world.level.levelgen.structure.StructurePiece> pieces = start.getPieces();
+		List<StructurePiece> pieces = start.getPieces();
 
 		if (!fitsFace(pieces.getFirst().getBoundingBox())) {
 			return invalid;
 		}
 
-		List<net.minecraft.world.level.levelgen.structure.StructurePiece> kept = pieces.stream().filter(piece -> fitsFace(piece.getBoundingBox())).toList();
-		return kept.size() == pieces.size() ? start : new net.minecraft.world.level.levelgen.structure.StructureStart(start.getStructure(), start.getChunkPos(),
-				start.getReferences(), new net.minecraft.world.level.levelgen.structure.pieces.PiecesContainer(kept));
+		List<StructurePiece> kept = pieces.stream().filter(piece -> fitsFace(piece.getBoundingBox())).toList();
+		return kept.size() == pieces.size() ? start : new StructureStart(start.getStructure(), start.getChunkPos(),
+				start.getReferences(), new PiecesContainer(kept));
 	}
 
 	/**
@@ -1675,7 +1702,7 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 	 * ground only when built, so the ground under each corner must be this face's own, and the face's
 	 * wedge must still hold the box down there, a little sunk in ({@link FacedStructures#SETTLE}).
 	 */
-	private boolean fitsFace(net.minecraft.world.level.levelgen.structure.BoundingBox box) {
+	private boolean fitsFace(BoundingBox box) {
 		if (!FacedStructures.fits(universe(), box)) {
 			return false;
 		}
@@ -1696,7 +1723,7 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 		}
 
 		return lowest >= box.minY()
-				|| FacedStructures.fits(universe(), new net.minecraft.world.level.levelgen.structure.BoundingBox(box.minX(), lowest, box.minZ(), box.maxX(), box.maxY(), box.maxZ()));
+				|| FacedStructures.fits(universe(), new BoundingBox(box.minX(), lowest, box.minZ(), box.maxX(), box.maxY(), box.maxZ()));
 	}
 
 	/** Animals that come with new land (as the game's own generator does): whatever each biome lists. */
@@ -1759,7 +1786,7 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 
 			if (plot != null && plot.built()) {
 				Stations.place(level, plot, chunkPos.getMinBlockX(), chunkPos.getMinBlockZ(),
-						net.minecraft.util.RandomSource.create(plot.seed() ^ chunkPos.pack()));
+						RandomSource.create(plot.seed() ^ chunkPos.pack()));
 			}
 
 			return;
@@ -1771,25 +1798,25 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 		}
 	}
 
-	/**
-	 * The game's structures, then the ocean monuments sunk in frozen worlds' buried seas and those in
-	 * ocean worlds' open seas (see {@link BuriedMonuments}): a monument's start goes in the chunk holding its middle, made as
-	 * the game makes one there, so it is made the same again if reloaded before it is finished.
-	 */
 	/** Run with this generator's universe as {@link Universe#layout()} (Phase 7f: other galaxies are made on the same threads). */
 	@Override
-	public void createStructures(net.minecraft.core.RegistryAccess registryAccess, ChunkGeneratorStructureState state, StructureManager structureManager, ChunkAccess chunk,
-			net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplateManager templates,
-			net.minecraft.resources.ResourceKey<net.minecraft.world.level.Level> dimension) {
+	public void createStructures(RegistryAccess registryAccess, ChunkGeneratorStructureState state, StructureManager structureManager, ChunkAccess chunk,
+			StructureTemplateManager templates,
+			ResourceKey<Level> dimension) {
 		Universe.within(universe(), () -> {
 			createStructuresIn(registryAccess, state, structureManager, chunk, templates, dimension);
 			return null;
 		});
 	}
 
-	private void createStructuresIn(net.minecraft.core.RegistryAccess registryAccess, ChunkGeneratorStructureState state, StructureManager structureManager, ChunkAccess chunk,
-			net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplateManager templates,
-			net.minecraft.resources.ResourceKey<net.minecraft.world.level.Level> dimension) {
+	/**
+	 * The game's structures, then the ocean monuments sunk in frozen worlds' buried seas and those in
+	 * ocean worlds' open seas (see {@link BuriedMonuments}): a monument's start goes in the chunk holding its middle, made as
+	 * the game makes one there, so it is made the same again if reloaded before it is finished.
+	 */
+	private void createStructuresIn(RegistryAccess registryAccess, ChunkGeneratorStructureState state, StructureManager structureManager, ChunkAccess chunk,
+			StructureTemplateManager templates,
+			ResourceKey<Level> dimension) {
 		super.createStructures(registryAccess, state, structureManager, chunk, templates, dimension);
 		ChunkPos chunkPos = chunk.getPos();
 		Column column = Column.at(universe(), chunkPos.getMinBlockX() + 8, chunkPos.getMinBlockZ() + 8);
@@ -1811,13 +1838,13 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 		if (Math.floorDiv(x, 16) == chunkPos.x() && Math.floorDiv(z, 16) == chunkPos.z()) {
 			WorldgenRandom random = new WorldgenRandom(new LegacyRandomSource(0L));
 			random.setLargeFeatureSeed(state.getLevelSeed(), chunkPos.x(), chunkPos.z());
-			net.minecraft.core.Direction orientation = net.minecraft.core.Direction.Plane.HORIZONTAL.getRandomDirection(random);
-			net.minecraft.world.level.levelgen.structure.StructurePiece building = BuriedMonuments.build(random, x - BuriedMonuments.HALF, z - BuriedMonuments.HALF, orientation,
+			Direction orientation = Direction.Plane.HORIZONTAL.getRandomDirection(random);
+			StructurePiece building = BuriedMonuments.build(random, x - BuriedMonuments.HALF, z - BuriedMonuments.HALF, orientation,
 					column.transform.originY() + site.baseCell());
-			net.minecraft.world.level.levelgen.structure.Structure monument = registryAccess.lookupOrThrow(Registries.STRUCTURE)
-					.getValueOrThrow(net.minecraft.world.level.levelgen.structure.BuiltinStructures.OCEAN_MONUMENT);
-			structureManager.setStartForStructure(monument, new net.minecraft.world.level.levelgen.structure.StructureStart(monument, chunkPos, 0,
-					new net.minecraft.world.level.levelgen.structure.pieces.PiecesContainer(List.of(building))), chunk);
+			Structure monument = registryAccess.lookupOrThrow(Registries.STRUCTURE)
+					.getValueOrThrow(BuiltinStructures.OCEAN_MONUMENT);
+			structureManager.setStartForStructure(monument, new StructureStart(monument, chunkPos, 0,
+					new PiecesContainer(List.of(building))), chunk);
 		}
 	}
 
@@ -1870,7 +1897,7 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 			int depth = waterTop - floor;
 			BlockPos at = new BlockPos(x, floor + 1, z);
 			WorldgenRandom random = new WorldgenRandom(new LegacyRandomSource(h));
-			boolean sea = level.getBiome(at).is(net.minecraft.world.level.biome.Biomes.WARM_OCEAN);
+			boolean sea = level.getBiome(at).is(Biomes.WARM_OCEAN);
 
 			// The last try is for treasure.
 			if (i == REEF_TRIES) {
@@ -1882,7 +1909,7 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 			}
 
 			double roll = PlanetUnderground.unit(h * 7 + 3);
-			net.minecraft.resources.ResourceKey<Feature> feature = !sea || depth < REEF_DEPTH ? (roll < 0.5 ? AquaticFeatures.SEAGRASS_SHORT : null)
+			ResourceKey<Feature> feature = !sea || depth < REEF_DEPTH ? (roll < 0.5 ? AquaticFeatures.SEAGRASS_SHORT : null)
 					: roll < 0.32 ? AquaticFeatures.WARM_OCEAN_VEGETATION : roll < 0.55 && depth >= KELP_DEPTH ? AquaticFeatures.KELP
 					: roll < 0.9 ? AquaticFeatures.SEAGRASS_MID : AquaticFeatures.SEA_PICKLE;
 
@@ -1914,11 +1941,11 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 	}
 
 	/** A chest of sunken treasure, waterlogged on the sea floor, with the game's buried treasure in it. */
-	private static void sinkTreasure(WorldGenLevel level, BlockPos at, net.minecraft.util.RandomSource random) {
-		BlockState chest = Blocks.CHEST.defaultBlockState().setValue(net.minecraft.world.level.block.ChestBlock.FACING, net.minecraft.core.Direction.Plane.HORIZONTAL.getRandomDirection(random))
-				.setValue(net.minecraft.world.level.block.ChestBlock.WATERLOGGED, true);
+	private static void sinkTreasure(WorldGenLevel level, BlockPos at, RandomSource random) {
+		BlockState chest = Blocks.CHEST.defaultBlockState().setValue(ChestBlock.FACING, Direction.Plane.HORIZONTAL.getRandomDirection(random))
+				.setValue(ChestBlock.WATERLOGGED, true);
 		level.setBlock(at, chest, Block.UPDATE_CLIENTS);
-		net.minecraft.world.RandomizableContainer.setBlockEntityLootTable(level, random, at, net.minecraft.world.level.storage.loot.BuiltInLootTables.BURIED_TREASURE);
+		RandomizableContainer.setBlockEntityLootTable(level, random, at, BuiltInLootTables.BURIED_TREASURE);
 	}
 
 	/**
@@ -1968,7 +1995,7 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 				}
 
 				double roll = PlanetUnderground.unit(h * 7 + 3);
-				net.minecraft.resources.ResourceKey<Feature> tree = room >= TALL_TREE_ROOM && roll < 0.15 ? TreeFeatures.FANCY_OAK
+				ResourceKey<Feature> tree = room >= TALL_TREE_ROOM && roll < 0.15 ? TreeFeatures.FANCY_OAK
 						: roll < 0.5 && room >= AZALEA_ROOM ? TreeFeatures.AZALEA_TREE : roll < 0.75 ? TreeFeatures.OAK : TreeFeatures.BIRCH;
 				WorldgenRandom random = new WorldgenRandom(new LegacyRandomSource(h));
 				BlockPos at = new BlockPos(x, y + 1, z);
@@ -2012,7 +2039,7 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 			if (plot != null) {
 				FaceTransform middle = plot.transform();
 				double x = feetPos.getX() - middle.originX(), y = feetPos.getY() - middle.originY(), z = feetPos.getZ() - middle.originZ();
-				result.add(String.format(java.util.Locale.ROOT, "OuterCraft: %s (weightless), at %.0f %.0f %.0f, %.0f from its middle", plot.name(), x, y, z,
+				result.add(String.format(Locale.ROOT, "OuterCraft: %s (weightless), at %.0f %.0f %.0f, %.0f from its middle", plot.name(), x, y, z,
 						Math.sqrt(x * x + y * y + z * z)));
 				return;
 			}
@@ -2024,7 +2051,7 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 			} else {
 				FaceTransform space = orbited.spaceTransform();
 				double x = feetPos.getX() - space.originX(), y = feetPos.getY() - space.originY(), z = feetPos.getZ() - space.originZ();
-				result.add(String.format(java.util.Locale.ROOT, "OuterCraft: space around %s, at %.0f %.0f %.0f, %.0f from center", orbited.name(), x, y, z, Math.sqrt(x * x + y * y + z * z)));
+				result.add(String.format(Locale.ROOT, "OuterCraft: space around %s, at %.0f %.0f %.0f, %.0f from center", orbited.name(), x, y, z, Math.sqrt(x * x + y * y + z * z)));
 			}
 
 			return;

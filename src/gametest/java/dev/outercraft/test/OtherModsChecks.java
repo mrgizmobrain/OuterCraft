@@ -1,22 +1,51 @@
 package dev.outercraft.test;
 
-import static dev.outercraft.test.OuterCraftClientGameTest.check;
-import static dev.outercraft.test.OuterCraftClientGameTest.letPlayerHover;
-import static dev.outercraft.test.OuterCraftClientGameTest.lookAtBodyFrom;
-import static dev.outercraft.test.OuterCraftClientGameTest.settle;
-import static dev.outercraft.test.OuterCraftClientGameTest.teleport;
+import java.awt.image.BufferedImage;
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
+
+import javax.imageio.ImageIO;
+
+import org.joml.Vector3d;
+import org.joml.Vector3f;
 
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestServerConnection;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestServerContext;
 import net.fabricmc.loader.api.FabricLoader;
+import net.minecraft.core.QuartPos;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.biome.BiomeResolver;
+import net.minecraft.world.level.biome.BiomeSource;
+import net.minecraft.world.level.chunk.status.ChunkStatus;
 
 import dev.outercraft.OuterCraft;
+import dev.outercraft.client.compat.distanthorizons.DistantHorizonsOff;
+import dev.outercraft.client.compat.iris.IrisSky;
+import dev.outercraft.client.compat.sodium.FoldedSodium;
+import dev.outercraft.client.compat.voxy.VoxyState;
+import dev.outercraft.client.render.DistantBodies;
+import dev.outercraft.client.render.FarGroundRenderer;
+import dev.outercraft.client.render.SpaceBackdrop;
+import dev.outercraft.compat.shaderpacks.PackSourcePatches;
 import dev.outercraft.math.CubeFace;
 import dev.outercraft.math.FaceTransform;
 import dev.outercraft.universe.BodySpec;
 import dev.outercraft.universe.PlotLayout;
 import dev.outercraft.universe.Universe;
+import dev.outercraft.worldgen.FacedStructures;
+
+import static dev.outercraft.test.OuterCraftClientGameTest.check;
+import static dev.outercraft.test.OuterCraftClientGameTest.letPlayerHover;
+import static dev.outercraft.test.OuterCraftClientGameTest.lookAtBodyFrom;
+import static dev.outercraft.test.OuterCraftClientGameTest.settle;
+import static dev.outercraft.test.OuterCraftClientGameTest.teleport;
 
 /**
  * Phase 6j: OuterCraft with other mods. The {@code mods} section checks each of them that is loaded
@@ -86,7 +115,7 @@ final class OtherModsChecks {
 		lookAtBodyFrom(context, server, home.spaceFrame(), 430, 330, 380);
 		context.waitTicks(60);
 		context.takeScreenshot("phase6j-minimap-in-space");
-		int drawn = context.computeOnClient(mc -> dev.outercraft.client.render.DistantBodies.ownBodiesDrawn);
+		int drawn = context.computeOnClient(mc -> DistantBodies.ownBodiesDrawn);
 		check(drawn == universe.bodies().size(), "Minimaps: " + drawn + " of " + universe.bodies().size() + " bodies drawn from space");
 		OuterCraft.LOGGER.info("Minimaps: ran on the top face, the east face and in space");
 	}
@@ -104,10 +133,10 @@ final class OtherModsChecks {
 		String mods = loaded("terralith") ? "terralith" : "biomesoplenty";
 
 		int[] counts = server.computeOnServer(s -> {
-			net.minecraft.server.level.ServerLevel level = s.overworld();
-			net.minecraft.world.level.biome.BiomeSource source = level.getChunkSource().getGenerator().getBiomeSource();
-			net.minecraft.world.level.biome.BiomeResolver resolver = source.createUncachedResolver(level.getChunkSource().randomState());
-			java.util.Map<String, Integer> byName = new java.util.TreeMap<>();
+			ServerLevel level = s.overworld();
+			BiomeSource source = level.getChunkSource().getGenerator().getBiomeSource();
+			BiomeResolver resolver = source.createUncachedResolver(level.getChunkSource().randomState());
+			Map<String, Integer> byName = new TreeMap<>();
 			int modded = 0, all = 0, possible = (int) source.possibleBiomes().stream().filter(h -> h.unwrapKey().map(k -> !k.identifier().getNamespace().equals("minecraft")
 					&& !k.identifier().getNamespace().equals(OuterCraft.MOD_ID)).orElse(false)).count();
 
@@ -117,8 +146,8 @@ final class OtherModsChecks {
 				for (int i = 0; i < 12; i++) {
 					for (int j = 0; j < 12; j++) {
 						int x = map.originX() + (int) Math.round((i + 0.5) / 12 * 2 * r - r), z = map.originZ() + (int) Math.round((j + 0.5) / 12 * 2 * r - r);
-						var biome = resolver.getNoiseBiome(net.minecraft.core.QuartPos.fromBlock(x), net.minecraft.core.QuartPos.fromBlock(PlotLayout.SURFACE_Y + 64),
-								net.minecraft.core.QuartPos.fromBlock(z));
+						var biome = resolver.getNoiseBiome(QuartPos.fromBlock(x), QuartPos.fromBlock(PlotLayout.SURFACE_Y + 64),
+								QuartPos.fromBlock(z));
 						String name = biome.unwrapKey().map(k -> k.identifier().toString()).orElse("?");
 						byName.merge(name, 1, Integer::sum);
 						all++;
@@ -167,7 +196,7 @@ final class OtherModsChecks {
 				for (var entry : set.value().structures()) {
 					if (entry.structure().unwrapKey().map(k -> k.identifier().getNamespace().equals("nova_structures")).orElse(false)) {
 						modded = true;
-						whole += dev.outercraft.worldgen.FacedStructures.whole(entry.structure()) ? 1 : 0;
+						whole += FacedStructures.whole(entry.structure()) ? 1 : 0;
 					}
 				}
 
@@ -188,21 +217,21 @@ final class OtherModsChecks {
 	private static void checkStructureModsStart(ClientGameTestContext context, TestServerContext server, Universe universe) {
 		BodySpec home = universe.home();
 		int chunks = home.halfWidth() / 16;
-		java.util.Map<String, Integer> started = new java.util.TreeMap<>();
+		Map<String, Integer> started = new TreeMap<>();
 
 		for (CubeFace face : new CubeFace[] {CubeFace.POS_Y, CubeFace.POS_X, CubeFace.NEG_Z}) {
 			FaceTransform map = home.faceTransform(face);
-			java.util.Map<String, Integer> here = server.computeOnServer(s -> {
-				java.util.Map<String, Integer> found = new java.util.TreeMap<>();
-				net.minecraft.server.level.ServerLevel level = s.overworld();
+			Map<String, Integer> here = server.computeOnServer(s -> {
+				Map<String, Integer> found = new TreeMap<>();
+				ServerLevel level = s.overworld();
 				int cx = map.originX() >> 4, cz = map.originZ() >> 4;
 
 				for (int x = cx - chunks; x < cx + chunks; x++) {
 					for (int z = cz - chunks; z < cz + chunks; z++) {
-						var chunk = level.getChunk(x, z, net.minecraft.world.level.chunk.status.ChunkStatus.STRUCTURE_STARTS);
+						var chunk = level.getChunk(x, z, ChunkStatus.STRUCTURE_STARTS);
 
 						for (var start : chunk.getAllStarts().entrySet()) {
-							String name = level.registryAccess().lookupOrThrow(net.minecraft.core.registries.Registries.STRUCTURE).getKey(start.getKey()) + "";
+							String name = level.registryAccess().lookupOrThrow(Registries.STRUCTURE).getKey(start.getKey()) + "";
 
 							if (start.getValue().isValid() && name.startsWith("nova_structures:")) {
 								found.merge(name, 1, Integer::sum);
@@ -243,22 +272,22 @@ final class OtherModsChecks {
 		context.waitTicks(100);
 
 		if (dh) {
-			long before = context.computeOnClient(mc -> dev.outercraft.client.compat.distanthorizons.DistantHorizonsOff.framesStopped);
+			long before = context.computeOnClient(mc -> DistantHorizonsOff.framesStopped);
 			context.waitTicks(20);
-			long after = context.computeOnClient(mc -> dev.outercraft.client.compat.distanthorizons.DistantHorizonsOff.framesStopped);
-			boolean off = context.computeOnClient(mc -> dev.outercraft.client.compat.distanthorizons.DistantHorizonsOff.off);
-			boolean drawing = context.computeOnClient(mc -> dev.outercraft.client.compat.distanthorizons.DistantHorizonsOff.renderingEnabled());
+			long after = context.computeOnClient(mc -> DistantHorizonsOff.framesStopped);
+			boolean off = context.computeOnClient(mc -> DistantHorizonsOff.off);
+			boolean drawing = context.computeOnClient(mc -> DistantHorizonsOff.renderingEnabled());
 			OuterCraft.LOGGER.info("Distant Horizons in the universe: switched off {}, rendering by its settings {}, {} frames kept from drawing in a second", off, drawing, after - before);
 			check(off && !drawing, "Distant Horizons: still drawing in the universe");
 		}
 
 		if (voxy) {
-			boolean running = context.computeOnClient(mc -> dev.outercraft.client.compat.voxy.VoxyState.rendererRunning());
+			boolean running = context.computeOnClient(mc -> VoxyState.rendererRunning());
 			OuterCraft.LOGGER.info("Voxy in the universe: renderer running {}", running);
 			check(!running, "Voxy: its renderer runs in the universe");
 		}
 
-		int drawn = context.computeOnClient(mc -> dev.outercraft.client.render.DistantBodies.bodiesDrawn);
+		int drawn = context.computeOnClient(mc -> DistantBodies.bodiesDrawn);
 		check(drawn > 0, "Far terrain mods: OuterCraft's own far drawing stopped");
 		context.takeScreenshot("phase6j-far-terrain-mods-the-east-edge");
 
@@ -268,14 +297,14 @@ final class OtherModsChecks {
 		context.waitTicks(60);
 
 		if (dh) {
-			boolean off = context.computeOnClient(mc -> dev.outercraft.client.compat.distanthorizons.DistantHorizonsOff.off);
-			boolean drawing = context.computeOnClient(mc -> dev.outercraft.client.compat.distanthorizons.DistantHorizonsOff.renderingEnabled());
+			boolean off = context.computeOnClient(mc -> DistantHorizonsOff.off);
+			boolean drawing = context.computeOnClient(mc -> DistantHorizonsOff.renderingEnabled());
 			OuterCraft.LOGGER.info("Distant Horizons in the Nether: switched off {}, rendering by its settings {}", off, drawing);
 			check(!off && drawing, "Distant Horizons: not given back outside the universe");
 		}
 
 		if (voxy) {
-			boolean running = context.computeOnClient(mc -> dev.outercraft.client.compat.voxy.VoxyState.rendererRunning());
+			boolean running = context.computeOnClient(mc -> VoxyState.rendererRunning());
 			OuterCraft.LOGGER.info("Voxy in the Nether: renderer running {}", running);
 		}
 
@@ -287,11 +316,11 @@ final class OtherModsChecks {
 		context.waitTicks(40);
 
 		if (dh) {
-			check(context.computeOnClient(mc -> dev.outercraft.client.compat.distanthorizons.DistantHorizonsOff.off), "Distant Horizons: not switched off again on coming back");
+			check(context.computeOnClient(mc -> DistantHorizonsOff.off), "Distant Horizons: not switched off again on coming back");
 		}
 
 		if (voxy) {
-			check(!context.computeOnClient(mc -> dev.outercraft.client.compat.voxy.VoxyState.rendererRunning()), "Voxy: its renderer runs again on coming back");
+			check(!context.computeOnClient(mc -> VoxyState.rendererRunning()), "Voxy: its renderer runs again on coming back");
 		}
 	}
 
@@ -303,8 +332,8 @@ final class OtherModsChecks {
 	 * black sky in space; the distant bodies drawn.
 	 */
 	private static void checkIris(ClientGameTestContext context, TestServerContext server, TestServerConnection connection, Universe universe) {
-		check(context.computeOnClient(mc -> dev.outercraft.client.compat.iris.IrisSky.shaderPackInUse()), "Iris: no shader pack in use");
-		int sunsPatched = dev.outercraft.compat.shaderpacks.PackSourcePatches.SUNS_PATCHED.get();
+		check(context.computeOnClient(mc -> IrisSky.shaderPackInUse()), "Iris: no shader pack in use");
+		int sunsPatched = PackSourcePatches.SUNS_PATCHED.get();
 		OuterCraft.LOGGER.info("Iris: {} stages of the pack had their sun rewritten to the real one", sunsPatched);
 		BodySpec home = universe.home();
 		int r = home.halfWidth();
@@ -321,14 +350,14 @@ final class OtherModsChecks {
 
 		// High over it, looking out to the horizon: the far ground drawn through the pack's terrain programs, textured.
 		teleport(server, top.originX() + 0.5, PlotLayout.SURFACE_Y + 160, top.originZ() + 0.5, 30, 12);
-		context.waitFor(mc -> dev.outercraft.client.render.DistantBodies.groundPiecesDrawn() > 0, 600);
+		context.waitFor(mc -> FarGroundRenderer.groundPiecesDrawn() > 0, 600);
 		context.waitTicks(80);
-		int farPieces = context.computeOnClient(mc -> dev.outercraft.client.render.DistantBodies.groundPiecesDrawn());
+		int farPieces = context.computeOnClient(mc -> FarGroundRenderer.groundPiecesDrawn());
 		OuterCraft.LOGGER.info("Iris: {} patches of far ground drawn through the pack", farPieces);
 		context.takeScreenshot("phase6k-iris-far-ground-at-noon");
 		// It goes into the pack's shadow map too (Phase 6l), so far hills and trees cast shadows.
-		int farShadows = context.computeOnClient(mc -> dev.outercraft.client.render.DistantBodies.shadowPiecesDrawn);
-		int farCulled = context.computeOnClient(mc -> dev.outercraft.client.render.DistantBodies.shadowPiecesCulled);
+		int farShadows = context.computeOnClient(mc -> FarGroundRenderer.shadowPiecesDrawn);
+		int farCulled = context.computeOnClient(mc -> FarGroundRenderer.shadowPiecesCulled);
 		OuterCraft.LOGGER.info("Iris: {} patches of far ground drawn in the shadow pass, {} left out as past what it sees", farShadows, farCulled);
 		check(farShadows > 0, "Iris: no far ground in the pack's shadow pass");
 		// (2026-12-19) The shadow map reaches only so far: the rest of the planet's far ground is left out of it.
@@ -340,7 +369,7 @@ final class OtherModsChecks {
 		int highUp = context.computeOnClient(mc -> mc.options.getEffectiveRenderDistance()) * 16 + 80;
 		teleport(server, top.originX() + 0.5, PlotLayout.SURFACE_Y + highUp, top.originZ() + 0.5, 0, 90);
 		context.waitTicks(100);
-		java.nio.file.Path below = context.takeScreenshot("phase6l-iris-ground-from-high-up");
+		Path below = context.takeScreenshot("phase6l-iris-ground-from-high-up");
 		double[] spread = brightnessSpread(below);
 		OuterCraft.LOGGER.info("Iris: looking straight down from {} blocks up, the middle of the screen is {} bright on average, its pixels {} apart", highUp, spread[0], spread[1]);
 		check(spread[1] > 4, "Iris: the ground beneath, from high up, should show (the middle of the screen is " + spread[0] + " bright, " + spread[1] + " apart)");
@@ -349,7 +378,7 @@ final class OtherModsChecks {
 		OuterCraftClientGameTest.command(server, "execute as @p at @s run oc time until sunset");
 		settle(context, connection);
 		float[] look = context.computeOnClient(mc -> {
-			org.joml.Vector3f star = dev.outercraft.client.compat.iris.IrisSky.star();
+			Vector3f star = IrisSky.star();
 			return star == null ? null : new float[] {(float) Math.toDegrees(Math.atan2(-star.x, star.z)), (float) -Math.toDegrees(Math.asin(star.y)), star.y};
 		});
 		check(look != null, "Iris: no star direction on the top face");
@@ -370,14 +399,14 @@ final class OtherModsChecks {
 		context.waitTicks(60);
 		// The face beyond the edge in sight and in the shadow map (slow to arrive when the server is behind).
 		try {
-			context.waitFor(mc -> dev.outercraft.client.compat.sodium.FoldedSodium.foldedSectionsLastFrame > 0
-					&& dev.outercraft.client.compat.sodium.FoldedSodium.foldedShadowSectionsLastFrame > 0, 300);
+			context.waitFor(mc -> FoldedSodium.foldedSectionsLastFrame > 0
+					&& FoldedSodium.foldedShadowSectionsLastFrame > 0, 300);
 		} catch (AssertionError | RuntimeException timedOut) {
 			// Checked below, with what was drawn.
 		}
-		int folded = context.computeOnClient(mc -> dev.outercraft.client.compat.sodium.FoldedSodium.foldedSectionsLastFrame);
-		int foldedShadows = context.computeOnClient(mc -> dev.outercraft.client.compat.sodium.FoldedSodium.foldedShadowSectionsLastFrame);
-		OuterCraft.LOGGER.info("Iris: {} folded sections drawn at the east edge, {} in the shadow pass; {}", folded, foldedShadows, context.computeOnClient(mc -> dev.outercraft.client.compat.sodium.FoldedSodium.describe()));
+		int folded = context.computeOnClient(mc -> FoldedSodium.foldedSectionsLastFrame);
+		int foldedShadows = context.computeOnClient(mc -> FoldedSodium.foldedShadowSectionsLastFrame);
+		OuterCraft.LOGGER.info("Iris: {} folded sections drawn at the east edge, {} in the shadow pass; {}", folded, foldedShadows, context.computeOnClient(mc -> FoldedSodium.describe()));
 		// The face beyond the edge casts shadows too (sunlight across an edge, 2026-12-07).
 		check(foldedShadows > 0, "Iris: no neighboring-face sections in the shadow pass");
 
@@ -390,15 +419,15 @@ final class OtherModsChecks {
 		OuterCraftClientGameTest.command(server, "execute as @p at @s run oc time until noon");
 		settle(context, connection);
 		float[] away = context.computeOnClient(mc -> {
-			org.joml.Vector3f star = dev.outercraft.client.compat.iris.IrisSky.star();
+			Vector3f star = IrisSky.star();
 			return star == null ? new float[] {0, -40} : new float[] {(float) Math.toDegrees(Math.atan2(star.x, -star.z)), -40};
 		});
 		teleport(server, moonTop.originX() + 0.5, PlotLayout.SURFACE_Y + 30, moonTop.originZ() + 0.5, away[0], away[1]);
 		context.waitTicks(60);
-		java.nio.file.Path moonSky = context.takeScreenshot("phase6l-iris-pebble-sky-at-noon");
+		Path moonSky = context.takeScreenshot("phase6l-iris-pebble-sky-at-noon");
 		double[] moonSpread = brightnessSpread(moonSky, 0.1);
 		OuterCraft.LOGGER.info("Iris: Pebble's sky at noon, away from the star, is {} bright on average", moonSpread[0]);
-		check(context.computeOnClient(mc -> dev.outercraft.client.render.SpaceBackdrop.laidLastFrame), "Iris: space was not laid over the pack's sky on airless Pebble");
+		check(context.computeOnClient(mc -> SpaceBackdrop.laidLastFrame), "Iris: space was not laid over the pack's sky on airless Pebble");
 		check(moonSpread[0] < 40, "Iris: Pebble's sky should be black by day, is " + moonSpread[0] + " bright");
 
 		// Night.
@@ -411,17 +440,17 @@ final class OtherModsChecks {
 		// Space: a black sky, the planet drawn.
 		lookAtBodyFrom(context, server, home.spaceFrame(), 430, 330, 380);
 		context.waitTicks(40);
-		int drawn = context.computeOnClient(mc -> dev.outercraft.client.render.DistantBodies.ownBodiesDrawn);
+		int drawn = context.computeOnClient(mc -> DistantBodies.ownBodiesDrawn);
 		check(drawn == universe.bodies().size(), "Iris: " + drawn + " of " + universe.bodies().size() + " bodies drawn from space");
 		context.takeScreenshot("phase6j-iris-cradle-from-space");
 		// Space as space: black, the stars and the bodies laid over the pack's sky.
-		check(context.computeOnClient(mc -> dev.outercraft.client.render.SpaceBackdrop.laidLastFrame), "Iris: space was not laid over the pack's sky");
+		check(context.computeOnClient(mc -> SpaceBackdrop.laidLastFrame), "Iris: space was not laid over the pack's sky");
 		float[] sky = context.computeOnClient(mc -> {
-			org.joml.Vector3d color = dev.outercraft.client.compat.iris.IrisSky.packSkyColor();
+			Vector3d color = IrisSky.packSkyColor();
 			return new float[] {(float) color.x, (float) color.y, (float) color.z};
 		});
 		// Not far out (just past the ceiling, off a corner), some of the air is still there (Phase 6m): the pack's sky is darkened as much as it has thinned.
-		float thinned = context.computeOnClient(mc -> dev.outercraft.client.render.DistantBodies.spaceness(mc.level, mc.gameRenderer.mainCamera()));
+		float thinned = context.computeOnClient(mc -> DistantBodies.spaceness(mc.level, mc.gameRenderer.mainCamera()));
 		OuterCraft.LOGGER.info("Iris: the sky's color in space, as given to the pack: {} {} {}, the air {}% thinned to space's", sky[0], sky[1], sky[2], Math.round(thinned * 100));
 		check(thinned > 0.2f, "Iris: past the ceiling, the air should have thinned some way to space's: " + thinned);
 		check(sky[0] + sky[1] + sky[2] < 3 * (1 - thinned) + 0.05f, "Iris: the sky in space is not darkened for the pack as the air thins");
@@ -432,18 +461,18 @@ final class OtherModsChecks {
 	}
 
 	/** How bright the middle of a screenshot is on average (0 to 255) and how far its pixels are from that, on average. */
-	private static double[] brightnessSpread(java.nio.file.Path shot) {
+	private static double[] brightnessSpread(Path shot) {
 		return brightnessSpread(shot, 0.5);
 	}
 
 	/** The same over a band across the screen this far down (0 its top, 1 its bottom), a fifth of its height. */
-	private static double[] brightnessSpread(java.nio.file.Path shot, double down) {
+	private static double[] brightnessSpread(Path shot, double down) {
 		try {
-			java.awt.image.BufferedImage image = javax.imageio.ImageIO.read(shot.toFile());
+			BufferedImage image = ImageIO.read(shot.toFile());
 			int w = image.getWidth(), h = image.getHeight();
 			int y0 = (int) Math.clamp(h * down - h * 0.1, 0, h - 1), y1 = (int) Math.clamp(h * down + h * 0.1, 0, h - 1);
 			int x0 = w / 4, x1 = w * 3 / 4;
-			java.util.List<Double> values = new java.util.ArrayList<>();
+			List<Double> values = new ArrayList<>();
 
 			for (int y = y0; y <= y1; y++) {
 				for (int x = x0; x <= x1; x++) {
@@ -455,8 +484,8 @@ final class OtherModsChecks {
 			double mean = values.stream().mapToDouble(Double::doubleValue).average().orElse(0);
 			double apart = values.stream().mapToDouble(v -> Math.abs(v - mean)).average().orElse(0);
 			return new double[] {mean, apart};
-		} catch (java.io.IOException e) {
-			throw new java.io.UncheckedIOException(e);
+		} catch (IOException e) {
+			throw new UncheckedIOException(e);
 		}
 	}
 }

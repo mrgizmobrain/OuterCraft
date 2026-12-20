@@ -1,5 +1,6 @@
 package dev.outercraft.client.mixin.iris;
 
+import org.joml.Matrix3f;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
 import org.spongepowered.asm.mixin.Mixin;
@@ -10,6 +11,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import com.mojang.blaze3d.vertex.PoseStack;
 
 import net.irisshaders.iris.shadows.ShadowMatrices;
+import net.irisshaders.iris.uniforms.CelestialUniforms;
 
 import dev.outercraft.client.compat.iris.IrisSky;
 
@@ -26,12 +28,12 @@ abstract class ShadowMatricesMixin {
 
 		// The baseline is only a turn; the star always lights from above the horizon it is drawn at,
 		// and at night the moon (opposite) does, as the game's own shadows switch to it.
-		if (!net.irisshaders.iris.uniforms.CelestialUniforms.isDay()) {
+		if (!CelestialUniforms.isDay()) {
 			star.negate();
 		}
 
 		Matrix4f turn = IrisSky.shadowTurn(star);
 		target.last().pose().set(turn);
-		target.last().normal().set(turn.get3x3(new org.joml.Matrix3f()));
+		target.last().normal().set(turn.get3x3(new Matrix3f()));
 	}
 }

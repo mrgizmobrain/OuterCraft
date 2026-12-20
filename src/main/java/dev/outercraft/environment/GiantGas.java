@@ -11,11 +11,11 @@ import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.animal.squid.Squid;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.gamerules.GameRules;
 import net.minecraft.world.phys.AABB;
 
 import dev.outercraft.universe.Frame;
 import dev.outercraft.universe.PlanetTraits;
-import dev.outercraft.universe.PlanetType;
 import dev.outercraft.universe.Universe;
 import dev.outercraft.universe.UniverseDimension;
 import dev.outercraft.worldgen.GiantClouds;
@@ -78,7 +78,7 @@ public final class GiantGas {
 	/** Once a tick for each level: squid and glow squid come round the players down in a gas giant's gas. */
 	public static void tick(ServerLevel level) {
 		// As the game's own animals, they come only while mobs spawn.
-		if (!UniverseDimension.is(level) || level.getGameTime() % EVERY != 0 || !level.getGameRules().get(net.minecraft.world.level.gamerules.GameRules.SPAWN_MOBS)) {
+		if (!UniverseDimension.is(level) || level.getGameTime() % EVERY != 0 || !level.getGameRules().get(GameRules.SPAWN_MOBS)) {
 			return;
 		}
 

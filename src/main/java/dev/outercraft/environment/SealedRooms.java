@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 
@@ -14,7 +15,6 @@ import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongIterator;
 
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
-
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.particles.ParticleTypes;
@@ -33,11 +33,13 @@ import net.minecraft.world.level.block.DoorBlock;
 import net.minecraft.world.level.block.StainedGlassPaneBlock;
 import net.minecraft.world.level.block.TrapDoorBlock;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.AABB;
 
 import dev.outercraft.OuterCraft;
 import dev.outercraft.block.BurntOut;
 import dev.outercraft.universe.PlanetType.Air;
 import dev.outercraft.universe.Seams;
+import dev.outercraft.universe.Universe;
 import dev.outercraft.universe.UniverseDimension;
 
 /**
@@ -85,7 +87,7 @@ public final class SealedRooms {
 		final long[] cells;
 		double made;
 		/** The box round its cells. */
-		private final net.minecraft.world.phys.AABB bounds;
+		private final AABB bounds;
 		/** Where it was broken open, while its air leaks out (see {@link RoomFinder#leakPerTick}); null while it is sealed. */
 		@Nullable BlockPos breach;
 
@@ -105,11 +107,11 @@ public final class SealedRooms {
 				maxZ = Math.max(maxZ, BlockPos.getZ(cell));
 			}
 
-			this.bounds = new net.minecraft.world.phys.AABB(minX, minY, minZ, maxX + 1, maxY + 1, maxZ + 1);
+			this.bounds = new AABB(minX, minY, minZ, maxX + 1, maxY + 1, maxZ + 1);
 		}
 
 		/** The box round its cells. */
-		public net.minecraft.world.phys.AABB bounds() {
+		public AABB bounds() {
 			return bounds;
 		}
 
@@ -234,7 +236,7 @@ public final class SealedRooms {
 
 		int volume = room.shape.volume();
 		Air air = room.air();
-		return String.format(java.util.Locale.ROOT, "A sealed room of %d blocks of air, with %d plants of the %d it needs to be breathable: %d%% of its air made, %s.", volume,
+		return String.format(Locale.ROOT, "A sealed room of %d blocks of air, with %d plants of the %d it needs to be breathable: %d%% of its air made, %s.", volume,
 				room.shape.plants(), RoomFinder.plantsNeeded(volume), (int) Math.floor(100 * room.made + 1e-9), air == null ? "not enough to breathe" : air.shortName());
 	}
 
@@ -253,12 +255,12 @@ public final class SealedRooms {
 			}
 
 			Rooms rooms = LEVELS.computeIfAbsent(level, l -> new Rooms());
-			dev.outercraft.universe.Universe before = dev.outercraft.universe.Universe.enter(UniverseDimension.universe(level));
+			Universe before = Universe.enter(UniverseDimension.universe(level));
 
 			try {
 				tick(server, level, rooms, step, puffs);
 			} finally {
-				dev.outercraft.universe.Universe.leave(before);
+				Universe.leave(before);
 			}
 		}
 	}

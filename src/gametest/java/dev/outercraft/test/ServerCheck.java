@@ -2,10 +2,10 @@ package dev.outercraft.test;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.stream.Stream;
 
 import net.fabricmc.api.DedicatedServerModInitializer;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
-
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.chunk.LevelChunk;
@@ -13,9 +13,11 @@ import net.minecraft.world.level.chunk.status.ChunkStatus;
 import net.minecraft.world.level.levelgen.Heightmap;
 
 import dev.outercraft.OuterCraft;
+import dev.outercraft.galaxy.Galaxy;
 import dev.outercraft.math.CubeFace;
 import dev.outercraft.math.FaceTransform;
 import dev.outercraft.universe.BodySpec;
+import dev.outercraft.universe.SystemGenerator;
 import dev.outercraft.universe.Universe;
 import dev.outercraft.universe.UniverseDimension;
 import dev.outercraft.worldgen.UniverseChunkGenerator;
@@ -69,7 +71,7 @@ public final class ServerCheck implements DedicatedServerModInitializer {
 		}
 
 		// Another star's system too (Phase 7b), made on the server the first time it is asked for: the last one there is room for.
-		int last = dev.outercraft.galaxy.Galaxy.of(universe).reachable() - 1;
+		int last = Galaxy.of(universe).reachable() - 1;
 		Universe other = universe.systemFor(last);
 
 		if (other == null) {
@@ -79,8 +81,8 @@ public final class ServerCheck implements DedicatedServerModInitializer {
 
 		OuterCraft.LOGGER.info("Server check: system {} of {} ({}), {} bodies", last, last + 1, other.star().name(), other.bodies().size());
 
-		for (BodySpec body : java.util.stream.Stream.concat(universe.bodies().stream(),
-				java.util.stream.Stream.of(other.body(dev.outercraft.universe.SystemGenerator.arrival(other)))).toList()) {
+		for (BodySpec body : Stream.concat(universe.bodies().stream(),
+				Stream.of(other.body(SystemGenerator.arrival(other)))).toList()) {
 			if (!body.hasSurface()) {
 				continue;
 			}

@@ -1,6 +1,5 @@
 package dev.outercraft.client.mixin;
 
-import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
@@ -8,12 +7,18 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
+import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
+
+import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.extract.LevelExtractor;
+import net.minecraft.client.renderer.state.level.LevelRenderState;
 import net.minecraft.core.SectionPos;
 
 import dev.outercraft.client.render.CloudShellRenderer;
+import dev.outercraft.client.render.seam.FoldedBlockEntities;
+import dev.outercraft.client.render.seam.FoldedFaces;
 import dev.outercraft.client.render.seam.SeamMeshing;
 import dev.outercraft.universe.UniverseDimension;
 
@@ -34,7 +39,7 @@ abstract class LevelExtractorMixin {
 	@Inject(method = "setSectionDirty(IIIZ)V", at = @At("HEAD"))
 	private void outercraft$alsoWhereItIsSeen(int sectionX, int sectionY, int sectionZ, boolean playerChanged, CallbackInfo ci) {
 		// The game only knows its own sections, round the camera; the folded faces' are built by them.
-		dev.outercraft.client.render.seam.FoldedFaces.markDirty(sectionX, sectionY, sectionZ, playerChanged);
+		FoldedFaces.markDirty(sectionX, sectionY, sectionZ, playerChanged);
 
 		if (outercraft$passingOn) {
 			return;
@@ -60,20 +65,20 @@ abstract class LevelExtractorMixin {
 	/** What block entities the folded faces show is gathered anew each frame. */
 	@Inject(method = "extract", at = @At("HEAD"))
 	private void outercraft$beginFoldedBlockEntities(CallbackInfo ci) {
-		dev.outercraft.client.render.seam.FoldedBlockEntities.begin();
+		FoldedBlockEntities.begin();
 	}
 
 	/** After the game gathers the block entities of its sections, those of the folded faces (with Sodium, see SodiumWorldRendererMixin). */
 	@Inject(method = "extractVisibleBlockEntities", at = @At("TAIL"))
-	private void outercraft$foldedBlockEntities(net.minecraft.client.Camera camera, float partialTicks, net.minecraft.client.renderer.state.level.LevelRenderState state,
+	private void outercraft$foldedBlockEntities(Camera camera, float partialTicks, LevelRenderState state,
 			CallbackInfo ci) {
-		dev.outercraft.client.render.seam.FoldedFaces.extractBlockEntities(camera.position(), partialTicks);
+		FoldedFaces.extractBlockEntities(camera.position(), partialTicks);
 	}
 
 	/** Another level, or none: the folded faces forget what they held. */
 	@Inject(method = "setLevel", at = @At("HEAD"))
 	private void outercraft$forgetFoldedFaces(CallbackInfo ci) {
-		dev.outercraft.client.render.seam.FoldedFaces.clear();
+		FoldedFaces.clear();
 	}
 
 	/**

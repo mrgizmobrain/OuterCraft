@@ -5,8 +5,17 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
+import org.joml.Vector3d;
+import org.jspecify.annotations.Nullable;
+
+import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+
+import dev.outercraft.galaxy.Galaxies;
+import dev.outercraft.galaxy.GalaxyWorlds;
+import dev.outercraft.lod.FarGround;
 
 /**
  * Which star systems each player's client has been told of (Phase 7b). Home's is sent as they join; another before
@@ -26,7 +35,7 @@ public final class SystemsSent {
 		Set<Integer> sent = ConcurrentHashMap.newKeySet();
 		sent.add(0);
 		SENT.put(player.getUUID(), sent);
-		GALAXY.put(player.getUUID(), dev.outercraft.galaxy.Galaxies.number(player.level()));
+		GALAXY.put(player.getUUID(), Galaxies.number(player.level()));
 	}
 
 	public static void left(ServerPlayer player) {
@@ -36,7 +45,7 @@ public final class SystemsSent {
 
 	/** A player has changed level (and each tick, in case): come into another galaxy, their client is told of it. */
 	public static void changedLevel(ServerPlayer player) {
-		int galaxy = dev.outercraft.galaxy.Galaxies.number(player.level());
+		int galaxy = Galaxies.number(player.level());
 		Integer before = GALAXY.put(player.getUUID(), galaxy);
 
 		if (before == null || before == galaxy) {
@@ -52,22 +61,22 @@ public final class SystemsSent {
 		Set<Integer> sent = ConcurrentHashMap.newKeySet();
 		sent.add(0);
 		SENT.put(player.getUUID(), sent);
-		net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking.send(player, new UniversePayload(home));
+		ServerPlayNetworking.send(player, new UniversePayload(home));
 		// What has changed on its planets' ground, after the system (which has the client forget the last galaxy's).
-		dev.outercraft.lod.FarGround.everything(player).forEach(payload -> net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking.send(player, payload));
+		FarGround.everything(player).forEach(payload -> ServerPlayNetworking.send(player, payload));
 	}
 
 	/** The home system of the galaxy a player is in (Phase 7f): what their client is told as they join or come into it. */
-	public static @org.jspecify.annotations.Nullable Universe homeOf(ServerPlayer player) {
-		int galaxy = dev.outercraft.galaxy.Galaxies.number(player.level());
-		net.minecraft.server.level.ServerLevel stars = dev.outercraft.galaxy.GalaxyWorlds.level(player.level().getServer(), galaxy, dev.outercraft.galaxy.Galaxies.Part.UNIVERSE);
+	public static @Nullable Universe homeOf(ServerPlayer player) {
+		int galaxy = Galaxies.number(player.level());
+		ServerLevel stars = GalaxyWorlds.level(player.level().getServer(), galaxy, Galaxies.Part.UNIVERSE);
 		return stars == null || !UniverseDimension.is(stars) ? null : UniverseDimension.universe(stars);
 	}
 
 	/** Tells a player's client of a system, unless it was told already. */
 	public static void tell(ServerPlayer player, Universe system) {
 		if (SENT.computeIfAbsent(player.getUUID(), k -> ConcurrentHashMap.newKeySet()).add(system.system())) {
-			net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking.send(player, new UniversePayload(system));
+			ServerPlayNetworking.send(player, new UniversePayload(system));
 		}
 	}
 
@@ -82,7 +91,7 @@ public final class SystemsSent {
 			changedLevel(player);
 		}
 
-		for (net.minecraft.server.level.ServerLevel level : server.getAllLevels()) {
+		for (ServerLevel level : server.getAllLevels()) {
 			if (UniverseDimension.is(level) && !level.players().isEmpty()) {
 				Universe home = UniverseDimension.universe(level);
 				Universe.within(home, () -> {
@@ -93,9 +102,9 @@ public final class SystemsSent {
 		}
 	}
 
-	private static void tick(net.minecraft.server.level.ServerLevel level, Universe home) {
+	private static void tick(ServerLevel level, Universe home) {
 		Interstellar map = Interstellar.of(home);
-		org.joml.Vector3d at = new org.joml.Vector3d();
+		Vector3d at = new Vector3d();
 
 		for (ServerPlayer player : level.players()) {
 			Frame frame = home.frameAt(player.getX(), player.getY(), player.getZ());

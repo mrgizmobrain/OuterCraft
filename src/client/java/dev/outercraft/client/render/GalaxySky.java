@@ -8,20 +8,29 @@ import java.util.concurrent.ForkJoinPool;
 import java.util.function.IntPredicate;
 import java.util.stream.IntStream;
 
-import com.mojang.blaze3d.platform.NativeImage;
-import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.renderpearl.api.commands.RenderPass;
-import com.mojang.renderpearl.api.textures.AddressMode;
-import com.mojang.renderpearl.api.textures.FilterMode;
 import org.joml.Matrix3d;
 import org.joml.Vector3d;
 import org.joml.Vector3dc;
 import org.jspecify.annotations.Nullable;
 
+import com.mojang.blaze3d.platform.NativeImage;
+import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.renderpearl.api.commands.RenderPass;
+import com.mojang.renderpearl.api.textures.AddressMode;
+import com.mojang.renderpearl.api.textures.FilterMode;
+
+import it.unimi.dsi.fastutil.ints.IntOpenHashSet;
+
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.texture.DynamicTexture;
+import net.minecraft.world.phys.Vec3;
 
 import dev.outercraft.OuterCraft;
+import dev.outercraft.client.ClientSystem;
 import dev.outercraft.galaxy.Galaxy;
+import dev.outercraft.galaxy.GalaxyPlaces;
+import dev.outercraft.galaxy.GalaxyShape;
+import dev.outercraft.universe.Interstellar;
 import dev.outercraft.universe.Universe;
 
 /**
@@ -130,14 +139,14 @@ public final class GalaxySky {
 			}
 		}
 
-		Galaxy galaxy = Galaxy.of(dev.outercraft.client.ClientSystem.current());
+		Galaxy galaxy = Galaxy.of(ClientSystem.current());
 
 		if (galaxy == null) {
 			SHIFT.zero();
 			return;
 		}
 
-		Vector3d from = observer(net.minecraft.client.Minecraft.getInstance().gameRenderer.mainCamera().position());
+		Vector3d from = observer(Minecraft.getInstance().gameRenderer.mainCamera().position());
 
 		if (galaxy == shown && shownFrom != null) {
 			from.sub(shownFrom, SHIFT);
@@ -171,11 +180,11 @@ public final class GalaxySky {
 	 */
 	private static IntPredicate drawnAsSystems(Galaxy galaxy, Vector3d from) {
 		Universe home = Universe.layout();
-		double reach = DistantBodies.systemsDrawn() / dev.outercraft.universe.Interstellar.of(Universe.layout()).blocksPerParsec();
-		it.unimi.dsi.fastutil.ints.IntOpenHashSet drawn = new it.unimi.dsi.fastutil.ints.IntOpenHashSet();
+		double reach = DistantBodies.systemsDrawn() / Interstellar.of(Universe.layout()).blocksPerParsec();
+		IntOpenHashSet drawn = new IntOpenHashSet();
 
-		if (!dev.outercraft.client.ClientSystem.interstellar()) {
-			drawn.add(dev.outercraft.client.ClientSystem.current().system());
+		if (!ClientSystem.interstellar()) {
+			drawn.add(ClientSystem.current().system());
 		}
 
 		Vector3d p = new Vector3d();
@@ -199,7 +208,7 @@ public final class GalaxySky {
 			return 1;
 		}
 
-		double blocks = parsecs * dev.outercraft.universe.Interstellar.of(Universe.layout()).blocksPerParsec(), fade = DistantBodies.systemsFade();
+		double blocks = parsecs * Interstellar.of(Universe.layout()).blocksPerParsec(), fade = DistantBodies.systemsFade();
 		double f = Math.clamp((blocks - fade) / (DistantBodies.systemsDrawn() - fade), 0, 1);
 		return f * f * (3 - 2 * f);
 	}
@@ -209,8 +218,8 @@ public final class GalaxySky {
 	 * stars, the camera's place (Phase 7c); in a system, as far from its star as the camera is, as it is out there, so
 	 * that the sky moves on smoothly from one to the other (Phase 7c.1).
 	 */
-	static Vector3d observer(net.minecraft.world.phys.Vec3 camera) {
-		return dev.outercraft.client.ClientSystem.inGalaxy(camera, new Vector3d());
+	static Vector3d observer(Vec3 camera) {
+		return ClientSystem.inGalaxy(camera, new Vector3d());
 	}
 
 	/** How far (parsecs) the camera goes before the stars are worked out again at most, and the Milky Way's glow. */
@@ -231,7 +240,7 @@ public final class GalaxySky {
 
 	/** Space's axes to the galaxy's, for the universe being played in (none if it has no galaxy). */
 	static Matrix3d spaceToGalaxy(Matrix3d into) {
-		Galaxy galaxy = Galaxy.of(dev.outercraft.client.ClientSystem.current());
+		Galaxy galaxy = Galaxy.of(ClientSystem.current());
 		return galaxy == null ? into.identity() : into.set(galaxy.toSpace()).transpose();
 	}
 
@@ -484,32 +493,32 @@ public final class GalaxySky {
 		Universe universe = Universe.layout();
 		long seed = universe.shapeSeed();
 		int here = universe.galaxy();
-		Vector3d from = here == 0 ? new Vector3d(0, dev.outercraft.galaxy.GalaxyPlaces.HEIGHT, 0)
-				: dev.outercraft.galaxy.GalaxyPlaces.place(seed, here, new Vector3d());
-		int ci = (int) Math.round(from.x / dev.outercraft.galaxy.GalaxyPlaces.APART), cj = (int) Math.round(from.z / dev.outercraft.galaxy.GalaxyPlaces.APART);
+		Vector3d from = here == 0 ? new Vector3d(0, GalaxyPlaces.HEIGHT, 0)
+				: GalaxyPlaces.place(seed, here, new Vector3d());
+		int ci = (int) Math.round(from.x / GalaxyPlaces.APART), cj = (int) Math.round(from.z / GalaxyPlaces.APART);
 		Vector3d place = new Vector3d(), dir = new Vector3d(), at = new Vector3d();
 
 		for (int i = ci - OTHERS; i <= ci + OTHERS; i++) {
 			for (int j = cj - OTHERS; j <= cj + OTHERS; j++) {
-				int number = dev.outercraft.galaxy.GalaxyPlaces.number(i, j);
+				int number = GalaxyPlaces.number(i, j);
 
 				if (number == here) {
 					continue;
 				}
 
 				if (number == 0) {
-					place.set(0, dev.outercraft.galaxy.GalaxyPlaces.HEIGHT, 0);
+					place.set(0, GalaxyPlaces.HEIGHT, 0);
 				} else {
-					dev.outercraft.galaxy.GalaxyPlaces.place(seed, number, place);
+					GalaxyPlaces.place(seed, number, place);
 				}
 
 				double dx = place.x - from.x, dz = place.z - from.z, distance = Math.hypot(dx, dz);
 				long h = (number + 1) * 0xC2B2AE3D27D4EB4FL;
 				double elevation = (((h >>> 20) & 0xFFFF) / 65536.0 - 0.5) * 1.6;
 				dir.set(dx / distance * Math.cos(elevation), Math.sin(elevation), dz / distance * Math.cos(elevation));
-				double radius = Math.clamp(0.08 * dev.outercraft.galaxy.GalaxyPlaces.APART / distance, 0.015, 0.09);
-				double strength = SMUDGE * top * Math.min(1, dev.outercraft.galaxy.GalaxyPlaces.APART / distance);
-				dev.outercraft.galaxy.GalaxyShape shape = dev.outercraft.galaxy.GalaxyShape.of(seed, number);
+				double radius = Math.clamp(0.08 * GalaxyPlaces.APART / distance, 0.015, 0.09);
+				double strength = SMUDGE * top * Math.min(1, GalaxyPlaces.APART / distance);
+				GalaxyShape shape = GalaxyShape.of(seed, number);
 				float[] color = switch (shape.type()) {
 					case BARRED_SPIRAL, SPIRAL -> new float[] {0.85f, 0.88f, 1.0f};
 					case ELLIPTICAL -> new float[] {1.0f, 0.8f, 0.55f};

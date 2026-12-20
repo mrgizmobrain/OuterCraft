@@ -2,9 +2,12 @@ package dev.outercraft.client.debug;
 
 import java.nio.file.Path;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 
+import net.minecraft.util.Util;
 import net.minecraft.util.profiling.ActiveProfiler;
 import net.minecraft.util.profiling.ProfileResults;
+import net.minecraft.util.profiling.ResultField;
 
 /**
  * For finding where slow frames go (used by the in-game test): while armed, every frame is profiled with
@@ -20,7 +23,7 @@ public final class SlowFrames {
 	 * The most time a frame took since arming, leaving out running the queued tasks, which in the in-game tests
 	 * is mostly the client waiting for the server's tick (the test framework keeps them in step), in nanoseconds.
 	 */
-	public static final java.util.concurrent.atomic.AtomicLong slowestOwn = new java.util.concurrent.atomic.AtomicLong();
+	public static final AtomicLong slowestOwn = new AtomicLong();
 
 	private SlowFrames() {
 	}
@@ -42,7 +45,7 @@ public final class SlowFrames {
 	public static ActiveProfiler frame() {
 		// (Its "ticks" go from 0 to 1 over the frame: the game divides by them writing it out.)
 		int[] ticks = {0};
-		return new ActiveProfiler(net.minecraft.util.Util.timeSource(), () -> ticks[0], () -> true) {
+		return new ActiveProfiler(Util.timeSource(), () -> ticks[0], () -> true) {
 			@Override
 			public void endTick() {
 				super.endTick();
@@ -50,7 +53,7 @@ public final class SlowFrames {
 				ProfileResults results = getResults();
 				double queued = 0;
 
-				for (net.minecraft.util.profiling.ResultField field : results.getTimes("root")) {
+				for (ResultField field : results.getTimes("root")) {
 					if (field.name.equals("scheduledExecutables")) {
 						queued = field.globalPercentage / 100;
 					}

@@ -1,29 +1,34 @@
 package dev.outercraft.galaxy;
 
 import java.util.EnumMap;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
+import org.jspecify.annotations.Nullable;
+
 import com.mojang.serialization.Codec;
+import com.mojang.serialization.codecs.RecordCodecBuilder;
+
 import it.unimi.dsi.fastutil.ints.IntRBTreeSet;
 import it.unimi.dsi.fastutil.ints.IntSortedSet;
-import org.jspecify.annotations.Nullable;
 
 import net.minecraft.core.Holder;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.datafix.DataFixTypes;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.chunk.ChunkGenerator;
 import net.minecraft.world.level.dimension.DimensionType;
 import net.minecraft.world.level.saveddata.SavedData;
 import net.minecraft.world.level.saveddata.SavedDataType;
 
-import xyz.nucleoid.fantasy.Fantasy;
-import xyz.nucleoid.fantasy.RuntimeLevelConfig;
-
 import dev.outercraft.OuterCraft;
 import dev.outercraft.worldgen.UniverseChunkGenerator;
+
+import xyz.nucleoid.fantasy.Fantasy;
+import xyz.nucleoid.fantasy.RuntimeLevelConfig;
 
 /**
  * Other galaxies' dimensions on a server (Phase 7f): made the first time anyone reaches a galaxy ({@link #level}), with
@@ -34,8 +39,8 @@ import dev.outercraft.worldgen.UniverseChunkGenerator;
  * galaxies before then are left on disk, unopened.)
  */
 public final class GalaxyWorlds extends SavedData {
-	private static final Codec<GalaxyWorlds> CODEC = com.mojang.serialization.codecs.RecordCodecBuilder.create(instance -> instance.group(
-			Codec.INT.listOf().fieldOf("made").forGetter(worlds -> java.util.List.copyOf(worlds.made)),
+	private static final Codec<GalaxyWorlds> CODEC = RecordCodecBuilder.create(instance -> instance.group(
+			Codec.INT.listOf().fieldOf("made").forGetter(worlds -> List.copyOf(worlds.made)),
 			Codec.BOOL.optionalFieldOf("opened", false).forGetter(worlds -> worlds.opened)).apply(instance, (list, opened) -> {
 				GalaxyWorlds worlds = new GalaxyWorlds();
 				worlds.made.addAll(list);
@@ -64,7 +69,7 @@ public final class GalaxyWorlds extends SavedData {
 	 */
 	public static @Nullable ServerLevel level(MinecraftServer server, int galaxy, Galaxies.Part part) {
 		if (part == Galaxies.Part.END) {
-			return server.getLevel(net.minecraft.world.level.Level.END);
+			return server.getLevel(Level.END);
 		}
 
 		ServerLevel level = server.getLevel(Galaxies.key(galaxy, part));
@@ -75,11 +80,6 @@ public final class GalaxyWorlds extends SavedData {
 
 		Map<Galaxies.Part, ServerLevel> opened = open(server, galaxy);
 		return opened == null ? null : opened.get(part);
-	}
-
-	/** Whether a galaxy's dimensions are open on this server now (home's always). */
-	public static boolean isOpen(int galaxy) {
-		return galaxy == 0 || OPEN.containsKey(galaxy);
 	}
 
 	/** Whether a galaxy's dimensions have been made in this world. */

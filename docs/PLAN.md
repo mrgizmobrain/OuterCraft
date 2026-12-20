@@ -434,6 +434,42 @@ Pebble's tilt (0.05 radians) would then need doubling or so to keep eclipses to 
   - a tick of 13 to 64 ms now and then 120 blocks from the Nether's hole: tearing the ground and the jets burning, about 1 ms a pass each but up to 20 ms when what they set off spreads (fluids, light, blocks falling). This was so before this pass too. Looking over the band (new) takes 0.1 ms.
   - the first filling of the far ground from real chunks, which makes chunks for it
   - the far ground's graphics memory: about 280 MB at the middle of Cradle's top face with the game's own vertex layout, about 500 MB with a pack's
+- **Committed** as 9dc629d after the full suite passed (2026-12-19).
+
+### Performance pass, round 2, and a cleanup (2026-12-19)
+**Asked for on 2026-12-19,** after a look at what was left ("commit the first batch and start on both the round 2 performance and code cleanup").
+- **Round 2, the client** (from profiles of each place; each a few percent of a frame):
+  - *Glows in one pass:* each glow was a render pass of its own, some two hundred a frame for a star's flares. Runs of glows (a star's flares and its glare, a galaxy's glows, shooting stars) now go into one pass, each still its own draw, in the same order (`DistantBodies.beginGlows`, `endGlows`).
+  - *Eclipses once a quarter tick:* the snapshot of where bodies are, cached by the exact time, was made again every frame on the client. It is now made for the time rounded down to a quarter tick; the server asks at whole ticks, which this leaves as they are.
+  - *Made again by time, not frames:* the map of which chunks the game draws (every 50 ms, or at once in a new chunk; it was every fourth frame, hundreds of times a second), and the folded faces' block entities (every fifth of a second, or from another chunk).
+  - *Smaller things:* the far ground's patches sorted by face once a draw, not looked through six times; the plot layout's last geometry kept, as it is asked for many times a frame.
+  - *Packets counted cheaply:* by name in four maps (each side, each way), with no name put together per packet and a payload's name worked out once.
+- **Round 2, the server:** the far ground's summaries were saved on the server's thread once a minute, each changed region's file after a look through every summary for its chunks, gzipped an int at a time: up to a second in one tick while exploring. What to write is now taken in one look on the server's thread and written on a thread of its own, buffered; reading is buffered too. The server waits for it as it stops.
+- **Frame rates after round 2** (fps; before it in brackets):
+
+  | Place | Sodium | Iris |
+  |---|---|---|
+  | Middle of Cradle's top face | 937 (752 to 923) | 467 (397) |
+  | By Cradle's east edge | 1186 (967) | 552 (470) |
+  | Middle of Pebble's top face | 1685 (1586) | 726 (707) |
+  | Walking over Pebble's edge | 1375 (1076) | 537 (490) |
+  | In orbit over Cradle | 1355 (937) | 610 (493) |
+  | Between the stars | 1851 (1911) | 1066 (711) |
+  | The Nether, 400 blocks from the hole | 3754 (3454) | 1700 (1635) |
+
+- **The cleanup:**
+  - *Imports:* some 4,000 fully qualified names written in code (a habit of quick edits) replaced with imports, where that cannot change what a name means; import blocks of the files touched sorted (java, javax, org, com, it, io, net, dev); 243 imports nothing used dropped.
+  - *Comments put back:* 13 javadoc comments that had been left above the wrong member as code was put in between were moved to theirs (one, for a check long gone, deleted).
+  - *Dead code:* 14 methods nothing called removed (among them `SeamMeshing.buildForeignCell`, 61 lines).
+  - *`DistantBodies` split:* the far ground's drawing (its culling, the shared buffer's draws, the shadow pass, the water, the map of drawn chunks, its pipelines) is now `FarGroundRenderer`; `DistantBodies` (2,141 lines, now 1,370) keeps the bodies, glows and sky.
+  - *The in-game tests split:* `OuterCraftClientGameTest` (11,746 lines) keeps the sections' order and the helpers they share (1,514 lines); each group of sections is a class of its own: `SeamChecks`, `SpaceChecks`, `PlanetChecks`, `StructureChecks`, `WorldSizeChecks`, `FarGroundChecks`, `PerformanceChecks`, `SurvivalChecks`, `InterstellarChecks` and `NetherChecks`, beside the ones there were.
+- **Checked:** the full suite with Sodium after both (all 424 unit tests and every in-game section, the dedicated server's too, in 54 minutes), and with Iris the `mods` and `performance` sections. In that run the middle of Cradle's top face drew at 1,188 fps with Sodium and 474 with Iris, where the first pass began at 652 and 132. Not committed yet.
+- **Left then, done the same day** ("work on those last 3 parts that are still open"):
+  - *The far ground's graphics memory:* without a shader pack its vertices are packed, 16 bytes each instead of the game's block layout's 28 (`FarGroundRenderer.PACKED`): the place as four 16-bit numbers, to the nearest eighth of a block (the far ground's corners are not whole blocks, some at 190.889, so within a sixteenth: a fraction of a pixel that far off, and shared corners round alike) with the light in the fourth; the color; the atlas place as two 16-bit fractions. The pipelines `GROUND_PACKED`, `GROUND_CUT_OUT_PACKED` and `WATER_PACKED` read it (`far_ground.vsh` with `PACKED` defined); a pack's programs keep the game's layout. At the middle of Cradle's top face 155 MB where it was 261, by its edge 118 where it was 209.
+  - *The Nether hole's ticks:* tearing the floor's and the roof's ground and the two jets' burning, all once every four ticks on the same tick, now each have a tick of their own (as often as before), and each stops after 3 ms, the rest done the next time. 120 blocks from the hole the worst tick was 15 ms (it had been 24 to 64); one block torn up can still set off a few milliseconds of the game's own updates.
+  - *The test classes:* craters, impacts, moons and gas giants left `PlanetChecks` for `MoonChecks`; day and night, sleeping and eclipses left `SpaceChecks` for `DayChecks`, and the rocket pack for `PackChecks`. None of the in-game test classes is over 1,650 lines now.
+- **Checked:** the full suite with Sodium again (424 unit tests, every in-game section, 55 minutes), and with Iris the `mods` and `performance` sections. Not committed yet.
+- **Left:** the far ground with a shader pack still takes the pack's layout (about 500 MB at the middle of Cradle's top face): the pack's programs read it as they read the game's terrain.
 
 ## Main risks
 

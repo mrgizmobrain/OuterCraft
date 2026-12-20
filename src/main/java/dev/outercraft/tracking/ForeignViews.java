@@ -2,10 +2,14 @@ package dev.outercraft.tracking;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.WeakHashMap;
 
+import org.joml.Vector3d;
+
+import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import it.unimi.dsi.fastutil.longs.LongSet;
-import org.joml.Vector3d;
 
 import dev.outercraft.handoff.Handoff;
 import dev.outercraft.math.CubeFace;
@@ -13,7 +17,6 @@ import dev.outercraft.math.FaceTransform;
 import dev.outercraft.math.Rot90;
 import dev.outercraft.universe.BodySpec;
 import dev.outercraft.universe.OrbitingPlot;
-import dev.outercraft.universe.PlotLayout;
 import dev.outercraft.universe.Universe;
 import dev.outercraft.worldgen.AsteroidField;
 import dev.outercraft.worldgen.PlanetTerrain;
@@ -287,7 +290,7 @@ public final class ForeignViews {
 	}
 
 	/** Each body's columns' lowest ground (see {@link #lowestGround}), by chunk position, as the seed has it. */
-	private static final java.util.Map<PlanetTerrain, it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap> LOWEST_GROUND = new java.util.WeakHashMap<>();
+	private static final Map<PlanetTerrain, Long2IntOpenHashMap> LOWEST_GROUND = new WeakHashMap<>();
 
 	/**
 	 * The lowest top of a chunk column's ground, in blocks from the face's nominal surface, as the seed has it
@@ -295,10 +298,10 @@ public final class ForeignViews {
 	 * Where it holds no ground of its own (past the face's edge), its sea's level, or the nominal surface.
 	 */
 	static int lowestGround(PlanetTerrain terrain, CubeFace face, int cx, int cz, int cLx, int cLz) {
-		it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap known;
+		Long2IntOpenHashMap known;
 
 		synchronized (LOWEST_GROUND) {
-			known = LOWEST_GROUND.computeIfAbsent(terrain, t -> new it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap());
+			known = LOWEST_GROUND.computeIfAbsent(terrain, t -> new Long2IntOpenHashMap());
 		}
 
 		long key = pack(cx, cz);

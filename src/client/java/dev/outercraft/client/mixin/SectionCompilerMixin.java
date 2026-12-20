@@ -1,8 +1,5 @@
 package dev.outercraft.client.mixin;
 
-import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
-import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
-import com.llamalad7.mixinextras.sugar.Local;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -10,6 +7,9 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+import com.llamalad7.mixinextras.sugar.Local;
 import com.mojang.blaze3d.vertex.VertexSorting;
 
 import net.minecraft.client.renderer.SectionBufferBuilderPack;
@@ -25,6 +25,7 @@ import net.minecraft.core.SectionPos;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 
+import dev.outercraft.client.render.seam.SeamCells;
 import dev.outercraft.client.render.seam.SeamMeshing;
 import dev.outercraft.client.render.seam.SeamRegion;
 import dev.outercraft.client.render.seam.SeamView;
@@ -65,7 +66,7 @@ abstract class SectionCompilerMixin {
 			return original.call(region, pos);
 		}
 
-		if (dev.outercraft.client.render.seam.SeamCells.foreign(view, pos.getX(), pos.getY(), pos.getZ())) {
+		if (SeamCells.foreign(view, pos.getX(), pos.getY(), pos.getZ())) {
 			return Blocks.AIR.defaultBlockState();
 		}
 

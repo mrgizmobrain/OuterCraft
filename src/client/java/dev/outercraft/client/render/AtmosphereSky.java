@@ -3,6 +3,13 @@ package dev.outercraft.client.render;
 import java.util.Optional;
 import java.util.OptionalDouble;
 
+import org.joml.Matrix3d;
+import org.joml.Matrix4f;
+import org.joml.Vector3d;
+import org.joml.Vector3f;
+import org.joml.Vector4f;
+import org.jspecify.annotations.Nullable;
+
 import com.mojang.blaze3d.buffers.Std140Builder;
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.systems.RenderSystem;
@@ -18,12 +25,6 @@ import com.mojang.renderpearl.api.pipeline.ColorTargetState;
 import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
 import com.mojang.renderpearl.api.pipeline.RenderPipeline;
 import com.mojang.renderpearl.api.pipeline.UniformType;
-import org.joml.Matrix3d;
-import org.joml.Matrix4f;
-import org.joml.Vector3d;
-import org.joml.Vector3f;
-import org.joml.Vector4f;
-import org.jspecify.annotations.Nullable;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -36,17 +37,20 @@ import net.minecraft.world.attribute.SpatialAttributeInterpolator;
 import net.minecraft.world.phys.Vec3;
 
 import dev.outercraft.OuterCraft;
+import dev.outercraft.client.ClientSystem;
 import dev.outercraft.client.mixin.AttributeProbeAccessor;
 import dev.outercraft.environment.CloudShell;
 import dev.outercraft.environment.DayLayers;
 import dev.outercraft.environment.LocalAir;
 import dev.outercraft.universe.BodySpec;
 import dev.outercraft.universe.Frame;
+import dev.outercraft.universe.Interstellar;
+import dev.outercraft.universe.PlanetTraits;
 import dev.outercraft.universe.SolarTime;
 import dev.outercraft.universe.Spin;
-import dev.outercraft.universe.Universe;
 import dev.outercraft.universe.UniverseClock;
 import dev.outercraft.universe.UniverseDimension;
+import dev.outercraft.worldgen.GiantClouds;
 
 /**
  * The sky in the universe, by how much air each line of sight passes through (Phase 6m; see
@@ -147,7 +151,7 @@ public final class AtmosphereSky {
 		}
 
 		// A gas giant is all air: its drawn clouds lie just over the deck underfoot, its air reaches halfway to its ceiling.
-		if (dev.outercraft.universe.PlanetTraits.is(body, dev.outercraft.universe.PlanetTraits::giant)) {
+		if (PlanetTraits.is(body, PlanetTraits::giant)) {
 			return Math.max(OVER_CLOUDS * clouds.height(), 0.5 * (body.ceilingRadius() - body.halfWidth()));
 		}
 
@@ -176,8 +180,8 @@ public final class AtmosphereSky {
 		// On a gas giant the ground is its deck of cloud, standing up to its top over the cube.
 		double height = heightAbove(body, p);
 
-		if (dev.outercraft.universe.PlanetTraits.is(body, dev.outercraft.universe.PlanetTraits::giant)) {
-			height = Math.max(0, height - dev.outercraft.worldgen.GiantClouds.TOP);
+		if (PlanetTraits.is(body, PlanetTraits::giant)) {
+			height = Math.max(0, height - GiantClouds.TOP);
 		}
 
 		double left = Math.clamp(1 - height / top, 0, 1);
@@ -192,7 +196,7 @@ public final class AtmosphereSky {
 			return null;
 		}
 
-		return dev.outercraft.client.ClientSystem.current().frameAt(at.x, at.y, at.z);
+		return ClientSystem.current().frameAt(at.x, at.y, at.z);
 	}
 
 	/** Out between the stars, where the sky is seen from, as if from far off a body too small to matter: nothing but the galaxy. */
@@ -240,7 +244,7 @@ public final class AtmosphereSky {
 		ClientLevel level = minecraft.level;
 		Frame frame = cameraFrame(state.pos);
 		// Out between the stars (Phase 7c): no body, no air, no star near; only the galaxy, in space's axes.
-		boolean between = frame == null && level != null && dev.outercraft.universe.Interstellar.isIn(state.pos.x, state.pos.y, state.pos.z);
+		boolean between = frame == null && level != null && Interstellar.isIn(state.pos.x, state.pos.y, state.pos.z);
 
 		if (level == null || frame == null && !between) {
 			return null;
@@ -256,7 +260,7 @@ public final class AtmosphereSky {
 		Vector3d eye = between ? new Vector3d(0, FAR_FROM_ANY, 0) : frame.plotToSpace(new Vector3d(state.pos.x, state.pos.y, state.pos.z), t, new Vector3d());
 		spaceToBody.transform(eye);
 		Matrix4f screenToMap = new Matrix4f(state.projectionMatrix).mul(state.viewRotationMatrix).invert();
-		Vector3d sun = between || body.isStar() ? new Vector3d() : SolarTime.sunInBody(dev.outercraft.client.ClientSystem.current(), body, t, new Vector3d());
+		Vector3d sun = between || body.isStar() ? new Vector3d() : SolarTime.sunInBody(ClientSystem.current(), body, t, new Vector3d());
 		double thin = between || body.isStar() || !LocalAir.hasAir(body) ? 1 : DistantBodies.thinSky(LocalAir.density(body));
 		readDay(minecraft, level, state.pos);
 		// This frame's colors against the game's own now: what shader packs, dust storms and the like did to them, done to the whole day's.

@@ -2,6 +2,8 @@ package dev.outercraft.item;
 
 import net.minecraft.world.item.ItemStack;
 
+import dev.outercraft.physics.ThrusterPush;
+
 /**
  * Something that burns gunpowder: a Thruster or a rocket pack. Its fuel is kept as ticks of burn in
  * {@link OuterCraftItems#FUEL}, and crafting it with gunpowder tops it up (see {@link ThrusterRecipes}):
@@ -19,7 +21,7 @@ public interface FuelTank {
 
 	/** Ticks of burn in a full Thruster of a tier: tier I a minute, IV four. */
 	static int thrusterCapacity(int tier) {
-		return THRUSTER_PER_TIER * Math.clamp(tier, 1, dev.outercraft.physics.ThrusterPush.MAX_TIER);
+		return THRUSTER_PER_TIER * Math.clamp(tier, 1, ThrusterPush.MAX_TIER);
 	}
 
 	/** Ticks of burn in a full tank of this stack. */

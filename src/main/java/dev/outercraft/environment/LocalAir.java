@@ -16,6 +16,7 @@ import net.minecraft.world.level.Level;
 import dev.outercraft.OuterCraft;
 import dev.outercraft.universe.BodySpec;
 import dev.outercraft.universe.Frame;
+import dev.outercraft.universe.Interstellar;
 import dev.outercraft.universe.PlanetTraits;
 import dev.outercraft.universe.PlanetType.Air;
 import dev.outercraft.universe.Universe;
@@ -66,7 +67,7 @@ public final class LocalAir {
 		// The gaps between maps are never visited; give them the benefit of the doubt. Over the galaxy's circle (between
 		// the stars, and the spaces above it) there is none, at the blocks' heights too.
 		if (frame == null) {
-			return dev.outercraft.universe.Interstellar.over(x, z) ? Air.NONE : Air.BREATHABLE;
+			return Interstellar.over(x, z) ? Air.NONE : Air.BREATHABLE;
 		}
 
 		return frame.isFace() ? air(frame.body()) : Air.NONE;

@@ -1,17 +1,24 @@
 package dev.outercraft.universe;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Supplier;
 
 import org.joml.Vector3d;
 import org.jspecify.annotations.Nullable;
 
+import dev.outercraft.galaxy.Galaxies;
+import dev.outercraft.galaxy.Galaxy;
+import dev.outercraft.galaxy.GalaxyShape;
 import dev.outercraft.physics.GravityField;
+import dev.outercraft.worldgen.StarGround;
 import dev.outercraft.worldgen.TerrainRecipe;
+import dev.outercraft.worldgen.WorldLook;
 
 /**
  * One star system of a world: its star, planets, moons and what else orbits, and where each one is at any moment.
@@ -70,7 +77,7 @@ public final class Universe {
 	/** Whether it was made from its world's seed, so other systems can be made the same way (not one sent to a client). */
 	private final boolean fromSeed;
 	/** Its star in the galaxy's catalog, for systems other than home's (home's is worked out when asked for). */
-	private final dev.outercraft.galaxy.Galaxy.@Nullable StarSystem starInfo;
+	private final Galaxy.@Nullable StarSystem starInfo;
 	/** A home system's others that have been made or sent, by number. */
 	private final Map<Integer, Universe> others = new ConcurrentHashMap<>();
 	/** Another system's home system, whose others it can find; null for home's own. */
@@ -90,7 +97,7 @@ public final class Universe {
 		this(seed, 0, 0, rules, false, null, bodies, belts, plots, galaxy, shapeSeed);
 	}
 
-	private Universe(long seed, int system, long galaxySeed, int rules, boolean fromSeed, dev.outercraft.galaxy.Galaxy.@Nullable StarSystem starInfo,
+	private Universe(long seed, int system, long galaxySeed, int rules, boolean fromSeed, Galaxy.@Nullable StarSystem starInfo,
 			List<BodySpec> bodies, List<Belt> belts, List<OrbitingPlot> plots, int galaxy, long shapeSeed) {
 		this.seed = seed;
 		this.galaxy = galaxy;
@@ -170,14 +177,14 @@ public final class Universe {
 		}
 
 		this.systemTraits = stars;
-		this.traits = java.util.Collections.unmodifiableList(worlds);
-		java.util.List<dev.outercraft.worldgen.WorldLook> looks = new java.util.ArrayList<>(worlds.size());
+		this.traits = Collections.unmodifiableList(worlds);
+		List<WorldLook> looks = new ArrayList<>(worlds.size());
 
 		for (int i = 0; i < this.bodies.size(); i++) {
-			looks.add(dev.outercraft.worldgen.WorldLook.of(this.bodies.get(i), worlds.get(i), stars));
+			looks.add(WorldLook.of(this.bodies.get(i), worlds.get(i), stars));
 		}
 
-		this.looks = java.util.Collections.unmodifiableList(looks);
+		this.looks = Collections.unmodifiableList(looks);
 	}
 
 	/** The bodies, the planets locked to their star with their spins made so ({@link PlanetGenerator#locks}). */
@@ -197,16 +204,16 @@ public final class Universe {
 	}
 
 	/** How each body looks (Phase 8e), by its place in the list. */
-	private final java.util.List<dev.outercraft.worldgen.WorldLook> looks;
+	private final List<WorldLook> looks;
 
 	/** How a body of this universe (or one from another known to it) looks: its plants', water's and sky's colors and its ground's blocks. */
-	public dev.outercraft.worldgen.WorldLook look(BodySpec body) {
+	public WorldLook look(BodySpec body) {
 		if (holds(body)) {
 			return looks.get(body.index());
 		}
 
 		Universe own = own(body);
-		return own != this && own.holds(body) ? own.looks.get(body.index()) : dev.outercraft.worldgen.WorldLook.NATURAL;
+		return own != this && own.holds(body) ? own.looks.get(body.index()) : WorldLook.NATURAL;
 	}
 
 	/**
@@ -330,9 +337,9 @@ public final class Universe {
 	 */
 	public static Universe forSeed(long seed, double scale, double orbits, int rules, int galaxy) {
 		return CACHE.computeIfAbsent(new Key(seed, scale, orbits, rules, galaxy), k -> {
-			long own = dev.outercraft.galaxy.Galaxies.systemSeed(k.seed(), k.galaxy());
+			long own = Galaxies.systemSeed(k.seed(), k.galaxy());
 			SystemGenerator.Generated system = SystemGenerator.system(own, k.scale(), k.orbits(), k.rules(), k.galaxy());
-			return new Universe(own, 0, 0, k.rules(), true, null, system.bodies(), system.belts(), system.plots(), k.galaxy(), dev.outercraft.galaxy.Galaxies.shapeSeed(k.seed()));
+			return new Universe(own, 0, 0, k.rules(), true, null, system.bodies(), system.belts(), system.plots(), k.galaxy(), Galaxies.shapeSeed(k.seed()));
 		});
 	}
 
@@ -352,7 +359,7 @@ public final class Universe {
 		}
 
 		double scale = bodies.isEmpty() ? 1 : bodies.getFirst().scale(), orbits = bodies.isEmpty() ? WorldScale.ORBITS_DEFAULT : bodies.getFirst().orbits();
-		dev.outercraft.galaxy.Galaxy made = dev.outercraft.galaxy.Galaxy.of(galaxySeed, scale, orbits, dev.outercraft.galaxy.GalaxyShape.of(shapeSeed, galaxy));
+		Galaxy made = Galaxy.of(galaxySeed, scale, orbits, GalaxyShape.of(shapeSeed, galaxy));
 		return new Universe(0, system, galaxySeed, rules, false, made.systems().get(system), bodies, belts, plots, galaxy, shapeSeed);
 	}
 
@@ -382,8 +389,8 @@ public final class Universe {
 	}
 
 	/** What its galaxy is like: its kind, size, arms and stars (home's {@link dev.outercraft.galaxy.GalaxyShape#HOME}). */
-	public dev.outercraft.galaxy.GalaxyShape shape() {
-		return dev.outercraft.galaxy.GalaxyShape.of(shapeSeed, galaxy);
+	public GalaxyShape shape() {
+		return GalaxyShape.of(shapeSeed, galaxy);
 	}
 
 	/**
@@ -402,7 +409,7 @@ public final class Universe {
 	}
 
 	/** Works something out with {@code universe} as {@link #layout()} on this thread. */
-	public static <T> T within(@Nullable Universe universe, java.util.function.Supplier<T> work) {
+	public static <T> T within(@Nullable Universe universe, Supplier<T> work) {
 		Universe before = enter(universe);
 
 		try {
@@ -449,16 +456,6 @@ public final class Universe {
 	 */
 	public static @Nullable Universe system(int number) {
 		return layout().systemFor(number);
-	}
-
-	/** The body with this {@link BodySpec#number() number} in the world being played in, or null. */
-	public static @Nullable BodySpec bodyByNumber(int number) {
-		return layout().bodyOfNumber(number);
-	}
-
-	/** The orbiting plot with this {@link OrbitingPlot#number() number} in the world being played in, or null. */
-	public static @Nullable OrbitingPlot plotByNumber(int number) {
-		return layout().plotOfNumber(number);
 	}
 
 	/** Keeps a system a client was sent, among the home system's others, for as long as it plays in this world. */
@@ -533,8 +530,8 @@ public final class Universe {
 
 	/** Another system of this home system's world, made from its seed and the galaxy's star. */
 	private Universe makeOther(int number) {
-		dev.outercraft.galaxy.Galaxy galaxy = dev.outercraft.galaxy.Galaxy.of(this);
-		dev.outercraft.galaxy.Galaxy.StarSystem star = galaxy.systems().get(number);
+		Galaxy galaxy = Galaxy.of(this);
+		Galaxy.StarSystem star = galaxy.systems().get(number);
 		SystemGenerator.Generated made = SystemGenerator.otherSystem(seed, number, star, scale, orbits(), galaxy.seed());
 		Universe other = new Universe(0, number, galaxy.seed(), rules, false, star, made.bodies(), made.belts(), made.plots(), this.galaxy, shapeSeed);
 		other.homeSystem = this;
@@ -542,8 +539,8 @@ public final class Universe {
 	}
 
 	/** Its star in the galaxy's catalog: its kind, temperature, brightness and mass, and where it is. */
-	public dev.outercraft.galaxy.Galaxy.StarSystem starSystem() {
-		return starInfo != null ? starInfo : dev.outercraft.galaxy.Galaxy.of(this).home();
+	public Galaxy.StarSystem starSystem() {
+		return starInfo != null ? starInfo : Galaxy.of(this).home();
 	}
 
 	/** The system a body belongs to: this one, or the one it is from if that is known. */
@@ -584,7 +581,7 @@ public final class Universe {
 
 		for (BodySpec body : bodies) {
 			if (body.isStar()) {
-				return dev.outercraft.galaxy.Galaxy.seedFor(body.seed());
+				return Galaxy.seedFor(body.seed());
 			}
 		}
 
@@ -613,15 +610,15 @@ public final class Universe {
 		return u != null ? u : server != null ? server : forSeed(0);
 	}
 
-	/**
-	 * On a server, as its home galaxy's level starts: its universe, what {@link #layout()} gives on the server's thread
-	 * outside anything of another galaxy; and what the game plays in until a client is told otherwise.
-	 */
 	/** The server's home galaxy's universe, or null where none is (a world that is not OuterCraft's, or no server). */
 	public static @Nullable Universe serverHome() {
 		return serverHome;
 	}
 
+	/**
+	 * On a server, as its home galaxy's level starts: its universe, what {@link #layout()} gives on the server's thread
+	 * outside anything of another galaxy; and what the game plays in until a client is told otherwise.
+	 */
 	public static void setServerHome(@Nullable Universe universe, @Nullable Thread thread) {
 		serverHome = universe;
 		serverThread = thread;
@@ -688,7 +685,7 @@ public final class Universe {
 	 */
 	public @Nullable BodySpec starAt(int blockX, int blockZ) {
 		BodySpec body = bodyOfNumber(geometry().bodyIndexAt(blockX, blockZ));
-		return body != null && body.isStar() && dev.outercraft.worldgen.StarGround.fits(body) ? body : null;
+		return body != null && body.isStar() && StarGround.fits(body) ? body : null;
 	}
 
 	/**

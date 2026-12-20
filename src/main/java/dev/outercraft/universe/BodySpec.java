@@ -1,10 +1,12 @@
 package dev.outercraft.universe;
 
+import org.joml.Vector3dc;
 import org.jspecify.annotations.Nullable;
 
 import dev.outercraft.math.CubeFace;
 import dev.outercraft.math.FaceTransform;
 import dev.outercraft.physics.GravityField;
+import dev.outercraft.worldgen.StarGround;
 
 /**
  * The fixed description of one celestial body: everything needed to regenerate it from scratch.
@@ -125,11 +127,6 @@ public record BodySpec(int index, String name, int halfWidth, long seed, int ter
 		};
 	}
 
-	/** The same body with a bigger region of influence. */
-	public BodySpec withInfluence(double radius) {
-		return new BodySpec(index, name, halfWidth, seed, terrainAmplitude, kind, orbit, scale, radius, mu, spin, orbits, system, galaxy);
-	}
-
 	/** The same body, turning differently. */
 	public BodySpec withSpin(Spin turning) {
 		return new BodySpec(index, name, halfWidth, seed, terrainAmplitude, kind, orbit, scale, influence, mu, turning, orbits, system, galaxy);
@@ -207,7 +204,7 @@ public record BodySpec(int index, String name, int halfWidth, long seed, int ter
 	 * a star's thin shell of lava sea (Phase 7d, {@link dev.outercraft.worldgen.StarGround}), where it fits.
 	 */
 	public boolean hasGround() {
-		return kind != Kind.STAR || dev.outercraft.worldgen.StarGround.fits(this);
+		return kind != Kind.STAR || StarGround.fits(this);
 	}
 
 	/**
@@ -283,7 +280,7 @@ public record BodySpec(int index, String name, int halfWidth, long seed, int ter
 	 */
 	public FaceTransform spaceTransform() {
 		if (isStar()) {
-			org.joml.Vector3dc place = Interstellar.of(galaxy, scale, orbits).place(system);
+			Vector3dc place = Interstellar.of(galaxy, scale, orbits).place(system);
 			return new FaceTransform(CubeFace.POS_Y, (int) place.x(), (int) place.y(), (int) place.z());
 		}
 

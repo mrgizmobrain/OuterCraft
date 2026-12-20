@@ -1,7 +1,10 @@
 package dev.outercraft.worldgen;
 
+import java.util.EnumMap;
 import java.util.IdentityHashMap;
 import java.util.Map;
+
+import org.jspecify.annotations.Nullable;
 
 import net.minecraft.world.item.DyeColor;
 import net.minecraft.world.level.block.Block;
@@ -58,7 +61,7 @@ public record WorldLook(int plants, double plantShare, int water, double waterSh
 	static final int TOXIC = 0xB8C032;
 
 	/** How a world looks, by its traits and its star's; the natural look for Cradle, the star, or worlds made before. */
-	public static WorldLook of(BodySpec body, @org.jspecify.annotations.Nullable PlanetTraits world, @org.jspecify.annotations.Nullable SystemTraits star) {
+	public static WorldLook of(BodySpec body, @Nullable PlanetTraits world, @Nullable SystemTraits star) {
 		// (Worlds made before Phase 8 have no star's traits; home's own two keep theirs exactly.)
 		if (world == null || star == null || body.isCradle() || body.isPebble()) {
 			return NATURAL;
@@ -174,7 +177,7 @@ public record WorldLook(int plants, double plantShare, int water, double waterSh
 		private Swaps() {
 		}
 
-		static final Map<Palette, Map<Block, BlockState>> SWAPS = new java.util.EnumMap<>(Palette.class);
+		static final Map<Palette, Map<Block, BlockState>> SWAPS = new EnumMap<>(Palette.class);
 
 		static {
 			SWAPS.put(Palette.NATURAL, Map.of());

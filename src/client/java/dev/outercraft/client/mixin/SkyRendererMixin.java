@@ -1,5 +1,16 @@
 package dev.outercraft.client.mixin;
 
+import org.joml.Matrix4f;
+import org.joml.Vector3f;
+import org.joml.Vector4fc;
+import org.spongepowered.asm.mixin.Final;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.Unique;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.mojang.blaze3d.pipeline.RenderTarget;
@@ -7,23 +18,19 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.math.Axis;
 import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
 import com.mojang.renderpearl.api.commands.RenderPass;
-import org.joml.Matrix4f;
-import org.joml.Vector3f;
-import org.joml.Vector4fc;
-import org.spongepowered.asm.mixin.Final;
-import org.spongepowered.asm.mixin.Mixin;
-import org.spongepowered.asm.mixin.Shadow;
-import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 import net.minecraft.client.Camera;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.SkyRenderer;
 import net.minecraft.client.renderer.state.level.SkyRenderState;
+import net.minecraft.world.level.dimension.DimensionType;
 
+import dev.outercraft.client.debug.ClientCosts;
 import dev.outercraft.client.render.ClientSky;
 import dev.outercraft.client.render.DistantBodies;
+import dev.outercraft.client.render.GalaxyGlows;
+import dev.outercraft.client.render.PackTargets;
+import dev.outercraft.debug.Costs;
 
 /**
  * Adds far-away bodies to the sky, fades the sky to black with stars on the way up to space, keeps
@@ -36,8 +43,8 @@ abstract class SkyRendererMixin {
 	private RenderTarget renderTarget;
 
 	/** The time spent drawing the sky's bodies, the far ground and the rest of space (see Costs). */
-	@org.spongepowered.asm.mixin.Unique
-	private static final dev.outercraft.debug.Costs.Meter SKY = dev.outercraft.client.debug.ClientCosts.meter("frame sky and far ground");
+	@Unique
+	private static final Costs.Meter SKY = ClientCosts.meter("frame sky and far ground");
 
 	@Inject(method = "extractRenderState", at = @At("TAIL"))
 	private void outercraft$skyOfSpace(ClientLevel level, float partialTicks, Camera camera, SkyRenderState state, CallbackInfo ci) {
@@ -47,15 +54,15 @@ abstract class SkyRendererMixin {
 	@Inject(method = "render", at = @At("TAIL"))
 	private void outercraft$drawBodies(GpuBufferSlice skyFog, SkyRenderState state, CallbackInfo ci) {
 		long start = SKY.start();
-		DistantBodies.render(dev.outercraft.client.render.PackTargets.sky.apply(renderTarget));
+		DistantBodies.render(PackTargets.sky.apply(renderTarget));
 		SKY.stop(start);
 	}
 
 	/** Other galaxies' glows in home's End (Phase 7f), after its sky (which returns early). */
 	@Inject(method = "render", at = @At("RETURN"))
 	private void outercraft$drawGalaxies(GpuBufferSlice skyFog, SkyRenderState state, CallbackInfo ci) {
-		if (state.skybox == net.minecraft.world.level.dimension.DimensionType.Skybox.END) {
-			dev.outercraft.client.render.GalaxyGlows.render(dev.outercraft.client.render.PackTargets.sky.apply(renderTarget));
+		if (state.skybox == DimensionType.Skybox.END) {
+			GalaxyGlows.render(PackTargets.sky.apply(renderTarget));
 		}
 	}
 

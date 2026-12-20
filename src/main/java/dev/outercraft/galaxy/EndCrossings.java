@@ -1,7 +1,10 @@
 package dev.outercraft.galaxy;
 
+import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+
+import dev.outercraft.universe.UniverseDimension;
 
 /**
  * Home's End, the space between galaxies (Phase 7f), each tick: those there told of the galaxies round them (their
@@ -20,14 +23,14 @@ public final class EndCrossings {
 	public static void tick(ServerLevel level) {
 		Galaxies.Place place = Galaxies.place(level.dimension());
 
-		if (place == null || place.part() != Galaxies.Part.END || place.galaxy() != 0 || !dev.outercraft.universe.UniverseDimension.is(level.getServer().overworld())) {
+		if (place == null || place.part() != Galaxies.Part.END || place.galaxy() != 0 || !UniverseDimension.is(level.getServer().overworld())) {
 			return;
 		}
 
 		// What the glows are, to those here, every few seconds (and as they come).
 		if (level.getGameTime() % TELL_EVERY == 0) {
 			GalaxyGatePayload told = new GalaxyGatePayload(Galaxies.shapeSeed(level.getServer().overworld().getSeed()), GalaxyGate.open(level.getServer()));
-			level.players().forEach(player -> net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking.send(player, told));
+			level.players().forEach(player -> ServerPlayNetworking.send(player, told));
 		}
 
 		GalaxyFights.tick(level);
@@ -36,8 +39,8 @@ public final class EndCrossings {
 	/** Come into home's End: told of the galaxies round it at once. */
 	public static void cameInto(ServerPlayer player) {
 		if (Galaxies.place(player.level().dimension()) instanceof Galaxies.Place place && place.galaxy() == 0 && place.part() == Galaxies.Part.END
-				&& dev.outercraft.universe.UniverseDimension.is(player.level().getServer().overworld())) {
-			net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking.send(player,
+				&& UniverseDimension.is(player.level().getServer().overworld())) {
+			ServerPlayNetworking.send(player,
 					new GalaxyGatePayload(Galaxies.shapeSeed(player.level().getServer().overworld().getSeed()), GalaxyGate.open(player.level().getServer())));
 		}
 	}

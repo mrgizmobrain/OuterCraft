@@ -1,8 +1,10 @@
 package dev.outercraft.client.nether;
 
-import com.mojang.blaze3d.vertex.PoseStack;
+import org.joml.Matrix4f;
 import org.joml.Vector3d;
 import org.joml.Vector3f;
+
+import com.mojang.blaze3d.vertex.PoseStack;
 
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderContext;
 import net.minecraft.client.Minecraft;
@@ -10,6 +12,10 @@ import net.minecraft.client.renderer.blockentity.BeaconRenderer;
 import net.minecraft.util.ARGB;
 import net.minecraft.world.phys.Vec3;
 
+import dev.outercraft.client.ClientSystem;
+import dev.outercraft.client.render.DistantBodies;
+import dev.outercraft.client.render.FarGroundRenderer;
+import dev.outercraft.client.render.StarFlares;
 import dev.outercraft.nether.NetherGateways;
 import dev.outercraft.nether.NetherLayers;
 import dev.outercraft.nether.NetherLayers.Layer;
@@ -38,11 +44,11 @@ public final class GatewayRenderer {
 	public static void submit(LevelRenderContext context) {
 		Minecraft minecraft = Minecraft.getInstance();
 
-		if (minecraft.level == null || !NetherLayers.is(minecraft.level) || !dev.outercraft.client.render.DistantBodies.knowsUniverse()) {
+		if (minecraft.level == null || !NetherLayers.is(minecraft.level) || !DistantBodies.knowsUniverse()) {
 			return;
 		}
 
-		Universe universe = dev.outercraft.client.ClientSystem.current();
+		Universe universe = ClientSystem.current();
 		NetherGateways gateways = NetherGateways.of(universe);
 		Vec3 camera = context.levelState().cameraRenderState.pos;
 		double ticks = minecraft.level.getGameTime() + minecraft.getDeltaTracker().getGameTimeDeltaPartialTick(false);
@@ -74,7 +80,7 @@ public final class GatewayRenderer {
 			// Its sphere and flares (as its star's, see StarFlares, each gateway's from its star's seed), and its corona,
 			// over the finished picture.
 			GatewaysOverPicture.gateway(x, y, z, radius, tint, turned, sight,
-					sight == null ? null : dev.outercraft.client.render.StarFlares.at(0x5EED_6A7EL + system * 0x9E3779B97F4A7C15L, ticks));
+					sight == null ? null : StarFlares.at(0x5EED_6A7EL + system * 0x9E3779B97F4A7C15L, ticks));
 
 			if (sight != null) {
 				GlowOverPicture.gateway(x, y, z, radius, tint);
@@ -82,7 +88,7 @@ public final class GatewayRenderer {
 
 			// The beam, from the band's bottom to its top through the gateway: not past the fog (2026-12-19), as the game's
 			// own beam shader draws it through it.
-			if (Math.hypot(x, z) - radius > dev.outercraft.client.render.DistantBodies.fogCull) {
+			if (Math.hypot(x, z) - radius > FarGroundRenderer.fogCull) {
 				drawn[0]++;
 				return;
 			}
@@ -92,7 +98,7 @@ public final class GatewayRenderer {
 
 			// Upside down from the roof (a half turn about x).
 			if (turned) {
-				poseStack.mulPose(new org.joml.Matrix4f().scaling(1, -1, -1));
+				poseStack.mulPose(new Matrix4f().scaling(1, -1, -1));
 			}
 
 			poseStack.translate(-0.5, NetherLayers.FLOOR_TOP - place.y, -0.5);

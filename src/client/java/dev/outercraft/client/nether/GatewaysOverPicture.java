@@ -6,6 +6,11 @@ import java.util.List;
 import java.util.Optional;
 import java.util.OptionalDouble;
 
+import org.joml.Matrix4f;
+import org.joml.Vector3d;
+import org.joml.Vector3f;
+import org.jspecify.annotations.Nullable;
+
 import com.mojang.blaze3d.buffers.Std140Builder;
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.systems.RenderSystem;
@@ -26,10 +31,6 @@ import com.mojang.renderpearl.api.pipeline.RenderPipeline;
 import com.mojang.renderpearl.api.pipeline.UniformType;
 import com.mojang.renderpearl.api.textures.FilterMode;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
-import org.joml.Matrix4f;
-import org.joml.Vector3d;
-import org.joml.Vector3f;
-import org.jspecify.annotations.Nullable;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.BindGroupLayouts;
@@ -44,6 +45,9 @@ import net.minecraft.util.ARGB;
 import net.minecraft.world.phys.Vec3;
 
 import dev.outercraft.OuterCraft;
+import dev.outercraft.client.render.FarGroundRenderer;
+import dev.outercraft.client.render.PackTargets;
+import dev.outercraft.client.render.SpaceBackdrop;
 import dev.outercraft.client.render.StarFlares;
 
 /**
@@ -143,8 +147,8 @@ public final class GatewaysOverPicture {
 
 		Minecraft minecraft = Minecraft.getInstance();
 		RenderTarget main = minecraft.gameRenderer.mainRenderTarget();
-		boolean pack = dev.outercraft.client.render.PackTargets.throughPack.getAsBoolean();
-		GpuTextureView depth = pack ? dev.outercraft.client.render.SpaceBackdrop.packDepth.get() : main.getDepthTextureView();
+		boolean pack = PackTargets.throughPack.getAsBoolean();
+		GpuTextureView depth = pack ? SpaceBackdrop.packDepth.get() : main.getDepthTextureView();
 
 		if (depth == null || main.getColorTextureView() == null) {
 			return;
@@ -190,7 +194,7 @@ public final class GatewaysOverPicture {
 		try (GpuBufferSlice.MappedView view = uniforms.map(false, true)) {
 			// The fog, so that they fade into it as the world does, and are gone past it (2026-12-19).
 			Std140Builder.intoBuffer(view.data()).putMat4f(projView).putMat4f(new Matrix4f(projView).invert())
-					.putVec4(dev.outercraft.client.render.DistantBodies.fogStart, dev.outercraft.client.render.DistantBodies.fogCull, 0, 0);
+					.putVec4(FarGroundRenderer.fogStart, FarGroundRenderer.fogCull, 0, 0);
 		}
 
 		RenderSystem.AutoStorageIndexBuffer quadIndices = RenderSystem.getSequentialBuffer(PrimitiveTopology.QUADS);

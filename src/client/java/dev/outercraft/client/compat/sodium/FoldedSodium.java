@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.LongAdder;
 import java.util.function.Function;
 
 import org.joml.FrustumIntersection;
@@ -15,17 +16,26 @@ import org.jspecify.annotations.Nullable;
 import net.caffeinemc.mods.sodium.client.render.chunk.RenderSectionManager;
 import net.caffeinemc.mods.sodium.client.render.chunk.UniformBufferManager;
 import net.caffeinemc.mods.sodium.client.render.chunk.compile.executor.ChunkBuilder;
+import net.caffeinemc.mods.sodium.client.render.chunk.map.ChunkTrackerHolder;
 import net.caffeinemc.mods.sodium.client.render.chunk.vertex.format.ChunkVertexType;
 import net.caffeinemc.mods.sodium.client.render.viewport.Viewport;
 import net.caffeinemc.mods.sodium.client.render.viewport.frustum.SimpleFrustum;
+import net.caffeinemc.mods.sodium.client.util.FogParameters;
+import net.fabricmc.loader.api.FabricLoader;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.phys.Vec3;
 
+import dev.outercraft.client.ClientSystem;
+import dev.outercraft.client.compat.iris.IrisShadows;
 import dev.outercraft.client.render.seam.FoldedFaces;
 import dev.outercraft.math.CubeFace;
+import dev.outercraft.nether.NetherLayers;
 import dev.outercraft.universe.BodySpec;
 import dev.outercraft.universe.Frame;
-import dev.outercraft.universe.Universe;
 
 /**
  * Neighboring faces drawn folded with Sodium (as {@link FoldedFaces} does with the game's own renderer).
@@ -45,14 +55,14 @@ public final class FoldedSodium {
 	}
 
 	/** Which manager a chunk belongs to: a face of a body, a layer of the Nether (Phase 7d), or (all null) everything else. */
-	public record Key(@Nullable BodySpec body, @Nullable CubeFace face, dev.outercraft.nether.NetherLayers.@Nullable Layer layer) {
+	public record Key(@Nullable BodySpec body, @Nullable CubeFace face, NetherLayers.@Nullable Layer layer) {
 		static final Key OTHER = new Key(null, null, null);
 
 		public Key(@Nullable BodySpec body, @Nullable CubeFace face) {
 			this(body, face, null);
 		}
 
-		static Key of(dev.outercraft.nether.NetherLayers.Layer layer) {
+		static Key of(NetherLayers.Layer layer) {
 			return new Key(null, null, layer);
 		}
 	}
@@ -71,7 +81,9 @@ public final class FoldedSodium {
 		final Vector3d[] lastThere = new Vector3d[2];
 		final float[] lastYaw = {Float.NaN, Float.NaN}, lastPitch = {Float.NaN, Float.NaN};
 		/** The block entities of the sections it showed in the last frame (see {@link #gatherBlockEntities}). */
-		public final List<net.minecraft.world.level.block.entity.BlockEntity> blockEntities = new ArrayList<>();
+		public final List<BlockEntity> blockEntities = new ArrayList<>();
+		/** The chunk they were gathered round, and when (see {@link #gatherBlockEntities}). */
+		long gatheredAround = Long.MIN_VALUE, gatheredAt;
 		/** Whether its lists are Iris's shadow pass's set now (see {@link #matchShadowPass}). */
 		boolean inShadowScope;
 
@@ -91,7 +103,7 @@ public final class FoldedSodium {
 	/** For tests: crossings that swapped which face's manager is Sodium's own; sections drawn folded in the last frame. */
 	public static int swaps;
 	/** For tests: sections Sodium built for the camera's face, and those of them near the camera (see FoldedFaces#NEARBY). */
-	public static final java.util.concurrent.atomic.LongAdder builds = new java.util.concurrent.atomic.LongAdder(), buildsNearby = new java.util.concurrent.atomic.LongAdder();
+	public static final LongAdder builds = new LongAdder(), buildsNearby = new LongAdder();
 	public static volatile int foldedSectionsLastFrame;
 	/** For tests: sections drawn folded in Iris's last shadow pass (cast shadows). */
 	public static volatile int foldedShadowSectionsLastFrame;
@@ -111,7 +123,7 @@ public final class FoldedSodium {
 
 	public static void countBuild(int sectionX, int sectionY, int sectionZ) {
 		builds.increment();
-		Vec3 camera = net.minecraft.client.Minecraft.getInstance().gameRenderer.mainCamera().position();
+		Vec3 camera = Minecraft.getInstance().gameRenderer.mainCamera().position();
 		double dx = sectionX * 16 + 8 - camera.x, dy = sectionY * 16 + 8 - camera.y, dz = sectionZ * 16 + 8 - camera.z;
 
 		if (dx * dx + dy * dy + dz * dz < FoldedFaces.NEARBY * FoldedFaces.NEARBY) {
@@ -121,7 +133,7 @@ public final class FoldedSodium {
 
 	/** A neighboring face's chunk was kept aside (Sodium hears of a chunk only where the game stores it): its own face's manager builds it. */
 	public static void onKeptChunk(ClientLevel level, int chunkX, int chunkZ) {
-		net.caffeinemc.mods.sodium.client.render.chunk.map.ChunkTrackerHolder.get(level).onChunkStatusAdded(chunkX, chunkZ, 1);
+		ChunkTrackerHolder.get(level).onChunkStatusAdded(chunkX, chunkZ, 1);
 	}
 
 	// ---- Builder threads, shared ----
@@ -169,21 +181,21 @@ public final class FoldedSodium {
 
 	public static Key keyOf(int chunkX, int chunkZ) {
 		if (inNether()) {
-			return Key.of(dev.outercraft.nether.NetherLayers.layerAt(chunkZ << 4));
+			return Key.of(NetherLayers.layerAt(chunkZ << 4));
 		}
 
-		Frame frame = dev.outercraft.client.ClientSystem.current().groundFrameAt(chunkX << 4, chunkZ << 4);
+		Frame frame = ClientSystem.current().groundFrameAt(chunkX << 4, chunkZ << 4);
 		return frame == null || frame.face() == null ? Key.OTHER : new Key(frame.body(), frame.face());
 	}
 
 	/** Whether the level being drawn is the Nether, laid out in layers. */
 	public static boolean inNether() {
-		return dev.outercraft.nether.NetherLayers.is(net.minecraft.client.Minecraft.getInstance().level);
+		return NetherLayers.is(Minecraft.getInstance().level);
 	}
 
 	/** The manager of the Nether's layer the camera is in. */
 	public static Key keyOfNether(Vec3 camera) {
-		return Key.of(dev.outercraft.nether.NetherLayers.layerAt(camera.z));
+		return Key.of(NetherLayers.layerAt(camera.z));
 	}
 
 	/** For tests: the Nether's layers drawn folded in the last frame, and how far each was slid then. */
@@ -196,25 +208,25 @@ public final class FoldedSodium {
 	 */
 	public static void prepareNether(Vec3 camera, RenderSectionManager main) {
 		folded.clear();
-		net.minecraft.client.Minecraft minecraft = net.minecraft.client.Minecraft.getInstance();
+		Minecraft minecraft = Minecraft.getInstance();
 
 		if (minecraft.level == null) {
 			return;
 		}
 
 		double ticks = minecraft.level.getGameTime() + minecraft.getDeltaTracker().getGameTimeDeltaPartialTick(false);
-		dev.outercraft.nether.NetherLayers.Layer own = dev.outercraft.nether.NetherLayers.layerAt(camera.z);
+		NetherLayers.Layer own = NetherLayers.layerAt(camera.z);
 
 		for (FaceTerrain terrain : terrains.values()) {
-			dev.outercraft.nether.NetherLayers.Layer layer = terrain.key.layer();
+			NetherLayers.Layer layer = terrain.key.layer();
 
 			if (terrain.manager == main || layer == null || layer == own) {
 				continue;
 			}
 
 			// Turning y and z round is a half turn about x: its own inverse.
-			terrain.rotation = dev.outercraft.nether.NetherLayers.turned(own, layer) ? new Matrix4f().scaling(1, -1, -1) : new Matrix4f();
-			terrain.there = dev.outercraft.nether.NetherLayers.between(own, layer, camera.x, camera.y, camera.z, ticks, new Vector3d());
+			terrain.rotation = NetherLayers.turned(own, layer) ? new Matrix4f().scaling(1, -1, -1) : new Matrix4f();
+			terrain.there = NetherLayers.between(own, layer, camera.x, camera.y, camera.z, ticks, new Vector3d());
 			terrain.netherGap = netherGap(own, layer, camera, ticks);
 			folded.add(terrain);
 		}
@@ -223,13 +235,13 @@ public final class FoldedSodium {
 	}
 
 	/** How far the camera is from where a layer begins, up or down, in the Nether's space. */
-	private static double netherGap(dev.outercraft.nether.NetherLayers.Layer own, dev.outercraft.nether.NetherLayers.Layer layer, Vec3 camera, double ticks) {
-		double y = dev.outercraft.nether.NetherLayers.toSpace(own, camera.x, camera.y, camera.z, ticks, new Vector3d()).y;
+	private static double netherGap(NetherLayers.Layer own, NetherLayers.Layer layer, Vec3 camera, double ticks) {
+		double y = NetherLayers.toSpace(own, camera.x, camera.y, camera.z, ticks, new Vector3d()).y;
 		return switch (layer) {
-			case ROOF -> Math.max(0, dev.outercraft.nether.NetherLayers.ROOF_BOTTOM - y);
-			case FLOOR -> Math.max(0, y - dev.outercraft.nether.NetherLayers.FLOOR_TOP);
-			case BAND -> y < dev.outercraft.nether.NetherLayers.FLOOR_TOP ? dev.outercraft.nether.NetherLayers.FLOOR_TOP - y
-					: Math.max(0, y - dev.outercraft.nether.NetherLayers.ROOF_BOTTOM);
+			case ROOF -> Math.max(0, NetherLayers.ROOF_BOTTOM - y);
+			case FLOOR -> Math.max(0, y - NetherLayers.FLOOR_TOP);
+			case BAND -> y < NetherLayers.FLOOR_TOP ? NetherLayers.FLOOR_TOP - y
+					: Math.max(0, y - NetherLayers.ROOF_BOTTOM);
 		};
 	}
 
@@ -239,12 +251,12 @@ public final class FoldedSodium {
 	 * has none of that, and its own haze, by plain distance, ends where its chunks end round the camera
 	 * (as far across as the render distance, and as far up or down as the layer is), so its edge is never seen.
 	 */
-	public static net.caffeinemc.mods.sodium.client.util.FogParameters netherFog(net.caffeinemc.mods.sodium.client.util.FogParameters usual, FaceTerrain terrain,
+	public static FogParameters netherFog(FogParameters usual, FaceTerrain terrain,
 			int renderDistanceChunks) {
 		double across = renderDistanceChunks * 16.0;
 		float start = (float) Math.max(usual.environmentalStart(), terrain.netherGap);
 		float end = (float) Math.max(start + 16, Math.min(usual.environmentalEnd(), Math.hypot(across, terrain.netherGap)));
-		return new net.caffeinemc.mods.sodium.client.util.FogParameters(usual.red(), usual.green(), usual.blue(), usual.alpha(), start, end, Float.MAX_VALUE / 4,
+		return new FogParameters(usual.red(), usual.green(), usual.blue(), usual.alpha(), start, end, Float.MAX_VALUE / 4,
 				Float.MAX_VALUE / 2, Math.max(usual.cullDistance(), end));
 	}
 
@@ -271,11 +283,11 @@ public final class FoldedSodium {
 
 	// ---- Iris's shadow pass ----
 
-	private static final boolean IRIS = net.fabricmc.loader.api.FabricLoader.getInstance().isModLoaded("iris");
+	private static final boolean IRIS = FabricLoader.getInstance().isModLoaded("iris");
 
 	/** Whether Iris is drawing its shadow map now (the terrain is culled and drawn again, from the star). */
 	public static boolean shadowPass() {
-		return IRIS && dev.outercraft.client.compat.iris.IrisShadows.active();
+		return IRIS && IrisShadows.active();
 	}
 
 	/**
@@ -290,7 +302,7 @@ public final class FoldedSodium {
 		boolean shadow = shadowPass();
 
 		if (terrain.inShadowScope != shadow) {
-			dev.outercraft.client.compat.iris.IrisShadows.scope(terrain.manager, terrain.uniforms, shadow);
+			IrisShadows.scope(terrain.manager, terrain.uniforms, shadow);
 			terrain.inShadowScope = shadow;
 		}
 	}
@@ -374,13 +386,13 @@ public final class FoldedSodium {
 	 * next frame, as with the game's own renderer; the game then leaves out those too far off).
 	 */
 	public static void gatherBlockEntities(FaceTerrain terrain) {
-		terrain.blockEntities.clear();
-
 		Vector3d there = terrain.there;
-		ClientLevel level = net.minecraft.client.Minecraft.getInstance().level;
+		ClientLevel level = Minecraft.getInstance().level;
 
 		// (Not yet for the Nether's layers: those are drawn turned only where faces are, see FoldedBlockEntities.)
 		if (there == null || level == null || terrain.key.layer() != null) {
+			terrain.blockEntities.clear();
+			terrain.gatheredAround = Long.MIN_VALUE;
 			return;
 		}
 
@@ -388,16 +400,26 @@ public final class FoldedSodium {
 		// what notes their block entities; they are taken from the face's chunks near the camera instead.
 		int cx = (int) Math.floor(there.x) >> 4, cz = (int) Math.floor(there.z) >> 4;
 		int reach = BLOCK_ENTITY_REACH >> 4;
+		long around = ChunkPos.pack(cx, cz), now = System.nanoTime();
+
+		// Gathered again only from another chunk, or a fifth of a second on (every frame, it was a tenth of a frame's work).
+		if (around == terrain.gatheredAround && now - terrain.gatheredAt < 200_000_000L) {
+			return;
+		}
+
+		terrain.gatheredAround = around;
+		terrain.gatheredAt = now;
+		terrain.blockEntities.clear();
 
 		for (int x = cx - reach; x <= cx + reach; x++) {
 			for (int z = cz - reach; z <= cz + reach; z++) {
-				net.minecraft.world.level.chunk.LevelChunk chunk = level.getChunkSource().getChunk(x, z, false);
+				LevelChunk chunk = level.getChunkSource().getChunk(x, z, false);
 
 				if (chunk == null || !terrain.key.equals(keyOf(x, z))) {
 					continue;
 				}
 
-				for (net.minecraft.world.level.block.entity.BlockEntity blockEntity : chunk.getBlockEntities().values()) {
+				for (BlockEntity blockEntity : chunk.getBlockEntities().values()) {
 					if (blockEntity.getBlockPos().distToCenterSqr(there.x, there.y, there.z) < (double) BLOCK_ENTITY_REACH * BLOCK_ENTITY_REACH) {
 						terrain.blockEntities.add(blockEntity);
 					}
@@ -412,7 +434,7 @@ public final class FoldedSodium {
 	/** What a face sees:the camera's view turned into its axes, from the camera as seen from its map. */
 	public static Viewport viewport(FaceTerrain terrain, Matrix4fc cullMatrix) {
 		// In Iris's shadow pass, what the shadow map sees (from the star): the face's sections there cast its shadows.
-		Matrix4fc sees = shadowPass() ? dev.outercraft.client.compat.iris.IrisShadows.cullMatrix() : cullMatrix;
+		Matrix4fc sees = shadowPass() ? IrisShadows.cullMatrix() : cullMatrix;
 		Matrix4f turned = new Matrix4f(sees).mul(terrain.rotation);
 		return new Viewport(new SimpleFrustum(new FrustumIntersection(turned)), terrain.there);
 	}

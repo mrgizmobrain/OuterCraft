@@ -1,26 +1,37 @@
 package dev.outercraft.client.handoff;
 
-import org.joml.Matrix3f;
+import java.util.ArrayList;
+import java.util.List;
+
+import org.joml.Matrix3d;
 import org.joml.Quaternionf;
+import org.joml.Vector3d;
 import org.joml.Vector3f;
 import org.jspecify.annotations.Nullable;
 
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
-
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.network.chat.Component;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.Pose;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.phys.shapes.VoxelShape;
 
+import dev.outercraft.client.ClientSystem;
+import dev.outercraft.client.render.ClientSky;
+import dev.outercraft.client.render.DistantBodies;
+import dev.outercraft.client.render.seam.SeamMeshing;
 import dev.outercraft.client.view.CameraRoll;
 import dev.outercraft.client.view.PlayerOrientation;
 import dev.outercraft.handoff.CrossingFit;
 import dev.outercraft.handoff.Handoff;
 import dev.outercraft.handoff.HandoffPayload;
 import dev.outercraft.math.CubeFace;
+import dev.outercraft.physics.CrossFrameCollision;
 import dev.outercraft.physics.EdgeClimbing;
 import dev.outercraft.physics.Orientation;
 import dev.outercraft.universe.BodySpec;
@@ -62,7 +73,7 @@ public final class ClientHandoff {
 		ClientLevel level = minecraft.level;
 
 		// Not before the server has said which universe this is: the last world's, of another size, may still be current.
-		if (player == null || level == null || !UniverseDimension.is(level) || !dev.outercraft.client.render.DistantBodies.knowsUniverse()) {
+		if (player == null || level == null || !UniverseDimension.is(level) || !DistantBodies.knowsUniverse()) {
 			return;
 		}
 
@@ -71,7 +82,7 @@ public final class ClientHandoff {
 			return;
 		}
 
-		Universe universe = dev.outercraft.client.ClientSystem.current();
+		Universe universe = ClientSystem.current();
 		Frame from = universe.frameAt(player.getBlockX(), player.getBlockY(), player.getBlockZ());
 
 		if (from == null) {
@@ -102,7 +113,7 @@ public final class ClientHandoff {
 		}
 
 		// Between faces a quarter turn; between a face and space, however far the body has turned by now.
-		Quaternionf turn = new Quaternionf().setFromNormalized(dev.outercraft.client.render.ClientSky.toFloat(Handoff.turn(from, to, t, new org.joml.Matrix3d())));
+		Quaternionf turn = new Quaternionf().setFromNormalized(ClientSky.toFloat(Handoff.turn(from, to, t, new Matrix3d())));
 		Vector3f upThere = Orientation.targetUp(to, r.x(), r.y(), r.z(), player.onGround(), new Vector3f());
 		// Over an edge the view is kept exactly as it is, walking or flying (see PlayerOrientation.held).
 		boolean holds = PlayerOrientation.isUpright() && upThere.y > 0.99999f && from.isFace() && to.isFace() && from.body() == to.body() && !player.isPassenger();
@@ -138,7 +149,7 @@ public final class ClientHandoff {
 
 			if (holds || wasHeld) {
 				// The way they were walking, folded over the edge, is the way the movement keys go from now on.
-				org.joml.Vector3d onward = Handoff.fold(from, to, Handoff.lookVector(walkedYaw, 0), new org.joml.Vector3d());
+				Vector3d onward = Handoff.fold(from, to, Handoff.lookVector(walkedYaw, 0), new Vector3d());
 				PlayerOrientation.holdOverEdge(Handoff.yawOf(onward), yaw);
 			}
 		}
@@ -163,7 +174,7 @@ public final class ClientHandoff {
 		level.getChunkSource().updateViewCenter(player.chunkPosition().x(), player.chunkPosition().z());
 		lastChunkReorganizeNanos = System.nanoTime() - reorganizeStart;
 
-		dev.outercraft.client.render.seam.SeamMeshing.onCrossing();
+		SeamMeshing.onCrossing();
 		ClientPlayNetworking.send(new HandoffPayload(to.body().number(), to.id(), player.getX(), player.getY(), player.getZ(), r.vx(), r.vy(), r.vz(), yaw, pitch));
 		lastCrossingNanos = System.nanoTime() - began;
 
@@ -205,8 +216,8 @@ public final class ClientHandoff {
 			return true;
 		}
 
-		net.minecraft.world.phys.AABB box = player.getBoundingBox();
-		net.minecraft.world.phys.AABB below = new net.minecraft.world.phys.AABB(box.minX, box.minY - LANDING, box.minZ, box.maxX, box.minY, box.maxZ);
+		AABB box = player.getBoundingBox();
+		AABB below = new AABB(box.minX, box.minY - LANDING, box.minZ, box.maxX, box.minY, box.maxZ);
 
 		if (!level.noBlockCollision(player, below)) {
 			stuck++;
@@ -214,10 +225,10 @@ public final class ClientHandoff {
 		}
 
 		// The ground below may be a neighboring face's blocks.
-		java.util.List<net.minecraft.world.phys.shapes.VoxelShape> theirs = new java.util.ArrayList<>();
-		dev.outercraft.physics.CrossFrameCollision.collect(level, universe, below, theirs);
+		List<VoxelShape> theirs = new ArrayList<>();
+		CrossFrameCollision.collect(level, universe, below, theirs);
 
-		for (net.minecraft.world.phys.shapes.VoxelShape shape : theirs) {
+		for (VoxelShape shape : theirs) {
 			if (!shape.isEmpty() && shape.bounds().intersects(below)) {
 				stuck++;
 				return true;
@@ -236,13 +247,13 @@ public final class ClientHandoff {
 	 * told. Riding something steered by someone else (or no one), their client or the server moves it.
 	 */
 	private static void vehicleTick(LocalPlayer player, ClientLevel level) {
-		net.minecraft.world.entity.Entity vehicle = player.getRootVehicle();
+		Entity vehicle = player.getRootVehicle();
 
 		if (vehicle == player || vehicle.getControllingPassenger() != player) {
 			return;
 		}
 
-		Universe universe = dev.outercraft.client.ClientSystem.current();
+		Universe universe = ClientSystem.current();
 		Frame from = universe.frameAt(vehicle.getBlockX(), vehicle.getBlockY(), vehicle.getBlockZ());
 
 		if (from == null) {
@@ -267,14 +278,14 @@ public final class ClientHandoff {
 		float oldYaw = player.getYRot(), oldPitch = player.getXRot();
 		Handoff.Result look = overAnEdge ? Handoff.computeUpright(from, to, player.getX(), player.getY(), player.getZ(), 0, 0, 0, oldYaw, oldPitch)
 				: Handoff.compute(universe, from, to, player.getX(), player.getY(), player.getZ(), 0, 0, 0, oldYaw, oldPitch, t);
-		Quaternionf turn = new Quaternionf().setFromNormalized(dev.outercraft.client.render.ClientSky.toFloat(Handoff.turn(from, to, t, new org.joml.Matrix3d())));
+		Quaternionf turn = new Quaternionf().setFromNormalized(ClientSky.toFloat(Handoff.turn(from, to, t, new Matrix3d())));
 		boolean upright = PlayerOrientation.isUpright();
 
 		vehicle.snapTo(r.x(), r.y(), r.z(), r.yaw(), vehicle.getXRot());
 		vehicle.setDeltaMovement(r.vx(), r.vy(), r.vz());
 		float yaw = upright ? look.yaw() : oldYaw, pitch = upright ? look.pitch() : oldPitch;
 
-		for (net.minecraft.world.entity.Entity rider : vehicle.getIndirectPassengers()) {
+		for (Entity rider : vehicle.getIndirectPassengers()) {
 			rider.getVehicle().positionRider(rider);
 			rider.xo = rider.xOld = rider.getX();
 			rider.yo = rider.yOld = rider.getY();
@@ -298,7 +309,7 @@ public final class ClientHandoff {
 
 		lastCrossingMillis = System.currentTimeMillis();
 		level.getChunkSource().updateViewCenter(player.chunkPosition().x(), player.chunkPosition().z());
-		dev.outercraft.client.render.seam.SeamMeshing.onCrossing();
+		SeamMeshing.onCrossing();
 		ClientPlayNetworking.send(new HandoffPayload(to.body().number(), to.id(), vehicle.getX(), vehicle.getY(), vehicle.getZ(), r.vx(), r.vy(), r.vz(), yaw, pitch, true, r.yaw()));
 	}
 

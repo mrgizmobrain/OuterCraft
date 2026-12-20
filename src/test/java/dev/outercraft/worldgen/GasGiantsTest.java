@@ -1,10 +1,10 @@
 package dev.outercraft.worldgen;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-
 import java.util.EnumMap;
 import java.util.Map;
+import java.util.Set;
+import java.util.TreeMap;
+import java.util.TreeSet;
 
 import org.joml.Vector3d;
 import org.junit.jupiter.api.Test;
@@ -13,6 +13,9 @@ import dev.outercraft.math.CubeFace;
 import dev.outercraft.universe.BodySpec;
 import dev.outercraft.universe.PlanetType;
 import dev.outercraft.universe.Universe;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** Gas giants (6c.4 milestone 5): what their islands and their rocky core hold. */
 class GasGiantsTest {
@@ -88,9 +91,9 @@ class GasGiantsTest {
 		BodySpec body = giant();
 		GiantClouds clouds = GiantClouds.of(body);
 		int r = body.halfWidth(), base = clouds.deckBase(), top = clouds.islandTop();
-		java.util.Set<Integer> lowest = new java.util.TreeSet<>();
+		Set<Integer> lowest = new TreeSet<>();
 		int hanging = 0, underCloud = 0;
-		Map<Integer, Integer> islandsAt = new java.util.TreeMap<>();
+		Map<Integer, Integer> islandsAt = new TreeMap<>();
 		Vector3d p = new Vector3d();
 
 		for (int x = -r / 2; x < r / 2; x += 2) {

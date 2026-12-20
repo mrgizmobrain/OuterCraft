@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 import org.joml.Vector3d;
+import org.joml.Vector3dc;
 
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import it.unimi.dsi.fastutil.longs.LongSet;
@@ -11,12 +12,17 @@ import it.unimi.dsi.fastutil.longs.LongSet;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.item.FallingBlockEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
 
 import dev.outercraft.OuterCraft;
+import dev.outercraft.galaxy.Galaxies;
+import dev.outercraft.mixin.ChunkMapInvoker;
 import dev.outercraft.nether.NetherLayers.Layer;
+import dev.outercraft.universe.Universe;
 
 /**
  * The server's side of the Nether's layers ({@link NetherLayers}): which of the other layers' chunks each
@@ -32,7 +38,7 @@ public final class NetherService {
 	}
 
 	/** Game time now on a level, as the layers' slide counts it. */
-	public static double ticks(net.minecraft.world.level.Level level) {
+	public static double ticks(Level level) {
 		return level.getGameTime();
 	}
 
@@ -104,13 +110,13 @@ public final class NetherService {
 
 		if (level.getGameTime() % RETRACK_EVERY == 0) {
 			for (ServerPlayer player : level.players()) {
-				((dev.outercraft.mixin.ChunkMapInvoker) level.getChunkSource().chunkMap).outercraft$updateChunkTracking(player);
+				((ChunkMapInvoker) level.getChunkSource().chunkMap).outercraft$updateChunkTracking(player);
 			}
 		}
 
 		double ticks = ticks(level);
 		List<Runnable> moves = null;
-		dev.outercraft.universe.Universe galaxy = dev.outercraft.galaxy.Galaxies.universeOf(level);
+		Universe galaxy = Galaxies.universeOf(level);
 		NetherGateways gateways = galaxy == null ? null : NetherGateways.of(galaxy);
 		Vector3d place = new Vector3d();
 
@@ -118,7 +124,7 @@ public final class NetherService {
 		List<Entity> all = new ArrayList<>();
 		level.getAllEntities().forEach(all::add);
 
-		org.joml.Vector3dc hole = gateways == null ? null : gateways.blackHole();
+		Vector3dc hole = gateways == null ? null : gateways.blackHole();
 		List<Entity> swallowed = null;
 		// Where it is in each layer's map, as the floor and roof have slid under it now.
 		Vector3d[] holeIn = new Vector3d[Layer.values().length];
@@ -159,7 +165,7 @@ public final class NetherService {
 				}
 
 				// Players and the blocks it tears up are pulled as they move themselves, on both sides (see BlackHole.pullHere).
-				if (!(entity instanceof Player) && !(entity instanceof net.minecraft.world.entity.item.FallingBlockEntity)) {
+				if (!(entity instanceof Player) && !(entity instanceof FallingBlockEntity)) {
 					BlackHole.pull(entity, holeHere);
 				}
 

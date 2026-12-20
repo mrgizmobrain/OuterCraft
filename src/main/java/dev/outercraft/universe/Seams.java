@@ -1,8 +1,15 @@
 package dev.outercraft.universe;
 
+import java.util.ArrayList;
+import java.util.List;
+
 import org.joml.Vector3d;
+import org.joml.Vector3i;
 import org.jspecify.annotations.Nullable;
 
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
 import dev.outercraft.math.CubeFace;
@@ -76,30 +83,30 @@ public final class Seams {
 	 * kept in more than one (empty otherwise), each with the turn from this map's terms to that one's.
 	 * The first of them, or this map if none is, is the cell's owner ({@link CubeFace#owner}).
 	 */
-	public static java.util.List<Copy> copiesOf(int x, int y, int z) {
+	public static List<Copy> copiesOf(int x, int y, int z) {
 		BodySpec body = Universe.layout().bodyAt(x, z);
 
 		if (body == null) {
-			return java.util.List.of();
+			return List.of();
 		}
 
 		CubeFace here = body.geometry().faceAt(x);
 		FaceTransform map = body.faceTransform(here);
-		org.joml.Vector3i cell = map.plotCellToBody(x, y, z, new org.joml.Vector3i());
+		Vector3i cell = map.plotCellToBody(x, y, z, new Vector3i());
 		double bx = cell.x + 0.5, by = cell.y + 0.5, bz = cell.z + 0.5;
 
 		if (!CubeFace.holds(here, bx, by, bz)) {
-			return java.util.List.of();
+			return List.of();
 		}
 
 		CubeFace owner = CubeFace.owner(bx, by, bz);
-		java.util.List<Copy> copies = new java.util.ArrayList<>(2);
+		List<Copy> copies = new ArrayList<>(2);
 
 		for (CubeFace face : CubeFace.ALL) {
 			if (face != here && CubeFace.holds(face, bx, by, bz)) {
 				FaceTransform there = body.faceTransform(face);
-				org.joml.Vector3i at = there.bodyCellToPlot(cell.x, cell.y, cell.z, new org.joml.Vector3i());
-				Copy copy = new Copy(new net.minecraft.core.BlockPos(at.x, at.y, at.z), map.rotationTo(there), face == owner);
+				Vector3i at = there.bodyCellToPlot(cell.x, cell.y, cell.z, new Vector3i());
+				Copy copy = new Copy(new BlockPos(at.x, at.y, at.z), map.rotationTo(there), face == owner);
 
 				if (copy.owner()) {
 					copies.addFirst(copy);
@@ -136,7 +143,7 @@ public final class Seams {
 		}
 
 		CubeFace here = body.geometry().faceAt(x);
-		org.joml.Vector3i cell = body.faceTransform(here).plotCellToBody(x, y, z, new org.joml.Vector3i());
+		Vector3i cell = body.faceTransform(here).plotCellToBody(x, y, z, new Vector3i());
 		double bx = cell.x + 0.5, by = cell.y + 0.5, bz = cell.z + 0.5;
 		return CubeFace.holds(here, bx, by, bz) && CubeFace.owner(bx, by, bz) != here;
 	}
@@ -150,7 +157,7 @@ public final class Seams {
 		}
 
 		CubeFace here = body.geometry().faceAt(x);
-		org.joml.Vector3i cell = body.faceTransform(here).plotCellToBody(x, y, z, new org.joml.Vector3i());
+		Vector3i cell = body.faceTransform(here).plotCellToBody(x, y, z, new Vector3i());
 		double bx = cell.x + 0.5, by = cell.y + 0.5, bz = cell.z + 0.5;
 
 		if (!CubeFace.holds(here, bx, by, bz)) {
@@ -167,7 +174,7 @@ public final class Seams {
 	}
 
 	/** A shared cell's place in another map, the turn from the first map's terms to its, and whether that map owns it. */
-	public record Copy(net.minecraft.core.BlockPos pos, Rot90 rotation, boolean owner) {
+	public record Copy(BlockPos pos, Rot90 rotation, boolean owner) {
 	}
 
 	/** The two frames' maps involved when something at {@code from} deals with something at {@code to}. */
@@ -217,7 +224,7 @@ public final class Seams {
 	 * and the space above it (which does not), or an orbiting plot (which moves), through space at that
 	 * time. Unchanged if they share a frame, or are of different bodies.
 	 */
-	public static Vec3 mapInto(net.minecraft.world.level.Level level, Vec3 position, double targetX, double targetY, double targetZ) {
+	public static Vec3 mapInto(Level level, Vec3 position, double targetX, double targetY, double targetZ) {
 		Frame from = Universe.layout().frameAt(position.x, position.y, position.z), to = Universe.layout().frameAt(targetX, targetY, targetZ);
 
 		if (from == null || to == null || to.body() != from.body() || to.id() == from.id()) {
@@ -247,9 +254,9 @@ public final class Seams {
 	 * A box (an entity's) as seen from the map that holds {@code viewer}, by the maps' layout alone, as
 	 * {@link #mapInto(Vec3, double, double, double)}: a quarter turn takes a box's corners to a box's corners.
 	 */
-	public static net.minecraft.world.phys.AABB mapBoxInto(net.minecraft.world.phys.AABB box, Vec3 viewer) {
+	public static AABB mapBoxInto(AABB box, Vec3 viewer) {
 		Vec3 middle = box.getCenter();
 		Pair pair = between(middle.x, middle.y, middle.z, viewer.x, viewer.y, viewer.z);
-		return pair == null ? box : new net.minecraft.world.phys.AABB(pair.map(box.getMinPosition()), pair.map(box.getMaxPosition()));
+		return pair == null ? box : new AABB(pair.map(box.getMinPosition()), pair.map(box.getMaxPosition()));
 	}
 }

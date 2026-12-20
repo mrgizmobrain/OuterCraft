@@ -1,8 +1,5 @@
 package dev.outercraft.worldgen;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-
 import java.util.EnumSet;
 import java.util.Set;
 
@@ -11,7 +8,11 @@ import org.junit.jupiter.api.Test;
 
 import dev.outercraft.math.CubeFace;
 import dev.outercraft.universe.BodySpec;
+import dev.outercraft.universe.PlanetType;
 import dev.outercraft.universe.Universe;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** Planets' continents, seas and mountain ranges, sampled over whole planets of several worlds. */
 class LandformsTest {
@@ -62,12 +63,12 @@ class LandformsTest {
 
 			for (BodySpec body : universe.bodies()) {
 				// Gas giants have no ground, only a deck of cloud (GiantClouds).
-				if (body.kind() != BodySpec.Kind.PLANET || dev.outercraft.universe.PlanetType.of(universe, body) == dev.outercraft.universe.PlanetType.GAS_GIANT) {
+				if (body.kind() != BodySpec.Kind.PLANET || PlanetType.of(universe, body) == PlanetType.GAS_GIANT) {
 					continue;
 				}
 
 				Survey survey = survey(universe, body, Math.max(2, body.halfWidth() / 48));
-				System.out.printf("seed %d %s (%s): ocean %.3f, below sea %.3f, heights %d to %d (hills %d)%n", seed, body.name(), dev.outercraft.universe.PlanetType.of(universe, body),
+				System.out.printf("seed %d %s (%s): ocean %.3f, below sea %.3f, heights %d to %d (hills %d)%n", seed, body.name(), PlanetType.of(universe, body),
 						survey.ocean(), survey.belowSea(), survey.lowest(),
 						survey.highest(), body.terrainAmplitude());
 				double share = new PlanetTerrain(body).oceanShare();

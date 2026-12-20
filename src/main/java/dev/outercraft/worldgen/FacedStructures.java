@@ -19,6 +19,7 @@ import net.minecraft.world.level.levelgen.structure.StructureSet;
 import net.minecraft.world.level.levelgen.structure.placement.AbstractSpreadingStructurePlacement;
 import net.minecraft.world.level.levelgen.structure.placement.RandomSpreadStructurePlacement;
 
+import dev.outercraft.OuterCraft;
 import dev.outercraft.math.CubeFace;
 import dev.outercraft.math.FaceTransform;
 import dev.outercraft.mixin.SpreadingPlacementAccessor;
@@ -181,7 +182,7 @@ public final class FacedStructures {
 	 */
 	public static boolean whole(Holder<Structure> structure) {
 		String namespace = structure.unwrapKey().map(key -> key.identifier().getNamespace()).orElse("minecraft");
-		return !namespace.equals("minecraft") && !namespace.equals(dev.outercraft.OuterCraft.MOD_ID) || whole(name(structure));
+		return !namespace.equals("minecraft") && !namespace.equals(OuterCraft.MOD_ID) || whole(name(structure));
 	}
 
 	/**

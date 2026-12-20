@@ -1,9 +1,5 @@
 package dev.outercraft.client.mixin.sodium;
 
-import com.llamalad7.mixinextras.injector.ModifyReturnValue;
-import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
-import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
-import com.llamalad7.mixinextras.sugar.Local;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -11,8 +7,15 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
+
+import com.llamalad7.mixinextras.injector.ModifyReturnValue;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+import com.llamalad7.mixinextras.sugar.Local;
 
 import net.caffeinemc.mods.sodium.client.render.SodiumWorldRenderer;
+import net.caffeinemc.mods.sodium.client.render.chunk.RenderSection;
 import net.caffeinemc.mods.sodium.client.render.chunk.RenderSectionManager;
 import net.caffeinemc.mods.sodium.client.render.chunk.compile.executor.ChunkBuilder;
 import net.caffeinemc.mods.sodium.client.render.chunk.vertex.format.ChunkVertexType;
@@ -89,8 +92,8 @@ abstract class RenderSectionManagerMixin {
 
 	/** For tests: what Sodium builds near the camera for its own face (see FoldedSodium#buildsNearby). */
 	@Inject(method = "createRebuildTask", at = @At("HEAD"))
-	private void outercraft$countNearbyBuilds(net.caffeinemc.mods.sodium.client.render.chunk.RenderSection render, int frame, boolean blocking, long captureTime,
-			org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable<?> cir) {
+	private void outercraft$countNearbyBuilds(RenderSection render, int frame, boolean blocking, long captureTime,
+			CallbackInfoReturnable<?> cir) {
 		if (FoldedSodium.ACTIVE && !FoldedSodium.isFolded((RenderSectionManager) (Object) this)) {
 			FoldedSodium.countBuild(render.getChunkX(), render.getChunkY(), render.getChunkZ());
 		}

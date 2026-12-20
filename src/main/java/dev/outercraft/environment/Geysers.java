@@ -3,6 +3,8 @@ package dev.outercraft.environment;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
+import org.joml.Vector3d;
+
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
@@ -64,7 +66,7 @@ public final class Geysers {
 			}
 
 			int r = frame.body().halfWidth();
-			org.joml.Vector3d at = frame.transform().plotToBody(new org.joml.Vector3d(player.getX(), player.getY(), player.getZ()), new org.joml.Vector3d());
+			Vector3d at = frame.transform().plotToBody(new Vector3d(player.getX(), player.getY(), player.getZ()), new Vector3d());
 
 			for (IcyMoon.Geyser geyser : icy.geysers()) {
 				// Near the player through the moon's own space, so also from over an edge.

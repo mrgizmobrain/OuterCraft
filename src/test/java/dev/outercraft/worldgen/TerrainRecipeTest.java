@@ -1,16 +1,15 @@
 package dev.outercraft.worldgen;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-
 import java.util.EnumMap;
+import java.util.HashMap;
 import java.util.Map;
+
+import org.joml.Vector3d;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
 
 import net.minecraft.SharedConstants;
 import net.minecraft.server.Bootstrap;
-import org.junit.jupiter.api.BeforeAll;
-import org.junit.jupiter.api.Test;
 
 import dev.outercraft.math.CubeFace;
 import dev.outercraft.universe.BodySpec;
@@ -18,6 +17,10 @@ import dev.outercraft.universe.PlanetDescription;
 import dev.outercraft.universe.PlanetTraits;
 import dev.outercraft.universe.SystemGenerator;
 import dev.outercraft.universe.Universe;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** Phase 8d: each world's terrain recipe from its traits, and the landforms it puts on its ground. */
 class TerrainRecipeTest {
@@ -132,12 +135,12 @@ class TerrainRecipeTest {
 
 	/** What the ground is among the landforms at a column's top, as the chunk generator asks it. */
 	private static PlanetTerrain.Ground ground(PlanetTerrain terrain, int r, int lx, int lz) {
-		org.joml.Vector3d at = new org.joml.Vector3d();
+		Vector3d at = new Vector3d();
 		terrain.surfacePoint(CubeFace.POS_Y, lx, lz, terrain.groundOffset(CubeFace.POS_Y, lx, lz), at);
 		return terrain.groundAt(at.x, at.y, at.z);
 	}
 
-	private static final Map<BodySpec, Universe> SYSTEM_OF = new java.util.HashMap<>();
+	private static final Map<BodySpec, Universe> SYSTEM_OF = new HashMap<>();
 
 	private static Universe system(BodySpec body) {
 		return SYSTEM_OF.get(body);

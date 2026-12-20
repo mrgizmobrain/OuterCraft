@@ -1,17 +1,18 @@
 package dev.outercraft.client.nether;
 
+import org.joml.Matrix4f;
+import org.joml.Vector3d;
+import org.joml.Vector3dc;
+import org.joml.Vector3f;
+
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.renderpearl.api.pipeline.BlendFunction;
 import com.mojang.renderpearl.api.pipeline.ColorTargetState;
 import com.mojang.renderpearl.api.pipeline.DepthStencilState;
 import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
 import com.mojang.renderpearl.api.pipeline.RenderPipeline;
-import com.mojang.blaze3d.vertex.VertexConsumer;
-import org.joml.Matrix4f;
-import org.joml.Vector3d;
-import org.joml.Vector3dc;
-import org.joml.Vector3f;
 
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderContext;
 import net.minecraft.client.Minecraft;
@@ -23,10 +24,17 @@ import net.minecraft.util.ARGB;
 import net.minecraft.world.phys.Vec3;
 
 import dev.outercraft.OuterCraft;
+import dev.outercraft.client.ClientSystem;
+import dev.outercraft.client.render.DistantBodies;
 import dev.outercraft.nether.BlackHole;
 import dev.outercraft.nether.NetherGateways;
 import dev.outercraft.nether.NetherLayers;
 import dev.outercraft.nether.NetherLayers.Layer;
+import dev.outercraft.physics.LightBending;
+import dev.outercraft.universe.GalacticCenter;
+import dev.outercraft.universe.Interstellar;
+import dev.outercraft.universe.Universe;
+import dev.outercraft.universe.UniverseDimension;
 
 /**
  * Draws the galaxy's black hole in the Nether's band ({@link BlackHole}, Phase 7e): its shadow, black; round it the
@@ -95,7 +103,7 @@ public final class BlackHoleRenderer {
 		Minecraft minecraft = Minecraft.getInstance();
 		drawnLastFrame = false;
 
-		if (minecraft.level == null || !dev.outercraft.client.render.DistantBodies.knowsUniverse()) {
+		if (minecraft.level == null || !DistantBodies.knowsUniverse()) {
 			return;
 		}
 
@@ -105,7 +113,7 @@ public final class BlackHoleRenderer {
 		boolean turned;
 
 		if (NetherLayers.is(minecraft.level)) {
-			Vector3dc hole = NetherGateways.of(dev.outercraft.client.ClientSystem.current()).blackHole();
+			Vector3dc hole = NetherGateways.of(ClientSystem.current()).blackHole();
 			Layer own = NetherLayers.layerAt(camera.z);
 			Vector3d eye = NetherLayers.toSpace(own, camera.x, camera.y, camera.z, ticks, new Vector3d());
 			distance = eye.distance(hole);
@@ -117,13 +125,13 @@ public final class BlackHoleRenderer {
 			Vector3d inMap = NetherLayers.toMap(own, hole.x(), hole.y(), hole.z(), ticks, new Vector3d());
 			offset = inMap.sub(camera.x, camera.y, camera.z, new Vector3d());
 			turned = NetherLayers.turned(Layer.BAND, own);
-		} else if (dev.outercraft.universe.UniverseDimension.is(minecraft.level) && dev.outercraft.universe.Interstellar.isIn(camera.x, camera.y, camera.z)) {
+		} else if (UniverseDimension.is(minecraft.level) && Interstellar.isIn(camera.x, camera.y, camera.z)) {
 			// Between the stars (see GalacticCenter): drawn as big as it looks from as far off as it is, in the Nether black
 			// hole's measure (its horizon 6 blocks), so that it is drawn just as that one is.
-			Vector3dc hole = dev.outercraft.universe.Interstellar.of(dev.outercraft.universe.Universe.layout()).blackHole();
+			Vector3dc hole = Interstellar.of(Universe.layout()).blackHole();
 			Vector3d toward = new Vector3d(hole).sub(camera.x, camera.y, camera.z);
 			double seen = toward.length();
-			double units = seen * BlackHole.HORIZON / dev.outercraft.universe.GalacticCenter.HORIZON;
+			double units = seen * BlackHole.HORIZON / GalacticCenter.HORIZON;
 			distance = seen;
 
 			if (units > REACH || toward.lengthSquared() < 1e-12) {
@@ -193,7 +201,7 @@ public final class BlackHoleRenderer {
 		float shadow = (float) BlackHole.SHADOW;
 		// Its shadow as big as it looks from this far off (asked for on 2026-12-16): light grazing its photon sphere
 		// reaches the camera at sin(angle) = (SHADOW / far) sqrt(1 - HORIZON / far), as from a ball this big.
-		float shadowBall = (float) (dev.outercraft.physics.LightBending.CRITICAL * BlackHole.HORIZON / 2
+		float shadowBall = (float) (LightBending.CRITICAL * BlackHole.HORIZON / 2
 				* Math.sqrt(Math.max(0, 1 - BlackHole.HORIZON / Math.max(far, BlackHole.HORIZON))));
 
 		if (far > shadow * 1.02f) {

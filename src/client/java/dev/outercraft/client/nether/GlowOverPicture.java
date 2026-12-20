@@ -3,6 +3,11 @@ package dev.outercraft.client.nether;
 import java.util.Optional;
 import java.util.OptionalDouble;
 
+import org.joml.Matrix4f;
+import org.joml.Vector3d;
+import org.joml.Vector3f;
+import org.jspecify.annotations.Nullable;
+
 import com.mojang.blaze3d.buffers.Std140Builder;
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.systems.RenderSystem;
@@ -18,10 +23,6 @@ import com.mojang.renderpearl.api.pipeline.RenderPipeline;
 import com.mojang.renderpearl.api.pipeline.UniformType;
 import com.mojang.renderpearl.api.textures.FilterMode;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
-import org.joml.Matrix4f;
-import org.joml.Vector3d;
-import org.joml.Vector3f;
-import org.jspecify.annotations.Nullable;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.BindGroupLayouts;
@@ -30,6 +31,10 @@ import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
 
 import dev.outercraft.OuterCraft;
+import dev.outercraft.client.render.AtmosphereSky;
+import dev.outercraft.client.render.FarGroundRenderer;
+import dev.outercraft.client.render.PackTargets;
+import dev.outercraft.client.render.SpaceBackdrop;
 import dev.outercraft.nether.BlackHole;
 
 /**
@@ -140,8 +145,8 @@ public final class GlowOverPicture {
 		}
 
 		RenderTarget main = Minecraft.getInstance().gameRenderer.mainRenderTarget();
-		boolean pack = dev.outercraft.client.render.PackTargets.throughPack.getAsBoolean();
-		GpuTextureView depth = pack ? dev.outercraft.client.render.SpaceBackdrop.packDepth.get() : main.getDepthTextureView();
+		boolean pack = PackTargets.throughPack.getAsBoolean();
+		GpuTextureView depth = pack ? SpaceBackdrop.packDepth.get() : main.getDepthTextureView();
 
 		if (depth == null || main.getColorTextureView() == null) {
 			return;
@@ -163,7 +168,7 @@ public final class GlowOverPicture {
 					.putVec4((float) holeAt.x, (float) holeAt.y, (float) holeAt.z, (float) holeToWorld)
 					.putVec4(jetAxis.x, jetAxis.y, jetAxis.z, withHole ? 1 : 0)
 					.putVec4((float) BlackHole.SHADOW, (float) BlackHole.DISK_OUTER, jets ? (float) BlackHole.JET_RADIUS : 0, 240)
-					.putVec4((float) time, count, dev.outercraft.client.render.DistantBodies.fogStart, dev.outercraft.client.render.DistantBodies.fogCull);
+					.putVec4((float) time, count, FarGroundRenderer.fogStart, FarGroundRenderer.fogCull);
 
 			for (int i = 0; i < 2 * GATES; i++) {
 				std.putVec4(gates[4 * i], gates[4 * i + 1], gates[4 * i + 2], gates[4 * i + 3]);
@@ -171,7 +176,7 @@ public final class GlowOverPicture {
 		}
 
 		RenderSystem.AutoStorageIndexBuffer quadIndices = RenderSystem.getSequentialBuffer(PrimitiveTopology.QUADS);
-		GpuBuffer screen = dev.outercraft.client.render.AtmosphereSky.screen();
+		GpuBuffer screen = AtmosphereSky.screen();
 
 		try (RenderPass pass = RenderSystem.getDevice().createCommandEncoder()
 				.createRenderPass(() -> "OuterCraft glow over the picture", main.getColorTextureView(), Optional.empty(), null, OptionalDouble.empty())) {

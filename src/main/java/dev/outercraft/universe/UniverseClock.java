@@ -2,6 +2,7 @@ package dev.outercraft.universe;
 
 import com.mojang.serialization.Codec;
 
+import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.util.datafix.DataFixTypes;
 import net.minecraft.world.level.Level;
@@ -66,7 +67,7 @@ public final class UniverseClock extends SavedData {
 		data.setDirty();
 		current = data.skipped;
 		server.getPlayerList().getPlayers().forEach(player ->
-				net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking.send(player, new UniverseClockPayload(current)));
+				ServerPlayNetworking.send(player, new UniverseClockPayload(current)));
 	}
 
 	private static UniverseClock data(MinecraftServer server) {

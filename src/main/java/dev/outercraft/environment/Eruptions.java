@@ -3,6 +3,8 @@ package dev.outercraft.environment;
 import java.util.HashSet;
 import java.util.Set;
 
+import org.joml.Vector3d;
+
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -12,6 +14,7 @@ import net.minecraft.util.RandomSource;
 import net.minecraft.world.entity.item.FallingBlockEntity;
 import net.minecraft.world.level.block.Blocks;
 
+import dev.outercraft.math.CubeFace;
 import dev.outercraft.math.FaceTransform;
 import dev.outercraft.physics.BodyGravity;
 import dev.outercraft.universe.Frame;
@@ -65,7 +68,7 @@ public final class Eruptions {
 				continue;
 			}
 
-			org.joml.Vector3d at = frame.transform().plotToBody(new org.joml.Vector3d(player.getX(), player.getY(), player.getZ()), new org.joml.Vector3d());
+			Vector3d at = frame.transform().plotToBody(new Vector3d(player.getX(), player.getY(), player.getZ()), new Vector3d());
 
 			for (VolcanoField.Volcano v : volcanoes.volcanoes()) {
 				// Near the player through the body's own space, so also from over an edge.
@@ -114,7 +117,7 @@ public final class Eruptions {
 	}
 
 	/** The top of a column's ground or lava. */
-	private static int topAt(PlanetTerrain terrain, dev.outercraft.math.CubeFace face, int lx, int lz) {
+	private static int topAt(PlanetTerrain terrain, CubeFace face, int lx, int lz) {
 		int ground = terrain.groundOffset(face, lx, lz);
 		int lava = terrain.lavaTop(face, lx, lz, ground);
 		return lava == PlanetTerrain.NO_GROUND ? ground : Math.max(ground, lava);

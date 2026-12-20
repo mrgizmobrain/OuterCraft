@@ -1,18 +1,22 @@
 package dev.outercraft.mixin;
 
-import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
-import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
-import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+import org.joml.Vector3d;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
+
+import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 
 import net.minecraft.server.level.ChunkMap;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.phys.Vec3;
 
+import dev.outercraft.nether.NetherLayers;
+import dev.outercraft.universe.Interstellar;
 import dev.outercraft.universe.Seams;
 import dev.outercraft.universe.UniverseDimension;
 
@@ -37,8 +41,8 @@ abstract class TrackedEntityMixin {
 	private Vec3 outercraft$measureAcrossFrames(Vec3 playerPosition, ServerPlayer player) {
 		if (outercraft$otherLayer(player)) {
 			// In another layer of the Nether: measured from where the player is in the entity's layer now.
-			org.joml.Vector3d there = dev.outercraft.nether.NetherLayers.between(dev.outercraft.nether.NetherLayers.layerAt(playerPosition.z),
-					dev.outercraft.nether.NetherLayers.layerAt(entity.getZ()), playerPosition.x, playerPosition.y, playerPosition.z, entity.level().getGameTime(), new org.joml.Vector3d());
+			Vector3d there = NetherLayers.between(NetherLayers.layerAt(playerPosition.z),
+					NetherLayers.layerAt(entity.getZ()), playerPosition.x, playerPosition.y, playerPosition.z, entity.level().getGameTime(), new Vector3d());
 			return entity.position().add(entity.position().distanceTo(new Vec3(there.x, there.y, there.z)), 0, 0);
 		}
 
@@ -51,7 +55,7 @@ abstract class TrackedEntityMixin {
 		if (mapped == playerPosition) {
 			// Over the galaxy's circle (between the stars, and the spaces stacked above it; Phases 7c.3 and 7c.4), height
 			// counts too: an entity in the space below is as far as it is, not next to the player.
-			if (dev.outercraft.universe.Interstellar.over(playerPosition.x, playerPosition.z) && dev.outercraft.universe.Interstellar.over(entity.getX(), entity.getZ())
+			if (Interstellar.over(playerPosition.x, playerPosition.z) && Interstellar.over(entity.getX(), entity.getZ())
 					&& Math.abs(playerPosition.y - entity.getY()) > 64) {
 				return entity.position().add(playerPosition.distanceTo(entity.position()), 0, 0);
 			}
@@ -65,17 +69,17 @@ abstract class TrackedEntityMixin {
 		return entity.position().add(mapped.distanceTo(entity.position()), 0, 0);
 	}
 
+	/** Whether the entity is in another layer of the Nether than the player (Phase 7d). */
+	private boolean outercraft$otherLayer(ServerPlayer player) {
+		return NetherLayers.is(entity.level())
+				&& NetherLayers.layerAt(player.getZ()) != NetherLayers.layerAt(entity.getZ());
+	}
+
 	/**
 	 * How far the entity is sent: as far as the game sends its kind (players 512 blocks), not cut to the
 	 * player's view of chunks, when it is in another frame of the player's body: someone in orbit over a
 	 * planet is farther overhead than the chunks round you reach, and is still to be seen.
 	 */
-	/** Whether the entity is in another layer of the Nether than the player (Phase 7d). */
-	private boolean outercraft$otherLayer(ServerPlayer player) {
-		return dev.outercraft.nether.NetherLayers.is(entity.level())
-				&& dev.outercraft.nether.NetherLayers.layerAt(player.getZ()) != dev.outercraft.nether.NetherLayers.layerAt(entity.getZ());
-	}
-
 	@WrapOperation(method = "updatePlayer", at = @At(value = "INVOKE", target = "Ljava/lang/Math;min(II)I"))
 	private int outercraft$fartherAcrossFrames(int entityRange, int viewRange, Operation<Integer> original, ServerPlayer player) {
 		int range = original.call(entityRange, viewRange);

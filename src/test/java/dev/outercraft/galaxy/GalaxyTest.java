@@ -1,13 +1,10 @@
 package dev.outercraft.galaxy;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNotEquals;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-
+import java.util.Arrays;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Random;
 
 import org.joml.Vector3d;
 import org.joml.Vector3dc;
@@ -15,6 +12,11 @@ import org.junit.jupiter.api.Test;
 
 import dev.outercraft.universe.Ecliptic;
 import dev.outercraft.universe.Universe;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class GalaxyTest {
 	@Test
@@ -65,7 +67,7 @@ class GalaxyTest {
 		}
 
 		// Packed: few places in the disk are left farther than 2 apart from every system.
-		java.util.Random random = new java.util.Random(5);
+		Random random = new Random(5);
 		int empty = 0, tries = 2000;
 
 		for (int k = 0; k < tries; k++) {
@@ -152,10 +154,10 @@ class GalaxyTest {
 			octants[(d.x() > 0 ? 1 : 0) + (d.y() > 0 ? 2 : 0) + (d.z() > 0 ? 4 : 0)]++;
 		}
 
-		System.out.printf("sky: %,d far, %,d in the band; %,d near, %,d off it; nearest 200 by octant %s%n", far.size(), farInBand, near.size(), offBand, java.util.Arrays.toString(octants));
+		System.out.printf("sky: %,d far, %,d in the band; %,d near, %,d off it; nearest 200 by octant %s%n", far.size(), farInBand, near.size(), offBand, Arrays.toString(octants));
 
 		for (int count : octants) {
-			assertTrue(count > 5, "near stars all round the sky: " + java.util.Arrays.toString(octants));
+			assertTrue(count > 5, "near stars all round the sky: " + Arrays.toString(octants));
 		}
 
 		Vector3d toCore = new Vector3d(home).negate().normalize();

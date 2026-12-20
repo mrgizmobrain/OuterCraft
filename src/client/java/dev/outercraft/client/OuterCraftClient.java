@@ -1,23 +1,65 @@
 package dev.outercraft.client;
 
+import java.util.List;
+
+import org.joml.Quaternionf;
+import org.joml.Vector3d;
+
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
+import net.fabricmc.fabric.api.client.rendering.v1.BlockColorRegistry;
+import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
+import net.fabricmc.fabric.api.client.rendering.v1.hud.VanillaHudElements;
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderEvents;
-
+import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.color.block.BlockTintSources;
 import net.minecraft.world.phys.Vec3;
 
 import dev.outercraft.OuterCraft;
+import dev.outercraft.block.BurntOut;
+import dev.outercraft.client.compat.distanthorizons.DistantHorizonsOff;
+import dev.outercraft.client.compat.iris.IrisTargets;
+import dev.outercraft.client.debug.ClientCosts;
 import dev.outercraft.client.debug.FrameProbe;
 import dev.outercraft.client.handoff.ClientHandoff;
+import dev.outercraft.client.nether.BlackHoleRenderer;
+import dev.outercraft.client.nether.ClientNetherCrossing;
+import dev.outercraft.client.nether.GatewayRenderer;
+import dev.outercraft.client.nether.NetherLayerThings;
+import dev.outercraft.client.nether.NetherRumble;
+import dev.outercraft.client.pack.ReentryGlow;
+import dev.outercraft.client.pack.ReverseThrustControl;
 import dev.outercraft.client.pack.RocketPackControl;
+import dev.outercraft.client.render.CloudShellRenderer;
 import dev.outercraft.client.render.DistantBodies;
 import dev.outercraft.client.render.ForeignFaceRenderer;
+import dev.outercraft.client.render.GalaxyGlows;
+import dev.outercraft.client.render.InterstellarStars;
+import dev.outercraft.client.render.KnownGround;
+import dev.outercraft.client.render.Plumes;
+import dev.outercraft.client.render.ShootingStars;
+import dev.outercraft.client.render.StarGlare;
+import dev.outercraft.client.render.WindStorm;
 import dev.outercraft.client.view.PlayerOrientation;
+import dev.outercraft.client.view.PlayerTilts;
+import dev.outercraft.environment.AirFlow;
 import dev.outercraft.environment.LocalSky;
 import dev.outercraft.environment.LocalWeather;
+import dev.outercraft.environment.RoomAirPayload;
+import dev.outercraft.environment.RoomPull;
+import dev.outercraft.environment.SealedRooms;
+import dev.outercraft.environment.Terraforming;
+import dev.outercraft.environment.TerraformingPayload;
+import dev.outercraft.galaxy.GalaxyGatePayload;
+import dev.outercraft.lod.FarGroundPayload;
+import dev.outercraft.lod.RealGroundPayload;
+import dev.outercraft.nether.BandMovement;
+import dev.outercraft.physics.CrashPayload;
+import dev.outercraft.physics.SpacePhysics;
+import dev.outercraft.players.TiltPayload;
 import dev.outercraft.universe.UniverseClock;
 import dev.outercraft.universe.UniverseClockPayload;
 import dev.outercraft.universe.UniversePayload;
@@ -30,97 +72,97 @@ public final class OuterCraftClient implements ClientModInitializer {
 
 	@Override
 	public void onInitializeClient() {
-		ClientTickEvents.START_CLIENT_TICK.register(dev.outercraft.client.debug.ClientCosts.startTick("ClientSystem", ClientSystem::tick));
-		ClientTickEvents.END_CLIENT_TICK.register(dev.outercraft.client.debug.ClientCosts.tick("ClientHandoff", ClientHandoff::tick));
-		ClientTickEvents.END_CLIENT_TICK.register(dev.outercraft.client.debug.ClientCosts.tick("ClientNetherCrossing", dev.outercraft.client.nether.ClientNetherCrossing::tick));
-		ClientTickEvents.END_CLIENT_TICK.register(dev.outercraft.client.debug.ClientCosts.tick("NetherRumble", dev.outercraft.client.nether.NetherRumble::tick));
-		net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry.attachElementBefore(net.fabricmc.fabric.api.client.rendering.v1.hud.VanillaHudElements.CHAT,
-				dev.outercraft.OuterCraft.id("interstellar_readout"), dev.outercraft.client.render.InterstellarStars::hud);
-		net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry.attachElementBefore(net.fabricmc.fabric.api.client.rendering.v1.hud.VanillaHudElements.CHAT,
-				dev.outercraft.OuterCraft.id("galaxy_readout"), dev.outercraft.client.render.GalaxyGlows::hud);
-		net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry.attachElementBefore(net.fabricmc.fabric.api.client.rendering.v1.hud.VanillaHudElements.MISC_OVERLAYS,
-				dev.outercraft.OuterCraft.id("star_glare"), dev.outercraft.client.render.StarGlare::hud);
-		dev.outercraft.physics.SpacePhysics.crashReporter = damage -> {
-			if (ClientPlayNetworking.canSend(dev.outercraft.physics.CrashPayload.TYPE)) {
-				ClientPlayNetworking.send(new dev.outercraft.physics.CrashPayload(damage));
+		ClientTickEvents.START_CLIENT_TICK.register(ClientCosts.startTick("ClientSystem", ClientSystem::tick));
+		ClientTickEvents.END_CLIENT_TICK.register(ClientCosts.tick("ClientHandoff", ClientHandoff::tick));
+		ClientTickEvents.END_CLIENT_TICK.register(ClientCosts.tick("ClientNetherCrossing", ClientNetherCrossing::tick));
+		ClientTickEvents.END_CLIENT_TICK.register(ClientCosts.tick("NetherRumble", NetherRumble::tick));
+		HudElementRegistry.attachElementBefore(VanillaHudElements.CHAT,
+				OuterCraft.id("interstellar_readout"), InterstellarStars::hud);
+		HudElementRegistry.attachElementBefore(VanillaHudElements.CHAT,
+				OuterCraft.id("galaxy_readout"), GalaxyGlows::hud);
+		HudElementRegistry.attachElementBefore(VanillaHudElements.MISC_OVERLAYS,
+				OuterCraft.id("star_glare"), StarGlare::hud);
+		SpacePhysics.crashReporter = damage -> {
+			if (ClientPlayNetworking.canSend(CrashPayload.TYPE)) {
+				ClientPlayNetworking.send(new CrashPayload(damage));
 			}
 		};
-		ClientTickEvents.END_CLIENT_TICK.register(dev.outercraft.client.debug.ClientCosts.tick("ReentryGlow", dev.outercraft.client.pack.ReentryGlow::tick));
+		ClientTickEvents.END_CLIENT_TICK.register(ClientCosts.tick("ReentryGlow", ReentryGlow::tick));
 		RocketPackControl.init();
-		ClientTickEvents.END_CLIENT_TICK.register(dev.outercraft.client.debug.ClientCosts.tick("ReverseThrustControl", dev.outercraft.client.pack.ReverseThrustControl::tick));
-		ClientTickEvents.END_CLIENT_TICK.register(dev.outercraft.client.debug.ClientCosts.tick("PlayerOrientation", PlayerOrientation::tick));
-		ClientTickEvents.END_CLIENT_TICK.register(dev.outercraft.client.debug.ClientCosts.tick("PlayerTilts", dev.outercraft.client.view.PlayerTilts::tick));
-		ClientTickEvents.END_CLIENT_TICK.register(dev.outercraft.client.debug.ClientCosts.tick("ShootingStars", dev.outercraft.client.render.ShootingStars::tick));
-		ClientTickEvents.END_CLIENT_TICK.register(dev.outercraft.client.debug.ClientCosts.tick("WindStorm", dev.outercraft.client.render.WindStorm::tick));
-		ClientTickEvents.END_CLIENT_TICK.register(dev.outercraft.client.debug.ClientCosts.tick("Plumes", dev.outercraft.client.render.Plumes::tick));
-		LevelRenderEvents.COLLECT_SUBMITS.register(dev.outercraft.client.debug.ClientCosts.submits("FOREIGN_FACES", FOREIGN_FACES::submit));
-		LevelRenderEvents.COLLECT_SUBMITS.register(dev.outercraft.client.debug.ClientCosts.submits("GatewayRenderer", dev.outercraft.client.nether.GatewayRenderer::submit));
-		LevelRenderEvents.COLLECT_SUBMITS.register(dev.outercraft.client.debug.ClientCosts.submits("BlackHoleRenderer", dev.outercraft.client.nether.BlackHoleRenderer::submit));
-		LevelRenderEvents.COLLECT_SUBMITS.register(dev.outercraft.client.debug.ClientCosts.submits("NetherLayerThings", dev.outercraft.client.nether.NetherLayerThings::submit));
+		ClientTickEvents.END_CLIENT_TICK.register(ClientCosts.tick("ReverseThrustControl", ReverseThrustControl::tick));
+		ClientTickEvents.END_CLIENT_TICK.register(ClientCosts.tick("PlayerOrientation", PlayerOrientation::tick));
+		ClientTickEvents.END_CLIENT_TICK.register(ClientCosts.tick("PlayerTilts", PlayerTilts::tick));
+		ClientTickEvents.END_CLIENT_TICK.register(ClientCosts.tick("ShootingStars", ShootingStars::tick));
+		ClientTickEvents.END_CLIENT_TICK.register(ClientCosts.tick("WindStorm", WindStorm::tick));
+		ClientTickEvents.END_CLIENT_TICK.register(ClientCosts.tick("Plumes", Plumes::tick));
+		LevelRenderEvents.COLLECT_SUBMITS.register(ClientCosts.submits("FOREIGN_FACES", FOREIGN_FACES::submit));
+		LevelRenderEvents.COLLECT_SUBMITS.register(ClientCosts.submits("GatewayRenderer", GatewayRenderer::submit));
+		LevelRenderEvents.COLLECT_SUBMITS.register(ClientCosts.submits("BlackHoleRenderer", BlackHoleRenderer::submit));
+		LevelRenderEvents.COLLECT_SUBMITS.register(ClientCosts.submits("NetherLayerThings", NetherLayerThings::submit));
 		// Planets' cloud shells overhead, in place of the game's flat clouds.
-		LevelRenderEvents.END_MAIN.register(dev.outercraft.client.debug.ClientCosts.endMain("CloudShellRenderer", dev.outercraft.client.render.CloudShellRenderer::renderNear));
+		LevelRenderEvents.END_MAIN.register(ClientCosts.endMain("CloudShellRenderer", CloudShellRenderer::renderNear));
 		LevelRenderEvents.COLLECT_SUBMITS.register(context -> FrameProbe.frame(System.nanoTime()));
 		ClientTickEvents.START_CLIENT_TICK.register(minecraft -> FrameProbe.ticked());
 
 		// A burnt-out lantern's glass is dark, with no flame behind it.
-		net.fabricmc.fabric.api.client.rendering.v1.BlockColorRegistry.register(
-				java.util.List.of(net.minecraft.client.color.block.BlockTintSources.constant(BURNT_OUT_GLASS)), dev.outercraft.block.BurntOut.LANTERN);
+		BlockColorRegistry.register(
+				List.of(BlockTintSources.constant(BURNT_OUT_GLASS)), BurntOut.LANTERN);
 
 		DistantBodies.init();
 
 		// With Iris: the real star for shader packs, and OuterCraft's own drawing into the pack's targets.
-		if (net.fabricmc.loader.api.FabricLoader.getInstance().isModLoaded("iris")) {
-			dev.outercraft.client.compat.iris.IrisTargets.install();
+		if (FabricLoader.getInstance().isModLoaded("iris")) {
+			IrisTargets.install();
 		}
 
 		// Distant Horizons is kept out of the universe (Voxy is too, by a mixin).
-		if (net.fabricmc.loader.api.FabricLoader.getInstance().isModLoaded("distanthorizons")) {
-			dev.outercraft.client.compat.distanthorizons.DistantHorizonsOff.install();
+		if (FabricLoader.getInstance().isModLoaded("distanthorizons")) {
+			DistantHorizonsOff.install();
 		}
 		ClientPlayNetworking.registerGlobalReceiver(UniversePayload.TYPE, (payload, context) -> context.client().execute(() -> DistantBodies.onUniverse(payload)));
-		ClientPlayNetworking.registerGlobalReceiver(dev.outercraft.galaxy.GalaxyGatePayload.TYPE,
-				(payload, context) -> context.client().execute(() -> dev.outercraft.client.render.GalaxyGlows.heard(payload)));
+		ClientPlayNetworking.registerGlobalReceiver(GalaxyGatePayload.TYPE,
+				(payload, context) -> context.client().execute(() -> GalaxyGlows.heard(payload)));
 		ClientPlayNetworking.registerGlobalReceiver(UniverseClockPayload.TYPE, (payload, context) -> context.client().execute(() -> UniverseClock.setSkipped(payload.skipped())));
-		ClientPlayNetworking.registerGlobalReceiver(dev.outercraft.environment.RoomAirPayload.TYPE,
-				(payload, context) -> context.client().execute(() -> dev.outercraft.environment.SealedRooms.heard(payload.air())));
-		ClientPlayNetworking.registerGlobalReceiver(dev.outercraft.environment.RoomPull.Payload.TYPE, (payload, context) -> context.client().execute(() -> {
+		ClientPlayNetworking.registerGlobalReceiver(RoomAirPayload.TYPE,
+				(payload, context) -> context.client().execute(() -> SealedRooms.heard(payload.air())));
+		ClientPlayNetworking.registerGlobalReceiver(RoomPull.Payload.TYPE, (payload, context) -> context.client().execute(() -> {
 			var player = context.client().player;
 
 			if (player != null) {
-				net.minecraft.world.phys.Vec3 v = player.getDeltaMovement();
-				org.joml.Vector3d carried = dev.outercraft.environment.AirFlow.carry(new org.joml.Vector3d(v.x, v.y, v.z),
-						new org.joml.Vector3d(payload.x(), payload.y(), payload.z()), payload.hold());
+				Vec3 v = player.getDeltaMovement();
+				Vector3d carried = AirFlow.carry(new Vector3d(v.x, v.y, v.z),
+						new Vector3d(payload.x(), payload.y(), payload.z()), payload.hold());
 				player.setDeltaMovement(carried.x, carried.y, carried.z);
 
 				if (payload.squeeze()) {
-					dev.outercraft.environment.RoomPull.squeeze(player, player.level().getGameTime());
+					RoomPull.squeeze(player, player.level().getGameTime());
 				}
 			}
 		}));
-		ClientPlayNetworking.registerGlobalReceiver(dev.outercraft.environment.TerraformingPayload.TYPE,
-				(payload, context) -> context.client().execute(() -> dev.outercraft.environment.Terraforming.heard(payload.grown())));
+		ClientPlayNetworking.registerGlobalReceiver(TerraformingPayload.TYPE,
+				(payload, context) -> context.client().execute(() -> Terraforming.heard(payload.grown())));
 		// In the Nether's band the local player moves along their own tilted view (PlayerOrientation.netherTick).
-		dev.outercraft.nether.BandMovement.tiltOf = entity -> entity == net.minecraft.client.Minecraft.getInstance().player && dev.outercraft.client.view.PlayerOrientation.isTilted()
-				? dev.outercraft.client.view.PlayerOrientation.tilt(new org.joml.Quaternionf()) : null;
-		ClientPlayNetworking.registerGlobalReceiver(dev.outercraft.players.TiltPayload.TYPE,
-				(payload, context) -> context.client().execute(() -> dev.outercraft.client.view.PlayerTilts.heard(payload)));
-		ClientPlayNetworking.registerGlobalReceiver(dev.outercraft.lod.FarGroundPayload.TYPE,
+		BandMovement.tiltOf = entity -> entity == Minecraft.getInstance().player && PlayerOrientation.isTilted()
+				? PlayerOrientation.tilt(new Quaternionf()) : null;
+		ClientPlayNetworking.registerGlobalReceiver(TiltPayload.TYPE,
+				(payload, context) -> context.client().execute(() -> PlayerTilts.heard(payload)));
+		ClientPlayNetworking.registerGlobalReceiver(FarGroundPayload.TYPE,
 				(payload, context) -> context.client().execute(() -> DistantBodies.heardGround(payload.body(), payload.changes())));
-		ClientPlayConnectionEvents.JOIN.register((handler, sender, client) -> client.execute(() -> dev.outercraft.client.render.KnownGround.joined(client)));
-		ClientPlayNetworking.registerGlobalReceiver(dev.outercraft.lod.RealGroundPayload.TYPE,
-				(payload, context) -> context.client().execute(() -> dev.outercraft.client.render.KnownGround.heard(payload)));
+		ClientPlayConnectionEvents.JOIN.register((handler, sender, client) -> client.execute(() -> KnownGround.joined(client)));
+		ClientPlayNetworking.registerGlobalReceiver(RealGroundPayload.TYPE,
+				(payload, context) -> context.client().execute(() -> KnownGround.heard(payload)));
 		ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> client.execute(() -> {
-			dev.outercraft.client.render.GalaxyGlows.forget();
+			GalaxyGlows.forget();
 			DistantBodies.reset();
 			ClientSystem.forget();
-			dev.outercraft.client.render.KnownGround.forget();
-			dev.outercraft.client.view.PlayerTilts.reset();
+			KnownGround.forget();
+			PlayerTilts.reset();
 			UniverseClock.setSkipped(0);
-			dev.outercraft.environment.SealedRooms.clientAir = null;
+			SealedRooms.clientAir = null;
 
 			// A world played here forgets its own when its server stops (and another may have started by now).
 			if (client.getSingleplayerServer() == null) {
-				dev.outercraft.environment.Terraforming.forget();
+				Terraforming.forget();
 			}
 		}));
 

@@ -1,5 +1,9 @@
 package dev.outercraft.worldgen;
 
+import java.util.EnumSet;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+
 import org.jspecify.annotations.Nullable;
 
 import net.minecraft.core.BlockPos;
@@ -12,6 +16,7 @@ import net.minecraft.world.level.levelgen.synth.SimplexNoise;
 
 import dev.outercraft.math.CubeFace;
 import dev.outercraft.math.FaceTransform;
+import dev.outercraft.math.Rot90;
 import dev.outercraft.universe.BodySpec;
 import dev.outercraft.universe.PlotLayout;
 
@@ -49,7 +54,7 @@ public final class StarGround {
 
 	/** The height of an outcrop's top over the sea at a place on a face (face-local, from its middle), or 0 for none. */
 	public static int outcrop(BodySpec star, CubeFace face, double lx, double lz) {
-		dev.outercraft.math.Rot90 toBody = face.localToBody();
+		Rot90 toBody = face.localToBody();
 		int r = star.halfWidth();
 		return outcropAt(star, toBody.applyX(lx, r, lz), toBody.applyY(lx, r, lz), toBody.applyZ(lx, r, lz));
 	}
@@ -69,7 +74,7 @@ public final class StarGround {
 		return 1 + (int) Math.round((n - OUTCROP) / (1 - OUTCROP) * RISE * 1.6);
 	}
 
-	private static final java.util.Map<Long, SimplexNoise> NOISES = new java.util.concurrent.ConcurrentHashMap<>();
+	private static final Map<Long, SimplexNoise> NOISES = new ConcurrentHashMap<>();
 
 	private static SimplexNoise noise(long seed) {
 		return NOISES.computeIfAbsent(seed, s -> new SimplexNoise(RandomSource.create(s)));
@@ -108,7 +113,7 @@ public final class StarGround {
 			}
 		}
 
-		Heightmap.primeHeightmaps(chunk, java.util.EnumSet.of(Heightmap.Types.OCEAN_FLOOR_WG, Heightmap.Types.WORLD_SURFACE_WG));
+		Heightmap.primeHeightmaps(chunk, EnumSet.of(Heightmap.Types.OCEAN_FLOOR_WG, Heightmap.Types.WORLD_SURFACE_WG));
 	}
 
 	private static BlockState rock(BodySpec star, int x, int y, int z) {

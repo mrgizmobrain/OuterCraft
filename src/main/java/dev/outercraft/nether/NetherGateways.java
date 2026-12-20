@@ -1,10 +1,19 @@
 package dev.outercraft.nether;
 
+import java.util.Collections;
+import java.util.Map;
+import java.util.WeakHashMap;
 import java.util.function.IntConsumer;
 
 import org.joml.Vector3d;
 import org.joml.Vector3dc;
 import org.joml.Vector3f;
+
+import it.unimi.dsi.fastutil.ints.IntArrayList;
+import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
+import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
+
+import net.minecraft.world.level.ChunkPos;
 
 import dev.outercraft.galaxy.Galaxy;
 import dev.outercraft.galaxy.StarColor;
@@ -36,7 +45,7 @@ public final class NetherGateways {
 	private final Vector3d home;
 
 	/** The gateways' places across, in cells of {@link #GRID} blocks: each cell's systems. */
-	private final it.unimi.dsi.fastutil.longs.Long2ObjectMap<int[]> grid = new it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap<>();
+	private final Long2ObjectMap<int[]> grid = new Long2ObjectOpenHashMap<>();
 	private final double[] placeX, placeY, placeZ;
 	private static final int GRID = 512;
 	/** How far apart gateways' spheres keep at least, and the cells they are checked in (wider than any two need). */
@@ -51,13 +60,13 @@ public final class NetherGateways {
 		placeX = new double[count];
 		placeY = new double[count];
 		placeZ = new double[count];
-		it.unimi.dsi.fastutil.longs.Long2ObjectMap<it.unimi.dsi.fastutil.ints.IntArrayList> cells = new it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap<>();
+		Long2ObjectMap<IntArrayList> cells = new Long2ObjectOpenHashMap<>();
 		Vector3d place = new Vector3d();
 
 		// Kept apart: stars near each other across but at different heights would otherwise have their gateways
 		// one on top of another, squeezed into the band. Each, in turn, is moved off sideways from any placed before
 		// it that it is too near (so home's never moves).
-		it.unimi.dsi.fastutil.longs.Long2ObjectMap<it.unimi.dsi.fastutil.ints.IntArrayList> near = new it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap<>();
+		Long2ObjectMap<IntArrayList> near = new Long2ObjectOpenHashMap<>();
 
 		for (int system = 0; system < count; system++) {
 			placeOf(system, place);
@@ -110,21 +119,21 @@ public final class NetherGateways {
 				placeZ[system] = hz + (placeZ[system] - hz) * out;
 			}
 
-			near.computeIfAbsent(nearCell(placeX[system], placeZ[system]), k -> new it.unimi.dsi.fastutil.ints.IntArrayList()).add(system);
+			near.computeIfAbsent(nearCell(placeX[system], placeZ[system]), k -> new IntArrayList()).add(system);
 			place.set(placeX[system], placeY[system], placeZ[system]);
-			cells.computeIfAbsent(cell(place.x, place.z), k -> new it.unimi.dsi.fastutil.ints.IntArrayList()).add(system);
+			cells.computeIfAbsent(cell(place.x, place.z), k -> new IntArrayList()).add(system);
 		}
 
 		cells.forEach((key, systems) -> grid.put((long) key, systems.toIntArray()));
 	}
 
 	/** Any gateway placed already, before this one, that it is too near; or -1. */
-	private int tooNear(it.unimi.dsi.fastutil.longs.Long2ObjectMap<it.unimi.dsi.fastutil.ints.IntArrayList> near, int system, double radius) {
+	private int tooNear(Long2ObjectMap<IntArrayList> near, int system, double radius) {
 		int cx = (int) Math.floor(placeX[system] / NEAR_CELL), cz = (int) Math.floor(placeZ[system] / NEAR_CELL);
 
 		for (int x = cx - 1; x <= cx + 1; x++) {
 			for (int z = cz - 1; z <= cz + 1; z++) {
-				it.unimi.dsi.fastutil.ints.IntArrayList others = near.get(net.minecraft.world.level.ChunkPos.pack(x, z));
+				IntArrayList others = near.get(ChunkPos.pack(x, z));
 
 				if (others == null) {
 					continue;
@@ -146,15 +155,15 @@ public final class NetherGateways {
 	}
 
 	private static long nearCell(double x, double z) {
-		return net.minecraft.world.level.ChunkPos.pack((int) Math.floor(x / NEAR_CELL), (int) Math.floor(z / NEAR_CELL));
+		return ChunkPos.pack((int) Math.floor(x / NEAR_CELL), (int) Math.floor(z / NEAR_CELL));
 	}
 
 	private static long cell(double x, double z) {
-		return net.minecraft.world.level.ChunkPos.pack((int) Math.floor(x / GRID), (int) Math.floor(z / GRID));
+		return ChunkPos.pack((int) Math.floor(x / GRID), (int) Math.floor(z / GRID));
 	}
 
 	/** By home system (one for each galaxy, Phase 7f: several are played in at once); forgotten with the world's universes. */
-	private static final java.util.Map<Universe, NetherGateways> MADE = java.util.Collections.synchronizedMap(new java.util.WeakHashMap<>());
+	private static final Map<Universe, NetherGateways> MADE = Collections.synchronizedMap(new WeakHashMap<>());
 
 	public static NetherGateways of(Universe universe) {
 		// One map for the whole world, whichever of its systems is asked from.
@@ -287,7 +296,7 @@ public final class NetherGateways {
 
 		for (int cx = x0; cx <= x1; cx++) {
 			for (int cz = z0; cz <= z1; cz++) {
-				int[] systems = grid.get(net.minecraft.world.level.ChunkPos.pack(cx, cz));
+				int[] systems = grid.get(ChunkPos.pack(cx, cz));
 
 				if (systems == null) {
 					continue;

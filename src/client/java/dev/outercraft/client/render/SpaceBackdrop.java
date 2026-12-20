@@ -4,6 +4,9 @@ import java.util.Optional;
 import java.util.OptionalDouble;
 import java.util.function.Supplier;
 
+import org.joml.Vector4f;
+import org.jspecify.annotations.Nullable;
+
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.pipeline.TextureTarget;
 import com.mojang.blaze3d.systems.RenderSystem;
@@ -11,13 +14,12 @@ import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.renderpearl.api.GpuFormat;
 import com.mojang.renderpearl.api.buffers.GpuBuffer;
 import com.mojang.renderpearl.api.commands.RenderPass;
+import com.mojang.renderpearl.api.pipeline.BlendFunction;
 import com.mojang.renderpearl.api.pipeline.ColorTargetState;
 import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
 import com.mojang.renderpearl.api.pipeline.RenderPipeline;
 import com.mojang.renderpearl.api.textures.FilterMode;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
-import org.joml.Vector4f;
-import org.jspecify.annotations.Nullable;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.BindGroupLayouts;
@@ -26,7 +28,8 @@ import net.minecraft.client.renderer.state.level.CameraRenderState;
 import net.minecraft.world.phys.Vec3;
 
 import dev.outercraft.OuterCraft;
-import dev.outercraft.universe.Universe;
+import dev.outercraft.client.ClientSystem;
+import dev.outercraft.universe.Interstellar;
 import dev.outercraft.universe.UniverseDimension;
 
 /**
@@ -57,7 +60,7 @@ public final class SpaceBackdrop {
 			.withLocation(OuterCraft.id("pipeline/space_backdrop"))
 			.withVertexShader(OuterCraft.id("core/atmosphere"))
 			.withFragmentShader(OuterCraft.id("core/space_backdrop"))
-			.withColorTargetState(new ColorTargetState(com.mojang.renderpearl.api.pipeline.BlendFunction.TRANSLUCENT_PREMULTIPLIED_ALPHA))
+			.withColorTargetState(new ColorTargetState(BlendFunction.TRANSLUCENT_PREMULTIPLIED_ALPHA))
 			.withVertexBinding(0, DefaultVertexFormat.POSITION_TEX)
 			.withPrimitiveTopology(PrimitiveTopology.QUADS)
 			.withCull(false)
@@ -85,7 +88,7 @@ public final class SpaceBackdrop {
 		}
 
 		Vec3 camera = minecraft.gameRenderer.mainCamera().position();
-		return dev.outercraft.client.ClientSystem.current().frameAt(camera.x, camera.y, camera.z) != null || dev.outercraft.universe.Interstellar.isIn(camera.x, camera.y, camera.z);
+		return ClientSystem.current().frameAt(camera.x, camera.y, camera.z) != null || Interstellar.isIn(camera.x, camera.y, camera.z);
 	}
 
 	/** Whether the bodies go into a picture of their own this frame: out of the air some way, in space, or on a body without air. */

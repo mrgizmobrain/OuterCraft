@@ -16,6 +16,8 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.phys.Vec3;
 
+import dev.outercraft.physics.SpacePhysics;
+
 /**
  * A Thruster fired in reverse (Phase 7c.2): holding attack with one in hand pushes the opposite way to where its
  * holder looks, as hard as it pushes forward and burning fuel as fast, so that one can watch where one is going and
@@ -55,7 +57,7 @@ public final class ReverseThrust {
 		}
 
 		Vec3 after = velocity.subtract(player.getLookAngle().scale(ThrusterItem.thrust(ThrusterItem.tier(player.getItemInHand(hand)))));
-		double limit = Math.max(dev.outercraft.physics.SpacePhysics.speedLimit(player), velocity.length());
+		double limit = Math.max(SpacePhysics.speedLimit(player), velocity.length());
 		return after.length() > limit ? after.normalize().scale(limit) : after;
 	}
 

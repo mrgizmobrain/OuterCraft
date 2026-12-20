@@ -7,11 +7,12 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
-import net.minecraft.world.level.Level;
 import net.minecraft.world.level.portal.TeleportTransition;
 import net.minecraft.world.phys.Vec3;
 
 import dev.outercraft.OuterCraft;
+import dev.outercraft.galaxy.Galaxies;
+import dev.outercraft.galaxy.GalaxyWorlds;
 import dev.outercraft.math.CubeFace;
 import dev.outercraft.math.FaceTransform;
 import dev.outercraft.universe.BodySpec;
@@ -34,7 +35,7 @@ public final class StarCrossings {
 	public static void toNether(Entity entity, BodySpec star) {
 		MinecraftServer server = entity.level().getServer();
 		// Its own galaxy's Nether (Phase 7f).
-		ServerLevel nether = server == null ? null : dev.outercraft.galaxy.GalaxyWorlds.level(server, dev.outercraft.galaxy.Galaxies.number(entity.level()), dev.outercraft.galaxy.Galaxies.Part.NETHER);
+		ServerLevel nether = server == null ? null : GalaxyWorlds.level(server, Galaxies.number(entity.level()), Galaxies.Part.NETHER);
 
 		if (nether == null) {
 			return;
@@ -76,7 +77,7 @@ public final class StarCrossings {
 			SystemsSent.tell(player, universe);
 		}
 
-		ServerLevel stars = dev.outercraft.galaxy.GalaxyWorlds.level(server, dev.outercraft.galaxy.Galaxies.number(entity.level()), dev.outercraft.galaxy.Galaxies.Part.UNIVERSE);
+		ServerLevel stars = GalaxyWorlds.level(server, Galaxies.number(entity.level()), Galaxies.Part.UNIVERSE);
 		entity.teleport(new TeleportTransition(stars != null ? stars : server.overworld(), Vec3.atBottomCenterOf(stand), Vec3.ZERO, entity.getYRot(), 0, TeleportTransition.DO_NOTHING));
 		OuterCraft.LOGGER.debug("{} came out of {}'s gateway onto it at {}", entity.getName().getString(), star.name(), stand);
 	}

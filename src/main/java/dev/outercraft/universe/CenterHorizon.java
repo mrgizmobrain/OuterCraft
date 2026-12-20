@@ -1,9 +1,15 @@
 package dev.outercraft.universe;
 
+import java.util.ArrayList;
+import java.util.List;
+
+import org.joml.Vector3dc;
+
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.phys.AABB;
 
 import dev.outercraft.nether.BlackHole;
 
@@ -33,9 +39,9 @@ public final class CenterHorizon {
 
 	private static void tick(ServerLevel level) {
 		Interstellar map = Interstellar.of(UniverseDimension.universe(level));
-		org.joml.Vector3dc hole = map.blackHole();
+		Vector3dc hole = map.blackHole();
 		double horizon = GalacticCenter.SINGULARITY, reach = horizon + 64;
-		java.util.List<Entity> swallowed = new java.util.ArrayList<>();
+		List<Entity> swallowed = new ArrayList<>();
 
 		for (ServerPlayer player : level.players()) {
 			// (Along the whole tick's path: flown fast enough, one could otherwise go in one side and out the other.)
@@ -44,7 +50,7 @@ public final class CenterHorizon {
 			}
 		}
 
-		level.getEntities((Entity) null, new net.minecraft.world.phys.AABB(hole.x() - reach, hole.y() - reach, hole.z() - reach, hole.x() + reach, hole.y() + reach, hole.z() + reach),
+		level.getEntities((Entity) null, new AABB(hole.x() - reach, hole.y() - reach, hole.z() - reach, hole.x() + reach, hole.y() + reach, hole.z() + reach),
 				entity -> !(entity instanceof ServerPlayer) && BlackHole.passedWithin(entity, hole, horizon, FASTEST))
 				.forEach(swallowed::add);
 		swallowed.forEach(entity -> BlackHole.swallow(level, entity));

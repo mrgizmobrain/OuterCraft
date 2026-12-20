@@ -2,6 +2,7 @@ package dev.outercraft.client.render;
 
 import org.joml.Vector3d;
 import org.joml.Vector3f;
+import org.jspecify.annotations.Nullable;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -17,12 +18,13 @@ import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.phys.Vec3;
 
+import dev.outercraft.client.ClientSystem;
 import dev.outercraft.environment.Eruptions;
 import dev.outercraft.environment.Geysers;
 import dev.outercraft.environment.LocalAir;
+import dev.outercraft.math.CubeFace;
 import dev.outercraft.math.FaceTransform;
 import dev.outercraft.universe.Frame;
-import dev.outercraft.universe.Universe;
 import dev.outercraft.worldgen.IcyMoon;
 import dev.outercraft.worldgen.PlanetTerrain;
 import dev.outercraft.worldgen.VolcanoField;
@@ -65,7 +67,7 @@ public final class Plumes {
 		}
 
 		Vec3 camera = minecraft.gameRenderer.mainCamera().position();
-		Frame frame = dev.outercraft.client.ClientSystem.current().frameAt(camera.x, camera.y, camera.z);
+		Frame frame = ClientSystem.current().frameAt(camera.x, camera.y, camera.z);
 
 		if (frame == null || !frame.isFace()) {
 			return;
@@ -111,7 +113,7 @@ public final class Plumes {
 	 *
 	 * @param ly its height above the body's center
 	 */
-	private static @org.jspecify.annotations.Nullable Vent vent(Frame frame, dev.outercraft.math.CubeFace face, double lx, double ly, double lz, Vec3 camera) {
+	private static @Nullable Vent vent(Frame frame, CubeFace face, double lx, double ly, double lz, Vec3 camera) {
 		FaceTransform own = frame.body().faceTransform(face);
 		Vector3d at = new Vector3d(own.originX() + lx, own.originY() + ly, own.originZ() + lz), up = new Vector3d(0, 1, 0);
 		boolean here = face == frame.face();

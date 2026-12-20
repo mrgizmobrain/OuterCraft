@@ -1,6 +1,7 @@
 package dev.outercraft.universe;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReferenceArray;
@@ -179,6 +180,11 @@ public final class Eclipses {
 	// --- Snapshots ---------------------------------------------------------------------------------
 
 	private static Snapshot snapshot(Universe universe, double t) {
+		// To a quarter of a tick: a client asks at every frame's moment, and made again every frame (some thousand a
+		// second) it was a tenth of a frame's work; in a quarter tick nothing moves far enough to show (the
+		// performance pass, round 2, 2026-12-19). The server asks at whole ticks, which this leaves as they are.
+		t = Math.floor(t * 4) / 4;
+
 		for (int i = 0; i < KEPT; i++) {
 			Snapshot kept = SNAPSHOTS.get(i);
 
@@ -272,7 +278,7 @@ public final class Eclipses {
 				}
 			}
 
-			candidates[body.index()] = java.util.Arrays.copyOf(others, count);
+			candidates[body.index()] = Arrays.copyOf(others, count);
 		}
 
 		return new Snapshot(universe, t, positions, stars, candidates);

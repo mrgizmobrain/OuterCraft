@@ -4,19 +4,20 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Random;
 
-import com.mojang.blaze3d.pipeline.RenderTarget;
 import org.joml.Vector3d;
 import org.joml.Vector3f;
+
+import com.mojang.blaze3d.pipeline.RenderTarget;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.world.phys.Vec3;
 
+import dev.outercraft.client.ClientSystem;
 import dev.outercraft.environment.ImpactRate;
 import dev.outercraft.environment.LocalAir;
 import dev.outercraft.physics.BodyGravity;
 import dev.outercraft.universe.Frame;
-import dev.outercraft.universe.Universe;
 import dev.outercraft.universe.UniverseDimension;
 
 /**
@@ -62,7 +63,7 @@ public final class ShootingStars {
 		long now = level.getGameTime();
 		STREAKS.removeIf(s -> now > s.start + s.ticks || now < s.start);
 		Vec3 camera = minecraft.gameRenderer.mainCamera().position();
-		Frame frame = dev.outercraft.client.ClientSystem.current().frameAt(camera.x, camera.y, camera.z);
+		Frame frame = ClientSystem.current().frameAt(camera.x, camera.y, camera.z);
 
 		// None seen in the depths, where the sky is dark (see Haze#depths).
 		if (frame == null || !frame.isFace() || !LocalAir.hasAir(frame.body()) || Haze.depths(level, minecraft.gameRenderer.mainCamera()) > 0) {
@@ -101,6 +102,7 @@ public final class ShootingStars {
 		}
 
 		double now = level.getGameTime() + partialTick;
+		DistantBodies.beginGlows(target);
 
 		for (Streak s : STREAKS) {
 			double u = (now - s.start) / s.ticks;
@@ -119,6 +121,8 @@ public final class ShootingStars {
 				DistantBodies.glow(target, at, DISTANCE * 0.008 * (0.35 + 0.65 * along), strength, 2.5f, new Vector3f(COLOR));
 			}
 		}
+
+		DistantBodies.endGlows();
 	}
 
 	private static Vector3d slerp(Vector3d a, Vector3d b, double t) {

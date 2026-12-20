@@ -14,7 +14,6 @@ import net.minecraft.world.level.levelgen.structure.StructureType;
 
 import dev.outercraft.universe.BodySpec;
 import dev.outercraft.universe.PlanetTraits;
-import dev.outercraft.universe.PlanetType;
 import dev.outercraft.worldgen.PlanetUnderground;
 import dev.outercraft.worldgen.UniverseChunkGenerator;
 

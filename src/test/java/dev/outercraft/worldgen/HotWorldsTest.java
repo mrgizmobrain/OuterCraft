@@ -1,17 +1,19 @@
 package dev.outercraft.worldgen;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-
+import java.util.Arrays;
 import java.util.SplittableRandom;
 
+import org.joml.Vector3d;
 import org.junit.jupiter.api.Test;
 
 import dev.outercraft.math.CubeFace;
 import dev.outercraft.universe.BodySpec;
 import dev.outercraft.universe.PlanetType;
 import dev.outercraft.universe.Universe;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** The hot lifeless worlds: hothouses' lava seas, sulfur crusts and sulfur caves; scorched worlds' craters and metal. */
 class HotWorldsTest {
@@ -165,7 +167,7 @@ class HotWorldsTest {
 		for (CubeFace face : CubeFace.values()) {
 			for (int x = -r; x < r; x += 3) {
 				for (int z = -r; z < r; z += 3) {
-					var s = face.localToBody().apply(new org.joml.Vector3d(x + 0.5, r, z + 0.5), new org.joml.Vector3d());
+					var s = face.localToBody().apply(new Vector3d(x + 0.5, r, z + 0.5), new Vector3d());
 					cells++;
 					plains += terrain.sea(s.x, s.y, s.z) > 0.5 ? 1 : 0;
 				}
@@ -181,7 +183,7 @@ class HotWorldsTest {
 	void scorchedWorldsAreRichInMetal() {
 		BodySpec scorched = first(PlanetType.SCORCHED), cradle = Universe.forSeed(0).home();
 		int[] rich = ores(scorched), usual = ores(cradle);
-		System.out.printf("Ores per kind, scorched %s vs Cradle: %s vs %s%n", scorched.name(), java.util.Arrays.toString(rich), java.util.Arrays.toString(usual));
+		System.out.printf("Ores per kind, scorched %s vs Cradle: %s vs %s%n", scorched.name(), Arrays.toString(rich), Arrays.toString(usual));
 
 		for (PlanetUnderground.Ore metal : new PlanetUnderground.Ore[] {PlanetUnderground.Ore.IRON, PlanetUnderground.Ore.GOLD, PlanetUnderground.Ore.COPPER}) {
 			double perCell = rich[metal.ordinal()] / (double) rich[rich.length - 1], cradlePerCell = usual[metal.ordinal()] / (double) usual[usual.length - 1];

@@ -128,11 +128,6 @@ public enum PlanetType {
 		return traits().hasSeas();
 	}
 
-	/** Whether the game's own sulfur caves lie under it: a hothouse's, most of its deep ground. */
-	public boolean hasSulfurCaves() {
-		return traits().has(PlanetTraits.Feature.SULFUR_CAVES);
-	}
-
 	/** Whether it keeps the craters it is hit by, as moons do: scorched worlds are pocked all over. */
 	public boolean cratered() {
 		return traits().cratered();

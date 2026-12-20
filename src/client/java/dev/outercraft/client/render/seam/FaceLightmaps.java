@@ -12,10 +12,10 @@ import net.minecraft.client.renderer.state.LightmapRenderState;
 import net.minecraft.world.attribute.EnvironmentAttributes;
 import net.minecraft.world.phys.Vec3;
 
+import dev.outercraft.client.ClientSystem;
 import dev.outercraft.environment.FaceBlend;
 import dev.outercraft.math.CubeFace;
 import dev.outercraft.universe.Frame;
-import dev.outercraft.universe.Universe;
 import dev.outercraft.universe.UniverseDimension;
 
 /**
@@ -56,7 +56,7 @@ public final class FaceLightmaps {
 		}
 
 		Vec3 at = minecraft.gameRenderer.mainCamera().position();
-		Frame frame = dev.outercraft.client.ClientSystem.current().frameAt(at.x, at.y, at.z);
+		Frame frame = ClientSystem.current().frameAt(at.x, at.y, at.z);
 
 		if (frame == null || frame.face() == null || frame.plot() != null || !frame.body().hasSurface() || FaceBlend.at(at.x, at.y, at.z, camera) == null) {
 			return;

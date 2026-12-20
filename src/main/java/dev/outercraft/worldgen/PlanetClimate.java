@@ -4,13 +4,19 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
 import org.joml.Vector3d;
+import org.joml.Vector3dc;
 import org.jspecify.annotations.Nullable;
+
+import net.minecraft.world.level.biome.Climate;
 
 import dev.outercraft.math.CubeFace;
 import dev.outercraft.math.Noise3;
+import dev.outercraft.physics.GravityField;
 import dev.outercraft.universe.BodySpec;
+import dev.outercraft.universe.PlanetGenerator;
 import dev.outercraft.universe.PlanetTraits;
 import dev.outercraft.universe.PlanetType;
+import dev.outercraft.universe.Spin;
 import dev.outercraft.universe.Universe;
 
 /**
@@ -41,7 +47,7 @@ public final class PlanetClimate {
 	/** Ground rising or falling at least this much per block is steep. */
 	static final double STEEP = 1.0;
 	/** The home planet's distance from the star, where the climate is mild on average. */
-	private static final double MILD_DISTANCE = dev.outercraft.physics.GravityField.HOME_ORBIT_RADIUS;
+	private static final double MILD_DISTANCE = GravityField.HOME_ORBIT_RADIUS;
 	/** Desert worlds' overall humidity: dry, so sand and badlands where it is warm. */
 	static final double DESERT_HUMIDITY = -0.15;
 	/**
@@ -202,9 +208,9 @@ public final class PlanetClimate {
 
 	/** The way from a locked world's middle to the point under its star, as its spin keeps {@link dev.outercraft.universe.PlanetGenerator#lockedFace} toward it. */
 	public static Vector3d sunward(BodySpec body) {
-		dev.outercraft.math.CubeFace face = dev.outercraft.universe.PlanetGenerator.lockedFace(body);
+		CubeFace face = PlanetGenerator.lockedFace(body);
 		Vector3d n = new Vector3d(face.normalX(), face.normalY(), face.normalZ());
-		org.joml.Vector3dc axis = dev.outercraft.universe.Spin.AXIS;
+		Vector3dc axis = Spin.AXIS;
 		return n.fma(-n.dot(axis), axis).normalize();
 	}
 
@@ -467,7 +473,7 @@ public final class PlanetClimate {
 	}
 
 	/** The game's climate values at a place on land, and where it falls among a biome table's regions (0 to 1). */
-	public record LandClimate(net.minecraft.world.level.biome.Climate.TargetPoint target, double region) {
+	public record LandClimate(Climate.TargetPoint target, double region) {
 	}
 
 	/** Weirdness this close to 0 is the game's river valleys: kept away from (OuterCraft makes no rivers). */
@@ -504,7 +510,7 @@ public final class PlanetClimate {
 		double odd = Math.clamp(1.5 * oddNoise.fbm(sx / (0.8 * climateScale), sy / (0.8 * climateScale), sz / (0.8 * climateScale), 2), -1, 1);
 		double weirdness = odd >= 0 ? VALLEYS + (1 - VALLEYS) * odd : -VALLEYS + (1 - VALLEYS) * odd;
 		double region = Math.clamp(0.5 + 0.8 * regionNoise.fbm(sx / (2.5 * climateScale), sy / (2.5 * climateScale), sz / (2.5 * climateScale), 2), 0, 1);
-		return new LandClimate(net.minecraft.world.level.biome.Climate.target((float) Math.clamp(t, -1, 1), (float) Math.clamp(h, -1, 1), (float) continentalness, (float) erosion, 0,
+		return new LandClimate(Climate.target((float) Math.clamp(t, -1, 1), (float) Math.clamp(h, -1, 1), (float) continentalness, (float) erosion, 0,
 				(float) weirdness), region);
 	}
 

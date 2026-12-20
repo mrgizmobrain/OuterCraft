@@ -1,14 +1,16 @@
 package dev.outercraft.universe;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import java.util.Random;
 
 import org.joml.Vector3d;
 import org.junit.jupiter.api.Test;
 
 import dev.outercraft.galaxy.Galaxy;
 import dev.outercraft.math.CubeFace;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class InterstellarTest {
 	private static final long[] SEEDS = {0, 1, -987654321L, 0x5EED_CAFE_F00DL, 42, 7_777_777L};
@@ -124,7 +126,7 @@ class InterstellarTest {
 	@Test
 	void withinAndNearestAgreeWithLookingAtEveryStar() {
 		Interstellar map = map(0x5EED_CAFE_F00DL, 1, 1);
-		java.util.Random random = new java.util.Random(3);
+		Random random = new Random(3);
 		Vector3d p = new Vector3d(), star = new Vector3d();
 
 		for (int k = 0; k < 300; k++) {

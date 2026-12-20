@@ -1,17 +1,20 @@
 package dev.outercraft.mixin;
 
 import java.util.Comparator;
+import java.util.function.IntSupplier;
 import java.util.function.ToIntFunction;
 
-import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
-import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
-import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap;
 import org.jspecify.annotations.Nullable;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+
+import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap;
 
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.PlayerChunkSender;
@@ -62,7 +65,7 @@ abstract class PlayerChunkSenderMixin {
 
 	/** A chunk's distance from the player squared, in chunks: through space if it is in another frame of the player's body, else as the game measures it. */
 	@Unique
-	private static int outercraft$distance(Level level, Vec3 at, long pos, java.util.function.IntSupplier game) {
+	private static int outercraft$distance(Level level, Vec3 at, long pos, IntSupplier game) {
 		Vec3 middle = new Vec3(ChunkPos.getX(pos) * 16 + 8, at.y, ChunkPos.getZ(pos) * 16 + 8);
 		Vec3 seen = Seams.mapInto(level, middle, at.x, at.y, at.z);
 

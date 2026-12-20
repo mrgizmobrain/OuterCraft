@@ -9,7 +9,6 @@ import java.util.function.IntConsumer;
 
 import org.joml.Vector3d;
 import org.joml.Vector3dc;
-import org.jspecify.annotations.Nullable;
 
 import dev.outercraft.galaxy.Galaxy;
 
@@ -275,12 +274,6 @@ public final class Interstellar {
 		}
 
 		return best;
-	}
-
-	/** The system out here nearest the place, or null when nothing can be gone into. */
-	public Galaxy.@Nullable StarSystem nearestSystem(double x, double y, double z) {
-		int n = nearest(x, y, z);
-		return n < 0 ? null : galaxy.systems().get(n);
 	}
 
 	private long cellOf(double v) {

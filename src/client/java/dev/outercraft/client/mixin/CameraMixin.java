@@ -1,8 +1,5 @@
 package dev.outercraft.client.mixin;
 
-import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
-import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
-import com.llamalad7.mixinextras.sugar.Local;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
 import org.spongepowered.asm.mixin.Final;
@@ -13,10 +10,16 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+import com.llamalad7.mixinextras.sugar.Local;
+
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.util.Mth;
+import net.minecraft.world.entity.Entity;
 
+import dev.outercraft.client.render.FarGroundRenderer;
 import dev.outercraft.client.view.CameraRoll;
 import dev.outercraft.client.view.PlayerOrientation;
 
@@ -44,7 +47,7 @@ abstract class CameraMixin {
 	private Vector3f left;
 
 	@Shadow
-	private net.minecraft.world.entity.Entity entity;
+	private Entity entity;
 
 	@Shadow
 	private float eyeHeight;
@@ -63,7 +66,7 @@ abstract class CameraMixin {
 	 */
 	@Inject(method = "update", at = @At(value = "FIELD", target = "Lnet/minecraft/client/Camera;depthFar:F", opcode = org.objectweb.asm.Opcodes.PUTFIELD, shift = At.Shift.AFTER))
 	private void outercraft$takeInTheFarGround(CallbackInfo ci) {
-		depthFar = Math.max(depthFar, dev.outercraft.client.render.DistantBodies.groundFar());
+		depthFar = Math.max(depthFar, FarGroundRenderer.groundFar());
 	}
 
 	@Unique

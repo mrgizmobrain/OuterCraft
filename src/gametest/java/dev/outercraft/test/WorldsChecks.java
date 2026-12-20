@@ -1,10 +1,5 @@
 package dev.outercraft.test;
 
-import static dev.outercraft.test.OuterCraftClientGameTest.check;
-import static dev.outercraft.test.OuterCraftClientGameTest.command;
-import static dev.outercraft.test.OuterCraftClientGameTest.settle;
-import static dev.outercraft.test.OuterCraftClientGameTest.waitToLand;
-
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
@@ -13,14 +8,14 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.function.Predicate;
 
+import org.joml.Vector3d;
+import org.joml.Vector3f;
+import org.jspecify.annotations.Nullable;
+
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestServerConnection;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestServerContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
-import org.jspecify.annotations.Nullable;
-import org.joml.Vector3d;
-import org.joml.Vector3f;
-
 import net.minecraft.client.renderer.BiomeColors;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
@@ -28,6 +23,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.Vec3;
 
 import dev.outercraft.OuterCraft;
 import dev.outercraft.client.ClientSystem;
@@ -48,6 +44,11 @@ import dev.outercraft.worldgen.FrozenCaverns;
 import dev.outercraft.worldgen.PlanetBiome;
 import dev.outercraft.worldgen.PlanetClimate;
 import dev.outercraft.worldgen.PlanetTerrain;
+
+import static dev.outercraft.test.OuterCraftClientGameTest.check;
+import static dev.outercraft.test.OuterCraftClientGameTest.command;
+import static dev.outercraft.test.OuterCraftClientGameTest.settle;
+import static dev.outercraft.test.OuterCraftClientGameTest.waitToLand;
 
 /**
  * Phase 8 (8e to 8g): worlds made by the generator, visited in a world made by Phase 8's rules. Among the stars nearest
@@ -216,7 +217,7 @@ final class WorldsChecks {
 
 			if (side == 0) {
 				context.runOnClient(mc -> {
-					OuterCraftClientGameTest.aim(mc, new net.minecraft.world.phys.Vec3(later.x, later.y * 0.5, later.z));
+					OuterCraftClientGameTest.aim(mc, new Vec3(later.x, later.y * 0.5, later.z));
 					mc.gui.hud.getChat().clearMessages(false);
 				});
 			} else {

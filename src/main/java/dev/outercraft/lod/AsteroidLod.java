@@ -1,10 +1,14 @@
 package dev.outercraft.lod;
 
+import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 import org.jspecify.annotations.Nullable;
 
 import net.minecraft.core.BlockPos;
+import net.minecraft.world.level.EmptyBlockGetter;
 
 import dev.outercraft.math.CubeFace;
 import dev.outercraft.math.Rot90;
@@ -88,7 +92,7 @@ public record AsteroidLod(OrbitingPlot plot, float[] positions, int[] colors, in
 	 */
 	private static AsteroidLod blocks(OrbitingPlot plot) {
 		Blueprint blueprint = Stations.blueprint(plot);
-		java.util.Set<BlockPos> solid = new java.util.HashSet<>();
+		Set<BlockPos> solid = new HashSet<>();
 		blueprint.blocks.forEach((pos, state) -> {
 			if (!state.isAir()) {
 				solid.add(pos);
@@ -96,16 +100,16 @@ public record AsteroidLod(OrbitingPlot plot, float[] positions, int[] colors, in
 		});
 
 		CubeFace[] faces = CubeFace.ALL;
-		List<List<float[]>> tiles = new java.util.ArrayList<>();
-		List<List<Integer>> tileColors = new java.util.ArrayList<>();
+		List<List<float[]>> tiles = new ArrayList<>();
+		List<List<Integer>> tileColors = new ArrayList<>();
 		int most = 0;
 		double farthest = 0;
 
 		for (CubeFace face : faces) {
 			Rot90 toBody = face.localToBody();
 			int nx = (int) Math.round(toBody.applyX(0, 1, 0)), ny = (int) Math.round(toBody.applyY(0, 1, 0)), nz = (int) Math.round(toBody.applyZ(0, 1, 0));
-			List<float[]> these = new java.util.ArrayList<>();
-			List<Integer> colors = new java.util.ArrayList<>();
+			List<float[]> these = new ArrayList<>();
+			List<Integer> colors = new ArrayList<>();
 
 			for (BlockPos pos : solid) {
 				if (solid.contains(pos.offset(nx, ny, nz))) {
@@ -126,7 +130,7 @@ public record AsteroidLod(OrbitingPlot plot, float[] positions, int[] colors, in
 				}
 
 				these.add(corners);
-				int color = blueprint.blocks.get(pos).getMapColor(net.minecraft.world.level.EmptyBlockGetter.INSTANCE, BlockPos.ZERO).col;
+				int color = blueprint.blocks.get(pos).getMapColor(EmptyBlockGetter.INSTANCE, BlockPos.ZERO).col;
 				colors.add(0xFF000000 | (color == 0 ? 0xC8D8E0 : color));
 			}
 

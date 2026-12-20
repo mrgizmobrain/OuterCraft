@@ -1,17 +1,22 @@
 package dev.outercraft.tracking;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import java.util.EnumSet;
+
+import org.joml.Vector3d;
+import org.junit.jupiter.api.Test;
 
 import it.unimi.dsi.fastutil.longs.LongSet;
-import org.junit.jupiter.api.Test;
 
 import dev.outercraft.math.CubeFace;
 import dev.outercraft.math.FaceTransform;
 import dev.outercraft.universe.BodySpec;
+import dev.outercraft.universe.OrbitingPlot;
 import dev.outercraft.universe.PlotLayout;
 import dev.outercraft.universe.Universe;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ForeignViewsTest {
 	private static final Universe UNIVERSE = Universe.forSeed(1);
@@ -39,17 +44,17 @@ class ForeignViewsTest {
 	@Test
 	void comingUpToAClusterOfTheBeltLoadsTheSideOfItBeingComeUpTo() {
 		BodySpec star = UNIVERSE.star();
-		dev.outercraft.universe.OrbitingPlot cluster = UNIVERSE.plots().get(0);
+		OrbitingPlot cluster = UNIVERSE.plots().get(0);
 		double t = 5000;
 		FaceTransform space = star.spaceTransform(), middle = cluster.transform();
-		org.joml.Vector3d where = cluster.offset(star, t, new org.joml.Vector3d());
+		Vector3d where = cluster.offset(star, t, new Vector3d());
 
 		// Coming in along -x, from well outside its reach: nothing yet.
-		org.joml.Vector3d far = space.bodyToPlot(new org.joml.Vector3d(where).add(-(cluster.reach() + ForeignViews.PLOT_PRELOAD + 20), 0, 0), new org.joml.Vector3d());
+		Vector3d far = space.bodyToPlot(new Vector3d(where).add(-(cluster.reach() + ForeignViews.PLOT_PRELOAD + 20), 0, 0), new Vector3d());
 		assertTrue(ForeignViews.compute(UNIVERSE, far.x, far.y, far.z, 8, t).isEmpty());
 
 		// Closer: chunks of the cluster's own plot, all on the side being come up to and all where it can have blocks.
-		org.joml.Vector3d near = space.bodyToPlot(new org.joml.Vector3d(where).add(-(cluster.reach() + 40), 0, 0), new org.joml.Vector3d());
+		Vector3d near = space.bodyToPlot(new Vector3d(where).add(-(cluster.reach() + 40), 0, 0), new Vector3d());
 		LongSet chunks = ForeignViews.compute(UNIVERSE, near.x, near.y, near.z, 8, t);
 		assertFalse(chunks.isEmpty());
 
@@ -140,12 +145,12 @@ class ForeignViewsTest {
 	void nearTheCoreEveryOtherFaceIsIncluded() {
 		FaceTransform top = HOME.faceTransform(CubeFace.POS_Y);
 		LongSet chunks = ForeignViews.compute(UNIVERSE, top.originX() + 0.5, top.originY() + 20.5, top.originZ() + 0.5, 6);
-		java.util.EnumSet<CubeFace> seen = java.util.EnumSet.noneOf(CubeFace.class);
+		EnumSet<CubeFace> seen = EnumSet.noneOf(CubeFace.class);
 
 		for (long packed : chunks) {
 			seen.add(PlotLayout.Geometry.of(1).faceAt((int) packed * 16));
 		}
 
-		assertEquals(java.util.EnumSet.complementOf(java.util.EnumSet.of(CubeFace.POS_Y)), seen);
+		assertEquals(EnumSet.complementOf(EnumSet.of(CubeFace.POS_Y)), seen);
 	}
 }

@@ -5,9 +5,10 @@ import java.util.EnumSet;
 import java.util.Map;
 import java.util.Set;
 
+import dev.outercraft.math.CubeFace;
+import dev.outercraft.physics.GravityField;
 import dev.outercraft.universe.PlanetTraits.Feature;
 import dev.outercraft.universe.PlanetTraits.Sea;
-import dev.outercraft.physics.GravityField;
 import dev.outercraft.universe.PlanetType.Air;
 
 /**
@@ -164,8 +165,8 @@ public final class PlanetGenerator {
 	}
 
 	/** The face a locked planet keeps toward its star. */
-	public static dev.outercraft.math.CubeFace lockedFace(BodySpec body) {
-		return dev.outercraft.math.CubeFace.ALL[(int) Math.floorMod(body.seed() ^ 0x10C4_ED5L, (long) dev.outercraft.math.CubeFace.ALL.length)];
+	public static CubeFace lockedFace(BodySpec body) {
+		return CubeFace.ALL[(int) Math.floorMod(body.seed() ^ 0x10C4_ED5L, (long) CubeFace.ALL.length)];
 	}
 
 	/**

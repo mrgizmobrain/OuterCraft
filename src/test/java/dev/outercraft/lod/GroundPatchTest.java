@@ -1,18 +1,21 @@
 package dev.outercraft.lod;
 
-import static org.junit.jupiter.api.Assertions.assertArrayEquals;
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-
 import java.util.HashMap;
 import java.util.Map;
 
 import org.junit.jupiter.api.Test;
 
+import net.minecraft.world.level.ChunkPos;
+
 import dev.outercraft.math.CubeFace;
 import dev.outercraft.universe.BodySpec;
 import dev.outercraft.universe.Universe;
+import dev.outercraft.worldgen.PlanetBiome;
 import dev.outercraft.worldgen.PlanetTerrain;
+
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class GroundPatchTest {
 	private static final BodySpec HOME = Universe.forSeed(42).home();
@@ -26,7 +29,7 @@ class GroundPatchTest {
 		assertEquals(3, RealGround.biomeOf(summary[column + 7]));
 		assertEquals(14, RealGround.glowOf(summary[column + 7]));
 		// The chunk at (2, -1): blocks 32 to 47 across, -16 to -1 along.
-		GroundPatch.Known known = pos -> pos == net.minecraft.world.level.ChunkPos.pack(2, -1) ? summary : null;
+		GroundPatch.Known known = pos -> pos == ChunkPos.pack(2, -1) ? summary : null;
 		Map<Long, Integer> chunks = new HashMap<>();
 		assertEquals(14, GroundPatch.glowIn(known, 36, -8, 4, chunks), "the cell with the torch");
 		assertEquals(0, GroundPatch.glowIn(known, 32, -8, 4, chunks), "the cell beside it");
@@ -103,15 +106,15 @@ class GroundPatchTest {
 
 		for (int x = 0; x < 64; x++) {
 			for (int z = 0; z < 64; z++) {
-				forest += FarTrees.crownAt(7, CubeFace.POS_Y, x, z, dev.outercraft.worldgen.PlanetBiome.FOREST) != null ? 1 : 0;
-				plains += FarTrees.crownAt(7, CubeFace.POS_Y, x, z, dev.outercraft.worldgen.PlanetBiome.PLAINS) != null ? 1 : 0;
-				assertEquals(null, FarTrees.crownAt(7, CubeFace.POS_Y, x, z, dev.outercraft.worldgen.PlanetBiome.DESERT));
+				forest += FarTrees.crownAt(7, CubeFace.POS_Y, x, z, PlanetBiome.FOREST) != null ? 1 : 0;
+				plains += FarTrees.crownAt(7, CubeFace.POS_Y, x, z, PlanetBiome.PLAINS) != null ? 1 : 0;
+				assertEquals(null, FarTrees.crownAt(7, CubeFace.POS_Y, x, z, PlanetBiome.DESERT));
 			}
 		}
 
 		assertTrue(forest > 64 * 64 / 3, "crowns should cover much of a forest: " + forest);
 		assertTrue(plains < 64 * 64 / 10, "crowns should cover little of the plains: " + plains);
-		assertEquals(FarTrees.crownAt(7, CubeFace.POS_Y, 5, 9, dev.outercraft.worldgen.PlanetBiome.FOREST), FarTrees.crownAt(7, CubeFace.POS_Y, 5, 9, dev.outercraft.worldgen.PlanetBiome.FOREST));
+		assertEquals(FarTrees.crownAt(7, CubeFace.POS_Y, 5, 9, PlanetBiome.FOREST), FarTrees.crownAt(7, CubeFace.POS_Y, 5, 9, PlanetBiome.FOREST));
 	}
 
 	/** Under water, a sea's floor is lit as the game lights it there: one sky light less a block of water over it. */

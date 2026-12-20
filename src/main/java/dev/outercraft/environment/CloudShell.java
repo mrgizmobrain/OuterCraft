@@ -12,6 +12,7 @@ import dev.outercraft.universe.BodySpec;
 import dev.outercraft.universe.PlanetTraits;
 import dev.outercraft.universe.PlanetType;
 import dev.outercraft.universe.Spin;
+import dev.outercraft.worldgen.GiantClouds;
 
 /**
  * A planet's clouds, as pure math: a shell the same shape as the planet, a cube a set height above
@@ -115,7 +116,7 @@ public final class CloudShell {
 		int r = body.halfWidth();
 		// A gas giant's drawn clouds lie just over the billows of its deck of real cloud.
 		double amplitude = body.terrainAmplitude();
-		double height = world != null && world.giant() ? dev.outercraft.worldgen.GiantClouds.DRAWN_CLOUDS
+		double height = world != null && world.giant() ? GiantClouds.DRAWN_CLOUDS
 				: Math.max(LOWEST, Math.min(HEIGHT_IN_HILLS * amplitude, amplitude + OVER_HILLS));
 		this.half = r + height;
 		this.cells = Math.max(1, (int) Math.round(2 * half / CELL));

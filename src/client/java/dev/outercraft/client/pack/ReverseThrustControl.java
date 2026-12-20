@@ -10,6 +10,7 @@ import net.minecraft.world.item.ItemStack;
 import dev.outercraft.item.ReverseThrust;
 import dev.outercraft.item.ReverseThrustPayload;
 import dev.outercraft.item.ThrusterItem;
+import dev.outercraft.pack.FlightReadout;
 
 /**
  * The client's side of firing a Thruster in reverse ({@link ReverseThrust}): while attack is held with one in hand, the
@@ -43,7 +44,7 @@ public final class ReverseThrustControl {
 				readoutIn = 5;
 				InteractionHand hand = ReverseThrust.hand(player);
 				ItemStack stack = player.getItemInHand(hand);
-				Component readout = dev.outercraft.pack.FlightReadout.line(player, Component.translatable("outercraft.thruster.reverse", stack.getHoverName()),
+				Component readout = FlightReadout.line(player, Component.translatable("outercraft.thruster.reverse", stack.getHoverName()),
 						ThrusterItem.fuel(stack) / 20.0, ThrusterItem.thrust(ThrusterItem.tier(stack)));
 
 				if (readout != null) {

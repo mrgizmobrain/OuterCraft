@@ -3,6 +3,7 @@ package dev.outercraft.client.mixin.sodium;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.ModifyVariable;
@@ -13,6 +14,7 @@ import net.caffeinemc.mods.sodium.client.model.quad.ModelQuadViewMutable;
 import net.caffeinemc.mods.sodium.client.model.quad.properties.ModelQuadFacing;
 import net.caffeinemc.mods.sodium.client.render.chunk.compile.buffers.ChunkModelBuilder;
 import net.caffeinemc.mods.sodium.client.render.chunk.compile.pipeline.DefaultFluidRenderer;
+import net.caffeinemc.mods.sodium.client.render.chunk.terrain.material.DefaultMaterials;
 import net.caffeinemc.mods.sodium.client.render.chunk.terrain.material.Material;
 import net.caffeinemc.mods.sodium.client.render.chunk.translucent_sorting.TranslucentGeometryCollector;
 import net.caffeinemc.mods.sodium.client.render.chunk.vertex.format.ChunkVertexEncoder;
@@ -21,6 +23,7 @@ import net.minecraft.core.Direction;
 
 import dev.outercraft.client.compat.sodium.FluidFold;
 import dev.outercraft.client.compat.sodium.FluidTurn;
+import dev.outercraft.client.compat.sodium.QuadCorners;
 import dev.outercraft.client.render.seam.WaterFold;
 
 /**
@@ -58,9 +61,9 @@ abstract class DefaultFluidRendererMixin {
 			float[] corners = new float[12];
 
 			for (int i = 0; i < 4; i++) {
-				corners[i * 3] = dev.outercraft.client.compat.sodium.QuadCorners.x(quad, i);
-				corners[i * 3 + 1] = dev.outercraft.client.compat.sodium.QuadCorners.y(quad, i);
-				corners[i * 3 + 2] = dev.outercraft.client.compat.sodium.QuadCorners.z(quad, i);
+				corners[i * 3] = QuadCorners.x(quad, i);
+				corners[i * 3 + 1] = QuadCorners.y(quad, i);
+				corners[i * 3 + 2] = QuadCorners.z(quad, i);
 			}
 
 			WaterFold.Part part = folding.fold.classify(corners);
@@ -93,7 +96,7 @@ abstract class DefaultFluidRendererMixin {
 			turn.redirecting = true;
 
 			try {
-				writeQuad(turn.solid, null, net.caffeinemc.mods.sodium.client.render.chunk.terrain.material.DefaultMaterials.SOLID, offset, quad, facing, flip);
+				writeQuad(turn.solid, null, DefaultMaterials.SOLID, offset, quad, facing, flip);
 			} finally {
 				turn.redirecting = false;
 			}
@@ -102,7 +105,7 @@ abstract class DefaultFluidRendererMixin {
 		}
 	}
 
-	@org.spongepowered.asm.mixin.Unique
+	@Unique
 	private static void outercraft$setCorners(ModelQuadViewMutable quad, float[] corners) {
 		for (int i = 0; i < 4; i++) {
 			quad.setX(i, corners[i * 3]);

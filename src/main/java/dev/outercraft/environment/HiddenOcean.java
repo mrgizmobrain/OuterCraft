@@ -8,11 +8,10 @@ import net.minecraft.util.RandomSource;
 import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.animal.squid.GlowSquid;
-import net.minecraft.world.phys.AABB;
+import net.minecraft.world.level.gamerules.GameRules;
 
 import dev.outercraft.universe.Frame;
 import dev.outercraft.universe.PlanetTraits;
-import dev.outercraft.universe.PlanetType;
 import dev.outercraft.universe.Universe;
 import dev.outercraft.universe.UniverseDimension;
 import dev.outercraft.worldgen.IcyMoon;
@@ -51,7 +50,7 @@ public final class HiddenOcean {
 
 	/** Once a tick for each level: glow squid come round the players swimming in an icy moon's ocean. */
 	public static void tick(ServerLevel level) {
-		if (!UniverseDimension.is(level) || level.getGameTime() % EVERY != 0 || !level.getGameRules().get(net.minecraft.world.level.gamerules.GameRules.SPAWN_MOBS)) {
+		if (!UniverseDimension.is(level) || level.getGameTime() % EVERY != 0 || !level.getGameRules().get(GameRules.SPAWN_MOBS)) {
 			return;
 		}
 

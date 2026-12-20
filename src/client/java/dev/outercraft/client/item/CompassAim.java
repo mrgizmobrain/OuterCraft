@@ -12,6 +12,7 @@ import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
 
+import dev.outercraft.galaxy.Galaxies;
 import dev.outercraft.nether.NetherGateways;
 import dev.outercraft.nether.NetherLayers;
 import dev.outercraft.universe.Frame;
@@ -97,13 +98,13 @@ public final class CompassAim {
 
 	/** Whether a place's dimension is the holder's galaxy's universe or Nether (Phase 7f: not another galaxy's, nor any End). */
 	private static boolean known(ClientLevel level, ResourceKey<Level> dimension) {
-		dev.outercraft.galaxy.Galaxies.Place place = dev.outercraft.galaxy.Galaxies.place(dimension);
-		return place != null && place.part() != dev.outercraft.galaxy.Galaxies.Part.END && place.galaxy() == dev.outercraft.galaxy.Galaxies.number(level);
+		Galaxies.Place place = Galaxies.place(dimension);
+		return place != null && place.part() != Galaxies.Part.END && place.galaxy() == Galaxies.number(level);
 	}
 
 	private static boolean isNether(ResourceKey<Level> dimension) {
-		dev.outercraft.galaxy.Galaxies.Place place = dev.outercraft.galaxy.Galaxies.place(dimension);
-		return place != null && place.part() == dev.outercraft.galaxy.Galaxies.Part.NETHER;
+		Galaxies.Place place = Galaxies.place(dimension);
+		return place != null && place.part() == Galaxies.Part.NETHER;
 	}
 
 	/** Out from the holder along {@code way}, across its map (the needle turns about the map's up). */

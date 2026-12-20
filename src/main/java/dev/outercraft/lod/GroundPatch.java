@@ -9,6 +9,7 @@ import org.jspecify.annotations.Nullable;
 
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 
 import dev.outercraft.math.CubeFace;
@@ -16,6 +17,7 @@ import dev.outercraft.math.FaceTransform;
 import dev.outercraft.math.Rot90;
 import dev.outercraft.universe.BodySpec;
 import dev.outercraft.universe.Universe;
+import dev.outercraft.worldgen.GiantClouds;
 import dev.outercraft.worldgen.PlanetBiome;
 import dev.outercraft.worldgen.PlanetClimate;
 import dev.outercraft.worldgen.PlanetTerrain;
@@ -105,10 +107,6 @@ public record GroundPatch(CubeFace face, int level, int i, int j, float[] positi
 
 	public int quadCount() {
 		return colors.length / 4;
-	}
-
-	public int waterQuadCount() {
-		return waterColors.length / 4;
 	}
 
 	/**
@@ -214,9 +212,9 @@ public record GroundPatch(CubeFace face, int level, int i, int j, float[] positi
 		double[] share = new double[w * w];
 		// The brightest light the real ground gives off in each cell (torches, lanterns, lava), lighting its top at night; and each chunk's.
 		int[] glow = new int[w * w];
-		java.util.Map<Long, Integer> chunkGlow = new java.util.HashMap<>();
+		Map<Long, Integer> chunkGlow = new HashMap<>();
 
-		dev.outercraft.worldgen.GiantClouds giant = terrain.isGiant() ? dev.outercraft.worldgen.GiantClouds.of(body) : null;
+		GiantClouds giant = terrain.isGiant() ? GiantClouds.of(body) : null;
 		Vector3d direction = new Vector3d();
 
 		for (int a = -1; a <= CELLS; a++) {
@@ -249,7 +247,7 @@ public record GroundPatch(CubeFace face, int level, int i, int j, float[] positi
 					low[at] = held;
 
 					// Under water, the column stands to the floor (the seed's where the server found none: the cells are a neighboring face's).
-					if (Block.stateById(real[col + 1]).is(net.minecraft.world.level.block.Blocks.WATER)) {
+					if (Block.stateById(real[col + 1]).is(Blocks.WATER)) {
 						int floor = real[col + 6] != 0 ? real[col + 5] : Math.min(real[col] - 1, terrain.groundOffset(face, lx, lz));
 
 						// Near an edge the floor can be below the cells this face holds: they are the neighbor's, its sea
@@ -381,7 +379,7 @@ public record GroundPatch(CubeFace face, int level, int i, int j, float[] positi
 			PlanetBiome tint = tints[at] != null ? tints[at] : biomes[at];
 
 			if (sea[at] != 0) {
-				waterTones[at] = palette != null && tint != null ? palette.tone(net.minecraft.world.level.block.Blocks.WATER.defaultBlockState(), tint, realTints[at], true)
+				waterTones[at] = palette != null && tint != null ? palette.tone(Blocks.WATER.defaultBlockState(), tint, realTints[at], true)
 						: PLAIN_WATER_ALPHA << 24 | PLAIN_WATER & 0xFFFFFF;
 			}
 		}
@@ -395,7 +393,7 @@ public record GroundPatch(CubeFace face, int level, int i, int j, float[] positi
 		// underside there, or a land column's side), as this face's own columns do not know.
 		int seaLevel = terrain.hasSeas() && !terrain.seasAreLava() ? r + PlanetTerrain.SEA_LEVEL_OFFSET : 0;
 		Vector3d point = new Vector3d();
-		int waterSprite = palette != null ? palette.sprite(net.minecraft.world.level.block.Blocks.WATER.defaultBlockState(), true) : -1;
+		int waterSprite = palette != null ? palette.sprite(Blocks.WATER.defaultBlockState(), true) : -1;
 
 		for (int a = 0; a < CELLS; a++) {
 			for (int b = 0; b < CELLS; b++) {
@@ -543,7 +541,7 @@ public record GroundPatch(CubeFace face, int level, int i, int j, float[] positi
 	 * server's summaries have it: column by column within a chunk, and by each whole chunk's brightest
 	 * (worked out once, in {@code chunkGlow}) for cells of whole chunks.
 	 */
-	static int glowIn(Known known, int px0, int pz0, int c, java.util.Map<Long, Integer> chunkGlow) {
+	static int glowIn(Known known, int px0, int pz0, int c, Map<Long, Integer> chunkGlow) {
 		int glow = 0;
 
 		if (c < 16) {
@@ -599,7 +597,7 @@ public record GroundPatch(CubeFace face, int level, int i, int j, float[] positi
 				return new int[] {BodyLod.STAR_LAVA, BodyLod.STAR_LAVA, -1, -1};
 			}
 
-			BlockState rock = net.minecraft.world.level.block.Blocks.NETHERRACK.defaultBlockState();
+			BlockState rock = Blocks.NETHERRACK.defaultBlockState();
 			return palette != null ? new int[] {palette.top(rock, PlanetBiome.values()[0]), palette.side(rock, PlanetBiome.values()[0]), palette.sprite(rock, true), palette.sprite(rock, false)}
 					: new int[] {BodyLod.STAR_ROCK, BodyLod.STAR_ROCK, -1, -1};
 		}

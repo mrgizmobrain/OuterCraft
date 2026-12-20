@@ -1,15 +1,16 @@
 package dev.outercraft.universe;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 
+import org.joml.Vector3d;
 import org.junit.jupiter.api.Test;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class SystemGeneratorTest {
 	private static final long[] SEEDS = new long[200];
@@ -126,7 +127,7 @@ class SystemGeneratorTest {
 				Universe u = Universe.forSeed(SEEDS[s], scale);
 				List<OrbitingPlot> plots = u.plots();
 				double period = plots.get(0).orbit().period(u.star().mu());
-				org.joml.Vector3d a = new org.joml.Vector3d(), b = new org.joml.Vector3d();
+				Vector3d a = new Vector3d(), b = new Vector3d();
 
 				for (double t = 0; t < period; t += period / 64) {
 					for (int i = 0; i < plots.size(); i++) {

@@ -6,8 +6,11 @@ import java.util.concurrent.ConcurrentHashMap;
 import org.joml.Vector3d;
 import org.jspecify.annotations.Nullable;
 
+import dev.outercraft.math.CubeFace;
 import dev.outercraft.math.Noise3;
+import dev.outercraft.math.Rot90;
 import dev.outercraft.universe.BodySpec;
+import dev.outercraft.universe.PlanetTraits;
 
 /**
  * What a cratered body's ground is made of near its surface, as pure math: a crust a few blocks
@@ -112,9 +115,9 @@ public final class MoonGround {
 		this.drifts = new Noise3(body.seed() ^ 0xD21F_75L);
 		this.seed = body.seed() ^ 0x300D_6E0DL;
 		this.scorched = body.kind() == BodySpec.Kind.PLANET;
-		dev.outercraft.universe.PlanetTraits world = dev.outercraft.universe.PlanetTraits.of(body);
-		this.kind = scorched ? Kind.SCORCHED : world != null && world.has(dev.outercraft.universe.PlanetTraits.Feature.ICY_CRUST) ? Kind.ICY
-				: world != null && world.has(dev.outercraft.universe.PlanetTraits.Feature.VOLCANOES) ? Kind.VOLCANIC : Kind.ROCKY;
+		PlanetTraits world = PlanetTraits.of(body);
+		this.kind = scorched ? Kind.SCORCHED : world != null && world.has(PlanetTraits.Feature.ICY_CRUST) ? Kind.ICY
+				: world != null && world.has(PlanetTraits.Feature.VOLCANOES) ? Kind.VOLCANIC : Kind.ROCKY;
 		this.icyMoon = terrain.icy();
 	}
 
@@ -135,8 +138,8 @@ public final class MoonGround {
 
 	/** The surface of the column whose top is in the direction of a point of the cube's surface (on the face that point is on). */
 	public Column column(double sx, double sy, double sz) {
-		dev.outercraft.math.CubeFace face = dev.outercraft.math.CubeFace.owner(sx, sy, sz);
-		dev.outercraft.math.Rot90 toLocal = face.bodyToLocal();
+		CubeFace face = CubeFace.owner(sx, sy, sz);
+		Rot90 toLocal = face.bodyToLocal();
 		return column(face, (int) Math.floor(toLocal.applyX(sx, sy, sz)), (int) Math.floor(toLocal.applyZ(sx, sy, sz)), sx, sy, sz);
 	}
 
@@ -144,7 +147,7 @@ public final class MoonGround {
 	 * The surface of a block column of a face (face-local {@code lx, lz}), whose top is in the direction
 	 * of a point of the cube's surface.
 	 */
-	public Column column(dev.outercraft.math.CubeFace face, int lx, int lz, double sx, double sy, double sz) {
+	public Column column(CubeFace face, int lx, int lz, double sx, double sy, double sz) {
 		CraterField.Spot spot = craters.spotAt(sx, sy, sz);
 		CraterField.Crater meteorite = craters.meteoriteNear(sx, sy, sz, 2);
 		Vector3d m = meteorite == null ? new Vector3d() : meteorite.meteoriteCenter(body.halfWidth(), new Vector3d());

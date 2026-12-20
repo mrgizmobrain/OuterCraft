@@ -1,8 +1,7 @@
 package dev.outercraft.client.mixin.sodium;
 
-import com.mojang.renderpearl.api.commands.RenderPass;
-import com.mojang.renderpearl.api.textures.GpuSampler;
-import it.unimi.dsi.fastutil.longs.LongCollection;
+import java.util.SortedSet;
+
 import org.joml.Matrix4f;
 import org.joml.Vector3d;
 import org.jspecify.annotations.Nullable;
@@ -13,6 +12,12 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+
+import com.mojang.renderpearl.api.commands.RenderPass;
+import com.mojang.renderpearl.api.textures.GpuSampler;
+
+import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
+import it.unimi.dsi.fastutil.longs.LongCollection;
 
 import net.caffeinemc.mods.sodium.client.render.SodiumWorldRenderer;
 import net.caffeinemc.mods.sodium.client.render.chunk.ChunkRenderMatrices;
@@ -29,12 +34,18 @@ import net.minecraft.client.Camera;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.chunk.ChunkSectionLayerGroup;
 import net.minecraft.client.renderer.oit.OitStage;
+import net.minecraft.client.renderer.state.level.LevelRenderState;
 import net.minecraft.core.SectionPos;
+import net.minecraft.server.level.BlockDestructionProgress;
+import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.phys.Vec3;
 
+import dev.outercraft.client.ClientSystem;
 import dev.outercraft.client.compat.sodium.FoldedSodium;
+import dev.outercraft.client.render.seam.FaceLightmaps;
+import dev.outercraft.client.render.seam.FoldedBlockEntities;
 import dev.outercraft.client.render.seam.SeamMeshing;
 import dev.outercraft.universe.Frame;
-import dev.outercraft.universe.Universe;
 
 /**
  * Sodium's renderer, with a terrain manager per face (see {@link FoldedSodium}): chunks go to their own
@@ -190,7 +201,7 @@ abstract class SodiumWorldRendererMixin {
 		}
 
 		boolean nether = FoldedSodium.inNether();
-		Frame view = nether ? null : dev.outercraft.client.ClientSystem.current().frameAt(camera.position().x, camera.position().y, camera.position().z);
+		Frame view = nether ? null : ClientSystem.current().frameAt(camera.position().x, camera.position().y, camera.position().z);
 		outercraft$view = view;
 		FoldedSodium.leaveShadowPass(renderSectionManager);
 		FoldedSodium.FaceTerrain terrain = outercraft$terrain(nether ? FoldedSodium.keyOfNether(camera.position()) : FoldedSodium.keyOf(view));
@@ -290,14 +301,14 @@ abstract class SodiumWorldRendererMixin {
 	 * face's map; they are drawn turned into place (see FoldedBlockEntities).
 	 */
 	@Inject(method = "extractBlockEntities", at = @At("TAIL"))
-	private void outercraft$foldedBlockEntities(net.minecraft.client.Camera camera, float partialTicks,
-			it.unimi.dsi.fastutil.longs.Long2ObjectMap<java.util.SortedSet<net.minecraft.server.level.BlockDestructionProgress>> progression,
-			net.minecraft.client.renderer.state.level.LevelRenderState state, CallbackInfo ci) {
+	private void outercraft$foldedBlockEntities(Camera camera, float partialTicks,
+			Long2ObjectMap<SortedSet<BlockDestructionProgress>> progression,
+			LevelRenderState state, CallbackInfo ci) {
 		if (!FoldedSodium.ACTIVE) {
 			return;
 		}
 
-		net.minecraft.world.phys.Vec3 at = camera.position();
+		Vec3 at = camera.position();
 
 		for (FoldedSodium.FaceTerrain terrain : FoldedSodium.folded()) {
 			FoldedSodium.matchShadowPass(terrain);
@@ -307,11 +318,11 @@ abstract class SodiumWorldRendererMixin {
 				continue;
 			}
 
-			net.minecraft.world.phys.Vec3 seenFrom = new net.minecraft.world.phys.Vec3(there.x, there.y, there.z);
+			Vec3 seenFrom = new Vec3(there.x, there.y, there.z);
 
-			for (net.minecraft.world.level.block.entity.BlockEntity blockEntity : terrain.blockEntities) {
+			for (BlockEntity blockEntity : terrain.blockEntities) {
 				if (!blockEntity.isRemoved()) {
-					dev.outercraft.client.render.seam.FoldedBlockEntities.extract(terrain.key.face(), blockEntity, seenFrom, at, partialTicks);
+					FoldedBlockEntities.extract(terrain.key.face(), blockEntity, seenFrom, at, partialTicks);
 				}
 			}
 		}
@@ -333,10 +344,10 @@ abstract class SodiumWorldRendererMixin {
 				FoldedSodium.matchShadowPass(terrain);
 				renderSectionManager = terrain.manager;
 				uniformBufferManager = terrain.uniforms;
-				dev.outercraft.client.render.seam.FaceLightmaps.drawing(terrain.key.face());
+				FaceLightmaps.drawing(terrain.key.face());
 				ChunkRenderMatrices turned = new ChunkRenderMatrices(matrices.projection(), FoldedSodium.modelView(terrain, matrices.modelView()));
 				Vector3d at = terrain.there;
-				net.caffeinemc.mods.sodium.client.util.FogParameters fog = terrain.key.layer() != null ? FoldedSodium.netherFog(lastFogParameters, terrain, renderDistance)
+				FogParameters fog = terrain.key.layer() != null ? FoldedSodium.netherFog(lastFogParameters, terrain, renderDistance)
 						: lastFogParameters;
 
 				if (group == ChunkSectionLayerGroup.OPAQUE) {
@@ -349,7 +360,7 @@ abstract class SodiumWorldRendererMixin {
 		} finally {
 			renderSectionManager = main;
 			uniformBufferManager = mainUniforms;
-			dev.outercraft.client.render.seam.FaceLightmaps.drawing(null);
+			FaceLightmaps.drawing(null);
 		}
 	}
 

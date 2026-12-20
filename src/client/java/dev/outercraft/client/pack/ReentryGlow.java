@@ -6,10 +6,10 @@ import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.phys.Vec3;
 
+import dev.outercraft.client.ClientSystem;
 import dev.outercraft.environment.LocalAir;
 import dev.outercraft.physics.SpacePhysics;
 import dev.outercraft.universe.Frame;
-import dev.outercraft.universe.Universe;
 import dev.outercraft.universe.UniverseDimension;
 
 /**
@@ -38,7 +38,7 @@ public final class ReentryGlow {
 			return;
 		}
 
-		Frame frame = dev.outercraft.client.ClientSystem.current().frameAt(player.getX(), player.getY(), player.getZ());
+		Frame frame = ClientSystem.current().frameAt(player.getX(), player.getY(), player.getZ());
 
 		if (frame == null || !frame.isFace() || !LocalAir.hasAir(frame.body()) || SpacePhysics.blendOf(player) <= 0) {
 			return;
