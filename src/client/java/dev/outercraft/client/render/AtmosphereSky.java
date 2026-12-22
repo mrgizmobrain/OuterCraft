@@ -284,7 +284,7 @@ public final class AtmosphereSky {
 					.putVec4(between ? 0 : (float) airTop(body), (float) BRIGHTENING, (float) (1 - thin), between ? 1 : (float) spaceness(body, eye, thin))
 					.putVec4((float) sun.x, (float) sun.y, (float) sun.z, overPack ? 1 : 0)
 					.putVec4((float) Spin.AXIS.x(), (float) Spin.AXIS.y(), (float) Spin.AXIS.z(), skyDepth)
-					.putVec4((float) GalaxySky.shift().x, (float) GalaxySky.shift().y, (float) GalaxySky.shift().z, 0);
+					.putVec4((float) GalaxySky.shift().x, (float) GalaxySky.shift().y, (float) GalaxySky.shift().z, GalaxySky.fieldStars());
 
 			for (int i = 0; i < DAY_STEPS; i++) {
 				int at = 4 * i;

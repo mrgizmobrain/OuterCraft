@@ -273,7 +273,7 @@ public record GroundPatch(CubeFace face, int level, int i, int j, float[] positi
 					}
 
 					int tint = RealGround.biomeOf(real[col + 7]);
-					tints[at] = tint > 0 ? PlanetBiome.values()[tint - 1] : null;
+					tints[at] = tint > 0 ? PlanetBiome.byOrdinal(tint - 1) : null;
 					realTints[at] = RealGround.realBiomeOf(real[col + 7]);
 
 					if (inner) {
@@ -598,7 +598,7 @@ public record GroundPatch(CubeFace face, int level, int i, int j, float[] positi
 			}
 
 			BlockState rock = Blocks.NETHERRACK.defaultBlockState();
-			return palette != null ? new int[] {palette.top(rock, PlanetBiome.values()[0]), palette.side(rock, PlanetBiome.values()[0]), palette.sprite(rock, true), palette.sprite(rock, false)}
+			return palette != null ? new int[] {palette.top(rock, PlanetBiome.byOrdinal(0)), palette.side(rock, PlanetBiome.byOrdinal(0)), palette.sprite(rock, true), palette.sprite(rock, false)}
 					: new int[] {BodyLod.STAR_ROCK, BodyLod.STAR_ROCK, -1, -1};
 		}
 

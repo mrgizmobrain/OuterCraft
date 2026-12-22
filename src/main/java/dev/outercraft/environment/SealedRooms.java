@@ -305,7 +305,7 @@ public final class SealedRooms {
 			for (ServerPlayer player : level.players()) {
 				Air air = null;
 
-				if (LocalAir.airAt(player.getX(), player.getZ()) != Air.BREATHABLE) {
+				if (LocalAir.airAt(player.getX(), player.getEyeY(), player.getZ()) != Air.BREATHABLE) {
 					BlockPos eye = BlockPos.containing(player.getEyePosition());
 					Room room = rooms.byCell.get(eye.asLong());
 

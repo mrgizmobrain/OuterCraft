@@ -73,6 +73,7 @@ import dev.outercraft.universe.UniverseClockPayload;
 import dev.outercraft.universe.UniverseDimension;
 import dev.outercraft.universe.UniversePayload;
 import dev.outercraft.universe.WorldScale;
+import dev.outercraft.worldgen.EditableStructures;
 import dev.outercraft.worldgen.ModdedBiomes;
 import dev.outercraft.worldgen.PlanetBiomeSource;
 import dev.outercraft.worldgen.UniverseChunkGenerator;
@@ -228,6 +229,8 @@ public final class OuterCraft implements ModInitializer {
 				checkHeight(level, generator.universe());
 			}
 		});
+		// OuterCraft's own structures as edited with structure blocks, if they have been: read as chunks are made.
+		ServerLifecycleEvents.SERVER_STARTING.register(EditableStructures::starting);
 		ServerLifecycleEvents.SERVER_STARTED.register(UniverseClock::load);
 		// Other galaxies made before, opened again (Phase 7f).
 		ServerLifecycleEvents.SERVER_STARTED.register(GalaxyWorlds::reopen);
@@ -235,6 +238,7 @@ public final class OuterCraft implements ModInitializer {
 		ServerLifecycleEvents.SERVER_STARTED.register(FarGround::load);
 		ServerLifecycleEvents.SERVER_STARTED.register(RealGround::load);
 		ServerLifecycleEvents.SERVER_STOPPED.register(server -> {
+			EditableStructures.stopped();
 			UniverseClock.setSkipped(0);
 			GalaxyWorlds.forget();
 			Terraforming.forget();

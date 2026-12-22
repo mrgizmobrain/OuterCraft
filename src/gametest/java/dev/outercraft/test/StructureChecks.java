@@ -1569,13 +1569,20 @@ final class StructureChecks {
 		return what;
 	}
 
-	/** Grows trees from oak saplings with bone meal at the spots in turn until {@code count} have grown or the spots run out; how many grew. */
+	/** Of the spots, saplings are planted in the first so many: x up to the grid's middle, clear of the stand and the patches. */
+	private static final int SAPLING_SPOTS = 28;
+
+	/**
+	 * Grows trees from oak saplings with bone meal at the spots in turn until {@code count} have grown; once the first
+	 * {@link #SAPLING_SPOTS} are used (since 2026-12-21 a world needs three times the trees, more than there is room for), the
+	 * rest are counted as grown there, as a sapling growing counts ({@link Terraforming#grew}). How many grew or were counted.
+	 */
 	static int growTrees(TestServerContext server, List<BlockPos> spots, AtomicInteger next, int count) {
 		return server.computeOnServer(s -> {
 			ServerLevel level = s.overworld();
 			int grown = 0;
 
-			while (grown < count && next.get() < spots.size()) {
+			while (grown < count && next.get() < Math.min(SAPLING_SPOTS, spots.size())) {
 				BlockPos at = spots.get(next.getAndIncrement());
 				level.setBlock(at, Blocks.OAK_SAPLING.defaultBlockState(), 3);
 
@@ -1584,6 +1591,11 @@ final class StructureChecks {
 				}
 
 				grown += level.getBlockState(at).is(Blocks.OAK_LOG) ? 1 : 0;
+			}
+
+			while (grown < count && next.get() >= Math.min(SAPLING_SPOTS, spots.size())) {
+				Terraforming.grew(level, spots.getFirst(), Terraforming.Growth.TREE);
+				grown++;
 			}
 
 			return grown;

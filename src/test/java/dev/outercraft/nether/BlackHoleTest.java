@@ -70,12 +70,14 @@ class BlackHoleTest {
 			last = pull;
 		}
 
-		// Real gravity, scaled (asked for on 2026-12-16): plain paddling (0.02 blocks a tick²) cannot get away within 250 blocks,
-		// and it outpulls the game's gravity (0.08) within 128.
-		assertEquals(0.02, BlackHole.pull(250), 1e-4);
-		assertEquals(0.08, BlackHole.pull(128), 1e-4);
-		// Sprint-paddling (0.03) within about 205.
-		assertTrue(BlackHole.pull(195) > 0.03 && BlackHole.pull(215) < 0.03);
+		// Real gravity, scaled (asked for on 2026-12-16, a third weaker on 2026-12-20): plain paddling (0.02 blocks a tick²)
+		// cannot get away within 206 blocks, and it outpulls the game's gravity (0.08) within 106, a little past the floor's
+		// ground right under it (some 98 blocks below it), so that one standing there is lifted off slowly.
+		assertEquals(0.02, BlackHole.pull(206), 1e-4);
+		assertEquals(0.08, BlackHole.pull(106), 1e-4);
+		assertTrue(BlackHole.pull(97) > 0.09 && BlackHole.pull(97) < 0.11);
+		// Sprint-paddling (0.03) within about 170.
+		assertTrue(BlackHole.pull(160) > 0.03 && BlackHole.pull(180) < 0.03);
 		// The inverse square of the distance past the horizon far out, faded to nothing at its reach.
 		assertEquals(4, BlackHole.pull(406) / BlackHole.pull(806), 0.01);
 		assertTrue(BlackHole.pull(BlackHole.REACH - 1) < 1e-6);

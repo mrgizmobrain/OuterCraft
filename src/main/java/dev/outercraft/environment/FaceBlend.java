@@ -1,6 +1,7 @@
 package dev.outercraft.environment;
 
 import org.joml.Vector3d;
+import org.joml.Vector3dc;
 import org.jspecify.annotations.Nullable;
 
 import dev.outercraft.math.CubeFace;
@@ -174,6 +175,15 @@ public final class FaceBlend {
 		}
 
 		out.normalize();
+		return out;
+	}
+
+	/** A face's own daylight alone, as in its middle, for a place (the client's lightmap of that face, see FaceLightmaps). */
+	public static Weights only(@Nullable BodySpec body, CubeFace face, Vector3dc place, Weights out) {
+		out.body = body;
+		out.count = 0;
+		out.place.set(place);
+		out.add(face, 1);
 		return out;
 	}
 

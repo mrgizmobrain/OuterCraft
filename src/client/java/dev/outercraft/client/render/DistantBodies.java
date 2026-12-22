@@ -713,8 +713,16 @@ public final class DistantBodies {
 				// A star seen from off it (asked for on 2026-12-19): from afar its disk is all shine, its ground coming out
 				// from behind it only on the way in (by the ground, its glare takes over: see StarGlare).
 				float shine = shine(draw.distance() / body.halfWidth());
-				Vector3f glow = new Vector3f(PHOTOSPHERE).mul(starTint).min(new Vector3f(1)).mul(shine).max(haze(draw));
-				drawBody(target, mesh, draw.center(), bodyToMap, null, new Vector3f(1 - shine), 0, glow, 1, null, realGround, true, 0);
+				// From afar its disk is white-hot, as bright as its glare's middle round it (which adds up past white): tinted
+				// as its surface was, it showed as a dark spot in the middle of its glare, once cut round (2026-12-20: "stars
+				// now have a dark circle in the center of them"); its tint is its glare's. Close in, its surface's color.
+				Vector3f glow = new Vector3f(PHOTOSPHERE).mul(starTint).min(new Vector3f(1)).lerp(new Vector3f(1), shine).mul(shine).max(haze(draw));
+				// And round: past the edge of a ball within its ground, cut away, all of it from afar, less on the way in (its
+				// ground's bounds coming out from behind its shine as it does): its blocky outline, a square or a six-sided
+				// one with mountains along its edges, flat with shine, showed from afar until 2026-12-20 ("still show the
+				// surface of the sun from far away", from other systems' planets, whose stars are nearer than Lantern is).
+				double round = shine < 0.05f ? 0 : ROUND * body.halfWidth() / (shine * shine);
+				drawBody(target, mesh, draw.center(), bodyToMap, null, new Vector3f(1 - shine), 0, glow, 1, null, realGround, true, 0, round);
 
 				if (!remote) {
 					starShine = shine;
@@ -724,7 +732,7 @@ public final class DistantBodies {
 				boolean lavaSea = onFace && body.isStar();
 				drawBody(target, mesh, draw.center(), bodyToMap, lightInBody, lavaSea ? new Vector3f(LAVA_SEA) : sunlight(shadow), (float) (NIGHT_SIDE * (1 - 0.9 * inFront)),
 						ground ? new Vector3f(HORIZON).mul(hazed) : haze(draw), ground ? 1 - hazed : body.isStar() ? 1 : exposure, null, realGround, lavaSea,
-						body.isStar() ? 0 : FaceBlend.band(body));
+						body.isStar() ? 0 : FaceBlend.band(body), 0);
 			}
 
 			// Its clouds over it, lit as it is; standing on it (or above it, in its space), they are drawn at their true size instead.
@@ -826,7 +834,7 @@ public final class DistantBodies {
 		sun.negate().normalize();
 		boolean[] left = inside ? rocksInLoadedChunks(level, plot) : null;
 		boolean ground = frame.isFace();
-		drawBody(target, mesh, draw.center(), spaceToMap, sun, new Vector3f(1), NIGHT_SIDE, haze(draw), ground ? exposure : 1, left, 0, false, 0);
+		drawBody(target, mesh, draw.center(), spaceToMap, sun, new Vector3f(1), NIGHT_SIDE, haze(draw), ground ? exposure : 1, left, 0, false, 0, 0);
 		return true;
 	}
 
@@ -918,6 +926,8 @@ public final class DistantBodies {
 	 * it; between, by how far on a log scale (as it grows in view), half of it at 4.
 	 */
 	private static final double SHINE_CLEARS = 2, SHINE_COVERS = 8;
+	/** How far out (its half-widths) a star seen from afar is drawn, round: within its ground, so its outline is whole. */
+	private static final double ROUND = 0.96;
 	/** For tests: how much of the camera's own star's ground its shine covered when last drawn (0 to 1). */
 	public static volatile float starShine = -1;
 
@@ -1102,7 +1112,7 @@ public final class DistantBodies {
 	 * @param leftOutWithin none of it is drawn closer to the camera than this, in blocks (0: all of it)
 	 */
 	private static void drawBody(RenderTarget target, Mesh mesh, Vector3d center, Matrix3d bodyToMap, @Nullable Vector3d sun, Vector3f sunlight, float nightSide,
-			Vector3f haze, float exposure, boolean @Nullable [] leftOut, float leftOutWithin, boolean tinted, double band) {
+			Vector3f haze, float exposure, boolean @Nullable [] leftOut, float leftOutWithin, boolean tinted, double band, double round) {
 		float shrink = (float) Math.min(1, DRAW_DISTANCE / (center.length() + mesh.boundingRadius()));
 		Matrix4f modelView = RenderSystem.getModelViewMatrixCopy()
 				.translate((float) center.x * shrink, (float) center.y * shrink, (float) center.z * shrink)
@@ -1126,7 +1136,7 @@ public final class DistantBodies {
 			// shader, so all six are drawn at once (one draw a face, each with its own uniforms, until the performance
 			// pass, 2026-12-19). Unlit (a star's), it is as bright as it is, or tinted so.
 			Vector3f light = tinted ? new Vector3f(sunlight).mul(exposure) : new Vector3f(1);
-			Matrix4f extra = new Matrix4f().m00(leftOutWithin * shrink);
+			Matrix4f extra = new Matrix4f().m00(leftOutWithin * shrink).m30(0).m31((float) (round * shrink));
 
 			if (sun != null) {
 				Vector3f day = new Vector3f(sunlight).mul((float) (1 - NIGHT_SIDE) * exposure);

@@ -79,7 +79,7 @@ final class WorldsChecks {
 			command(server, "execute as @p at @s run oc time until noon");
 			connection.waitForChunksRender();
 			Universe universe = server.computeOnServer(s -> UniverseDimension.universe(s.overworld()));
-			check(universe.rules() == SystemGenerator.RULES_TRAITS, "the world should be made by the rules of Phase 8, is by " + universe.rules());
+			check(universe.rules() >= SystemGenerator.RULES_TRAITS, "the world should be made by the rules of Phase 8 or since, is by " + universe.rules());
 			Galaxy galaxy = Galaxy.of(universe);
 			Map<String, Found> found = server.computeOnServer(s -> find(universe, galaxy, Interstellar.of(universe)));
 			OuterCraft.LOGGER.info("Worlds of Phase 8 to visit: {}", found.entrySet().stream().map(e -> e.getKey() + " " + e.getValue().body().name() + " ("

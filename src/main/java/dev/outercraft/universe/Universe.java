@@ -244,7 +244,7 @@ public final class Universe {
 			PlanetTraits planet = world(body.orbit().parent(), luminosity, stars, made);
 			world = planet == null ? PlanetTraits.of(type, warmth) : PlanetGenerator.moon(body, parent, planet, warmth, stars);
 		} else {
-			world = moon ? PlanetTraits.of(type, warmth) : PlanetGenerator.planet(body, warmth, stars);
+			world = moon ? PlanetTraits.of(type, warmth) : PlanetGenerator.planet(body, warmth, stars, rules >= SystemGenerator.RULES_LIFE_SETS_AIR);
 		}
 
 		made[i] = world;

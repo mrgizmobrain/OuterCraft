@@ -417,7 +417,7 @@ public final class Impacts {
 							continue;
 						}
 
-						level.setBlock(column.atY(y), lining(random, fall.air), Block.UPDATE_ALL);
+						level.setBlock(column.atY(y), lining(random, fall.air, Meteorite.kind(fall.seed)), Block.UPDATE_ALL);
 					}
 				}
 
@@ -470,12 +470,18 @@ public final class Impacts {
 		OuterCraft.LOGGER.info("A meteor struck at {} (crater {} blocks across)", lastStrike, Math.round(2 * radius));
 	}
 
-	/** A block of a fresh crater's lining: melt (with magma where there is air), now and then ore. */
-	private static BlockState lining(RandomSource random, boolean air) {
+	/**
+	 * A block of a fresh crater's lining: melt (with magma where there is air), now and then ore of the meteorite's one
+	 * kind (2026-12-21: "an iron meteor or a copper crater"), a coal one's with a diamond now and then.
+	 */
+	private static BlockState lining(RandomSource random, boolean air, Meteorite.Kind kind) {
 		if (random.nextDouble() < ORE) {
-			double roll = random.nextDouble();
-			return (roll < 0.45 ? Blocks.IRON_ORE : roll < 0.65 ? Blocks.GOLD_ORE : roll < 0.83 ? Blocks.REDSTONE_ORE : roll < 0.96 ? Blocks.LAPIS_ORE : Blocks.DIAMOND_ORE)
-					.defaultBlockState();
+			return (switch (kind) {
+				case IRON -> Blocks.IRON_ORE;
+				case COPPER -> Blocks.COPPER_ORE;
+				case GOLD -> Blocks.GOLD_ORE;
+				case COAL -> random.nextDouble() < 0.05 ? Blocks.DIAMOND_ORE : Blocks.COAL_ORE;
+			}).defaultBlockState();
 		}
 
 		double roll = random.nextDouble();

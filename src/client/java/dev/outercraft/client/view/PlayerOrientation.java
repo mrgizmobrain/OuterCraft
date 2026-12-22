@@ -114,8 +114,12 @@ public final class PlayerOrientation {
 		boolean nearEdge = frame != null && !player.isPassenger() && Orientation.edgeUp(frame, player.getX(), player.getY(), player.getZ(), edgeUp)
 				&& !inAHole(player.level(), player.getX(), player.getY(), player.getZ());
 
+		// Held coming up to an edge (not by crossing it): upright, the keys walk by the yaw, whatever way the last
+		// crossing had them walk (found on 2026-12-20: kept from then, walking straight at an edge turned sideways
+		// once the view rolled there).
 		if (nearEdge && !held && !isTilted()) {
 			held = true;
+			walkingTurn = 0;
 		}
 
 		if (held && !isTilted() && !nearEdge) {

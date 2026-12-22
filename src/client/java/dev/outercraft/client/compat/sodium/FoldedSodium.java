@@ -65,6 +65,18 @@ public final class FoldedSodium {
 		static Key of(NetherLayers.Layer layer) {
 			return new Key(null, null, layer);
 		}
+
+		/**
+		 * By the body's seed and place in its system alone: the record's own would hash the whole body, its orbit and
+		 * spin, for every section marked to be built again, thousands as a chunk's light arrives (found on 2026-12-20,
+		 * with Iris some 20 ms in a frame). Equal keys still have equal hashes.
+		 */
+		@Override
+		public int hashCode() {
+			int hash = body == null ? 0 : Long.hashCode(body.seed()) * 31 + body.index();
+			hash = hash * 31 + (face == null ? 0 : face.ordinal());
+			return hash * 31 + (layer == null ? 0 : layer.ordinal() + 1);
+		}
 	}
 
 	/** One face's terrain. */

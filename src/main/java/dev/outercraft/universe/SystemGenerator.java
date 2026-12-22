@@ -110,8 +110,14 @@ public final class SystemGenerator {
 	 * by the game's own, in 3D: {@link dev.outercraft.worldgen.TerrainRecipe}).
 	 */
 	public static final int RULES_TRAITS = 2;
+	/**
+	 * Since 2026-12-21, with {@link #RULES_TRAITS}'s: a world's air follows its plant life (one green enough to be
+	 * terraformed already breathes as Cradle does, and one whose air is thin has little growing on it, see
+	 * {@link PlanetGenerator#planet(BodySpec, double, SystemTraits, boolean)}).
+	 */
+	public static final int RULES_LIFE_SETS_AIR = 3;
 	/** The rules new worlds are made with. */
-	public static final int RULES_CURRENT = RULES_TRAITS;
+	public static final int RULES_CURRENT = RULES_LIFE_SETS_AIR;
 
 	private SystemGenerator() {
 	}

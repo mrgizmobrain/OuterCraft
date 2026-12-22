@@ -360,7 +360,7 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 					// The home moon's: the Orrery round the End portal frame, laid out in the body's terms and turned to this face's.
 					if (EndPortalCore.holdsIt(body)) {
 						transform.plotCellToBody(blockX, blockY, blockZ, scratch);
-						BlockState room = EndPortalCore.roomAt(body, scratch.x, scratch.y, scratch.z);
+						BlockState room = EditableStructures.orreryAt(body, scratch.x, scratch.y, scratch.z);
 
 						if (room != null) {
 							return SharedCells.turned(room, face.bodyToLocal());
@@ -423,7 +423,7 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 			// A frozen world's warm caverns.
 			if (caverns != null && material == Material.ROCK) {
 				FrozenCaverns.Cell cell = caverns.at(b.x + 0.5, b.y + 0.5, b.z + 0.5, ux, uy, uz, ly, depth);
-				BlockState state = cell == null ? null : cavern(cell, caverns, b, ly, depth, blockX, blockZ);
+				BlockState state = cell == null ? null : cavern(cell, caverns, b, ly, depth, blockX, blockZ, surface.cavesAllowed(), underWater);
 
 				if (state != null) {
 					return state;
@@ -831,21 +831,28 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 		 * One cell of a frozen world's caverns (see {@link FrozenCaverns}), or null where it is plain
 		 * rock after all (the ceiling, but for its lights).
 		 */
-		private @Nullable BlockState cavern(FrozenCaverns.Cell cell, FrozenCaverns caverns, Vector3i b, int ly, int depth, int blockX, int blockZ) {
+		private @Nullable BlockState cavern(FrozenCaverns.Cell cell, FrozenCaverns caverns, Vector3i b, int ly, int depth, int blockX, int blockZ, boolean caves,
+				boolean underWater) {
 			long seed = body.seed() ^ 0xCA7E_2A11L;
 
 			return switch (cell) {
 				case WATER -> Blocks.WATER.defaultBlockState();
 				case ON_FLOOR -> plant(b, seed);
-				case OPEN -> vine(caverns, b, ly, depth, blockX, blockZ, seed);
+				case OPEN -> vine(caverns, b, ly, depth, blockX, blockZ, seed, caves, underWater);
 				// Grass and moss in wide patches.
 				case FLOOR -> PlanetUnderground.unit(PlanetUnderground.hash(seed + 1, b.x >> 3, b.y >> 3, b.z >> 3)) < 0.5
 						? Blocks.MOSS_BLOCK.defaultBlockState() : Blocks.GRASS_BLOCK.defaultBlockState();
 				case LAKE_BED -> caverns.seaToward(b.x + 0.5, b.y + 0.5, b.z + 0.5) > 0.5 ? seaBed(b, seed)
 						: PlanetUnderground.unit(PlanetUnderground.hash(seed + 2, b.x, b.y, b.z)) < 0.6 ? Blocks.CLAY.defaultBlockState() : Blocks.GRAVEL.defaultBlockState();
 				// Warm lights in the ceiling, in clumps: on a hollow world more of them, froglights among them, to light its great caverns.
-				case CEILING -> ceilingLight(caverns.hollow(), PlanetUnderground.unit(PlanetUnderground.hash(seed + 3, b.x >> 1, b.y >> 1, b.z >> 1)));
+				// None where a cave cuts through the ceiling, which left them floating (reported on 2026-12-22): the cave is cut there.
+				case CEILING -> caves && underground.isCave(b.x, b.y, b.z, depth, ly, underWater) ? null : ceilingLight(caverns, b.x, b.y, b.z, seed);
 			};
+		}
+
+		/** A cavern ceiling's light at a body cell, or null for plain rock. */
+		private static @Nullable BlockState ceilingLight(FrozenCaverns caverns, int bx, int by, int bz, long seed) {
+			return ceilingLight(caverns.hollow(), PlanetUnderground.unit(PlanetUnderground.hash(seed + 3, bx >> 1, by >> 1, bz >> 1)));
 		}
 
 		/** A cavern ceiling's light for a roll of its clump, or null for plain rock. */
@@ -873,6 +880,11 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 					: CAVE_AIR;
 		}
 
+		/** Whether a block column of a cavern has a glow berry vine hanging under its ceiling (if there is room for one). */
+		private boolean vineHangs(FrozenCaverns caverns, int blockX, int blockZ) {
+			return PlanetUnderground.unit(PlanetUnderground.hash((body.seed() ^ 0xCA7E_2A11L) + 5, blockX, 0, blockZ)) < (caverns.hollow() ? 0.1 : 0.06);
+		}
+
 		/** Longest a cavern's vines hang, and how far above the floor they stop. */
 		private static final int LONGEST_VINE = 8, VINE_CLEARANCE = 3;
 
@@ -880,10 +892,10 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 		 * A cavern's open air, or one cell of a glow berry vine hanging from its ceiling. Vines hang
 		 * straight down a face's block column, so they are chosen by the column.
 		 */
-		private BlockState vine(FrozenCaverns caverns, Vector3i b, int ly, int depth, int blockX, int blockZ, long seed) {
+		private BlockState vine(FrozenCaverns caverns, Vector3i b, int ly, int depth, int blockX, int blockZ, long seed, boolean caves, boolean underWater) {
 			long vine = PlanetUnderground.hash(seed + 5, blockX, 0, blockZ);
 
-			if (PlanetUnderground.unit(vine) >= (caverns.hollow() ? 0.1 : 0.06)) {
+			if (!vineHangs(caverns, blockX, blockZ)) {
 				return CAVE_AIR;
 			}
 
@@ -899,6 +911,13 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 			int clear = caverns.openBelow(x, y, z, ux, uy, uz, ly, depth, VINE_CLEARANCE + 1);
 
 			if (clear < VINE_CLEARANCE) {
+				return CAVE_AIR;
+			}
+
+			// None where a cave cuts away the rock it would hang from, which left vines floating (reported on 2026-12-21).
+			int up = down + 1, cx = b.x + up * ux, cy = b.y + up * uy, cz = b.z + up * uz;
+
+			if (caves && underground.isCave(cx, cy, cz, depth - up, ly + up, underWater)) {
 				return CAVE_AIR;
 			}
 
@@ -921,6 +940,7 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 			case BLACKSTONE -> Blocks.BLACKSTONE.defaultBlockState();
 			case MAGMA -> Blocks.MAGMA_BLOCK.defaultBlockState();
 			case PACKED_ICE -> Blocks.PACKED_ICE.defaultBlockState();
+			case COAL_ORE -> Blocks.COAL_ORE.defaultBlockState();
 			case IRON_ORE -> Blocks.IRON_ORE.defaultBlockState();
 			case COPPER_ORE -> Blocks.COPPER_ORE.defaultBlockState();
 			case GOLD_ORE -> Blocks.GOLD_ORE.defaultBlockState();
@@ -1007,10 +1027,12 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 			case IRON_ORE -> Blocks.IRON_ORE.defaultBlockState();
 			case COPPER_ORE -> Blocks.COPPER_ORE.defaultBlockState();
 			case GOLD_ORE -> Blocks.GOLD_ORE.defaultBlockState();
+			case COAL_ORE -> Blocks.COAL_ORE.defaultBlockState();
 			case COAL_BLOCK -> Blocks.COAL_BLOCK.defaultBlockState();
 			case MAGMA -> Blocks.MAGMA_BLOCK.defaultBlockState();
 			case OBSIDIAN -> Blocks.OBSIDIAN.defaultBlockState();
 			case BLACKSTONE -> Blocks.BLACKSTONE.defaultBlockState();
+			case DIAMOND_ORE -> Blocks.DIAMOND_ORE.defaultBlockState();
 			case DIAMOND_BLOCK -> Blocks.DIAMOND_BLOCK.defaultBlockState();
 		};
 	}

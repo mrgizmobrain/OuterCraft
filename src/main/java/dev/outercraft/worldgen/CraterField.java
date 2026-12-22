@@ -3,6 +3,8 @@ package dev.outercraft.worldgen;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
+
+import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.SplittableRandom;
@@ -102,7 +104,7 @@ public final class CraterField {
 
 	private final Crater[] craters;
 	/** Craters (by order) whose reach touches each cube of {@link #cell} blocks, keyed by {@link #key}. */
-	private final Map<Long, int[]> index = new HashMap<>();
+	private final Long2ObjectOpenHashMap<int[]> index = new Long2ObjectOpenHashMap<>();
 	private final double cell;
 	private final double largest;
 

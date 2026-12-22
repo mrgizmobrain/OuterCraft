@@ -56,6 +56,7 @@ public final class MoonGround {
 		BLACKSTONE,
 		MAGMA,
 		PACKED_ICE,
+		COAL_ORE,
 		IRON_ORE,
 		COPPER_ORE,
 		GOLD_ORE,
@@ -194,7 +195,7 @@ public final class MoonGround {
 					}
 
 					if (depth < MELT + 2 && PlanetUnderground.unit(h) < FLOOR_ORE * richness) {
-						return ore(PlanetUnderground.unit(h * 31 + 5));
+						return ore(crater, PlanetUnderground.unit(h * 31 + 5));
 					}
 
 					if (depth < MELT) {
@@ -209,7 +210,7 @@ public final class MoonGround {
 			}
 			case PEAK -> {
 				if (PlanetUnderground.unit(h) < PEAK_ORE * richness) {
-					return ore(PlanetUnderground.unit(h * 31 + 5));
+					return ore(crater, PlanetUnderground.unit(h * 31 + 5));
 				}
 
 				return PlanetUnderground.unit(PlanetUnderground.hash(seed, bx >> 1, by >> 1, bz >> 1)) < 0.6 ? Block.STONE : Block.ANDESITE;
@@ -367,14 +368,18 @@ public final class MoonGround {
 		return roll < 0.5 ? Block.RED_SAND : Block.RED_TERRACOTTA;
 	}
 
-	/** Ore for a crater: a moon's of every kind, emeralds among them; a scorched world's mostly metal. */
-	private Block ore(double roll) {
-		if (scorched) {
-			return roll < 0.42 ? Block.IRON_ORE : roll < 0.62 ? Block.GOLD_ORE : roll < 0.82 ? Block.COPPER_ORE : roll < 0.93 ? Block.REDSTONE_ORE : Block.DIAMOND_ORE;
-		}
-
-		return roll < 0.43 ? Block.IRON_ORE : roll < 0.61 ? Block.GOLD_ORE : roll < 0.76 ? Block.REDSTONE_ORE : roll < 0.87 ? Block.LAPIS_ORE : roll < 0.96 ? Block.EMERALD_ORE
-				: Block.DIAMOND_ORE;
+	/**
+	 * Ore for a crater: of the one kind its meteorite is (see {@link Meteorite#kind}), whether or not one is left under
+	 * it, so a crater is an iron crater or a copper one (asked for on 2026-12-21; until then each held ore of every kind,
+	 * emeralds among them); a coal crater's with a diamond now and then.
+	 */
+	private Block ore(CraterField.Crater crater, double roll) {
+		return switch (Meteorite.kind(meteoriteSeed(crater))) {
+			case IRON -> Block.IRON_ORE;
+			case COPPER -> Block.COPPER_ORE;
+			case GOLD -> Block.GOLD_ORE;
+			case COAL -> roll < 0.04 ? Block.DIAMOND_ORE : Block.COAL_ORE;
+		};
 	}
 
 	/** Roughly what the surface looks like from far away in the direction of a point of the cube's surface (RGB). */

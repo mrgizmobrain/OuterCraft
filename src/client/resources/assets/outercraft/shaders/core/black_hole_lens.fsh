@@ -123,33 +123,42 @@ vec3 ringAverage() {
     return sum / 16.0;
 }
 
-// What is seen that way, where here shows something behind it. Where that is not in the picture, what is here stands in
-// for it (2026-12-19; it was a dark stand-in, which drew a shadow over the sky along the picture's edge and the edge of
-// the picture itself, bent, round the view): bending moves light about but leaves how bright the sky is as it was, and
-// the sky round it is much the same. From the picture's edge nearest it, fading into what is here farther off. And where
-// the picture shows something nearer than it that way, an island in front of it, what is behind that is not in the
-// picture: what is here stands in for it too, so that nothing in front of it is bent.
-vec3 seen(vec3 dir, vec3 here) {
-    vec2 uv;
-    vec4 clip = ViewProj * vec4(dir * 64.0, 1.0);
-
-    if (clip.w <= 1.0e-4) {
-        return here;
-    }
-
-    uv = clip.xy / clip.w * 0.5 + 0.5;
-    vec2 outside = max(-uv, uv - 1.0);
-    vec2 at = clamp(uv, vec2(0.001), vec2(0.999));
-
-    if (distanceAt(at) < Hole.w * 0.999) {
-        return here;
-    }
-
-    return mix(texture(Sampler0, at).rgb, here, smoothstep(0.0, 0.25, max(outside.x, outside.y)));
-}
-
 vec3 toward(vec3 across, float beta) {
     return Hole.xyz * cos(beta) + across * sin(beta);
+}
+
+// What is seen beta from it the way of across, where here shows something behind it. Where that is not in the picture,
+// what is here stands in for it (2026-12-19; it was a dark stand-in, which drew a shadow over the sky along the
+// picture's edge and the edge of the picture itself, bent, round the view): bending moves light about but leaves how
+// bright the sky is as it was, and the sky round it is much the same. From the picture's edge nearest it, fading into
+// what is here farther off. And where the picture shows something nearer than it that way, an island in front of it,
+// what is behind that is not in the picture: what is as far from it round about stands in for it (2026-12-20; until
+// then what is here, unbent, which cut the island's bent outline into its ring, "a shadow like thing... an outline
+// look"), its glow and the sky round it being much the same all round it. Turned round it a little way at a time, the
+// nearest not hidden; what is here only if all are.
+vec3 seen(vec3 across, float beta, vec3 here) {
+    vec3 side = cross(Hole.xyz, across);
+
+    for (int k = 0; k < 9; k++) {
+        float turn = float((k + 1) / 2) * 0.45 * ((k & 1) == 1 ? 1.0 : -1.0);
+        vec4 clip = ViewProj * vec4(toward(across * cos(turn) + side * sin(turn), beta) * 64.0, 1.0);
+
+        if (clip.w <= 1.0e-4) {
+            continue;
+        }
+
+        vec2 uv = clip.xy / clip.w * 0.5 + 0.5;
+        vec2 outside = max(-uv, uv - 1.0);
+        vec2 at = clamp(uv, vec2(0.001), vec2(0.999));
+
+        if (distanceAt(at) < Hole.w * 0.999) {
+            continue;
+        }
+
+        return mix(texture(Sampler0, at).rgb, here, smoothstep(0.0, 0.25, max(outside.x, outside.y)));
+    }
+
+    return here;
 }
 
 // The disk's color at a temperature (1 its hottest as it is, white).
@@ -398,10 +407,13 @@ void main() {
             float bent = (theta - beta) * Lens.w * window;
             float source = theta - bent;
 
-            // Bent less the less far behind it what is seen is: found by looking where it would be, twice over.
+            // Bent less the less far behind it what is seen is: found by looking where it would be, twice over. (What is
+            // nearer than it there, an island in front, hides what is behind it: taken as far off, bent fully, and stood
+            // in for by what is round it, see seen. Taken as it is, it left these unbent: its outline, 2026-12-20.)
             for (int i = 0; i < 2; i++) {
                 vec2 uv;
                 float d = onScreen(toward(across, source), uv) ? distanceAt(uv) : FAR;
+                d = d < Hole.w * 0.999 ? FAR : d;
                 float share = d >= FAR ? 1.0 : max(0.0, d - Hole.w) / d;
                 source = theta - share * bent;
             }
@@ -409,7 +421,7 @@ void main() {
             // Where light comes from a sweep of the view narrower than a pixel (the photon rings), its average (only
             // looked up there: sixteen samples of the picture).
             float ring = clamp((abs(slope) * Camera.y - 1.0) / 3.0, 0.0, 1.0) * Lens.w;
-            behind = seen(toward(across, source), original.rgb);
+            behind = seen(across, source, original.rgb);
 
             if (ring > 0.0) {
                 behind = mix(behind, ringAverage(), ring);

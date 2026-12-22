@@ -150,7 +150,7 @@ public final class PlanetTerrain {
 	/** Over the top quarter of the room up to that, heights are eased in rather than cut off. */
 	private static final double EASED_SHARE = 0.25;
 
-	/** Shared terrain, by body and terrain recipe (Cradle's body is the same whether its world's rules give it one or not). */
+	/** Shared terrain, by body and terrain recipe (a body is the same whether its world's rules give it a recipe or not). */
 	private record Key(BodySpec body, @Nullable TerrainRecipe recipe) {
 	}
 
@@ -198,6 +198,7 @@ public final class PlanetTerrain {
 	private final int maxRise, maxDepth;
 	/** Ground in 3D, shaped by a terrain recipe (Phase 8b), else null for one height per column. */
 	private final @Nullable GroundDensity density;
+	/** Its hollow core is a ball ({@link PlanetTraits.Feature#ROUND_CORE}), not a cube. */
 	/** Phase 8d's landforms over its own land (its recipe's): any, and which. */
 	private final boolean shapes, mesas, canyons, spires, salt;
 	private final Noise3 mesaNoise, canyonNoise, saltNoise;
@@ -1080,10 +1081,8 @@ public final class PlanetTerrain {
 	 * @param groundOffset result of {@link #groundOffset} for this column
 	 */
 	public Material materialAt(int lx, int ly, int lz, int groundOffset) {
-		int core = body.coreHalfWidth();
-
-		// The core is a hollow cube around the center. This face only ever sees the slice of it that it owns.
-		if (ly < core) {
+		// The core is hollow round the center. This face only ever sees the slice of it that it owns.
+		if (inCore(lx, ly, lz)) {
 			return Material.CORE;
 		}
 
@@ -1112,6 +1111,21 @@ public final class PlanetTerrain {
 		return Material.ROCK;
 	}
 
+	/**
+	 * Whether a face-local cell is in the hollow core: a ball {@link BodySpec#coreHalfWidth} in radius round the body's
+	 * middle (a cube that wide until 2026-12-21, when it was asked for: "make the empty space in the center of bodies
+	 * spherical"; in every world, chunks already made keep theirs). The cube's corners are rock.
+	 */
+	public boolean inCore(int lx, int ly, int lz) {
+		return inCore(body, lx, ly, lz);
+	}
+
+	/** {@link #inCore(int, int, int)} for a body, its cell's coordinates in any face's map or in the body's own. */
+	public static boolean inCore(BodySpec body, int x, int y, int z) {
+		double core = body.coreHalfWidth(), cx = x + 0.5, cy = y + 0.5, cz = z + 0.5;
+		return cx * cx + cy * cy + cz * cz < core * core;
+	}
+
 	/** The ground in 3D, when a terrain recipe shapes it (Phase 8b); null for one height per column. */
 	public @Nullable GroundDensity density() {
 		return density;
@@ -1135,7 +1149,7 @@ public final class PlanetTerrain {
 			return materialAt(lx, ly, lz, groundOffset);
 		}
 
-		if (ly < body.coreHalfWidth()) {
+		if (inCore(lx, ly, lz)) {
 			return Material.CORE;
 		}
 

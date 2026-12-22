@@ -113,7 +113,10 @@ public final class ClientHandoff {
 		}
 
 		// Between faces a quarter turn; between a face and space, however far the body has turned by now.
-		Quaternionf turn = new Quaternionf().setFromNormalized(ClientSky.toFloat(Handoff.turn(from, to, t, new Matrix3d())));
+		Matrix3d turned = Handoff.turn(from, to, t, new Matrix3d());
+		Quaternionf turn = new Quaternionf().setFromNormalized(ClientSky.toFloat(turned));
+		// Where the tick began, from where the crossing is, turned into the new map (see below).
+		Vector3d sinceStart = turned.transform(new Vector3d(arrival.x() - player.xo, arrival.y() - player.yo, arrival.z() - player.zo));
 		Vector3f upThere = Orientation.targetUp(to, r.x(), r.y(), r.z(), player.onGround(), new Vector3f());
 		// Over an edge the view is kept exactly as it is, walking or flying (see PlayerOrientation.held).
 		boolean holds = PlayerOrientation.isUpright() && upThere.y > 0.99999f && from.isFace() && to.isFace() && from.body() == to.body() && !player.isPassenger();
@@ -135,6 +138,12 @@ public final class ClientHandoff {
 
 		player.snapTo(r.x(), r.y(), r.z(), yaw, pitch);
 		player.setDeltaMovement(r.vx(), r.vy(), r.vz());
+		// And where the tick began, carried over with it, so the camera goes on from there through this tick's frames
+		// as it would have: snapped there, it stood still for a tick and then went on at once, a jump (2026-12-20: "when
+		// crossing an edge the camera position seems to jump a bit").
+		player.xo = r.x() - sinceStart.x;
+		player.yo = r.y() - sinceStart.y;
+		player.zo = r.z() - sinceStart.z;
 
 		if (upright) {
 			player.setYHeadRot(yaw);

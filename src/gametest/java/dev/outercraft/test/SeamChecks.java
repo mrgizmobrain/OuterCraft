@@ -14,9 +14,16 @@ import org.joml.Vector3d;
 import org.joml.Vector3f;
 import org.joml.Vector3i;
 
+import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.renderpearl.api.buffers.GpuBuffer;
+import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
+import com.mojang.renderpearl.api.textures.GpuTexture;
+import com.mojang.renderpearl.api.textures.GpuTextureView;
+
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestServerConnection;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestServerContext;
+import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -24,6 +31,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.tags.FluidTags;
+import net.minecraft.util.Mth;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.attribute.EnvironmentAttributes;
 import net.minecraft.world.entity.Entity;
@@ -40,6 +48,8 @@ import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 
 import dev.outercraft.OuterCraft;
+import dev.outercraft.client.ClientSystem;
+import dev.outercraft.client.compat.iris.IrisSky;
 import dev.outercraft.client.compat.sodium.FoldedSodium;
 import dev.outercraft.client.handoff.ClientHandoff;
 import dev.outercraft.client.render.ForeignFaceRenderer;
@@ -48,6 +58,7 @@ import dev.outercraft.client.render.seam.FoldedBlockEntities;
 import dev.outercraft.client.render.seam.FoldedFaces;
 import dev.outercraft.client.render.seam.SeamMeshing;
 import dev.outercraft.client.view.PlayerOrientation;
+import dev.outercraft.compat.shaderpacks.PackSourcePatches;
 import dev.outercraft.handoff.Handoff;
 import dev.outercraft.math.CubeFace;
 import dev.outercraft.math.FaceTransform;
@@ -189,14 +200,20 @@ final class SeamChecks {
 		OuterCraft.LOGGER.info("From the middle of the top face: the east face lit with {} (its own {}), the camera's {}", fromMiddle[0], fromMiddle[1], fromMiddle[2]);
 		check(Math.abs(fromMiddle[0] - fromMiddle[1]) < 0.03, "the east face should be lit by its own daylight: " + Arrays.toString(fromMiddle));
 
-		// Right at the edge, it is lit as the camera is.
-		teleport(server, top.originX() + r - 0.5, PlotLayout.SURFACE_Y + 3, top.originZ() + 0.5, 90, 30);
+		// Near the edge, each face is still lit by its own daylight, and across the edge by the other's, spilling over it
+		// as a torch's light does (2026-12-20; until then the east face's light turned into the camera's toward the edge):
+		// the terrain shaders are handed each face's light atlas, with where its edges are from the camera.
+		teleport(server, top.originX() + r - 4.5, PlotLayout.SURFACE_Y + 3, top.originZ() + 0.5, 90, 30);
 		settle(context, connection);
 		context.waitTicks(10);
-		float[] atEdge = context.computeOnClient(mc -> new float[] {FaceLightmaps.skyFactors[CubeFace.POS_X.ordinal()],
-				mc.level.environmentAttributes().getValue(EnvironmentAttributes.SKY_LIGHT_FACTOR, mc.gameRenderer.mainCamera().position())});
-		OuterCraft.LOGGER.info("At the edge: the east face lit with {}, the camera's {}", atEdge[0], atEdge[1]);
-		check(Math.abs(atEdge[0] - atEdge[1]) < 0.03, "at the edge the east face should be lit as the camera is: " + Arrays.toString(atEdge));
+		boolean pack = FabricLoader.getInstance().isModLoaded("iris") && context.computeOnClient(mc -> IrisSky.shaderPackInUse());
+
+		if (pack) {
+			packLightNearAnEdge(context);
+		} else {
+			lightAtlasesNearAnEdge(context, top, east, r);
+		}
+
 		context.takeScreenshot("phase6i-sunset-at-the-east-edge");
 
 		// Out past the edge, looking back at it, for the eye: each face lit by its own daylight.
@@ -204,7 +221,104 @@ final class SeamChecks {
 		settle(context, connection);
 		context.waitTicks(20);
 		context.takeScreenshot("phase6i-sunset-looking-at-the-east-edge");
+
+		if (pack) {
+			packNightPastAnEdge(context, server, connection, top, r);
+		}
+
 		command(server, "execute as @p run oc tp cradle top");
+	}
+
+	/** Near the east edge at the top face's sunset, without a shader pack: each face's terrain handed its own light atlas (see checkDaylightOverAnEdge). */
+	private static void lightAtlasesNearAnEdge(ClientGameTestContext context, FaceTransform top, FaceTransform east, int r) {
+		double[] nearEdge = context.computeOnClient(mc -> {
+			Vec3 camera = mc.gameRenderer.mainCamera().position();
+			Frame view = ClientSystem.current().frameAt(camera.x, camera.y, camera.z);
+			// On the top face 5 blocks in from the edge (at the ground's height), and on the east face 5 blocks down from it.
+			Vector3d onTop = top.bodyToPlot(new Vector3d(r - 5, r, 0.5), new Vector3d()).sub(camera.x, camera.y, camera.z);
+			Vec3 eastCamera = FoldedFaces.drawnCamera(view, CubeFace.POS_X, camera);
+			Vector3d onEast = east.bodyToPlot(new Vector3d(r, r - 5, 0.5), new Vector3d()).sub(eastCamera.x, eastCamera.y, eastCamera.z);
+			GpuTextureView handed = FaceLightmaps.forDraw(mc.gameRenderer.lightmap());
+			FaceLightmaps.drawing(CubeFace.POS_X);
+			GpuTextureView handedEast = FaceLightmaps.forDraw(mc.gameRenderer.lightmap());
+			FaceLightmaps.drawing(null);
+			return new double[] {FaceLightmaps.skyFactors[CubeFace.POS_Y.ordinal()], FaceLightmaps.skyFactors[CubeFace.POS_X.ordinal()],
+					edgeDistance(CubeFace.POS_Y, CubeFace.POS_X, onTop), edgeDistance(CubeFace.POS_X, CubeFace.POS_Y, onEast),
+					handed.getHeight(0), handedEast.getHeight(0), handed == handedEast ? 1 : 0};
+		});
+		OuterCraft.LOGGER.info("Near the edge at the top face's sunset: the top face lit with {}, the east {}; a block 5 in from the edge on the top face is {} from it, one 5 down"
+				+ " the east face {}; the light textures handed to their terrain {} and {} texels high", nearEdge[0], nearEdge[1], nearEdge[2], nearEdge[3], nearEdge[4], nearEdge[5]);
+		check(Math.abs(nearEdge[0] - nearEdge[1]) > 0.05, "near the edge each face should be lit by its own daylight: " + Arrays.toString(nearEdge));
+		check(Math.abs(nearEdge[2] - 5) < 0.01 && Math.abs(nearEdge[3] - 5) < 0.01, "the shader should be told how far from the edge between them blocks are: " + Arrays.toString(nearEdge));
+		check(nearEdge[4] == FaceLightmaps.ATLAS_HEIGHT && nearEdge[5] == FaceLightmaps.ATLAS_HEIGHT && nearEdge[6] == 0,
+				"each face's terrain should be handed its own light atlas: " + Arrays.toString(nearEdge));
+		// What is in the top face's atlas: its own lightmap, and the east face's below it, lit by the east's daylight
+		// (until 2026-12-20 the game's copy on OpenGL put nothing there but at the corner; see GlTextureCopyMixin).
+		int[] texels = new int[2];
+		boolean[] read = {false};
+		context.runOnClient(mc -> {
+			GpuTexture atlas = FaceLightmaps.forDraw(mc.gameRenderer.lightmap()).texture();
+			GpuBuffer buffer = RenderSystem.getDevice().createBuffer(() -> "OuterCraft test: light atlas", GpuBuffer.USAGE_MAP_READ | GpuBuffer.USAGE_COPY_DST,
+					(long) atlas.getWidth(0) * atlas.getHeight(0) * 4);
+			int eastPart = Arrays.asList(FaceLightmaps.NEIGHBORS[CubeFace.POS_Y.ordinal()]).indexOf(CubeFace.POS_X) + 1;
+			RenderSystem.getDevice().createCommandEncoder().copyTextureToBuffer(atlas, buffer, 0, () -> {
+				try (GpuBufferSlice.MappedView view = buffer.map(true, false)) {
+					// Sky light 15, no block light: the first texel of row 15 of each sixteen (red, green and blue summed).
+					for (int part = 0; part < 2; part++) {
+						int at = ((part == 0 ? 0 : eastPart) * 16 + 15) * 16 * 4;
+						texels[part] = (view.data().get(at) & 255) + (view.data().get(at + 1) & 255) + (view.data().get(at + 2) & 255);
+					}
+				}
+
+				buffer.close();
+				read[0] = true;
+			}, 0);
+		});
+		context.waitFor(mc -> read[0], 20);
+		OuterCraft.LOGGER.info("  in the top face's light atlas, sky light 15: its own {}, the east face's {} (of 765)", texels[0], texels[1]);
+		check(texels[1] > texels[0] + 30, "the top face's light atlas should hold the east face's daylight, brighter than its own: " + Arrays.toString(texels));
+	}
+
+	/**
+	 * Near the east edge at the top face's sunset, with a shader pack (2026-12-20): the pack's light levels spilled over
+	 * the edge (see PackSourcePatches.LIGHT_FUNCTIONS), told each face's daylight and the camera's, and its up leaning
+	 * toward the east face's, so its day and night fade over the edge.
+	 */
+	private static void packLightNearAnEdge(ClientGameTestContext context) {
+		float[] told = context.computeOnClient(mc -> {
+			Vector3f plus = IrisSky.dayPlus(), up = IrisSky.up();
+			return new float[] {plus.y, plus.x, IrisSky.dayHere(), up.x, up.y, PackSourcePatches.LIGHTS_PATCHED.get()};
+		});
+		OuterCraft.LOGGER.info("Near the edge at the top face's sunset, with a shader pack: told the top face's daylight {}, the east's {}, the camera's {}; up {} {}; {} stages' light"
+				+ " spilled over edges", told[0], told[1], told[2], told[3], told[4], (int) told[5]);
+		check(told[5] > 0, "a shader pack's light levels should be spilled over edges");
+		check(Math.abs(told[0] - told[1]) > 0.05 && told[2] > 0, "a shader pack should be told each face's own daylight: " + Arrays.toString(told));
+		check(told[3] > 0.05 && told[4] > 0.5, "near the east edge, up for a shader pack should lean toward the east face's: " + Arrays.toString(told));
+	}
+
+	/**
+	 * With a shader pack, for the eye: the east face in its night at the top face's sunrise, from the top face by the
+	 * edge and from past it looking back (the pack's light can only be made darker there, not brighter).
+	 */
+	private static void packNightPastAnEdge(ClientGameTestContext context, TestServerContext server, TestServerConnection connection, FaceTransform top, int r) {
+		command(server, "execute as @p at @s run oc time until sunrise");
+		teleport(server, top.originX() + r - 4.5, PlotLayout.SURFACE_Y + 3, top.originZ() + 0.5, -90, 30);
+		settle(context, connection);
+		context.waitTicks(20);
+		context.runOnClient(mc -> mc.gui.hud.getChat().clearMessages(false));
+		context.takeScreenshot("phase6i-pack-sunrise-over-the-east-edge");
+		teleport(server, top.originX() + r + 14, PlotLayout.SURFACE_Y + 22, top.originZ() + 0.5, 90, 62);
+		settle(context, connection);
+		context.waitTicks(20);
+		context.runOnClient(mc -> mc.gui.hud.getChat().clearMessages(false));
+		context.takeScreenshot("phase6i-pack-sunrise-looking-back-at-the-east-edge");
+	}
+
+	/** How far a vertex (from the camera, in {@code face}'s map as its terrain is drawn) is from the edge {@code face} shares with {@code other}, as the shader is told. */
+	static double edgeDistance(CubeFace face, CubeFace other, Vector3d vertex) {
+		int i = Arrays.asList(FaceLightmaps.NEIGHBORS[face.ordinal()]).indexOf(other);
+		float[] edge = FaceLightmaps.edges[face.ordinal()];
+		return edge[4 * i] * vertex.x + edge[4 * i + 1] * vertex.y + edge[4 * i + 2] * vertex.z + edge[4 * i + 3];
 	}
 
 	/**
@@ -544,6 +658,67 @@ final class SeamChecks {
 		});
 		OuterCraft.LOGGER.info("Pig after being dropped past the edge: {}", pig);
 		check(pig.startsWith("east"), "pig should be standing on the east face: " + pig);
+	}
+
+	/**
+	 * Walking up to an edge at a slant, with the keys turned some other way as a crossing earlier left them (found on
+	 * 2026-12-20: "I walked straight at the edge and when I got there I started walking sideways even though I was
+	 * still pressing forward"): the view is held there and rolls with the ground under the feet, and the keys go on
+	 * walking the way the player faces until they cross.
+	 */
+	static void checkWalkingKeysAtAnEdge(ClientGameTestContext context, TestServerContext server, TestServerConnection connection, BodySpec home) {
+		int r = home.halfWidth();
+		FaceTransform top = home.faceTransform(CubeFace.POS_Y);
+		server.runOnServer(s -> {
+			ServerPlayer player = s.getPlayerList().getPlayers().get(0);
+			player.getAbilities().flying = false;
+			player.onUpdateAbilities();
+		});
+		// Over the stretch of the edge made flat (flattenHomeEdge), 35 degrees from straight at it.
+		teleport(server, top.originX() + r - 6.5, PlotLayout.SURFACE_Y, top.originZ() + 30.5, -55, 10);
+		settle(context, connection);
+		context.waitTicks(40);
+		// As a crossing at a slant leaves it: the keys walking 70 degrees from the yaw while the view is held over that edge.
+		context.runOnClient(mc -> PlayerOrientation.holdOverEdge(mc.player.getYRot() + 70, mc.player.getYRot()));
+		context.getInput().holdKey(options -> options.keyUp);
+		double[] last = context.computeOnClient(mc -> new double[] {mc.player.getX(), mc.player.getZ()});
+		double worst = 0, worstTurn = 0;
+		int held = 0, rolled = 0;
+		boolean crossed = false;
+
+		for (int tick = 0; tick < 80 && !crossed; tick++) {
+			context.waitTick();
+			double[] now = context.computeOnClient(mc -> new double[] {mc.player.getX(), mc.player.getZ(), mc.player.getYRot(), PlayerOrientation.heldOverEdge() ? 1 : 0,
+					PlayerOrientation.isUpright() ? 1 : 0, Universe.layout().geometry().faceAt(mc.player.getBlockX()) == CubeFace.POS_Y ? 1 : 0,
+					Mth.wrapDegrees(PlayerOrientation.walkingYaw(mc.player) - mc.player.getYRot())});
+			crossed = now[5] < 0.5;
+			double dx = now[0] - last[0], dz = now[1] - last[1];
+			last = now;
+
+			if (crossed || now[3] < 0.5) {
+				continue;
+			}
+
+			held++;
+
+			// Held and rolled, and walking: the way the keys walk, and the way the feet go, against the way the player faces (the
+			// game's yaw: x = -sin, z = cos). The feet's, on the map, a little off it as the ground there leans.
+			if (now[4] < 0.5 && Math.hypot(dx, dz) > 0.03) {
+				rolled++;
+				worstTurn = Math.max(worstTurn, Math.abs(now[6]));
+				double yaw = Math.toRadians(now[2]);
+				double off = Math.toDegrees(Math.atan2(dz, dx) - Math.atan2(Math.cos(yaw), -Math.sin(yaw)));
+				worst = Math.max(worst, Math.abs(((off % 360) + 540) % 360 - 180));
+			}
+		}
+
+		context.getInput().releaseKey(options -> options.keyUp);
+		context.waitTicks(20);
+		OuterCraft.LOGGER.info("Walking up to an edge at a slant: held {} ticks, rolled {} of them, the keys turned at most {} degrees from the way the player faces, the feet"
+				+ " going at most {} from it on the map; crossed {}", held, rolled, Math.round(worstTurn * 10) / 10.0, Math.round(worst * 10) / 10.0, crossed);
+		check(crossed && rolled > 0, "walking at a slant the view should be held and rolled by the edge, and the player cross: held " + held + ", rolled " + rolled + ", crossed " + crossed);
+		check(worstTurn < 0.5 && worst < 25, "by an edge the movement keys should walk the way the player faces, not as an earlier crossing had them: turned " + worstTurn
+				+ " degrees, the feet going " + worst + " off");
 	}
 
 	/**

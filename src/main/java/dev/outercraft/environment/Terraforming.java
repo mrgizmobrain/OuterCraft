@@ -33,9 +33,9 @@ import dev.outercraft.universe.UniverseDimension;
  * Terraforming: plant life grown on a lifeless world slowly gives it air. Each body keeps how much has
  * grown on it, counted in trees ({@link Growth}): trees grown from saplings above all, and a little for
  * grass spreading, crops ripening, and flowers and moss brought up with bone meal. Only what grows
- * counts, never blocks placed by hand. A world needs one grown tree for every {@link #BLOCKS_PER_TREE}
- * square blocks of its surface ({@link #treesNeeded}), and how far along it is ({@link #progress}, 0 to
- * 1) sets its air:
+ * counts, never blocks placed by hand. A world needs {@link #TREES_PER_PATCH} grown trees for every
+ * {@link #BLOCKS_PER_TREE} square blocks of its surface ({@link #treesNeeded}; three since 2026-12-21, when it was
+ * asked to take about three times as much), and how far along it is ({@link #progress}, 0 to 1) sets its air:
  * <ul>
  *   <li>an airless world's air turns thin at {@link #THIN_AT}, and so does a hothouse's, whose toxic
  *       haze thins away all along;</li>
@@ -53,8 +53,10 @@ import dev.outercraft.universe.UniverseDimension;
 public final class Terraforming {
 	/** Square blocks of surface for each grown tree needed. */
 	public static final double BLOCKS_PER_TREE = 2000;
+	/** Trees needed for every {@link #BLOCKS_PER_TREE} square blocks (one until 2026-12-21). */
+	public static final double TREES_PER_PATCH = 3;
 	/** At least this many trees, however small the world. */
-	static final double FEWEST = 10;
+	static final double FEWEST = 30;
 	/** How far along an airless or toxic world's air turns thin, and rain starts to fall. */
 	public static final double THIN_AT = 0.3, WET_AT = 0.5;
 
@@ -164,10 +166,10 @@ public final class Terraforming {
 		return type != null && terraformable(type.traits());
 	}
 
-	/** How many grown trees a world needs for breathable air: one per {@link #BLOCKS_PER_TREE} square blocks of its six faces. */
+	/** How many grown trees a world needs for breathable air: {@link #TREES_PER_PATCH} per {@link #BLOCKS_PER_TREE} square blocks of its six faces. */
 	public static double treesNeeded(BodySpec body) {
 		double across = 2.0 * body.halfWidth();
-		return Math.max(FEWEST, 6 * across * across / BLOCKS_PER_TREE);
+		return Math.max(FEWEST, TREES_PER_PATCH * 6 * across * across / BLOCKS_PER_TREE);
 	}
 
 	/** Trees' worth grown on a body of the galaxy being run so far. */

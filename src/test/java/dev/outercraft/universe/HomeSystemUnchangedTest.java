@@ -23,7 +23,7 @@ class HomeSystemUnchangedTest {
 	 * One fingerprint per rule set, over every seed, size and orbit size. Phase 8's (rules 2) are 1's: its worlds differ in
 	 * what they are like, not in their sizes and orbits.
 	 */
-	private static final long[] EXPECTED = {471466708L, 2882520420L, 2882520420L};
+	private static final long[] EXPECTED = {471466708L, 2882520420L, 2882520420L, 2882520420L};
 
 	@Test
 	void homeIsWhereItWas() {

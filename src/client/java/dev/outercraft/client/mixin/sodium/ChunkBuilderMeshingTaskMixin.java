@@ -26,6 +26,7 @@ import net.minecraft.world.level.material.FluidState;
 import dev.outercraft.client.compat.sodium.FluidFold;
 import dev.outercraft.client.compat.sodium.FluidTurn;
 import dev.outercraft.client.compat.sodium.SeamContext;
+import dev.outercraft.client.render.PackTargets;
 import dev.outercraft.client.render.seam.FoldedFaces;
 import dev.outercraft.client.render.seam.SeamCells;
 import dev.outercraft.client.render.seam.SeamMeshing;
@@ -76,6 +77,7 @@ abstract class ChunkBuilderMeshingTaskMixin {
 
 			if (state.getRenderShape() == RenderShape.MODEL) {
 				BlockStateModel model = SeamCells.foreignModel(view, state, cache.getBlockModels().get(state), slice, pos);
+				PackTargets.sectionMarker.mark(blockRenderer, state, false, x, y, z);
 				blockRenderer.renderModel(model, state, pos, offset);
 			}
 
@@ -87,6 +89,7 @@ abstract class ChunkBuilderMeshingTaskMixin {
 				int fx = source.getX() & 15, fy = source.getY() & 15, fz = source.getZ() & 15;
 				FluidFold.begin(SeamMeshing.waterFold(source, slice, state, fluid));
 				FluidTurn.begin(turn, fx, fy, fz, x & 15, y & 15, z & 15, buffers.get(DefaultMaterials.SOLID));
+				PackTargets.sectionMarker.mark(cache.getFluidRenderer(), state, true, x, y, z);
 
 				try {
 					cache.getFluidRenderer().render(slice, state, fluid, source, new BlockPos(fx, fy, fz), collector, buffers);
@@ -110,6 +113,7 @@ abstract class ChunkBuilderMeshingTaskMixin {
 
 		if (fold != null) {
 			FluidFold.begin(fold);
+			PackTargets.sectionMarker.mark(cache.getFluidRenderer(), own, true, x, y, z);
 
 			try {
 				cache.getFluidRenderer().render(slice, own, own.getFluidState(), pos, new BlockPos(x & 15, y & 15, z & 15), collector, buffers);
@@ -126,6 +130,7 @@ abstract class ChunkBuilderMeshingTaskMixin {
 			return own;
 		}
 
+		PackTargets.sectionMarker.mark(blockRenderer, own, false, x, y, z);
 		blockRenderer.renderModel(edge, own, pos, new BlockPos(x & 15, y & 15, z & 15));
 		occluder.setOpaque(x & 15, y & 15, z & 15);
 		return AIR;

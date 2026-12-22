@@ -344,9 +344,10 @@ public final class SeamMeshing {
 	}
 
 	/**
-	 * {@link #viewsOf}, only those in chunks the client has (in the others nothing is drawn, and when the chunk
-	 * arrives its sections are built afresh anyway). Passing every change on to all five other maps, most of them
-	 * thousands of blocks off, was the main thread's biggest cost as chunks arrived after a crossing (2026-12-02).
+	 * {@link #viewsOf}, only those in chunks the client has and within the world's height (in the others nothing is
+	 * drawn, and when the chunk arrives its sections are built afresh anyway). Passing every change on to all five
+	 * other maps, most of them thousands of blocks off, was the main thread's biggest cost as chunks arrived after a
+	 * crossing (2026-12-02).
 	 */
 	public static long[] loadedViewsOf(int sx, int sy, int sz) {
 		long[] all = viewsOf(sx, sy, sz);
@@ -358,8 +359,12 @@ public final class SeamMeshing {
 
 		int n = 0;
 
+		int lowest = level.getMinSectionY(), highest = level.getMaxSectionY();
+
 		for (long node : all) {
-			if (level.getChunkSource().getChunk(SectionPos.x(node), SectionPos.z(node), false) != null) {
+			int y = SectionPos.y(node);
+
+			if (y >= lowest && y <= highest && level.getChunkSource().getChunk(SectionPos.x(node), SectionPos.z(node), false) != null) {
 				all[n++] = node;
 			}
 		}

@@ -57,9 +57,15 @@ public final class Stations {
 	private Stations() {
 	}
 
-	/** A station's or satellite's blocks, about its middle. */
+	/** A station's or satellite's blocks, about its middle: as edited, if it has been ({@link EditableStructures}), else as coded. */
 	public static Blueprint blueprint(OrbitingPlot plot) {
-		return BLUEPRINTS.computeIfAbsent(plot.seed() * 4 + plot.kind().ordinal(), k -> plot.kind() == OrbitingPlot.Kind.STATION ? station(plot.seed()) : satellite(plot.seed()));
+		Blueprint edited = EditableStructures.edited(plot.kind() == OrbitingPlot.Kind.STATION ? EditableStructures.Kind.SPACE_STATION : EditableStructures.Kind.SATELLITE);
+		return edited != null ? edited : coded(plot.kind(), plot.seed());
+	}
+
+	/** A station's or satellite's blocks as coded, by its seed. */
+	static Blueprint coded(OrbitingPlot.Kind kind, long seed) {
+		return BLUEPRINTS.computeIfAbsent(seed * 4 + kind.ordinal(), k -> kind == OrbitingPlot.Kind.STATION ? station(seed) : satellite(seed));
 	}
 
 	/** Puts the blocks of a station or satellite that are in a chunk into it, with its chests' loot. */

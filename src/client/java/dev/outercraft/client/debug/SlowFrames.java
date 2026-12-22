@@ -12,10 +12,11 @@ import net.minecraft.util.profiling.ResultField;
 /**
  * For finding where slow frames go (used by the in-game test): while armed, every frame is profiled with
  * the game's own profiler (its push and pop zones, wall-clock time, waits included), and the full
- * breakdown of any frame slower than {@link #THRESHOLD_NANOS} is written to {@code debug/} in the run folder.
+ * breakdown of any frame slower than {@link #thresholdNanos} is written to {@code debug/} in the run folder.
  */
 public final class SlowFrames {
-	private static final long THRESHOLD_NANOS = 40_000_000L;
+	/** How slow a frame is written out (nanoseconds; tests may lower it). */
+	public static volatile long thresholdNanos = 40_000_000L;
 	private static volatile boolean armed;
 	/** How many slow frames have been written since arming. */
 	public static final AtomicInteger saved = new AtomicInteger();
@@ -61,7 +62,7 @@ public final class SlowFrames {
 
 				slowestOwn.accumulateAndGet((long) (results.getNanoDuration() * (1 - queued)), Math::max);
 
-				if (results.getNanoDuration() >= THRESHOLD_NANOS) {
+				if (results.getNanoDuration() >= thresholdNanos) {
 					int n = saved.incrementAndGet();
 					results.saveResults(Path.of("debug", "outercraft-slow-frame-" + n + "-" + results.getNanoDuration() / 1_000_000 + "ms.txt"));
 				}

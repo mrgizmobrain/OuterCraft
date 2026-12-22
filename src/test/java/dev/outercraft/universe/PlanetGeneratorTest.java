@@ -18,6 +18,7 @@ import org.junit.jupiter.api.Test;
 
 import dev.outercraft.galaxy.Galaxy;
 import dev.outercraft.galaxy.GalaxyShape;
+import dev.outercraft.worldgen.PlanetTerrain;
 import dev.outercraft.universe.PlanetTraits.Sea;
 import dev.outercraft.universe.PlanetType.Air;
 
@@ -62,6 +63,68 @@ class PlanetGeneratorTest {
 				} else if (body.isPebble()) {
 					assertEquals(PlanetType.ROCKY_MOON.traits(), bare(now.traits(body)));
 				}
+			}
+		}
+	}
+
+	/**
+	 * Since 2026-12-21 ({@link SystemGenerator#RULES_LIFE_SETS_AIR}): a world green enough to be terraformed breathes as
+	 * Cradle does, and one whose air stays thin has little growing on it.
+	 */
+	@Test
+	void airFollowsPlantLife() {
+		Universe home = Universe.forSeed(WORLD, 1, WorldScale.ORBITS_DEFAULT, SystemGenerator.RULES_LIFE_SETS_AIR);
+		Universe homeBefore = Universe.forSeed(WORLD, 1, WorldScale.ORBITS_DEFAULT, SystemGenerator.RULES_TRAITS);
+		int thin = 0, greened = 0, thinned = 0;
+
+		for (int n = 0; n <= SYSTEMS; n++) {
+			Universe now = n == 0 ? home : home.systemFor(n), before = n == 0 ? homeBefore : homeBefore.systemFor(n);
+
+			for (BodySpec body : now.bodies()) {
+				PlanetTraits world = now.traits(body), was = before.traits(body);
+
+				if (world == null) {
+					continue;
+				}
+
+				if (world.air() == Air.THIN) {
+					thin++;
+					assertTrue(world.life() <= PlanetGenerator.THIN_AIR_LIFE + 1e-9, body.name() + ": thin air, so little life, not " + world.life());
+				}
+
+				if (world.air() == Air.BREATHABLE && body.kind() == BodySpec.Kind.PLANET && !body.isCradle()) {
+					assertTrue(world.life() < 0.5 || PlanetGenerator.greenery(world.life(), world.dryness(), world.ice()) >= PlanetGenerator.GREEN_ENOUGH
+							|| was.air() == Air.BREATHABLE, body.name() + ": made breathable only by its plant life");
+				}
+
+				greened += was.air() == Air.THIN && world.air() == Air.BREATHABLE ? 1 : 0;
+				thinned += was.air() == Air.THIN && world.air() == Air.THIN && world.life() < was.life() ? 1 : 0;
+			}
+		}
+
+		System.out.println(thin + " worlds with thin air; " + greened + " green enough to breathe, " + thinned + " with their life thinned");
+		assertTrue(thin > 0 && greened > 0 && thinned > 0, "some of each");
+	}
+
+	/**
+	 * Since 2026-12-21 every body's hollow core, Pebble's too, by any rules, is a ball of the core's half-width: the cube's
+	 * corners are rock.
+	 */
+	@Test
+	void coresAreBalls() {
+		for (int rules : new int[] {SystemGenerator.RULES_SHRINK, SystemGenerator.RULES_TRAITS, SystemGenerator.RULES_CURRENT}) {
+			Universe universe = Universe.forSeed(424_242L, 1, WorldScale.ORBITS_DEFAULT, rules);
+
+			for (BodySpec body : universe.bodies()) {
+				if (!body.hasSurface()) {
+					continue;
+				}
+
+				PlanetTerrain ball = Universe.within(universe, () -> PlanetTerrain.of(body));
+				int c = body.coreHalfWidth();
+				assertTrue(ball.inCore(0, 0, 0) && ball.inCore(0, c - 1, 0) && ball.inCore(-c, 0, 0), body.name() + " by rules " + rules);
+				assertTrue(!ball.inCore(c - 1, c - 1, c - 1) && !ball.inCore(0, c, 0), body.name() + ": the cube's corners are rock");
+				assertEquals(ball.inCore(3, c - 2, -2), PlanetTerrain.inCore(body, 3, c - 2, -2));
 			}
 		}
 	}

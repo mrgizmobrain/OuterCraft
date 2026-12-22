@@ -29,6 +29,7 @@ import net.minecraft.commands.Commands;
 import net.minecraft.commands.SharedSuggestionProvider;
 import net.minecraft.commands.arguments.coordinates.ColumnPosArgument;
 import net.minecraft.core.BlockPos;
+import net.minecraft.network.chat.ClickEvent;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.HoverEvent;
 import net.minecraft.network.chat.MutableComponent;
@@ -91,7 +92,10 @@ import dev.outercraft.worldgen.UniverseChunkGenerator;
  *   <li>{@code /oc time} — the time of day where you are; {@code /oc time skip <ticks>} and {@code /oc time until <sunrise|noon|sunset|midnight>} move the whole solar system forward (operators only)</li>
  *   <li>{@code /oc eclipse} — the next eclipse seen from where you are; {@code /oc eclipse until <start|peak>} moves the solar system forward to it (operators only)</li>
  *   <li>{@code /oc impact} — calls a meteor down somewhere round you (away from players and bases); {@code /oc impact at <x> <z>} onto that column (operators only)</li>
- *   <li>{@code /oc terraform <body>} — how far life grown on a world has taken it toward breathable air; {@code /oc terraform <body> <percent>} sets it (operators only)</li>
+ *   <li>{@code /oc structures} — lays out OuterCraft's own structures over the player for editing, each with a structure block
+ *       set to save it (operators only; see {@link dev.outercraft.worldgen.EditableStructures})</li>
+ *   <li>{@code /oc terraform [body]} — how far life grown on a world (the one the player is on, if none is named) has taken it toward breathable air, in
+ *       numbers; {@code /oc terraform <body> <percent>} sets it (operators only)</li>
  * </ul>
  */
 public final class OuterCraftCommands {
@@ -199,6 +203,7 @@ public final class OuterCraftCommands {
 										.executes(context -> impact(context.getSource(),
 												ColumnPosArgument.getColumnPos(context, "column"))))))
 				.then(Commands.literal("terraform")
+						.executes(context -> terraformHere(context.getSource()))
 						.then(Commands.argument("body", StringArgumentType.word())
 								.suggests(BODY_NAMES)
 								.executes(context -> terraform(context, -1))
@@ -206,7 +211,20 @@ public final class OuterCraftCommands {
 										.requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
 										.executes(context -> terraform(context, DoubleArgumentType.getDouble(context, "percent"))))))
 				.then(Commands.literal("room")
-						.executes(context -> room(context.getSource()))));
+						.executes(context -> room(context.getSource())))
+				.then(Commands.literal("structures")
+						.requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
+						.executes(context -> structures(context.getSource()))));
+	}
+
+	/** Lays out OuterCraft's own structures for editing, 30 blocks over the source, along +x. */
+	private static int structures(CommandSourceStack source) {
+		BlockPos start = BlockPos.containing(source.getPosition()).above(30);
+		List<Component> lines = dev.outercraft.worldgen.EditableStructures.layOut(source.getLevel(), start);
+		source.sendSuccess(() -> Component.literal("OuterCraft's structures, laid out for editing along +x. Edit one, then press SAVE on the structure block under its corner;"
+				+ " this world builds it as saved from then on. Keep within the box; structure void leaves the ground as it is, air cuts into it."), true);
+		lines.forEach(line -> source.sendSuccess(() -> line, false));
+		return lines.size();
 	}
 
 	/** Says what sealed room the player is in, if any (see {@link dev.outercraft.environment.SealedRooms}): its size, plants and air. */
@@ -223,16 +241,28 @@ public final class OuterCraftCommands {
 		return 1;
 	}
 
+	/** Says how far the world the source is on (or over) has been terraformed. */
+	private static int terraformHere(CommandSourceStack source) {
+		Universe universe = universe(source);
+		Frame here = universeLevel(source) == null ? null : universe.frameAt(source.getPosition().x, source.getPosition().y, source.getPosition().z);
+
+		if (here == null || here.isPlot()) {
+			source.sendFailure(Component.literal("Not on or over a world: name one, as /oc terraform <body>."));
+			return 0;
+		}
+
+		return terraform(source, here.body(), -1);
+	}
+
 	/** Says how far a world has been terraformed, after setting it to {@code percent} if that is not negative. */
 	private static int terraform(CommandContext<CommandSourceStack> context, double percent) {
 		CommandSourceStack source = context.getSource();
 		ServerLevel level = universeLevel(source);
 		BodySpec body = level == null ? null : bodyArgument(context);
+		return body == null ? 0 : terraform(source, body, percent);
+	}
 
-		if (body == null) {
-			return 0;
-		}
-
+	private static int terraform(CommandSourceStack source, BodySpec body, double percent) {
 		PlanetTraits world = universe(source).traits(body);
 
 		if (!Terraforming.terraformable(world)) {
@@ -249,10 +279,17 @@ public final class OuterCraftCommands {
 		return 1;
 	}
 
-	/** How far life grown on a world has taken it toward breathable air, and what its air is now. */
+	/** How far life grown on a world has taken it toward breathable air, what its air is now, and what comes next. */
 	static String terraformed(BodySpec body) {
-		return String.format(Locale.ROOT, "%s is %d%% terraformed: %.1f of the %.1f grown trees' worth it needs.\n%s", body.name(),
-				(int) Math.floor(100 * Terraforming.progress(body)), Terraforming.grown(body), Terraforming.treesNeeded(body), LocalAir.air(body).description());
+		double progress = Terraforming.progress(body), need = Terraforming.treesNeeded(body);
+		PlanetTraits world = PlanetTraits.of(body);
+		String next = progress >= 1 ? "" : world != null && world.air() != PlanetType.Air.THIN && progress < Terraforming.THIN_AT
+				? String.format(Locale.ROOT, "\nThin air at %d%%, %.1f trees' worth more.", Math.round(100 * Terraforming.THIN_AT), (Terraforming.THIN_AT - progress) * need)
+				: progress < Terraforming.WET_AT && world != null && !Terraforming.wet(world, progress)
+						? String.format(Locale.ROOT, "\nRain from %d%%, %.1f trees' worth more.", Math.round(100 * Terraforming.WET_AT), (Terraforming.WET_AT - progress) * need)
+						: String.format(Locale.ROOT, "\nBreathable air at 100%%, %.1f trees' worth more.", (1 - progress) * need);
+		return String.format(Locale.ROOT, "%s is %.1f%% terraformed: %.1f of the %.1f grown trees' worth it needs.\n%s%s", body.name(),
+				Math.floor(1000 * progress) / 10, Terraforming.grown(body), need, LocalAir.air(body).description(), next);
 	}
 
 	/**
@@ -897,7 +934,8 @@ public final class OuterCraftCommands {
 			String lap = duration(2 * Math.PI * Math.sqrt(Math.pow(belt.radius(), 3) / GravityField.mu(around)));
 			Component details = Component.literal(String.format(Locale.ROOT, "Asteroids round %s, %s blocks out, a lap every %s.%nIts clusters are weightless rock with richer ore, ice and geodes;%nreach one with /oc tp <cluster>.",
 					around.name(), blocks(belt.radius()), lap));
-			source.sendSuccess(() -> nameLine(belt.name() + " Belt", ChatFormatting.YELLOW, details, inIt, 0), false);
+			String toNearest = nearest == null || !mayTeleport(source) ? null : "/oc tp " + nearest.name();
+			source.sendSuccess(() -> nameLine(belt.name() + " Belt", ChatFormatting.YELLOW, details, inIt, 0, toNearest), false);
 			List<String> what = List.of("asteroid belt", clusters.size() + " clusters in " + belt.lanes() + (belt.lanes() == 1 ? " lane" : " lanes"));
 			List<String> where = List.of(blocks(belt.radius()) + " out", "lap " + shortDuration(2 * Math.PI * Math.sqrt(Math.pow(belt.radius(), 3) / GravityField.mu(around))));
 			source.sendSuccess(() -> factsLine(what, 0), false);
@@ -1000,7 +1038,7 @@ public final class OuterCraftCommands {
 
 		Component hover = Component.literal(details.toString());
 		ChatFormatting color = body.isStar() ? ChatFormatting.GOLD : body.kind() == BodySpec.Kind.MOON ? ChatFormatting.GRAY : ChatFormatting.AQUA;
-		source.sendSuccess(() -> nameLine(body.name(), color, hover, yours, indent), false);
+		source.sendSuccess(() -> nameLine(body.name(), color, hover, yours, indent, mayTeleport(source) ? "/oc tp " + body.name() : null), false);
 		source.sendSuccess(() -> factsLine(facts, indent), false);
 
 		if (!place.isEmpty()) {
@@ -1050,15 +1088,28 @@ public final class OuterCraftCommands {
 	}
 
 	/** A body's name in its color, with its details on hover, and a marker if you are there. */
-	private static Component nameLine(String name, ChatFormatting color, Component details, boolean youAreHere, int indent) {
+	/**
+	 * A name in {@code /oc system}'s list, its details on hover; with {@code teleport} (for those who may use {@code /oc tp}:
+	 * asked for on 2026-12-21), clicked it runs that command, taking them there.
+	 */
+	private static Component nameLine(String name, ChatFormatting color, Component details, boolean youAreHere, int indent, @Nullable String teleport) {
+		Component hover = teleport == null ? details : Component.empty().append(details).append(Component.literal("\nClick to teleport there.").withStyle(ChatFormatting.GREEN));
 		MutableComponent line = Component.literal("   ".repeat(indent))
-				.append(Component.literal(name).withStyle(style -> style.withColor(color).withBold(true).withHoverEvent(new HoverEvent.ShowText(details))));
+				.append(Component.literal(name).withStyle(style -> {
+					style = style.withColor(color).withBold(true).withHoverEvent(new HoverEvent.ShowText(hover));
+					return teleport == null ? style : style.withClickEvent(new ClickEvent.RunCommand(teleport));
+				}));
 
 		if (youAreHere) {
 			line.append(Component.literal("  ← you are here").withStyle(ChatFormatting.GREEN));
 		}
 
 		return line;
+	}
+
+	/** Whether the source may teleport by {@code /oc tp} (cheats on, or an operator). */
+	private static boolean mayTeleport(CommandSourceStack source) {
+		return Commands.hasPermission(Commands.LEVEL_GAMEMASTERS).test(source);
 	}
 
 	/** A body's short facts, indented under its name and set apart by dots. */

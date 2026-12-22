@@ -43,11 +43,11 @@ final class GroundChecks {
 	private GroundChecks() {
 	}
 
-	/** A world of the universe type made by the rules of Phase 8 (the test's other worlds keep the original rules). */
+	/** A world of the universe type made by the rules new worlds are made by, Phase 8's and since (the test's other worlds keep the original rules). */
 	static void useTraitsRules(WorldCreationUiState state) {
 		OuterCraftClientGameTest.useUniverseWorldType(state);
 		state.updateDimensions((registries, dimensions) -> UniverseDimension.sized(registries, dimensions, WorldScale.DEFAULT, WorldScale.ORBITS_DEFAULT,
-				SystemGenerator.RULES_TRAITS));
+				SystemGenerator.RULES_CURRENT));
 	}
 
 	/** A place on Cradle worth a look: a column of a face, where to stand, and what to look at (face-local cells). */
@@ -67,9 +67,9 @@ final class GroundChecks {
 
 			Universe universe = server.computeOnServer(s -> UniverseDimension.universe(s.overworld()));
 			BodySpec cradle = universe.home();
-			check(universe.rules() == SystemGenerator.RULES_TRAITS, "the world should be made by the rules of Phase 8, is by " + universe.rules());
+			check(universe.rules() == SystemGenerator.RULES_CURRENT, "the world should be made by the rules of now, is by " + universe.rules());
 			boolean server3d = server.computeOnServer(s -> Universe.within(universe, () -> PlanetTerrain.of(cradle).density() != null));
-			boolean client3d = context.computeOnClient(mc -> Universe.layout().rules() == SystemGenerator.RULES_TRAITS && PlanetTerrain.of(Universe.layout().home()).density() != null);
+			boolean client3d = context.computeOnClient(mc -> Universe.layout().rules() == SystemGenerator.RULES_CURRENT && PlanetTerrain.of(Universe.layout().home()).density() != null);
 			check(server3d && client3d, "Cradle's ground should be in 3D on the server (" + server3d + ") and the client (" + client3d + ")");
 
 			// The spawn: on land, above the sea.
@@ -108,6 +108,7 @@ final class GroundChecks {
 			int[] corner = server.computeOnServer(s -> Universe.within(universe, () -> highest(PlanetTerrain.of(cradle), cradle.halfWidth(), true)));
 			stand(context, server, connection, universe, cradle, edge[0], edge[1], "edge");
 			stand(context, server, connection, universe, cradle, corner[0], corner[1], "corner");
+			roundCore(context, server, connection, universe, cradle);
 
 			long nanos = UniverseChunkGenerator.TERRAIN_NANOS.sum() - nanosStart, chunks = Math.max(1, UniverseChunkGenerator.TERRAIN_CHUNKS.sum() - chunksStart);
 			long firstNanos = nanosStart - nanosBefore, firstChunks = Math.max(1, chunksStart - chunksBefore);
@@ -312,6 +313,74 @@ final class GroundChecks {
 	}
 
 	/** Puts the player, hovering, at a place's eye, looking at its target. */
+	/**
+	 * Since 2026-12-21 the hollow core is a ball, and has no up or down, as asteroids have none: inside it the view is free and the
+	 * player weightless; its cells are open inside the ball, and past it, in the cube's corners, mostly rock (caves may run in).
+	 */
+	private static void roundCore(ClientGameTestContext context, TestServerContext server, TestServerConnection connection, Universe universe, BodySpec cradle) {
+		FaceTransform top = cradle.faceTransform(CubeFace.POS_Y);
+		int c = cradle.coreHalfWidth();
+		teleport(server, top.originX() + 0.5, top.originY() + 2, top.originZ() + 0.5, 0, 0);
+		settle(context, connection);
+		context.waitTicks(10);
+		java.util.Map<String, Integer> strays = new java.util.TreeMap<>();
+		int[] cells = server.computeOnServer(s -> {
+			int open = 0, inside = 0, solid = 0, outside = 0;
+
+			for (int ly = c / 2; ly < c; ly++) {
+				for (int lx = -ly; lx < ly; lx++) {
+					for (int lz = -ly; lz < ly; lz++) {
+						double d = Math.sqrt((lx + 0.5) * (lx + 0.5) + (ly + 0.5) * (ly + 0.5) + (lz + 0.5) * (lz + 0.5));
+						net.minecraft.world.level.block.state.BlockState state = s.overworld().getBlockState(new net.minecraft.core.BlockPos(top.originX() + lx, top.originY() + ly,
+								top.originZ() + lz));
+						boolean air = state.isAir();
+
+						if (d < c - 1) {
+							inside++;
+							open += air ? 1 : 0;
+
+							if (!air) {
+								strays.merge(net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(state.getBlock()).getPath(), 1, Integer::sum);
+							}
+						} else if (d > c + 1) {
+							outside++;
+							solid += air ? 0 : 1;
+						}
+					}
+				}
+			}
+
+			return new int[] {open, inside, solid, outside};
+		});
+		boolean free = context.computeOnClient(mc -> dev.outercraft.client.view.PlayerOrientation.isFree());
+		boolean weightless = server.computeOnServer(s -> dev.outercraft.physics.Weightless.of(s.getPlayerList().getPlayers().getFirst()));
+		OuterCraft.LOGGER.info("Cradle's round core ({} across): {} of {} cells inside the ball open (else {}), {} of {} past it solid; the view free {}, weightless {}",
+				2 * c, cells[0], cells[1], strays, cells[2], cells[3], free, weightless);
+		context.takeScreenshot("phase8-inside-a-round-core");
+		// (A few blocks may have drifted in from caves opening onto it, where nothing pulls.)
+		check(cells[1] > 0 && cells[0] >= 0.995 * cells[1], "inside the ball the core should be open: " + cells[0] + " of " + cells[1] + ", else " + strays);
+		check(cells[3] > 0 && cells[2] >= 0.7 * cells[3], "past the ball, in the cube's corners, mostly rock: " + cells[2] + " of " + cells[3]);
+		check(free && weightless, "in the core the view should be free (" + free + ") and the player weightless (" + weightless + ")");
+
+		// A tilted player's throw goes where they look (reported on 2026-12-21): told a tilt a quarter turn about x, a snowball
+		// thrown flies along the tilted look, not the yaw and pitch's. (Told upright again after.)
+		double[] thrown = server.computeOnServer(s -> {
+			ServerPlayer player = s.getPlayerList().getPlayers().getFirst();
+			org.joml.Quaternionf quarter = new org.joml.Quaternionf().rotationX((float) (Math.PI / 2));
+			dev.outercraft.players.Tilts.set(player, quarter.x, quarter.y, quarter.z, quarter.w);
+			player.setDeltaMovement(net.minecraft.world.phys.Vec3.ZERO);
+			net.minecraft.world.phys.Vec3 plain = net.minecraft.world.phys.Vec3.directionFromRotation(player.getXRot(), player.getYRot());
+			org.joml.Vector3f want = quarter.transform(new org.joml.Vector3f((float) plain.x, (float) plain.y, (float) plain.z));
+			var ball = new net.minecraft.world.entity.projectile.throwableitemprojectile.Snowball(s.overworld(), player, new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.SNOWBALL));
+			ball.shootFromRotation(player, player.getXRot(), player.getYRot(), 0, 1.5f, 0);
+			net.minecraft.world.phys.Vec3 flies = ball.getDeltaMovement().normalize(), look = player.getLookAngle();
+			dev.outercraft.players.Tilts.set(player, 0, 0, 0, 1);
+			return new double[] {flies.x * want.x + flies.y * want.y + flies.z * want.z, look.x * want.x + look.y * want.y + look.z * want.z};
+		});
+		OuterCraft.LOGGER.info("A tilted player's snowball flies {} along their tilted look; the server's look {}", thrown[0], thrown[1]);
+		check(thrown[0] > 0.999 && thrown[1] > 0.999, "a tilted player's throw should go where they look: " + java.util.Arrays.toString(thrown));
+	}
+
 	private static void look(ClientGameTestContext context, TestServerContext server, TestServerConnection connection, BodySpec cradle, Place place) {
 		FaceTransform plot = cradle.faceTransform(place.face());
 		double dx = place.target()[0] - place.eye()[0], dy = place.target()[1] - place.eye()[1], dz = place.target()[2] - place.eye()[2];

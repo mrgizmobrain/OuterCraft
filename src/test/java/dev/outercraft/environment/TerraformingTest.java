@@ -49,15 +49,15 @@ class TerraformingTest {
 
 	@Test
 	void biggerWorldsNeedMoreTrees() {
-		// One tree for every 2,000 square blocks of all six faces.
+		// Three trees for every 2,000 square blocks of all six faces (one until 2026-12-21).
 		for (BodySpec body : UNIVERSE.bodies()) {
 			double across = 2.0 * body.halfWidth();
-			assertEquals(Math.max(Terraforming.FEWEST, 6 * across * across / 2000), Terraforming.treesNeeded(body), 1e-9, body.name());
+			assertEquals(Math.max(Terraforming.FEWEST, 3 * 6 * across * across / 2000), Terraforming.treesNeeded(body), 1e-9, body.name());
 		}
 
 		// Lumor is 96 across, Cradle 384.
-		assertEquals(27.6, Terraforming.treesNeeded(named("Lumor")), 0.1);
-		assertEquals(442, Terraforming.treesNeeded(UNIVERSE.home()), 1);
+		assertEquals(82.9, Terraforming.treesNeeded(named("Lumor")), 0.1);
+		assertEquals(1327, Terraforming.treesNeeded(UNIVERSE.home()), 1);
 	}
 
 	@Test
@@ -161,10 +161,10 @@ class TerraformingTest {
 		assertEquals(0.01, Growth.CROP.trees(), 1e-12);
 		assertEquals(0.01, Growth.BLOOM.trees(), 1e-12);
 
-		// Grass over all the ground a tree stands for counts as that tree, so grass over a whole world is enough.
+		// Grass over all the ground a tree stands for counts as that tree, so grass over a whole world takes it a third of the way.
 		assertEquals(1, Growth.GRASS.trees() * Terraforming.BLOCKS_PER_TREE, 1e-9);
 		BodySpec lumor = named("Lumor");
-		assertEquals(Terraforming.treesNeeded(lumor), 6 * Math.pow(2 * lumor.halfWidth(), 2) * Growth.GRASS.trees(), 1e-6);
+		assertEquals(Terraforming.treesNeeded(lumor) / Terraforming.TREES_PER_PATCH, 6 * Math.pow(2 * lumor.halfWidth(), 2) * Growth.GRASS.trees(), 1e-6);
 	}
 
 	@Test
@@ -173,12 +173,12 @@ class TerraformingTest {
 		assertEquals(0, Terraforming.progress(lumor));
 		assertEquals(NONE, LocalAir.air(lumor));
 
-		Terraforming.heard(Map.of(Terraforming.key(0, lumor.number()), 10.0));
-		assertEquals(10 / Terraforming.treesNeeded(lumor), Terraforming.progress(lumor), 1e-9);
+		Terraforming.heard(Map.of(Terraforming.key(0, lumor.number()), 30.0));
+		assertEquals(30 / Terraforming.treesNeeded(lumor), Terraforming.progress(lumor), 1e-9);
 		assertEquals(THIN, LocalAir.air(lumor));
 		assertTrue(LocalAir.hasAir(lumor));
 
-		Terraforming.heard(Map.of(Terraforming.key(0, lumor.number()), 1000.0));
+		Terraforming.heard(Map.of(Terraforming.key(0, lumor.number()), 3000.0));
 		assertEquals(1, Terraforming.progress(lumor), 1e-9);
 		assertEquals(BREATHABLE, LocalAir.air(lumor));
 		assertEquals(1, LocalAir.density(lumor), 1e-9);
@@ -199,7 +199,7 @@ class TerraformingTest {
 		assertEquals(Terraforming.key(0, 5), Terraforming.parse("5"));
 		assertNull(Terraforming.parse("two"));
 
-		Terraforming.heard(Map.of(Terraforming.key(2, lumor.number()), 1000.0));
+		Terraforming.heard(Map.of(Terraforming.key(2, lumor.number()), 3000.0));
 		assertEquals(1, Terraforming.progress(2, lumor), 1e-9);
 		assertEquals(0, Terraforming.progress(0, lumor));
 		assertEquals(0, Terraforming.progress(lumor), "the galaxy run here is home's");

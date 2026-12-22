@@ -24,7 +24,10 @@ import dev.outercraft.universe.UniverseDimension;
 
 /**
  * When a section needs rebuilding (a block, its light, or a whole chunk arrived), the sections in the
- * other faces' maps that show it, built into their own terrain, are rebuilt too.
+ * other faces' maps that show it, built into their own terrain, are rebuilt too. With Sodium, the game's
+ * marking hands each section on to Sodium's, which passes it on itself (SodiumWorldRendererMixin): passed on
+ * here too, each section was handed on to its views twice over, and each of those again, 36 rebuilds for one
+ * (found on 2026-12-20: a chunk's light arriving marks 468 sections, which took up to 40 ms).
  */
 @Mixin(LevelExtractor.class)
 abstract class LevelExtractorMixin {
@@ -41,7 +44,7 @@ abstract class LevelExtractorMixin {
 		// The game only knows its own sections, round the camera; the folded faces' are built by them.
 		FoldedFaces.markDirty(sectionX, sectionY, sectionZ, playerChanged);
 
-		if (outercraft$passingOn) {
+		if (outercraft$passingOn || FoldedFaces.SODIUM) {
 			return;
 		}
 

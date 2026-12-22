@@ -198,6 +198,7 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 				SeamChecks.checkStepsOnAnEdge(context, server, connection, universe.home());
 				command(server, "execute as @p run oc tp cradle top");
 				SeamChecks.checkWalkingOverAnEdge(context, server, connection, universe.home());
+				SeamChecks.checkWalkingKeysAtAnEdge(context, server, connection, universe.home());
 				SeamChecks.checkBoatingOverAnEdge(context, server, connection, universe.home());
 				SeamChecks.checkDiggingDownIntoAnEdge(context, server, connection, universe.home());
 				SeamChecks.checkFlyingOverAnEdge(context, server, connection, universe.home());
@@ -341,6 +342,7 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 
 			if (wanted("core")) {
 				PlanetChecks.checkHollowCore(context, server, connection, universe);
+				PlanetChecks.checkEditableStructures(server, universe);
 			}
 
 			if (wanted("far")) {

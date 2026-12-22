@@ -67,6 +67,7 @@ import dev.outercraft.universe.SystemGenerator;
 import dev.outercraft.universe.Universe;
 import dev.outercraft.universe.UniverseDimension;
 import dev.outercraft.worldgen.BuriedMonuments;
+import dev.outercraft.worldgen.EditableStructures;
 import dev.outercraft.worldgen.FrozenCaverns;
 import dev.outercraft.worldgen.GiantClouds;
 import dev.outercraft.worldgen.PlanetBiome;
@@ -615,6 +616,13 @@ final class PlanetChecks {
 		teleport(server, mx + 44.5, waterY + 5, mz + 0.5, 90, 12);
 		settle(context, connection);
 		context.waitTicks(40);
+		// Its warm depths have air like Cradle's (2026-12-21), however thin its surface's.
+		PlanetType.Air deep = server.computeOnServer(s -> dev.outercraft.environment.LocalAir.airAround(s.getPlayerList().getPlayers().getFirst()));
+		PlanetType.Air deepSeen = context.computeOnClient(mc -> dev.outercraft.environment.LocalAir.airAround(mc.player));
+		PlanetType.Air surface = server.computeOnServer(s -> dev.outercraft.environment.LocalAir.airAt(mx + 0.5, plot.originY() + body.halfWidth() + 40, mz + 0.5));
+		OuterCraft.LOGGER.info("{}'s air: {} in its warm depths ({} on the client), {} over its surface", body.name(), deep, deepSeen, surface);
+		check(deep == PlanetType.Air.BREATHABLE && deepSeen == PlanetType.Air.BREATHABLE, body.name() + "'s warm depths should have air like Cradle's: " + deep + ", " + deepSeen);
+		check(surface == PlanetType.Air.THIN, body.name() + "'s surface should have thin air: " + surface);
 		Object[] monument = server.computeOnServer(s -> {
 			ServerLevel level = s.overworld();
 			int prismarine = 0, gold = 0, waterOver = 0;
@@ -1055,8 +1063,8 @@ final class PlanetChecks {
 		check(((BlockState) orrery[0]).is(Blocks.CRYING_OBSIDIAN), "the Orrery's heart should be crying obsidian: " + orrery[0]);
 		check(((BlockState) orrery[1]).is(Blocks.PURPUR_PILLAR) && ((BlockState) orrery[1]).getValue(RotatedPillarBlock.AXIS) == Direction.Axis.Y,
 				"the east spoke should be purpur pillar standing up in the east face's map: " + orrery[1]);
-		// From a corner of the chamber, looking at the middle.
-		double corner = core - 2.5;
+		// From near the chamber's wall (a ball since 2026-12-21), looking at the middle.
+		double corner = (core - 2) / Math.sqrt(3);
 		teleport(server, top.originX() + corner, top.originY() + corner, top.originZ() + corner, 135, 35);
 		settle(context, connection);
 		server.runOnServer(s -> s.getPlayerList().getPlayers().get(0).setDeltaMovement(Vec3.ZERO));
@@ -1081,7 +1089,7 @@ final class PlanetChecks {
 		OuterCraft.LOGGER.info("The End portal frame in {}'s core: {} frame blocks, {} with eyes", pebble.name(), frame[0], frame[1]);
 		check(frame[0] == 12 && frame[1] == EndPortalCore.EYES_IN, "Pebble's core should hold a frame of 12 with a few eyes in: "
 				+ Arrays.toString(frame));
-		teleport(server, top.originX() + 0.5, top.originY() + ring + 4, top.originZ() + 0.5, 0, 90);
+		teleport(server, top.originX() + 0.5, top.originY() + ring + 1.5, top.originZ() + 0.5, 0, 90);
 		settle(context, connection);
 		context.runOnClient(mc -> mc.gui.hud.getChat().clearMessages(false));
 		context.waitTicks(2);
@@ -1150,6 +1158,71 @@ final class PlanetChecks {
 	 * dropped down it from the top face, falls into the chamber, floats through, and comes out into the
 	 * bottom face's map, going up its side of the shaft. A screenshot down the shaft through the chamber.
 	 */
+	/**
+	 * The structures laid out for editing (asked for on 2026-12-21, the Orrery among them since that day): over Pebble's top
+	 * face, each with its structure block in save mode; the Orrery's heart there, the glass round its ball. Its heart changed
+	 * and saved (to memory, not the world's files), the Orrery built from then on has the change, and nothing of the glass;
+	 * forgotten again, it is as coded. The layout is cleared after.
+	 */
+	static void checkEditableStructures(TestServerContext server, Universe universe) {
+		BodySpec pebble = universe.bodies().get(SystemGenerator.HOME_MOON);
+		FaceTransform top = pebble.faceTransform(CubeFace.POS_Y);
+		Object[] found = server.computeOnServer(s -> {
+			ServerLevel level = s.overworld();
+			BlockPos start = new BlockPos(top.originX(), top.originY() + pebble.halfWidth() + 60, top.originZ());
+			List<net.minecraft.network.chat.Component> lines = EditableStructures.layOut(level, start);
+			int x = start.getX();
+			BlockPos orrery = null;
+			List<BlockPos[]> boxes = new ArrayList<>();
+
+			for (EditableStructures.Kind kind : EditableStructures.Kind.values()) {
+				int[] box = kind.bounds();
+				BlockPos corner = new BlockPos(x, start.getY(), start.getZ());
+				boxes.add(new BlockPos[] {corner.below(), corner.offset(box[3] - box[0], box[4] - box[1], box[5] - box[2])});
+
+				if (kind == EditableStructures.Kind.ORRERY) {
+					orrery = corner.offset(-box[0], -box[1], -box[2]);
+				}
+
+				x += box[3] - box[0] + 1 + EditableStructures.GAP;
+			}
+
+			int c = EditableStructures.Kind.ORRERY.bounds()[3] + 1;
+			BlockPos block = orrery.offset(-c, -c - 1, -c);
+			String name = level.getBlockEntity(block) instanceof net.minecraft.world.level.block.entity.StructureBlockEntity structure ? structure.getStructureName()
+					+ " " + structure.getStructureSize() : "none";
+			BlockState heart = level.getBlockState(orrery);
+			int glass = 0;
+
+			for (BlockPos at : BlockPos.betweenClosed(orrery.offset(-c, -c, -c), orrery.offset(c - 1, c - 1, c - 1))) {
+				glass += level.getBlockState(at).is(Blocks.GLASS) ? 1 : 0;
+			}
+
+			level.setBlock(orrery, Blocks.DIAMOND_BLOCK.defaultBlockState(), Block.UPDATE_CLIENTS);
+			boolean saved = level.getBlockEntity(block) instanceof net.minecraft.world.level.block.entity.StructureBlockEntity structure && structure.saveStructure(false);
+			BlockState edited = EditableStructures.orreryAt(pebble, 0, 0, 0), spoke = EditableStructures.orreryAt(pebble, c - 2, 0, 0);
+			int glassRead = (int) EditableStructures.edited(EditableStructures.Kind.ORRERY).blocks.values().stream().filter(b -> b.is(Blocks.GLASS)).count();
+			s.getStructureTemplateManager().remove(EditableStructures.Kind.ORRERY.id());
+			BlockState forgotten = EditableStructures.orreryAt(pebble, 0, 0, 0);
+
+			for (BlockPos[] box : boxes) {
+				for (BlockPos at : BlockPos.betweenClosed(box[0], box[1])) {
+					level.setBlock(at, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
+				}
+			}
+
+			return new Object[] {lines.size(), name, heart, glass, saved, edited, spoke, glassRead, forgotten};
+		});
+		OuterCraft.LOGGER.info("The structures laid out for editing: {} of them; the Orrery's structure block {}, its heart {}, {} glass round its ball; saved {} with a diamond"
+				+ " heart: built {} at the heart, {} on a spoke, {} glass read; forgotten, {}", found);
+		check((int) found[0] == EditableStructures.Kind.values().length && ((String) found[1]).startsWith("outercraft:orrery"),
+				"every structure should be laid out, the Orrery's structure block named for it: " + Arrays.toString(found));
+		check(((BlockState) found[2]).is(Blocks.CRYING_OBSIDIAN) && (int) found[3] > 0, "the Orrery laid out, glass round its ball: " + Arrays.toString(found));
+		check((boolean) found[4] && ((BlockState) found[5]).is(Blocks.DIAMOND_BLOCK) && ((BlockState) found[6]).is(Blocks.PURPUR_PILLAR) && (int) found[7] == 0,
+				"the saved Orrery should be built as edited, without its glass: " + Arrays.toString(found));
+		check(((BlockState) found[8]).is(Blocks.CRYING_OBSIDIAN), "forgotten, the Orrery should be as coded: " + Arrays.toString(found));
+	}
+
 	static void checkHollowCore(ClientGameTestContext context, TestServerContext server, TestServerConnection connection, Universe universe) {
 		BodySpec pebble = universe.bodies().get(SystemGenerator.HOME_MOON);
 		int core = pebble.coreHalfWidth(), shaft = core + 14;

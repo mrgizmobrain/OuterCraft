@@ -64,6 +64,25 @@ class PackSourcePatchesTest {
 	}
 
 	@Test
+	void lightLevelsSpillOverEdges() {
+		String source = "#version 120\nvarying vec2 lmCoord;\nvoid main() {\n\tlmCoord = (gl_TextureMatrix[1] * gl_MultiTexCoord1).xy;\n\tgl_Position = ftransform();\n}\n";
+		String patched = PackSourcePatches.patch(source);
+		assertTrue(patched.contains("lmCoord = (gl_TextureMatrix[1] * outercraft_spill(gl_MultiTexCoord1)).xy;"), patched);
+		// Its functions and uniforms once, after the version line, before anything of the pack's.
+		assertTrue(patched.startsWith("#version 120\nuniform float outercraft_realSun;\nuniform mat4 outercraft_viewToBody;\n"), patched);
+		assertEquals(1, patched.split("vec4 outercraft_spill\\(vec4 uv\\)", -1).length - 1, patched);
+		assertTrue(patched.indexOf("vec4 outercraft_spill(vec4 uv)") < patched.indexOf("varying vec2 lmCoord;"), patched);
+		assertEquals(patched, PackSourcePatches.patch(patched), "patching twice should change nothing");
+
+		// A stage looking its light up in the lightmap (which OuterCraft hands each face its own of) is left alone.
+		String lightmapped = "#version 120\nuniform sampler2D lightmap;\nvoid main() { vec2 lm = gl_MultiTexCoord1.xy; c = texture2D(lightmap, lm / 256.0); }\n";
+		assertEquals(lightmapped, PackSourcePatches.patch(lightmapped));
+		// And none of a name merely like it.
+		String other = "#version 120\nvoid main() { x = gl_MultiTexCoord10; }\n";
+		assertEquals(other, PackSourcePatches.patch(other));
+	}
+
+	@Test
 	void otherSourceIsLeftAlone() {
 		String end = "#version 330\nvoid main() { sunVec = normalize((gbufferModelView * vec4(vec3(0.0, rot * 2000.0), 1.0)).xyz); }\n";
 		assertEquals(end, PackSourcePatches.patch(end));

@@ -20,6 +20,7 @@ import net.irisshaders.iris.shaderpack.materialmap.WorldRenderingSettings;
 import net.irisshaders.iris.targets.RenderTargets;
 import net.irisshaders.iris.vertices.BlockSensitiveBufferBuilder;
 import net.irisshaders.iris.vertices.ImmediateState;
+import net.irisshaders.iris.vertices.sodium.terrain.VertexEncoderInterface;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
 
@@ -112,6 +113,15 @@ public final class IrisTargets {
 					WorldRenderingSettings.INSTANCE.getBlockStateIds();
 			int id = ids == null ? -1 : ids.getOrDefault(state, -1);
 			sensitive.beginBlock(id, (byte) (state.getFluidState().isEmpty() ? 0 : 1), (byte) state.getLightEmission(), 0, 0, 0);
+		};
+		PackTargets.sectionMarker = (renderer, state, fluid, x, y, z) -> {
+			Object2IntMap<BlockState> ids = WorldRenderingSettings.INSTANCE.getBlockStateIds();
+
+			// As Iris's own marking of Sodium's builder (its MixinChunkMeshBuildTask): a fluid by its block's number, 1 for a fluid.
+			if (ids != null && renderer instanceof VertexEncoderInterface encoder) {
+				BlockState marked = fluid ? state.getFluidState().createLegacyBlock() : state;
+				encoder.beginBlock(ids.getOrDefault(marked, -1), (byte) (fluid ? 1 : 0), (byte) state.getLightEmission(), x, y, z);
+			}
 		};
 		PackTargets.plainBlocks = upload -> {
 			ImmediateState.skipExtension.set(true);

@@ -26,6 +26,12 @@ import java.util.regex.Pattern;
  * level, which in a body's space (where its ground lies anywhere) hid a planet under haze. Where a pack keeps
  * that fog in functions of its own (Complementary's), each is made to fog as much as there is air where the
  * camera is ({@link #SPACE}): as before on the ground, thinning going up, none in space.
+ *
+ * <p>Light over an edge: a face's daylight spills over its edges onto the next face, one sky light level a block (as
+ * OuterCraft's own lightmaps do without a pack, see the client's TerrainLightPatch). A pack works out its light from
+ * each vertex's light levels and one time of day for the whole view, so every vertex's sky light level is made the
+ * one that, at the camera's daylight, is as bright as its own face's daylight and its neighbors' spilling over would
+ * be ({@link #LIGHT_FUNCTIONS}). Only darker: a pack can't be told a block is brighter than full sky light.
  */
 public final class PackSourcePatches {
 	/** A float uniform, 1 while the real star should be used (in the universe), else 0. */
@@ -42,6 +48,87 @@ public final class PackSourcePatches {
 	public static final AtomicInteger UPS_PATCHED = new AtomicInteger();
 	/** How many stages have had their air's fog thinned since the game started (for tests). */
 	public static final AtomicInteger FOGS_PATCHED = new AtomicInteger();
+	/** How many stages have had their light levels spilled over edges since the game started (for tests). */
+	public static final AtomicInteger LIGHTS_PATCHED = new AtomicInteger();
+
+	/** A mat4 uniform: from view space (the pack's) to the axes of the body under the camera, from its middle (see the client's IrisSky). */
+	public static final String VIEW_TO_BODY = "outercraft_viewToBody";
+	/** vec3 uniforms: the strength of each face's daylight (the game's sky light factor), by its outward way along x, y and z, and against it. */
+	public static final String DAY_PLUS = "outercraft_dayPlus", DAY_MINUS = "outercraft_dayMinus";
+	/** A float uniform: the strength of the daylight at the camera, which the pack lights everything with; 0 to leave light levels as they are. */
+	public static final String DAY_HERE = "outercraft_dayHere";
+
+	/** A vertex's light levels in packs (the game's raw ones, 16 a level): what the light patch reads instead. */
+	private static final Pattern LIGHT_COORD = Pattern.compile("\\bgl_MultiTexCoord1\\b");
+	/** A stage that looks its light up in the game's lightmap, which OuterCraft already hands each face its own of: left alone. */
+	private static final Pattern SAMPLES_LIGHTMAP = Pattern.compile("\\btexture(?:2D)?\\s*\\(\\s*lightmap\\b");
+
+	/**
+	 * The light patch (GLSL, for any version a pack is written for): a vertex's raw light levels with its sky light made
+	 * as bright as its face's daylight, or a neighbor's at as many levels less as it is blocks past the edge between
+	 * them, whichever is brighter, against the camera's daylight. Which face a vertex is on, and how far past each of its
+	 * edges, is worked out in the body's axes, from its middle: its face is the one it is farthest out along, and how far
+	 * it is from a neighbor is how much farther out it is along its own face's way than along the neighbor's (FaceBlend's
+	 * measure: along the ground from the edge, plus its height). Brightness from a level is the game's lightmap's curve.
+	 */
+	static final String LIGHT_FUNCTIONS = """
+			uniform mat4 outercraft_viewToBody;
+			uniform vec3 outercraft_dayPlus;
+			uniform vec3 outercraft_dayMinus;
+			uniform float outercraft_dayHere;
+
+			float outercraft_dayOf(vec3 n) {
+			    return dot(max(n, vec3(0.0)), outercraft_dayPlus) + dot(max(-n, vec3(0.0)), outercraft_dayMinus);
+			}
+
+			float outercraft_bright(float level) {
+			    float l = clamp(level / 15.0, 0.0, 1.0);
+			    return l / (4.0 - 3.0 * l);
+			}
+
+			float outercraft_from(vec3 q, float outward, vec3 m, float sky) {
+			    float d = outward - dot(q, m);
+			    return d < sky ? outercraft_dayOf(m) * outercraft_bright(sky - max(d, 0.0)) : 0.0;
+			}
+
+			vec4 outercraft_spill(vec4 uv) {
+			    if (outercraft_dayHere <= 0.0) {
+			        return uv;
+			    }
+
+			    vec3 q = (outercraft_viewToBody * (gl_ModelViewMatrix * gl_Vertex)).xyz;
+			    vec3 a = abs(q);
+			    vec3 n;
+			    vec3 u;
+			    vec3 v;
+
+			    if (a.x >= a.y && a.x >= a.z) {
+			        n = vec3(sign(q.x), 0.0, 0.0);
+			        u = vec3(0.0, 1.0, 0.0);
+			        v = vec3(0.0, 0.0, 1.0);
+			    } else if (a.y >= a.z) {
+			        n = vec3(0.0, sign(q.y), 0.0);
+			        u = vec3(1.0, 0.0, 0.0);
+			        v = vec3(0.0, 0.0, 1.0);
+			    } else {
+			        n = vec3(0.0, 0.0, sign(q.z));
+			        u = vec3(1.0, 0.0, 0.0);
+			        v = vec3(0.0, 1.0, 0.0);
+			    }
+
+			    float outward = dot(q, n);
+			    float sky = clamp(uv.y / 16.0, 0.0, 15.0);
+			    float want = outercraft_dayOf(n) * outercraft_bright(sky);
+			    want = max(want, outercraft_from(q, outward, u, sky));
+			    want = max(want, outercraft_from(q, outward, -u, sky));
+			    want = max(want, outercraft_from(q, outward, v, sky));
+			    want = max(want, outercraft_from(q, outward, -v, sky));
+			    float y = clamp(want / outercraft_dayHere, 0.0, 1.0);
+			    uv.y = 240.0 * 4.0 * y / (1.0 + 3.0 * y);
+			    return uv;
+			}
+
+			""";
 
 	/**
 	 * The air's fog in packs known to have it in functions of its own: Complementary's atmospheric and border fog
@@ -72,14 +159,27 @@ public final class PackSourcePatches {
 		String suns = patchSuns(source);
 		String ups = patchUps(suns);
 		String fogs = patchFogs(ups);
+		String lights = patchLights(fogs);
 
-		if (fogs == source) {
+		if (lights == source) {
 			return source;
 		}
 
 		String more = (suns == source || DECLARES_SUN.matcher(source).find() ? "" : "uniform vec3 sunPosition;\n") + (ups == suns ? "" : "uniform vec3 " + UP + ";\n")
-				+ (fogs == ups ? "" : "uniform float " + SPACE + ";\n");
-		return declare(fogs, more);
+				+ (fogs == ups ? "" : "uniform float " + SPACE + ";\n") + (lights == fogs ? "" : LIGHT_FUNCTIONS);
+		return declare(lights, more);
+	}
+
+	/** The source with each vertex's light levels read through the light patch ({@link #LIGHT_FUNCTIONS}; the same string if there are none). */
+	private static String patchLights(String source) {
+		Matcher light = LIGHT_COORD.matcher(source);
+
+		if (!light.find() || SAMPLES_LIGHTMAP.matcher(source).find()) {
+			return source;
+		}
+
+		LIGHTS_PATCHED.incrementAndGet();
+		return light.replaceAll("outercraft_spill(gl_MultiTexCoord1)");
 	}
 
 	/** The source with each up taken from the view matrix made to read OuterCraft's (the same string if there is none). */

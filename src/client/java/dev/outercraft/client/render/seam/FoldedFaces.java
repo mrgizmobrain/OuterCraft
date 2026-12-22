@@ -821,6 +821,18 @@ public final class FoldedFaces {
 		return new Folding(new Matrix4f(m[0], m[1], m[2], 0, m[3], m[4], m[5], 0, m[6], m[7], m[8], 0, 0, 0, 0, 1), fold.cameraExact());
 	}
 
+	/**
+	 * The camera in a face's map as that face's terrain is drawn round it: its vertices are placed relative to this (as
+	 * the shader has them, before they are turned into the camera's axes). Sodium places them round the camera exactly;
+	 * the game's shader round its block brought into that face's map, less its fraction in its own map's axes (see Fold).
+	 */
+	public static Vec3 drawnCamera(Frame view, CubeFace face, Vec3 camera) {
+		BlockPos block = BlockPos.containing(camera);
+		Fold fold = Fold.of(view.body().faceTransform(face), view.transform(), block, camera);
+		return SODIUM ? fold.cameraExact()
+				: new Vec3(fold.cameraThere().getX() + camera.x - block.getX(), fold.cameraThere().getY() + camera.y - block.getY(), fold.cameraThere().getZ() + camera.z - block.getZ());
+	}
+
 	private static @Nullable Frame frameOf(long node) {
 		return ClientSystem.current().groundFrameAt(SectionPos.x(node) << 4, SectionPos.z(node) << 4);
 	}

@@ -53,5 +53,10 @@ abstract class CelestialUniformsMixin {
 				() -> new Matrix4f(CapturedRenderingState.INSTANCE.getGbufferModelView()).transformDirection(IrisSky.up()).normalize());
 		// How far toward space's black the sky is at the camera, for packs whose air's fog OuterCraft thins with it.
 		uniforms.uniform1f(UniformUpdateFrequency.PER_FRAME, PackSourcePatches.SPACE, IrisSky::spaceness);
+		// For packs whose light levels OuterCraft spills over edges.
+		uniforms.uniformMatrix(UniformUpdateFrequency.PER_FRAME, PackSourcePatches.VIEW_TO_BODY, IrisSky::viewToBody);
+		uniforms.uniform3f(UniformUpdateFrequency.PER_FRAME, PackSourcePatches.DAY_PLUS, IrisSky::dayPlus);
+		uniforms.uniform3f(UniformUpdateFrequency.PER_FRAME, PackSourcePatches.DAY_MINUS, IrisSky::dayMinus);
+		uniforms.uniform1f(UniformUpdateFrequency.PER_FRAME, PackSourcePatches.DAY_HERE, IrisSky::dayHere);
 	}
 }

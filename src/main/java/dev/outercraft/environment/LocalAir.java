@@ -1,5 +1,6 @@
 package dev.outercraft.environment;
 
+import org.joml.Vector3d;
 import org.jspecify.annotations.Nullable;
 
 import net.minecraft.core.BlockPos;
@@ -14,6 +15,7 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
 
 import dev.outercraft.OuterCraft;
+import dev.outercraft.math.CubeFace;
 import dev.outercraft.universe.BodySpec;
 import dev.outercraft.universe.Frame;
 import dev.outercraft.universe.Interstellar;
@@ -21,6 +23,7 @@ import dev.outercraft.universe.PlanetTraits;
 import dev.outercraft.universe.PlanetType.Air;
 import dev.outercraft.universe.Universe;
 import dev.outercraft.universe.UniverseDimension;
+import dev.outercraft.worldgen.FrozenCaverns;
 
 /**
  * What air there is where, by each body's {@link PlanetTraits} and how far it has been terraformed
@@ -35,6 +38,10 @@ import dev.outercraft.universe.UniverseDimension;
  * burning.
  *
  * <p>A sealed room with plants in it ({@link SealedRooms}) can have better air than the world round it.
+ *
+ * <p>A frozen world's warm depths (below {@link FrozenCaverns#warmBelow}, where its cold stops too, see {@link Cold})
+ * have air like Cradle's, whatever its surface's (asked for on 2026-12-21: "the warm center of ice worlds should have
+ * full breathable air; just the surface should be cold and have thin atmosphere").
  */
 public final class LocalAir {
 	/** Running out of air away from water. */
@@ -73,13 +80,37 @@ public final class LocalAir {
 		return frame.isFace() ? air(frame.body()) : Air.NONE;
 	}
 
+	/** The air at a point in the universe dimension: as {@link #airAt(double, double)}, but breathable in a frozen world's warm depths. */
+	public static Air airAt(double x, double y, double z) {
+		Air air = airAt(x, z);
+
+		if (air == Air.BREATHABLE) {
+			return air;
+		}
+
+		Frame frame = Universe.layout().groundFrameAt(x, z);
+		return frame != null && frame.isFace() && inWarmDepths(frame, x, y, z) ? Air.BREATHABLE : air;
+	}
+
+	/** Whether a point of a face's map is in a frozen world's warm depths, below its frozen crust (see {@link FrozenCaverns#warmBelow}). */
+	public static boolean inWarmDepths(Frame frame, double x, double y, double z) {
+		BodySpec body = frame.body();
+
+		if (!PlanetTraits.is(body, PlanetTraits::frozen)) {
+			return false;
+		}
+
+		Vector3d p = frame.transform().plotToBody(new Vector3d(x, y, z), new Vector3d());
+		return body.halfWidth() - CubeFace.height(p.x, p.y, p.z) >= FrozenCaverns.of(body).warmBelow();
+	}
+
 	/**
 	 * The air at a block of the universe dimension: the world's, or a sealed room's if better. A client
 	 * knows only the room round its player, and takes a block it asks about (one placed within reach) to
 	 * be in it, so a torch it sets in a room with air is not shown burnt out before the server says.
 	 */
 	public static Air airAt(Level level, BlockPos pos) {
-		Air world = airAt(pos.getX() + 0.5, pos.getZ() + 0.5);
+		Air world = airAt(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5);
 
 		if (world == Air.BREATHABLE) {
 			return world;
@@ -97,7 +128,7 @@ public final class LocalAir {
 			return Air.BREATHABLE;
 		}
 
-		Air world = airAt(entity.getX(), entity.getZ());
+		Air world = airAt(entity.getX(), entity.getEyeY(), entity.getZ());
 
 		if (world == Air.BREATHABLE) {
 			return world;

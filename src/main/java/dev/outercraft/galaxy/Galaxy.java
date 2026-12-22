@@ -474,6 +474,28 @@ public final class Galaxy {
 		return systems.getFirst();
 	}
 
+	/** How thick its stars are where one arrives in it (its home's place), for {@link #starsAround}; worked out when first asked. */
+	private double homeStars = Double.NaN;
+
+	/**
+	 * How thick its stars are at a place (parsecs, its axes), against where one arrives in it (1): the disk's and the
+	 * bulge's light, as its glow has them, so a few times more toward its core and along its arms, less between them, far
+	 * less out past its rim, and none far off. Far too many to be in the catalog, they are its sky's faint stars all round
+	 * (2026-12-20, see {@code GalaxySky.fieldStars}).
+	 */
+	public double starsAround(Vector3dc place) {
+		if (Double.isNaN(homeStars)) {
+			Vector3d home = home().position(new Vector3d());
+			homeStars = Math.max(1e-9, starLight(home.x, home.y, home.z));
+		}
+
+		return starLight(place.x(), place.y(), place.z()) / homeStars;
+	}
+
+	private double starLight(double x, double y, double z) {
+		return diskLight(x, y, z, armFactor(x, z)) + bulgeLight(x, y, z);
+	}
+
 	/** Turns the galaxy's axes into space's. */
 	public Matrix3dc toSpace() {
 		return toSpace;

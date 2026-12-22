@@ -38,7 +38,8 @@ layout(std140) uniform AtmosphereInfo {
     // The axis the body turns about, in its axes (the time of day is the star's angle round it); w: the
     // depth of the sky in the pack's depth.
     vec4 Axis;
-    // How far the camera has come (parsecs, the galaxy's axes) since the stars were worked out: each is moved by it.
+    // How far the camera has come (parsecs, the galaxy's axes) since the stars were worked out: each is moved by it; w: how
+    // thick the galaxy's faint stars are where the camera is, against round home (GalaxySky.fieldStars).
     vec4 StarShift;
     // Through the day (step i at day tick 24000 i / DAY_STEPS): the sky's color overhead and how bright the
     // stars are; the horizon's (the fog's) color; the sunrise and sunset glow's color and strength.
@@ -317,6 +318,84 @@ vec3 milkyWay(vec3 dir) {
     return pow(c, vec3(1.5)) * MILKY_WAY;
 }
 
+// The galaxy's faint stars (GalaxySky.fieldStars, 2026-12-20): too many for the catalog, drawn from a hash of where they are
+// in the sky, on a grid of cells on the faces of a cube in the galaxy's axes, each cell holding one with a chance by how
+// thick the galaxy's stars are where the camera is (StarShift.w) and thicker toward the Milky Way's band. Mostly faint,
+// a few brighter; mostly cool and reddish, a few white and blue, as the stars round a real one are.
+const float FIELD_CELLS = 384.0;
+// The chance a cell holds one round home, away from the band; how much more along the band's brightest.
+const float FIELD_CHANCE = 0.008, FIELD_BAND = 3.0;
+
+vec4 fieldHash(uvec3 v) {
+    v = v * 1664525u + 1013904223u;
+    v.x += v.y * v.z;
+    v.y += v.z * v.x;
+    v.z += v.x * v.y;
+    v ^= v >> 16u;
+    v.x += v.y * v.z;
+    v.y += v.z * v.x;
+    v.z += v.x * v.y;
+    return vec4(v, v.x ^ v.z) * (1.0 / 4294967296.0);
+}
+
+vec3 fieldStars(vec3 dir, float px) {
+    float thick = StarShift.w;
+
+    if (thick <= 0.0) {
+        return vec3(0.0);
+    }
+
+    vec3 a = abs(dir);
+    vec2 uv;
+    uint face;
+
+    if (a.x >= a.y && a.x >= a.z) {
+        uv = dir.yz / a.x;
+        face = dir.x > 0.0 ? 0u : 1u;
+    } else if (a.y >= a.z) {
+        uv = dir.xz / a.y;
+        face = dir.y > 0.0 ? 2u : 3u;
+    } else {
+        uv = dir.xy / a.z;
+        face = dir.z > 0.0 ? 4u : 5u;
+    }
+
+    vec2 g = (uv * 0.5 + 0.5) * FIELD_CELLS;
+    vec2 cell = min(floor(g), vec2(FIELD_CELLS - 1.0));
+    float pixel = max(px * 0.5 * FIELD_CELLS * (1.0 + dot(uv, uv)), 1.0e-5);
+    float band = dot(milkyWay(dir), vec3(1.0 / 3.0)) / MILKY_WAY;
+    float chance = min(0.5, FIELD_CHANCE * thick * (1.0 + FIELD_BAND * sqrt(clamp(band, 0.0, 1.0))));
+    vec3 light = vec3(0.0);
+
+    for (int i = 0; i < 9; i++) {
+        vec2 c = cell + vec2(float(i % 3 - 1), float(i / 3 - 1));
+
+        if (c.x < 0.0 || c.y < 0.0 || c.x >= FIELD_CELLS || c.y >= FIELD_CELLS) {
+            continue;
+        }
+
+        vec4 h = fieldHash(uvec3(uint(c.x), uint(c.y), face + 7u));
+
+        if (h.x >= chance) {
+            continue;
+        }
+
+        vec2 at = c + 0.15 + 0.7 * h.yz;
+        float d = length(g - at) / pixel;
+
+        if (d > 4.0) {
+            continue;
+        }
+
+        float bright = 0.16 + 0.39 * h.w * h.w * h.w;
+        float heat = fract(h.w * 97.31 + h.y * 13.7);
+        float kelvin = heat < 0.7 ? mix(3000.0, 5200.0, heat / 0.7) : heat < 0.95 ? mix(5200.0, 8000.0, (heat - 0.7) / 0.25) : mix(8000.0, 20000.0, (heat - 0.95) / 0.05);
+        light += starColor(kelvin) * (1.6 * bright * bright) * exp(-0.5 * d * d / 0.49);
+    }
+
+    return light;
+}
+
 // The direction in the camera's map axes for a point on the screen (texture coordinates 0 to 1).
 vec3 mapDirection(vec2 screen) {
     vec4 onRay = ScreenToMap * vec4(screen * 2.0 - 1.0, 0.5, 1.0);
@@ -359,6 +438,6 @@ vec4 skyColor(vec3 mapDir, float px, out float below) {
     // The stars, as bright as the night (or space) makes them where the air is, fewer through more air.
     float starLight = (1.0 - clear * hides) * exp(-0.5 * amounts.x) * (amounts.z > 0.5 ? 0.0 : 1.0);
     vec3 galactic = normalize(mat3(MapToGalaxy) * mapDir);
-    color += (galaxyStars(galactic, px) + milkyWay(galactic)) * starLight;
+    color += (galaxyStars(galactic, px) + fieldStars(galactic, px) + milkyWay(galactic)) * starLight;
     return vec4(color, bright);
 }

@@ -4,7 +4,6 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
 
-import org.joml.Vector3d;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.Registries;
@@ -20,7 +19,6 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 
 import dev.outercraft.OuterCraft;
-import dev.outercraft.math.CubeFace;
 import dev.outercraft.universe.Frame;
 import dev.outercraft.universe.PlanetTraits;
 import dev.outercraft.universe.Universe;
@@ -114,10 +112,7 @@ public final class Cold {
 			return 0;
 		}
 
-		Vector3d p = frame.transform().plotToBody(new Vector3d(player.getX(), player.getY(), player.getZ()), new Vector3d());
-		double depth = frame.body().halfWidth() - CubeFace.height(p.x, p.y, p.z);
-
-		if (depth >= FrozenCaverns.of(frame.body()).warmBelow()) {
+		if (LocalAir.inWarmDepths(frame, player.getX(), player.getY(), player.getZ())) {
 			return 0;
 		}
 

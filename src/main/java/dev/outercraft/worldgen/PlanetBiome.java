@@ -89,6 +89,14 @@ public enum PlanetBiome {
 	/** Phase 8f: a fungal world's forests: huge crimson and warped fungi on nylium, giant mushrooms on mycelium, spores in the air. */
 	FUNGAL_FOREST("outercraft:fungal_forest", Surface.NYLIUM, 0x7A3A52);
 
+	/** All of them, in order (values() copies its array each call: once for every column of far ground, 2026-12-20). */
+	private static final PlanetBiome[] ALL = values();
+
+	/** The biome by its place in the order ({@link #ordinal()}). */
+	public static PlanetBiome byOrdinal(int ordinal) {
+		return ALL[ordinal];
+	}
+
 	/** What a column's top few blocks are made of. */
 	public enum Surface {
 		GRASS,

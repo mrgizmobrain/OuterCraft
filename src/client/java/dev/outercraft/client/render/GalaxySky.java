@@ -143,10 +143,17 @@ public final class GalaxySky {
 
 		if (galaxy == null) {
 			SHIFT.zero();
+			field = 0;
 			return;
 		}
 
 		Vector3d from = observer(Minecraft.getInstance().gameRenderer.mainCamera().position());
+
+		if (galaxy != fieldGalaxy || fieldFrom.distanceSquared(from) > 1) {
+			fieldGalaxy = galaxy;
+			fieldFrom.set(from);
+			field = (float) Math.min(FIELD_MOST, galaxy.starsAround(from));
+		}
 
 		if (galaxy == shown && shownFrom != null) {
 			from.sub(shownFrom, SHIFT);
@@ -220,6 +227,27 @@ public final class GalaxySky {
 	 */
 	static Vector3d observer(Vec3 camera) {
 		return ClientSystem.inGalaxy(camera, new Vector3d());
+	}
+
+	/**
+	 * The galaxy's countless faint stars all round the sky (asked for on 2026-12-20: "since the galaxy is flat the sides of
+	 * the sky that aren't galaxy are pretty bare"): the catalog's systems lie in a slab only as thick as the world is high,
+	 * so few are seen off the Milky Way's band, where round a real star the nearest hundreds of parsecs of the disk are
+	 * full of them every way. The sky shader draws them from a hash of where they are in the sky (see fieldStars in
+	 * atmosphere.glsl), fixed in the galaxy's axes, thicker toward the band, as many as the galaxy's stars are thick where
+	 * the camera is ({@link Galaxy#starsAround}): as round home along the arms, more toward the core, fewer out past the
+	 * rim, and none out between galaxies, where the others' glows stand alone. Too many and too far for the catalog,
+	 * they cannot be flown to.
+	 */
+	private static float field;
+	private static @Nullable Galaxy fieldGalaxy;
+	private static final Vector3d fieldFrom = new Vector3d();
+	/** The thickest the faint stars are drawn, against round home (the core is far thicker still, but past this they fill the sky). */
+	private static final double FIELD_MOST = 4;
+
+	/** How thick the galaxy's faint stars are where the camera is, against round home ({@link #update} first). */
+	static float fieldStars() {
+		return field;
 	}
 
 	/** How far (parsecs) the camera goes before the stars are worked out again at most, and the Milky Way's glow. */

@@ -51,6 +51,18 @@ public final class PlanetGenerator {
 	 * @param warmth how warm it is against Cradle ({@link PlanetType#warmth})
 	 */
 	public static PlanetTraits planet(BodySpec body, double warmth, SystemTraits system) {
+		return planet(body, warmth, system, false);
+	}
+
+	/**
+	 * A planet's traits.
+	 *
+	 * @param warmth       how warm it is against Cradle ({@link PlanetType#warmth})
+	 * @param lifeSetsAir by the rules since 2026-12-21 ({@link SystemGenerator#RULES_LIFE_SETS_AIR}): a world green enough to be
+	 *                     terraformed ({@link #GREEN_ENOUGH}) breathes as Cradle does, however thin its air would be; one whose
+	 *                     air stays thin has little growing on it ({@link #THIN_AIR_LIFE})
+	 */
+	public static PlanetTraits planet(BodySpec body, double warmth, SystemTraits system, boolean lifeSetsAir) {
 		Map<PlanetType, Double> shares = shares(body, warmth);
 
 		// Giants are giants: gas all the way down, nothing between.
@@ -103,6 +115,17 @@ public final class PlanetGenerator {
 		double aging = (1 - system.youth()) * (1 + 0.3 * system.oldness());
 		life = air.breathable() ? Math.clamp(life * aging, 0, MOST_LIFE) : 0;
 		lifeBelow = Math.clamp(lifeBelow * aging, 0, 1);
+
+		// Asked for on 2026-12-21: "planets generated with enough plant life to be terraformed should be full atmosphere
+		// planets; don't generate very much plant life on planets that should have thin or no atmosphere".
+		if (lifeSetsAir && air == Air.THIN) {
+			if (greenery(life, dryness, ice) >= GREEN_ENOUGH) {
+				air = Air.BREATHABLE;
+				airDensity = Math.max(airDensity, THIN_AIR);
+			} else {
+				life = Math.min(life, THIN_AIR_LIFE);
+			}
+		}
 		metals *= system.metals();
 		Set<Feature> chosen = EnumSet.noneOf(Feature.class);
 
@@ -141,6 +164,16 @@ public final class PlanetGenerator {
 		return new PlanetTraits(nearest, warmth, air, air == Air.NONE ? 0 : airDensity, toxicity, sea,
 				oceanShare, ice, dryness, volcanism, metals, life, lifeBelow, chosen);
 	}
+
+	/** How green a world with this much life is, 0 to about 1.4: its life, less where it is dry or frozen (a desert's life is mostly scrub). */
+	static double greenery(double life, double dryness, double ice) {
+		return life * (1 - 0.6 * dryness) * (1 - ice);
+	}
+
+	/** A world this green or more is green enough to have been terraformed ({@link #greenery}): its air is breathable. */
+	static final double GREEN_ENOUGH = 0.7;
+	/** The most life a world whose air stays thin has (lifeless below 0.5, thinned biomes over most of it here). */
+	static final double THIN_AIR_LIFE = 0.55;
 
 	/** The richest life, round an old star (Cradle's being 1). */
 	static final double MOST_LIFE = 1.4;

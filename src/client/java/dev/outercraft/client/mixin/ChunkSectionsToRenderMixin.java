@@ -11,7 +11,7 @@ import net.minecraft.client.renderer.chunk.ChunkSectionsToRender;
 
 import dev.outercraft.client.render.seam.FaceLightmaps;
 
-/** A folded face's terrain is drawn with that face's own lightmap (see {@link FaceLightmaps}). */
+/** A face's terrain, the camera's or folded, is drawn with that face's own light (see {@link FaceLightmaps}). */
 @Mixin(ChunkSectionsToRender.class)
 abstract class ChunkSectionsToRenderMixin {
 	@WrapOperation(method = "renderGroup", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/GameRenderer;lightmap()Lcom/mojang/renderpearl/api/textures/GpuTextureView;"))

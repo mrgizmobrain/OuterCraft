@@ -1,8 +1,16 @@
 package dev.outercraft.client.render.seam;
 
+import java.nio.ByteBuffer;
+import java.util.Arrays;
+
+import org.joml.Vector3d;
 import org.joml.Vector3fc;
 import org.jspecify.annotations.Nullable;
 
+import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.renderpearl.api.GpuFormat;
+import com.mojang.renderpearl.api.commands.CommandEncoder;
+import com.mojang.renderpearl.api.textures.GpuTexture;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 
 import net.minecraft.client.Minecraft;
@@ -13,20 +21,53 @@ import net.minecraft.world.attribute.EnvironmentAttributes;
 import net.minecraft.world.phys.Vec3;
 
 import dev.outercraft.client.ClientSystem;
+import dev.outercraft.client.render.PackTargets;
 import dev.outercraft.environment.FaceBlend;
 import dev.outercraft.math.CubeFace;
+import dev.outercraft.math.FaceTransform;
+import dev.outercraft.universe.BodySpec;
 import dev.outercraft.universe.Frame;
 import dev.outercraft.universe.UniverseDimension;
 
 /**
- * A lightmap for each neighboring face drawn folded, so its terrain is lit by its own daylight (see
- * {@link FaceBlend#folded}): the game's terrain shaders turn a block's light levels into a color through
- * the lightmap, which the game works out once for the camera. Each is the game's own lightmap, worked
- * out the same way whenever the game's is, with only the sky's share (its strength and color) taken at
- * that face's mix; the folded faces' draws are handed it in place of the game's (with either renderer,
- * and with shader packs that read the game's lightmap).
+ * Each face's terrain lit by its own daylight, and across its edges by its neighbors' (the game's terrain shaders
+ * turn a block's light levels into a color through the lightmap, which the game works out once, for the camera).
+ *
+ * <p>Since 2026-12-20 ("the blocks themselves on the dark side of a face that is next to a face that is lit to have a
+ * gradient of light levels almost exactly the way when a block gets further from a torch"): a lightmap for each face
+ * alone (the game's own, worked out the same way whenever the game's is, with only the sky's share, its strength and
+ * color, taken at that face's daylight), and for each face drawn (the camera's and its four neighbors') a light atlas,
+ * its own lightmap with its neighbors' and where its edges are from the camera, which the terrain shaders are handed
+ * in place of the game's lightmap (with either renderer; see {@link TerrainLightPatch} for what they do with it).
+ *
+ * <p>With a shader pack, whose own programs read the game's lightmap as it is, the folded faces are instead handed a
+ * lightmap each of the mix of daylight FaceBlend gives them ({@link FaceBlend#folded}; as it all was until then).
  */
 public final class FaceLightmaps {
+	/** A light atlas's size: five lightmaps (its face's own, then its neighbors' in the order of {@link #NEIGHBORS}), then its edges' row. */
+	public static final int ATLAS_HEIGHT = 96, EDGE_ROW = 80;
+	/** Each face's four neighbors, in the order of its atlas. */
+	public static final CubeFace[][] NEIGHBORS = new CubeFace[CubeFace.ALL.length][];
+
+	static {
+		for (CubeFace face : CubeFace.ALL) {
+			NEIGHBORS[face.ordinal()] = Arrays.stream(CubeFace.ALL).filter(other -> other != face && other != face.opposite()).toArray(CubeFace[]::new);
+		}
+	}
+
+	/** Each face's lightmap alone. */
+	private static final @Nullable Lightmap[] pure = new Lightmap[CubeFace.ALL.length];
+	private static final @Nullable GpuTexture[] atlases = new GpuTexture[CubeFace.ALL.length];
+	private static final @Nullable GpuTextureView[] atlasViews = new GpuTextureView[CubeFace.ALL.length];
+	/** Which atlases were filled last (the camera's face's and its neighbors'). */
+	private static final boolean[] filled = new boolean[CubeFace.ALL.length];
+	/** The face the camera was on when the atlases were last filled; null while they are not in use. */
+	private static @Nullable CubeFace atlasFace;
+	private static @Nullable BodySpec atlasBody;
+	/** A row of edges, as handed to the shader: two texels a neighbor. */
+	private static final ByteBuffer edgeRow = ByteBuffer.allocateDirect(8 * 4);
+
+	/** With a shader pack: the folded faces' lightmaps, of their mixes. */
 	private static final @Nullable Lightmap[] maps = new Lightmap[CubeFace.ALL.length];
 	/** Which update of the game's lightmap each was last worked out with; only the latest is used. */
 	private static final int[] madeAt = new int[CubeFace.ALL.length];
@@ -37,41 +78,174 @@ public final class FaceLightmaps {
 
 	/** For tests: the strength of the sky's light each face's lightmap was last worked out with (NaN if none). */
 	public static final float[] skyFactors = new float[CubeFace.ALL.length];
+	/**
+	 * For tests: each face's edges, as last handed to the shader, by neighbor ({@link #NEIGHBORS}): the way the distance
+	 * from it grows (in the face's map) and the distance at the camera, so a vertex {@code p} from the camera is {@code
+	 * dot(way, p) + distance} blocks from it.
+	 */
+	public static final float[][] edges = new float[CubeFace.ALL.length][16];
 
 	private FaceLightmaps() {
 	}
 
-	/** The game has just worked out its lightmap: the folded faces' are worked out alongside it. */
+	/** The game has just worked out its lightmap (or not, this frame): the faces' are worked out alongside it, and where their edges are from the camera now. */
 	public static void afterGameLightmap(LightmapRenderState state) {
-		if (!state.needsUpdate || !FoldedFaces.FOLDED) {
+		if (!FoldedFaces.FOLDED) {
 			return;
 		}
 
-		update++;
+		if (state.needsUpdate) {
+			update++;
+		}
+
 		Minecraft minecraft = Minecraft.getInstance();
 		ClientLevel level = minecraft.level;
-
-		if (level == null || !UniverseDimension.is(level)) {
-			return;
-		}
-
 		Vec3 at = minecraft.gameRenderer.mainCamera().position();
-		Frame frame = ClientSystem.current().frameAt(at.x, at.y, at.z);
+		Frame frame = level == null || !UniverseDimension.is(level) ? null : ClientSystem.current().frameAt(at.x, at.y, at.z);
 
 		if (frame == null || frame.face() == null || frame.plot() != null || !frame.body().hasSurface() || FaceBlend.at(at.x, at.y, at.z, camera) == null) {
+			atlasFace = null;
 			return;
 		}
 
+		if (PackTargets.throughPack.getAsBoolean()) {
+			atlasFace = null;
+
+			if (state.needsUpdate) {
+				foldedMixes(state, level, at, frame.face());
+			}
+
+			return;
+		}
+
+		if (state.needsUpdate || atlasFace != frame.face() || atlasBody != frame.body()) {
+			fillAtlases(state, level, at, frame);
+		}
+
+		CommandEncoder encoder = RenderSystem.getDevice().createCommandEncoder();
+		writeEdges(encoder, frame, at, frame.face());
+
+		for (CubeFace face : NEIGHBORS[frame.face().ordinal()]) {
+			writeEdges(encoder, frame, at, face);
+		}
+	}
+
+	/** Each face's lightmap alone, and the camera's face's and its neighbors' atlases filled with them. */
+	private static void fillAtlases(LightmapRenderState state, ClientLevel level, Vec3 at, Frame frame) {
+		float skyFactor = state.skyFactor;
+		Vector3fc skyColor = state.skyLightColor;
+		boolean needed = state.needsUpdate;
+		// (A lightmap is worked out only if the game's is this frame: so, too, when the camera has come onto another face.)
+		state.needsUpdate = true;
+
+		try {
+			for (CubeFace face : CubeFace.ALL) {
+				FaceBlend.forcing(FaceBlend.only(frame.body(), face, camera.place, mix));
+
+				try {
+					state.skyFactor = level.environmentAttributes().getValue(EnvironmentAttributes.SKY_LIGHT_FACTOR, at);
+					state.skyLightColor = level.environmentAttributes().getValue(EnvironmentAttributes.SKY_LIGHT_COLOR, at);
+				} finally {
+					FaceBlend.stopForcing();
+				}
+
+				Lightmap map = pure[face.ordinal()];
+
+				if (map == null) {
+					map = pure[face.ordinal()] = new Lightmap();
+				}
+
+				map.render(state);
+				skyFactors[face.ordinal()] = state.skyFactor;
+			}
+		} finally {
+			state.skyFactor = skyFactor;
+			state.skyLightColor = skyColor;
+			state.needsUpdate = needed;
+		}
+
+		CommandEncoder encoder = RenderSystem.getDevice().createCommandEncoder();
+		Arrays.fill(filled, false);
+		fill(encoder, frame.face());
+
+		for (CubeFace face : NEIGHBORS[frame.face().ordinal()]) {
+			fill(encoder, face);
+		}
+
+		atlasFace = frame.face();
+		atlasBody = frame.body();
+	}
+
+	private static void fill(CommandEncoder encoder, CubeFace face) {
+		int f = face.ordinal();
+
+		if (atlases[f] == null) {
+			// (Copied from only by the in-game test, to see what is in it.)
+			atlases[f] = RenderSystem.getDevice().createTexture(() -> "OuterCraft light atlas " + face, GpuTexture.USAGE_COPY_DST | GpuTexture.USAGE_COPY_SRC | GpuTexture.USAGE_TEXTURE_BINDING,
+					GpuFormat.RGBA8_UNORM, Lightmap.TEXTURE_SIZE, ATLAS_HEIGHT, 1, 1);
+			atlasViews[f] = RenderSystem.getDevice().createTextureView(atlases[f]);
+		}
+
+		copy(encoder, face, atlases[f], 0);
+
+		for (int i = 0; i < 4; i++) {
+			copy(encoder, NEIGHBORS[f][i], atlases[f], Lightmap.TEXTURE_SIZE * (i + 1));
+		}
+
+		filled[f] = true;
+	}
+
+	private static void copy(CommandEncoder encoder, CubeFace face, GpuTexture into, int row) {
+		encoder.copyTextureToTexture(pure[face.ordinal()].getTextureView().texture(), into, 0, 0, row, 0, 0, Lightmap.TEXTURE_SIZE, Lightmap.TEXTURE_SIZE);
+	}
+
+	/**
+	 * A face's edges from the camera now, into its atlas's last row: for each neighbor, how far a vertex is from the edge
+	 * between them (FaceBlend's measure, the difference of how far out it is along each face's outward way, in the
+	 * body's axes), as the shader has the vertex, relative to the camera in the face's map ({@link FoldedFaces#drawnCamera}).
+	 */
+	private static void writeEdges(CommandEncoder encoder, Frame frame, Vec3 at, CubeFace face) {
+		int f = face.ordinal();
+
+		if (!filled[f]) {
+			return;
+		}
+
+		FaceTransform transform = frame.body().faceTransform(face);
+		Vec3 from = face == frame.face() ? at : FoldedFaces.drawnCamera(frame, face, at);
+		Vector3d cameraInBody = transform.plotToBody(new Vector3d(from.x, from.y, from.z), new Vector3d());
+		edgeRow.clear();
+
+		for (int i = 0; i < 4; i++) {
+			CubeFace other = NEIGHBORS[f][i];
+			Vector3d apart = new Vector3d(face.normalX() - other.normalX(), face.normalY() - other.normalY(), face.normalZ() - other.normalZ());
+			Vector3d way = transform.directionToPlot(apart, new Vector3d());
+			float distance = (float) apart.dot(cameraInBody);
+			edges[f][4 * i] = (float) way.x;
+			edges[f][4 * i + 1] = (float) way.y;
+			edges[f][4 * i + 2] = (float) way.z;
+			edges[f][4 * i + 3] = distance;
+			edgeRow.put((byte) (Math.round(way.x) + 1)).put((byte) (Math.round(way.y) + 1)).put((byte) (Math.round(way.z) + 1)).put((byte) 255);
+			int bits = Float.floatToRawIntBits(distance);
+			edgeRow.put((byte) bits).put((byte) (bits >> 8)).put((byte) (bits >> 16)).put((byte) (bits >> 24));
+		}
+
+		edgeRow.flip();
+		encoder.writeToTexture(atlases[f], edgeRow, 0, 0, 0, EDGE_ROW, 8, 1);
+	}
+
+	/** With a shader pack: the folded faces' lightmaps, each of the mix FaceBlend gives it. */
+	private static void foldedMixes(LightmapRenderState state, ClientLevel level, Vec3 at, CubeFace cameraFace) {
 		float skyFactor = state.skyFactor;
 		Vector3fc skyColor = state.skyLightColor;
 
 		try {
 			for (CubeFace face : CubeFace.ALL) {
-				if (face == frame.face()) {
+				if (face == cameraFace) {
 					continue;
 				}
 
-				FaceBlend.forcing(FaceBlend.folded(camera, face, frame.face(), mix));
+				FaceBlend.forcing(FaceBlend.folded(camera, face, cameraFace, mix));
 
 				try {
 					state.skyFactor = level.environmentAttributes().getValue(EnvironmentAttributes.SKY_LIGHT_FACTOR, at);
@@ -101,9 +275,16 @@ public final class FaceLightmaps {
 		drawing = face;
 	}
 
-	/** The lightmap for what is being drawn now: the folded face's own, or {@code usual}. */
+	/** The light texture for the terrain being drawn now: its face's atlas, or (with a shader pack) the folded face's own lightmap, or {@code usual}. */
 	public static GpuTextureView forDraw(GpuTextureView usual) {
 		CubeFace face = drawing;
+		CubeFace cameraFace = atlasFace;
+
+		if (cameraFace != null) {
+			CubeFace drawn = face == null ? cameraFace : face;
+			GpuTextureView atlas = atlasViews[drawn.ordinal()];
+			return atlas != null && filled[drawn.ordinal()] ? atlas : usual;
+		}
 
 		if (face == null) {
 			return usual;
@@ -116,10 +297,24 @@ public final class FaceLightmaps {
 
 	/** Lets the lightmaps go (the game is closing its renderer). */
 	public static void close() {
-		for (int i = 0; i < maps.length; i++) {
+		atlasFace = null;
+
+		for (int i = 0; i < CubeFace.ALL.length; i++) {
 			if (maps[i] != null) {
 				maps[i].close();
 				maps[i] = null;
+			}
+
+			if (pure[i] != null) {
+				pure[i].close();
+				pure[i] = null;
+			}
+
+			if (atlasViews[i] != null) {
+				atlasViews[i].close();
+				atlases[i].close();
+				atlasViews[i] = null;
+				atlases[i] = null;
 			}
 		}
 	}

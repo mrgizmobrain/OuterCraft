@@ -126,7 +126,7 @@ abstract class LevelRendererMixin {
 			at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/chunk/ChunkSectionsToRender;renderOit(Lcom/mojang/renderpearl/api/textures/GpuSampler;Lnet/minecraft/client/renderer/oit/OitStage;Lnet/minecraft/client/renderer/oit/OitRenderPassProvider$Parameters;Lcom/mojang/renderpearl/api/textures/GpuTextureView;Lcom/mojang/renderpearl/api/textures/GpuTextureView;)V"))
 	private void outercraft$drawFoldedFacesOit(ChunkSectionsToRender draws, GpuSampler sampler, OitStage stage, OitRenderPassProvider.Parameters params, GpuTextureView atlas,
 			GpuTextureView lightmap, Operation<Void> original) {
-		original.call(draws, sampler, stage, params, atlas, lightmap);
+		original.call(draws, sampler, stage, params, atlas, FaceLightmaps.forDraw(lightmap));
 
 		try {
 			for (int i = 0; i < FoldedFaces.frameDraws.size(); i++) {

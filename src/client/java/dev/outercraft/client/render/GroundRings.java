@@ -18,6 +18,9 @@ import org.jspecify.annotations.Nullable;
 
 import com.mojang.renderpearl.api.buffers.GpuBuffer;
 
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
+import it.unimi.dsi.fastutil.longs.LongSet;
+import it.unimi.dsi.fastutil.longs.LongSets;
 import net.minecraft.client.Minecraft;
 import net.minecraft.world.level.ChunkPos;
 
@@ -172,15 +175,15 @@ final class GroundRings {
 	private static final Map<Long, Piece> PIECES = new HashMap<>();
 
 	/** The patches now wanted; read by the workers, which skip a patch no longer wanted by the time they come to it. */
-	private static volatile Set<Long> wanted = Set.of();
-	private static Set<Long> drawn = Set.of();
+	private static volatile LongSet wanted = LongSets.EMPTY_SET;
+	private static LongSet drawn = LongSets.EMPTY_SET;
 	/**
 	 * The patches drawn, as a list, kept until what is drawn or the patches change (bumped then): working it out
 	 * afresh every frame, and asking every frame whether all those wanted were made, took a tenth of a millisecond a
 	 * frame (the performance pass, 2026-12-19). And whether they were laid out for a shader pack, last frame.
 	 */
 	private static @Nullable List<Piece> drawnList;
-	private static @Nullable Set<Long> drawnListFor;
+	private static @Nullable LongSet drawnListFor;
 	private static int piecesChanged, drawnListAt;
 	private static boolean laidOutExtended;
 	private static int body = -1;
@@ -237,7 +240,7 @@ final class GroundRings {
 		}
 
 		upload();
-		Set<Long> now = wanted;
+		LongSet now = wanted;
 		// Laid out again for a shader pack switched on or off.
 		boolean extended = PackTargets.throughPack.getAsBoolean();
 
@@ -263,7 +266,7 @@ final class GroundRings {
 				while (pieces.hasNext()) {
 					Map.Entry<Long, Piece> entry = pieces.next();
 
-					if (!now.contains(entry.getKey())) {
+					if (!now.contains(entry.getKey().longValue())) {
 						retire(entry.getValue());
 						pieces.remove();
 						piecesChanged++;
@@ -307,8 +310,8 @@ final class GroundRings {
 		piecesChanged++;
 		drawnList = null;
 		BUILDING.clear();
-		wanted = Set.of();
-		drawn = Set.of();
+		wanted = LongSets.EMPTY_SET;
+		drawn = LongSets.EMPTY_SET;
 		body = -1;
 		changesHeard = null;
 		edits = null;
@@ -413,10 +416,11 @@ final class GroundRings {
 			visit(chosen, face, top, 0, 0, local, face == own ? leftOutWithin : 0, found);
 		}
 
-		Set<Long> now = new HashSet<>();
+		// (Of primitive longs: asked of by the workers for every patch, boxed each time it made garbage, 2026-12-20.)
+		LongSet now = new LongOpenHashSet(found.size());
 		found.forEach(entry -> now.add(entry[0]));
 		wanted = now;
-		BUILDING.keySet().removeIf(key -> !now.contains(key));
+		BUILDING.keySet().removeIf(key -> !now.contains(key.longValue()));
 		found.sort(Comparator.comparingLong(entry -> entry[1]));
 		climate = spec.isStar() ? null : PlanetClimate.of(ClientSystem.current(), spec);
 		Minecraft minecraft = Minecraft.getInstance();
@@ -499,7 +503,7 @@ final class GroundRings {
 				continue;
 			}
 
-			if (patch == null || !wanted.contains(entry.getKey())) {
+			if (patch == null || !wanted.contains(entry.getKey().longValue())) {
 				continue;
 			}
 

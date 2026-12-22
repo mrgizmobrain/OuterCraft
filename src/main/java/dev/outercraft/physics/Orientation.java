@@ -136,11 +136,12 @@ public final class Orientation {
 	}
 
 	/**
-	 * Whether anything turns a player's "up" at a place in this frame: not where they are weightless, nor
-	 * out in a body's space beyond {@link #referenceRadius} of it.
+	 * Whether anything turns a player's "up" at a place in this frame: not where they are weightless (in a body's hollow core
+	 * too, which has no up or down, as asteroids have none: asked for on 2026-12-21), nor out in a body's space beyond
+	 * {@link #referenceRadius} of it.
 	 */
 	public static boolean steers(Frame frame, double x, double y, double z) {
-		if (!steers(frame)) {
+		if (!steers(frame) || BodyGravity.inCore(frame, x, y, z)) {
 			return false;
 		}
 

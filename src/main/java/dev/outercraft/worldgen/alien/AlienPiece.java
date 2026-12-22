@@ -95,7 +95,7 @@ public class AlienPiece extends StructurePiece {
 	@Override
 	public void postProcess(WorldGenLevel level, StructureManager structureManager, ChunkGenerator generator, RandomSource random, BoundingBox chunkBox,
 			ChunkPos chunkPos, BlockPos referencePos) {
-		AlienBlueprints.Blueprint blueprint = AlienBlueprints.build(kind, seed);
+		AlienBlueprints.Blueprint blueprint = dev.outercraft.worldgen.EditableStructures.blueprint(dev.outercraft.worldgen.EditableStructures.Kind.of(kind), seed);
 		Rotation rotation = rotation(facing);
 
 		for (Map.Entry<BlockPos, BlockState> entry : blueprint.blocks.entrySet()) {

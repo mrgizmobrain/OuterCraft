@@ -124,7 +124,7 @@ class CraterFieldTest {
 				int bx = (int) Math.floor(m.x), by = (int) Math.floor(m.y), bz = (int) Math.floor(m.z);
 				Meteorite.Material middle = Meteorite.at(bx + 0.5 - m.x, by + 0.5 - m.y, bz + 0.5 - m.z, c.meteorite(), ground.meteoriteSeed(c), bx, by, bz, true);
 				assertNotNull(middle);
-				assertTrue(middle.raw() || middle == Meteorite.Material.DIAMOND_BLOCK, "the middle should be raw ore or a diamond block, not " + middle);
+				assertTrue(middle.raw() || middle.diamond() || middle == Meteorite.Material.COAL_BLOCK, "the middle should be raw ore, coal or a diamond, not " + middle);
 				// The columns above it know it is there.
 				assertNotNull(ground.column(c.x(), c.y(), c.z()).meteorite());
 			}
@@ -134,51 +134,72 @@ class CraterFieldTest {
 		assertTrue(buriedWhole >= 0.7 * meteorites, "most meteorites should be wholly buried: " + buriedWhole + " of " + meteorites);
 	}
 
-	/** A meteorite is an unsmelted core in a smelted rind, and nothing outside its lumpy ball; a buried one is leaner than a live impact's. */
+	/**
+	 * A meteorite is of one kind of ore (2026-12-21): an unsmelted core in a smelted rind, and nothing outside its lumpy
+	 * ball; diamonds only in coal ones; a buried one is leaner than a live impact's.
+	 */
 	@Test
-	void meteoritesAreARawCoreInASmeltedRind() {
+	void meteoritesAreOfOneOreEachARawCoreInASmeltedRind() {
 		Map<Meteorite.Material, Integer> fallen = meteorite(false), buried = meteorite(true);
 		int fallenMetal = metal(fallen), buriedMetal = metal(buried);
 		System.out.println("Metal blocks: " + fallenMetal + " in live impacts', " + buriedMetal + " in buried ones");
 		assertTrue(buriedMetal < 0.5 * fallenMetal, "a buried meteorite should have far less metal: " + buriedMetal + " against " + fallenMetal);
-		assertTrue(buried.keySet().stream().anyMatch(Meteorite.Material::ore), "a buried meteorite's core should be mostly ore: " + buried.keySet());
-		assertTrue(fallen.keySet().stream().noneMatch(Meteorite.Material::ore), "a live impact's core should be raw metal: " + fallen.keySet());
+		assertTrue(buried.containsKey(Meteorite.Material.IRON_ORE) && buried.containsKey(Meteorite.Material.COAL_ORE), "a buried meteorite's core should be mostly ore: " + buried.keySet());
+		assertTrue(fallen.keySet().stream().filter(Meteorite.Material::ore).allMatch(m -> m == Meteorite.Material.COAL_ORE),
+				"a live impact's metal core should be raw blocks: " + fallen.keySet());
 	}
 
 	private static int metal(Map<Meteorite.Material, Integer> counts) {
 		return counts.entrySet().stream().filter(e -> e.getKey().metal()).mapToInt(Map.Entry::getValue).sum();
 	}
 
-	/** Every block of 40 meteorites of one kind, checked as it goes. */
+	/** Every block of 120 meteorites of one kind, checked as it goes. */
 	private static Map<Meteorite.Material, Integer> meteorite(boolean buried) {
 		Map<Meteorite.Material, Integer> core = new EnumMap<>(Meteorite.Material.class), rind = new EnumMap<>(Meteorite.Material.class);
+		Map<Meteorite.Kind, Integer> kinds = new EnumMap<>(Meteorite.Kind.class);
 		double radius = 4;
-		int diamonds = 0;
+		int diamondBlocks = 0, withDiamondOre = 0, coal = 0;
 
-		for (long seed = 0; seed < 40; seed++) {
+		for (long seed = 0; seed < 120; seed++) {
+			Meteorite.Kind kind = Meteorite.kind(seed);
+			kinds.merge(kind, 1, Integer::sum);
+			coal += kind == Meteorite.Kind.COAL ? 1 : 0;
+			boolean diamondOre = false;
+
 			for (int x = -6; x <= 6; x++) {
 				for (int y = -6; y <= 6; y++) {
 					for (int z = -6; z <= 6; z++) {
 						double d = Math.sqrt(x * x + y * y + z * z);
 						Meteorite.Material m = Meteorite.at(x, y, z, radius, seed, x, y, z, buried);
 
+						if (m != null) {
+							assertTrue(m.kind() == null || m.kind() == kind, "a " + kind + " meteorite should have no " + m);
+							assertTrue(!m.diamond() || kind == Meteorite.Kind.COAL, "only coal meteorites hold diamonds, not a " + kind + " one");
+							diamondOre |= m == Meteorite.Material.DIAMOND_ORE;
+							diamondBlocks += m == Meteorite.Material.DIAMOND_BLOCK ? 1 : 0;
+						}
+
 						if (d > radius * 1.13) {
 							assertNull(m, "nothing outside the ball");
 						} else if (d < radius * 0.45) {
 							assertNotNull(m);
 							core.merge(m, 1, Integer::sum);
-							diamonds += m == Meteorite.Material.DIAMOND_BLOCK ? 1 : 0;
 						} else if (m != null && d > radius * 0.75) {
 							rind.merge(m, 1, Integer::sum);
 						}
 					}
 				}
 			}
+
+			withDiamondOre += diamondOre ? 1 : 0;
 		}
 
-		System.out.println((buried ? "Buried" : "Live impacts'") + " meteorite cores " + core + ", rinds " + rind + ", " + diamonds + " diamonds in 40");
-		assertTrue(core.keySet().stream().allMatch(m -> m.raw() || m == Meteorite.Material.DIAMOND_BLOCK), "the core is unsmelted: " + core.keySet());
-		assertTrue(core.containsKey(Meteorite.Material.RAW_IRON_BLOCK) && core.containsKey(Meteorite.Material.RAW_COPPER_BLOCK) && core.containsKey(Meteorite.Material.RAW_GOLD_BLOCK));
+		System.out.println((buried ? "Buried" : "Live impacts'") + " meteorites " + kinds + ": cores " + core + ", rinds " + rind + "; of " + coal + " coal ones " + withDiamondOre
+				+ " with diamond ore, " + diamondBlocks + " diamond blocks");
+		assertTrue(kinds.size() == Meteorite.Kind.values().length, "meteorites of every kind: " + kinds);
+		assertTrue(core.keySet().stream().allMatch(m -> m.raw() || m.diamond() || m == Meteorite.Material.COAL_BLOCK), "the core is unsmelted: " + core.keySet());
+		assertTrue(core.containsKey(buried ? Meteorite.Material.IRON_ORE : Meteorite.Material.RAW_IRON_BLOCK) && core.containsKey(Meteorite.Material.RAW_COPPER_BLOCK)
+				&& core.containsKey(Meteorite.Material.RAW_GOLD_BLOCK) && core.containsKey(Meteorite.Material.COAL_ORE), "cores of every kind: " + core.keySet());
 		assertTrue(rind.keySet().stream().noneMatch(Meteorite.Material::raw), "the rind is smelted: " + rind.keySet());
 
 		for (Meteorite.Material m : new Meteorite.Material[] {Meteorite.Material.IRON_BLOCK, Meteorite.Material.COPPER_BLOCK, Meteorite.Material.GOLD_BLOCK, Meteorite.Material.MAGMA,
@@ -186,7 +207,8 @@ class CraterFieldTest {
 			assertTrue(rind.containsKey(m), "the rind should have " + m);
 		}
 
-		assertTrue(diamonds > 0 && diamonds < 20, "now and then a diamond block at the heart: " + diamonds + " in 40");
+		assertTrue(withDiamondOre > 0 && withDiamondOre < coal, "now and then diamond ore at a coal meteorite's heart: " + withDiamondOre + " of " + coal);
+		assertTrue(diamondBlocks < Math.max(3, coal / 3), "a diamond block in the middle only rarely: " + diamondBlocks + " of " + coal);
 		Map<Meteorite.Material, Integer> all = new EnumMap<>(core);
 		rind.forEach((m, n) -> all.merge(m, n, Integer::sum));
 		return all;

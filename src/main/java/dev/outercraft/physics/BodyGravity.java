@@ -44,8 +44,8 @@ public final class BodyGravity {
 	}
 
 	/**
-	 * How much of a body's pull is left this far from its center (the height above it, along the face's
-	 * axis): all of it down to twice the hollow core's half-width, then less and less, and none at all
+	 * How much of a body's pull is left this far from its center ({@link #coreDistance}, straight out from its middle
+	 * since the core is a ball): all of it down to twice the hollow core's radius, then less and less, and none at all
 	 * in the core itself, where all six faces' pulls meet and cancel.
 	 */
 	public static double coreFade(BodySpec body, double height) {
@@ -65,7 +65,15 @@ public final class BodyGravity {
 		}
 
 		Frame frame = Universe.layout().frameAt(x, y, z);
-		return frame != null && frame.isFace() && frame.body().hasSurface() ? factor * coreFade(frame.body(), y - frame.transform().originY()) : factor;
+		return frame != null && frame.isFace() && frame.body().hasSurface() ? factor * coreFade(frame.body(), coreDistance(frame, x, y, z)) : factor;
+	}
+
+	/**
+	 * How far a point of a face's map is from its body's middle, as the core's pull and weightlessness go by: the straight
+	 * distance, as the core is a ball (since 2026-12-21), so the weightless space round it is a ball too.
+	 */
+	public static double coreDistance(Frame frame, double x, double y, double z) {
+		return frame.transform().plotToBody(new Vector3d(x, y, z), new Vector3d()).length();
 	}
 
 	/**
@@ -87,8 +95,13 @@ public final class BodyGravity {
 			return false;
 		}
 
-		Frame frame = Universe.layout().frameAt(x, y, z);
-		return frame != null && frame.isFace() && frame.body().hasSurface() && y - frame.transform().originY() < weightlessTop(frame.body());
+		return inCore(Universe.layout().frameAt(x, y, z), x, y, z);
+	}
+
+	/** {@link #inCore(Level, double, double, double)} for a place in this frame's map (or in none). */
+	public static boolean inCore(@Nullable Frame frame, double x, double y, double z) {
+		return frame != null && frame.isFace() && frame.body().hasSurface() && y - frame.transform().originY() < weightlessTop(frame.body())
+				&& coreDistance(frame, x, y, z) < weightlessTop(frame.body());
 	}
 
 	/** The multiple at a place: that of the body whose face map it is in, none at all in weightless places (an asteroid cluster), 1 anywhere else. */

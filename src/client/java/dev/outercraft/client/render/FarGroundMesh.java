@@ -10,6 +10,7 @@ import net.minecraft.util.ARGB;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
 
+import dev.outercraft.lod.ChunkOrder;
 import dev.outercraft.lod.GroundPatch;
 import dev.outercraft.math.FaceTransform;
 
@@ -80,7 +81,7 @@ record FarGroundMesh(float[] positions, int[] colors, float[] uvs, int[] light, 
 		int x0 = -extent + patch.i() * size + originX, z0 = -extent + patch.j() * size + originZ;
 		int plain = tones.plainSprite();
 
-		// The quads of this kind, in order of their column's chunk.
+		// The quads of this kind, in order of their column's chunk (see ChunkOrder).
 		long[] order = new long[count];
 		int kept = 0;
 
@@ -91,7 +92,7 @@ record FarGroundMesh(float[] positions, int[] colors, float[] uvs, int[] light, 
 
 			int a = cells[q] / GroundPatch.CELLS, b = cells[q] % GroundPatch.CELLS;
 			long cx = Math.floorDiv(x0 + a * c, 16), cz = Math.floorDiv(z0 + b * c, 16);
-			order[kept++] = ((cx + (1 << 20)) << 42) | ((cz + (1 << 20)) << 21) | q;
+			order[kept++] = ChunkOrder.key(cx, cz, q);
 		}
 
 		if (kept == 0) {
@@ -108,8 +109,8 @@ record FarGroundMesh(float[] positions, int[] colors, float[] uvs, int[] light, 
 		long lastChunk = Long.MIN_VALUE;
 
 		for (long entry : order) {
-			int q = (int) (entry & ((1 << 21) - 1));
-			long chunk = entry >>> 21;
+			int q = ChunkOrder.quad(entry);
+			long chunk = ChunkOrder.chunk(entry);
 
 			if (chunk != lastChunk) {
 				if (groups * 2 + 2 > groupChunk.length) {
@@ -121,8 +122,8 @@ record FarGroundMesh(float[] positions, int[] colors, float[] uvs, int[] light, 
 				groupHeights[groups * 2] = Float.MAX_VALUE;
 				groupHeights[groups * 2 + 1] = -Float.MAX_VALUE;
 
-				groupChunk[groups * 2] = (int) ((chunk >>> 21) - (1 << 20));
-				groupChunk[groups * 2 + 1] = (int) ((chunk & ((1 << 21) - 1)) - (1 << 20));
+				groupChunk[groups * 2] = ChunkOrder.chunkX(entry);
+				groupChunk[groups * 2 + 1] = ChunkOrder.chunkZ(entry);
 				groupFirst[groups] = out.quads;
 				groups++;
 				lastChunk = chunk;

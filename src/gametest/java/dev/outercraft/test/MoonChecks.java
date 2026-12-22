@@ -149,8 +149,9 @@ final class MoonChecks {
 						BlockState state = level.getBlockState(BlockPos.containing(middle.x + dx, middle.y + dy, middle.z + dz));
 						String name = BuiltInRegistries.BLOCK.getKey(state.getBlock()).getPath();
 
-						if (name.startsWith("raw_") || name.equals("iron_block") || name.equals("copper_block") || name.equals("gold_block") || name.equals("magma_block")
-								|| name.equals("obsidian") || name.equals("diamond_block")) {
+						if (name.startsWith("raw_") || name.equals("iron_block") || name.equals("copper_block") || name.equals("gold_block") || name.equals("coal_block")
+								|| name.equals("magma_block") || name.equals("obsidian") || name.equals("blackstone") || name.startsWith("diamond_")
+								|| name.equals("iron_ore") || name.equals("copper_ore") || name.equals("gold_ore") || name.equals("coal_ore")) {
 							blocks.merge(name, 1, Integer::sum);
 						}
 					}
@@ -160,8 +161,11 @@ final class MoonChecks {
 			return blocks.toString();
 		});
 		OuterCraft.LOGGER.info("The meteorite under the crater's middle: {}", found);
-		check(found.contains("raw_iron_block"), "the meteorite should have an unsmelted core of raw iron: " + found);
-		check(found.contains("iron_block=") || found.contains("magma_block") || found.contains("obsidian"), "the meteorite should have a smelted rind: " + found);
+		check(found.contains("raw_") || found.contains("_ore=") || found.contains("coal_block"), "the meteorite should have an unsmelted core of ore: " + found);
+		check(found.contains("magma_block") || found.contains("obsidian") || found.contains("blackstone"), "the meteorite should have a smelted rind: " + found);
+		// (Its blocks, raw or smelted, say its kind; ore could be the ground's own.)
+		check(java.util.stream.Stream.of("iron", "copper", "gold", "coal").filter(kind -> found.contains(kind + "_block")).count() == 1,
+				"the meteorite should be of one kind of ore: " + found);
 
 		// From the rim, across the crater.
 		server.runOnServer(OuterCraftClientGameTest::letPlayerHover);
@@ -384,7 +388,7 @@ final class MoonChecks {
 		check(after[2].contains("blackstone") || after[2].contains("smooth_basalt") || after[2].contains("magma_block"), "the crater should be lined with melt: " + after[2]);
 
 		if (checkMeteorite) {
-			check(after[2].contains("raw_"), "a meteorite with a raw core should lie in the crater's middle: " + after[2]);
+			check(after[2].contains("raw_") || after[2].contains("coal_"), "a meteorite with a raw core should lie in the crater's middle: " + after[2]);
 		}
 
 		if (craterShot != null) {

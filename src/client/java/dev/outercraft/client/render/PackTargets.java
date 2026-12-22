@@ -57,6 +57,21 @@ public final class PackTargets {
 		void mark(BufferBuilder builder, int block);
 	}
 
+	/**
+	 * Says which block the next quads a Sodium block or fluid renderer builds into a section are of, for a pack (as
+	 * {@link #blockMarker}). Iris marks each block where Sodium's own builder renders it; the cells OuterCraft builds
+	 * itself (on an edge, or a neighboring face's turned into place) are rendered from elsewhere, and took whatever
+	 * block came before, so a pack drew some of them as grass or leaves, waving in the wind (2026-12-20).
+	 */
+	public static volatile SectionMarker sectionMarker = (renderer, state, fluid, x, y, z) -> {
+	};
+
+	@FunctionalInterface
+	public interface SectionMarker {
+		/** @param renderer Sodium's block renderer, or (with {@code fluid}) its fluid renderer */
+		void mark(Object renderer, net.minecraft.world.level.block.state.BlockState state, boolean fluid, int x, int y, int z);
+	}
+
 	private PackTargets() {
 	}
 

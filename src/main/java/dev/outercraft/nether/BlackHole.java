@@ -58,13 +58,15 @@ public final class BlackHole {
 	 * away): real gravity, as {@code GM / (r - HORIZON)²} blocks per tick² at {@code r} blocks off (the Paczynski-Wiita
 	 * stand-in for general relativity: Newton's inverse square far out, and as in general relativity no orbit is stable
 	 * within 3 horizon radii, {@link #INNERMOST}, nor bound within 2), faded out over the last {@code EDGE} of its reach so
-	 * that the gateways are clear of it. A drift in the band of some 1 block a second 800 blocks off, 2.4 at 500, 7 at 300.
-	 * Plain paddling (0.02 blocks a tick²) cannot get away within 250 blocks, sprint-paddling within about 205; within 128
-	 * it outpulls the game's gravity (0.08), so that on the floor under it or the roof over it one is lifted off up to
-	 * some 115 blocks out from under it where the ground is highest; at its innermost orbit some 100 times the game's
-	 * gravity. Things going by it sideways swing round it instead of falling straight in.
+	 * that the gateways are clear of it. A drift in the band of some 0.8 blocks a second 800 blocks off, 2 at 500, 6 at
+	 * 300. Plain paddling (0.02 blocks a tick²) cannot get away within 206 blocks, sprint-paddling within about 170; within
+	 * 106 it outpulls the game's gravity (0.08), so that standing on the floor's ground right under it (some 98 blocks
+	 * below it) one is lifted off slowly, and faster where the ground stands higher; at its innermost orbit some 70 times
+	 * the game's gravity. Things going by it sideways swing round it instead of falling straight in. (A third weaker since
+	 * 2026-12-20, "tone down the gravity a little bit, maybe so if your standing on the ground directly beneath it you
+	 * will slowly be lifted off": until then 250, 205 and 128 blocks, which threw one off the ground under it.)
 	 */
-	public static final double REACH = 1600, GM = 0.02 * 244 * 244, EDGE = 0.25 * REACH;
+	public static final double REACH = 1600, GM = 0.02 * 200 * 200, EDGE = 0.25 * REACH;
 	/** Its innermost stable orbit, 3 horizon radii (blocks): within it the pull is held at what it is there, where all is lost anyway (a tick's step could not follow more). */
 	public static final double INNERMOST = 3 * HORIZON;
 	/** How far its disk is tilted from lying across the band (about x); its jets come out along its spin axis. */

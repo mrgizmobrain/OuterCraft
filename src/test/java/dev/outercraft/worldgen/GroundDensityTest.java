@@ -112,7 +112,10 @@ class GroundDensityTest {
 
 				assertTrue(GroundDensity.solid(runs, top), "top of " + face + " " + lx + ", " + lz);
 				assertFalse(GroundDensity.solid(runs, top + 1), "over the top of " + face + " " + lx + ", " + lz);
-				assertEquals(PlanetTerrain.Material.CORE, terrain.materialAt(runs, lx, cradle.coreHalfWidth() - 1, lz, ground));
+				// The core, a ball (since 2026-12-21): just under its top only near the face's middle.
+				int under = cradle.coreHalfWidth() - 1;
+				assertEquals(terrain.inCore(lx, under, lz), terrain.materialAt(runs, lx, under, lz, ground) == PlanetTerrain.Material.CORE);
+				assertEquals(PlanetTerrain.Material.CORE, terrain.materialAt(terrain.column(face, 0, 0), 0, under, 0, terrain.groundOffset(face, 0, 0)));
 				assertTrue(terrain.columnTop(runs, ground) >= ground && terrain.solidTop(runs, ground) <= ground);
 			}
 

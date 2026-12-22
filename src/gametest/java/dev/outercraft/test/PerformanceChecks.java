@@ -27,6 +27,7 @@ import dev.outercraft.client.compat.sodium.FoldedSodium;
 import dev.outercraft.client.debug.FrameProbe;
 import dev.outercraft.client.debug.SlowFrames;
 import dev.outercraft.client.handoff.ClientHandoff;
+import dev.outercraft.client.handoff.LightCatchUp;
 import dev.outercraft.client.nether.BlackHoleRenderer;
 import dev.outercraft.client.render.FarGroundRenderer;
 import dev.outercraft.client.render.InterstellarStars;
@@ -156,6 +157,7 @@ final class PerformanceChecks {
 		context.waitTicks(100);
 		FrameProbe.reset();
 		context.runOnClient(mc -> {
+			LightCatchUp.reset();
 			SeamMeshing.builtAtOnce.set(0);
 			SeamMeshing.buildAtOnceNanos.set(0);
 			SeamMeshing.slowestBuildFrameNanos.set(0);
@@ -175,15 +177,39 @@ final class PerformanceChecks {
 				FoldedSodium.buildsNearby.reset();
 			}
 		});
+		Costs.reset();
+		SlowFrames.thresholdNanos = 20_000_000L;
+		long[] gcBefore = garbageCollection();
+		// With -Pprofile=<file>, a recording of the crossing too (<file>-edge.jfr): what is made and thrown away (2026-12-20).
+		String profile = System.getProperty("outercraft.profile", "");
+
+		if (!profile.isEmpty()) {
+			diagnose("jfrStart", "name=edge", "settings=profile", "filename=" + profile.replace(".jfr", "") + "-edge.jfr");
+		}
+
 		SlowFrames.arm(true);
 		context.getInput().holdKey(options -> options.keyUp);
 		context.waitFor(mc -> Universe.layout().geometry().faceAt(mc.player.getBlockX()) == CubeFace.POS_X, 100);
 		context.waitTicks(60);
 		context.getInput().releaseKey(options -> options.keyUp);
 		SlowFrames.arm(false);
+
+		if (!profile.isEmpty()) {
+			diagnose("jfrStop", "name=edge");
+		}
+
+		SlowFrames.thresholdNanos = 40_000_000L;
 		OuterCraft.LOGGER.info("  slow frames written to debug/: {}; the client's own work at most {} ms in a frame (leaving out waiting for the server's tick, which the test framework keeps in step)",
 				SlowFrames.saved.get(), SlowFrames.slowestOwn.get() / 1e6);
 		OuterCraft.LOGGER.info("Performance, walking over an edge of Pebble (3 s from just before crossing): {}", (Object) context.computeOnClient(mc -> FrameProbe.stats().toString()));
+		// The light that comes with the new face's chunks, worked through a few milliseconds a frame (2026-12-20: all at once, 40 ms).
+		int[] light = context.computeOnClient(mc -> new int[] {LightCatchUp.mostWaiting, (int) (LightCatchUp.longestNanos / 1000)});
+		long[] gcAfter = garbageCollection();
+		OuterCraft.LOGGER.info("  light updates: at most {} waiting, at most {} ms a frame on them; garbage collection meanwhile: {} times, {} ms in all", light[0], light[1] / 1000.0,
+				gcAfter[0] - gcBefore[0], gcAfter[1] - gcBefore[1]);
+		OuterCraft.LOGGER.info("  the client's OuterCraft hooks over the crossing:{}", Costs.report("client"));
+		// (Unless a collection may have stopped the game while one was being done: the slowest then is no measure of them.)
+		check(light[1] < 6000 || light[1] / 1000 < gcAfter[1] - gcBefore[1], "the light updates crossing an edge should be worked through a few milliseconds a frame, took " + light[1] / 1000.0 + " ms in one");
 		OuterCraft.LOGGER.info("  crossed at {} (epoch ms); the crossing itself took {} ms (placing the player {} ms, turning and fitting them {} ms)",
 				context.computeOnClient(mc -> ClientHandoff.lastCrossingMillis), context.computeOnClient(mc -> ClientHandoff.lastCrossingNanos / 1e6),
 				context.computeOnClient(mc -> ClientHandoff.lastCrossingPlaceNanos / 1e6), context.computeOnClient(mc -> ClientHandoff.lastCrossingFitNanos / 1e6));
@@ -328,5 +354,21 @@ final class PerformanceChecks {
 		check(FarGroundRenderer.packedOutOfReach == 0, "Performance, " + where + ": " + FarGroundRenderer.packedOutOfReach + " far ground vertices out of a packed place's reach");
 		OuterCraft.LOGGER.info("  the client's OuterCraft hooks:{}", Costs.report("client"));
 		OuterCraft.LOGGER.info("  {}", server.computeOnServer(OuterCraftCommands::perfReport));
+	}
+
+	/** How many times the garbage collectors have stopped the game, and how long in all (milliseconds; G1's concurrent work left out). */
+	static long[] garbageCollection() {
+		long count = 0, time = 0;
+
+		for (java.lang.management.GarbageCollectorMXBean bean : java.lang.management.ManagementFactory.getGarbageCollectorMXBeans()) {
+			if (bean.getName().contains("Concurrent")) {
+				continue;
+			}
+
+			count += Math.max(0, bean.getCollectionCount());
+			time += Math.max(0, bean.getCollectionTime());
+		}
+
+		return new long[] {count, time};
 	}
 }

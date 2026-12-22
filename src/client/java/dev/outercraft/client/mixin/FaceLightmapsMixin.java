@@ -9,7 +9,7 @@ import net.minecraft.client.renderer.GameRenderer;
 
 import dev.outercraft.client.render.seam.FaceLightmaps;
 
-/** The folded faces' lightmaps are worked out right after the game's own (see {@link FaceLightmaps}), and closed with it. */
+/** The faces' lightmaps are worked out right after the game's own (see {@link FaceLightmaps}), and closed with it. */
 @Mixin(GameRenderer.class)
 abstract class FaceLightmapsMixin {
 	@Inject(method = "render", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/Lightmap;render(Lnet/minecraft/client/renderer/state/LightmapRenderState;)V", shift = At.Shift.AFTER))
