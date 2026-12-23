@@ -166,7 +166,7 @@ public enum PlanetType {
 	/**
 	 * A body's type; null for the star.
 	 *
-	 * @param parent a moon's planet (unused for planets)
+	 * @param parent a moon's planet, or for the second of twin planets the first (unused for other planets)
 	 */
 	public static @Nullable PlanetType of(BodySpec body, @Nullable BodySpec parent) {
 		return of(body, parent, starLight(body));
@@ -199,7 +199,8 @@ public enum PlanetType {
 			return TEMPERATE;
 		}
 
-		double warmth = warmth(body, luminosity);
+		// The second of twin planets is as warm as the first, which its own orbit is round (unknown here, as warm as Cradle).
+		double warmth = !body.isSecondTwin() ? warmth(body, luminosity) : parent == null ? 1 : warmth(parent, luminosity);
 		int size = size(body);
 		boolean small = size <= SMALL, big = size >= BIG;
 
@@ -226,7 +227,8 @@ public enum PlanetType {
 	/**
 	 * How warm a planet is, relative to Cradle: starlight falls off with the square of distance, warmth roughly
 	 * as its square root. Distances are measured against Cradle's, so a world with smaller or bigger orbits
-	 * ({@link WorldScale#ORBITS_DEFAULT}) has the same kinds of planets.
+	 * ({@link WorldScale#ORBITS_DEFAULT}) has the same kinds of planets. Of a planet that goes round the star itself: for the
+	 * second of twin planets, ask of the first ({@link Universe#aroundStar}).
 	 */
 	public static double warmth(BodySpec planet) {
 		return warmth(planet, starLight(planet));

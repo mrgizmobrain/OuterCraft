@@ -365,8 +365,9 @@ public final class OuterCraftCommands {
 		BodySpec body = frame.body();
 		Vector3d p = frame.transform().plotToBody(new Vector3d(at.x, at.y, at.z), new Vector3d());
 		long now = UniverseClock.time(level);
-		BodySpec planet = body.kind() == BodySpec.Kind.MOON ? universe.parent(body) : body;
-		double within = 2 * planet.orbit().period(GravityField.mu(universe.parent(planet)));
+		BodySpec planet = universe.aroundStar(body);
+		// Twin planets' eclipses come in two seasons every year, so if there are none in one, there are none.
+		double within = (body.isTwin() ? 1 : 2) * planet.orbit().period(GravityField.mu(universe.parent(planet)));
 		Eclipses.Eclipse found = Eclipses.next(universe, body, frame.face(), p, now, within);
 
 		if (found == null) {
@@ -608,8 +609,9 @@ public final class OuterCraftCommands {
 		// Where it has come down, in a sentence from its traits.
 		if (!arrival.isStar() && generated(system, arrival, system.traits(arrival))) {
 			PlanetTraits world = system.traits(arrival);
+			BodySpec twin = system.twin(arrival);
 			source.sendSuccess(() -> Component.literal(arrival.name() + " is " + PlanetDescription.phrase(world) + ". "
-					+ PlanetDescription.sentence(world)), false);
+					+ PlanetDescription.sentence(world) + (twin == null ? "" : " Its twin, " + twin.name() + ", never sets on this side of it.")), false);
 		}
 
 		return 1;
@@ -695,7 +697,8 @@ public final class OuterCraftCommands {
 
 		for (Galaxy.StarSystem star : nearest) {
 			Universe system = map.reachable(star.index()) ? home.systemFor(star.index()) : null;
-			String planets = system == null ? "only in the sky" : system.bodies().stream().filter(b -> b.kind() == BodySpec.Kind.PLANET).count() + " planets";
+			String planets = system == null ? "only in the sky" : system.bodies().stream().filter(b -> b.kind() == BodySpec.Kind.PLANET).count() + " planets"
+					+ (system.bodies().stream().anyMatch(BodySpec::isTwin) ? " (two of them twins)" : "");
 			double parsecs = star.position(new Vector3d()).distance(at);
 			String reach = map.reachable(star.index()) ? String.format(Locale.ROOT, ", %,.0f blocks to its system", Math.max(0, parsecs * map.blocksPerParsec() - map.edge()))
 					: "";
@@ -903,9 +906,14 @@ public final class OuterCraftCommands {
 		BodySpec star = universe.star();
 		sendBody(source, universe, star, here, from, t);
 		Comparator<BodySpec> outward = Comparator.comparingDouble(b -> b.orbit().semiMajorAxis());
+		// Twin planets go round the star as one, so stand together, the first first.
+		Comparator<BodySpec> byYear = Comparator.<BodySpec, BodySpec>comparing(universe::aroundStar, outward).thenComparing(BodySpec::isSecondTwin);
 
-		for (BodySpec planet : universe.bodies().stream().filter(b -> b.kind() == BodySpec.Kind.PLANET).sorted(outward).toList()) {
-			source.sendSuccess(Component::empty, false);
+		for (BodySpec planet : universe.bodies().stream().filter(b -> b.kind() == BodySpec.Kind.PLANET).sorted(byYear).toList()) {
+			if (!planet.isSecondTwin()) {
+				source.sendSuccess(Component::empty, false);
+			}
+
 			sendBody(source, universe, planet, here, from, t);
 
 			for (BodySpec moon : universe.bodies().stream().filter(b -> b.kind() == BodySpec.Kind.MOON && planet.equals(universe.parent(b))).sorted(outward).toList()) {
@@ -952,15 +960,15 @@ public final class OuterCraftCommands {
 
 	/**
 	 * One body's lines: its name (with the details on hover), then two short lines of facts: what it is
-	 * (kind, size, gravity, day), and where (how far out, its year or month, how far from you). Short
-	 * enough not to wrap in chat at its usual width.
+	 * (kind, size, gravity, day), and where (how far out, its year or month, how far from you); for one of
+	 * twin planets a third, about the pair. Short enough not to wrap in chat at its usual width.
 	 */
 	private static void sendBody(CommandSourceStack source, Universe universe, BodySpec body, @Nullable Frame here, @Nullable Vector3d you, double t) {
 		Vector3d where = new Vector3d();
 		universe.stateOf(body, t, where, null);
 		int indent = body.kind() == BodySpec.Kind.MOON ? 1 : 0;
 		boolean yours = here != null && !here.isPlot() && here.body().equals(body);
-		List<String> facts = new ArrayList<>(), place = new ArrayList<>();
+		List<String> facts = new ArrayList<>(), place = new ArrayList<>(), pair = new ArrayList<>();
 		StringBuilder details = new StringBuilder();
 		String across = String.format(Locale.ROOT, "%,d across", 2 * body.halfWidth());
 
@@ -971,10 +979,11 @@ public final class OuterCraftCommands {
 			details.append(String.format(Locale.ROOT, "%s, the star, %,d blocks across. It turns once every %s.%nIt scorches within %s blocks of its center and burns within %s.",
 					body.name(), 2 * body.halfWidth(), duration(body.spin().period()), blocks(body.scorchRadius()), blocks(body.burnRadius())));
 		} else {
-			BodySpec parent = universe.parent(body);
 			boolean moon = body.kind() == BodySpec.Kind.MOON;
+			// What goes round the star: a planet, or of twins the pair, on its first's orbit.
+			BodySpec round = moon ? body : universe.aroundStar(body), parent = universe.parent(round), twin = universe.twin(body);
 			double gravity = BodyGravity.factor(body);
-			double lapTicks = body.orbit().period(GravityField.mu(parent));
+			double lapTicks = round.orbit().period(GravityField.mu(parent));
 			String lap = duration(lapTicks);
 			PlanetTraits world = universe.traits(body);
 			PlanetType type = world.type();
@@ -992,7 +1001,7 @@ public final class OuterCraftCommands {
 			double dayLength = SolarTime.dayLength(universe, body);
 			facts.add(moon ? "faces " + parent.name() : Double.isFinite(dayLength) ? "day " + shortDuration(dayLength) : "faces " + parent.name());
 			place.add(across);
-			place.add(blocks(body.orbit().semiMajorAxis()) + " out");
+			place.add(blocks(round.orbit().semiMajorAxis()) + " out");
 			place.add((moon ? "month " : "year ") + shortDuration(lapTicks));
 			// A world made by the generator (Phase 8) is told by its traits; the named types' own worlds as before.
 			boolean generated = generated(universe, body, world);
@@ -1023,8 +1032,21 @@ public final class OuterCraftCommands {
 				details.append(String.format(Locale.ROOT, "Life grown there has taken it %d%% of the way to breathable air.\n", (int) Math.floor(100 * terraformed)));
 			}
 
-			details.append(String.format(Locale.ROOT, "Orbits %s blocks from %s (%s to %s), a lap every %s.%n", blocks(body.orbit().semiMajorAxis()), parent.name(),
-					blocks(body.orbit().periapsis()), blocks(body.orbit().apoapsis()), lap));
+			if (twin != null) {
+				BodySpec second = body.isSecondTwin() ? body : twin;
+				double apart = second.orbit().semiMajorAxis();
+				pair.add("twin of " + twin.name());
+				pair.add(blocks(apart) + " apart");
+				pair.add("always face to face");
+				details.append(String.format(Locale.ROOT, "It and its twin %s circle each other, %s blocks apart, once every %s,%neach always showing the other the same side.%n", twin.name(),
+						blocks(apart), duration(second.orbit().period(universe.orbitMu(second)))));
+				details.append(String.format(Locale.ROOT, "%s's pull is felt here too: now %.2f g in the middle of the side under it, %.2f g on the far side.%n", twin.name(),
+						gravity - BodyGravity.lift(universe, body, new Vector3d(0, body.halfWidth(), 0), CubeFace.POS_Y, t),
+						gravity - BodyGravity.lift(universe, body, new Vector3d(0, -body.halfWidth(), 0), CubeFace.NEG_Y, t)));
+			}
+
+			details.append(String.format(Locale.ROOT, "%s %s blocks from %s (%s to %s), a lap every %s.%n", twin == null ? "Orbits" : "Together they orbit",
+					blocks(round.orbit().semiMajorAxis()), parent.name(), blocks(round.orbit().periapsis()), blocks(round.orbit().apoapsis()), lap));
 			details.append(moon ? "It keeps the same face toward " + parent.name() + ", so its day is its month.\n"
 					: Double.isFinite(SolarTime.dayLength(universe, body)) ? "A day lasts " + duration(SolarTime.dayLength(universe, body)) + ".\n"
 					: "It keeps the same face toward " + parent.name() + ": endless day on one side, endless night on the other.\n");
@@ -1043,6 +1065,10 @@ public final class OuterCraftCommands {
 
 		if (!place.isEmpty()) {
 			source.sendSuccess(() -> factsLine(place, indent), false);
+		}
+
+		if (!pair.isEmpty()) {
+			source.sendSuccess(() -> factsLine(pair, indent), false);
 		}
 	}
 

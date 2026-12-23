@@ -24,11 +24,13 @@ import com.mojang.blaze3d.vertex.BufferBuilder;
 import com.mojang.blaze3d.vertex.ByteBufferBuilder;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.MeshData;
+import com.mojang.renderpearl.api.GpuFormat;
 import com.mojang.renderpearl.api.buffers.GpuBuffer;
 import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
 import com.mojang.renderpearl.api.commands.RenderPass;
 import com.mojang.renderpearl.api.pipeline.BlendFunction;
 import com.mojang.renderpearl.api.pipeline.ColorTargetState;
+import com.mojang.renderpearl.api.pipeline.CompareOp;
 import com.mojang.renderpearl.api.pipeline.DepthStencilState;
 import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
 import com.mojang.renderpearl.api.pipeline.RenderPipeline;
@@ -81,7 +83,8 @@ import static dev.outercraft.client.render.FarGroundRenderer.*;
  * terrain made of actual chunks simply paints over them. Each body is shrunk toward the camera
  * until it fits inside the game's drawing range; shrinking something about the eye does not change
  * how it looks, so this is invisible. Bodies are drawn farthest first, each wiping the depth buffer
- * after itself, so nearer ones always cover farther ones.
+ * after itself, so nearer ones always cover farther ones. (Only the planet the camera is above is drawn at its true
+ * distance, and in its space so is what is nearer than it: see {@link #overGround}.)
  */
 public final class DistantBodies {
 	/**
@@ -95,6 +98,20 @@ public final class DistantBodies {
 			.withVertexShader(OuterCraft.id("core/distant_body"))
 			.withFragmentShader(OuterCraft.id("core/distant_body"))
 			.withColorTargetState(ColorTargetState.DEFAULT)
+			.withVertexBinding(0, DefaultVertexFormat.POSITION_COLOR)
+			.withPrimitiveTopology(PrimitiveTopology.QUADS)
+			.withDepthStencilState(DepthStencilState.DEFAULT)
+			.withCull(true)
+			.build());
+
+	/** Only where a body is and how far off, none of its color: see {@link #coverGround}. */
+	private static final RenderPipeline COVER = RenderPipelines.register(RenderPipeline.builder(RenderPipelines.GLOBALS_SNIPPET)
+			.withBindGroupLayout(BindGroupLayouts.PROJECTION)
+			.withBindGroupLayout(BindGroupLayouts.DYNAMIC_TRANSFORMS)
+			.withLocation(OuterCraft.id("pipeline/distant_body_depth"))
+			.withVertexShader(OuterCraft.id("core/distant_body"))
+			.withFragmentShader(OuterCraft.id("core/distant_body"))
+			.withColorTargetState(new ColorTargetState(Optional.empty(), GpuFormat.RGBA8_UNORM, ColorTargetState.WRITE_NONE))
 			.withVertexBinding(0, DefaultVertexFormat.POSITION_COLOR)
 			.withPrimitiveTopology(PrimitiveTopology.QUADS)
 			.withDepthStencilState(DepthStencilState.DEFAULT)
@@ -117,10 +134,25 @@ public final class DistantBodies {
 	/** How much brighter other bodies look against a fully dark sky, seen from the ground. */
 	private static final float EXPOSURE_BOOST = 1.2f;
 
+	/** The same only where the sky is behind them, for a body in front of the ground of the planet the camera is at ({@link #overGround}): they are its glow in the dark, not a light on that ground. */
+	private static final RenderPipeline HALO_OVER_SKY = RenderPipelines.register(RenderPipeline.builder(RenderPipelines.GLOBALS_SNIPPET)
+			.withBindGroupLayout(BindGroupLayouts.PROJECTION)
+			.withBindGroupLayout(BindGroupLayouts.DYNAMIC_TRANSFORMS)
+			.withLocation(OuterCraft.id("pipeline/body_halo_over_sky"))
+			.withVertexShader(OuterCraft.id("core/halo"))
+			.withFragmentShader(OuterCraft.id("core/halo"))
+			.withShaderDefine("OVER_SKY")
+			.withColorTargetState(HALO.getColorTargetStates().getFirst())
+			.withVertexBinding(0, DefaultVertexFormat.POSITION_TEX)
+			.withPrimitiveTopology(PrimitiveTopology.QUADS)
+			.withDepthStencilState(new DepthStencilState(CompareOp.GREATER_THAN_OR_EQUAL, false))
+			.withCull(false)
+			.build());
+
 	private static @Nullable GpuBuffer haloQuad;
 
 	/** Bodies are shrunk to sit within this many blocks of the camera, the same distance the game draws its sun at. */
-	private static final double DRAW_DISTANCE = 100;
+	static final double DRAW_DISTANCE = 100;
 
 	/** The game's depth buffer runs backwards: 0 is infinitely far. */
 	private static final double FARTHEST_DEPTH = 0.0;
@@ -198,6 +230,7 @@ public final class DistantBodies {
 		FarGroundRenderer.init();
 		BeltBand.init();
 		CloudShellRenderer.init();
+		FarAir.init();
 	}
 
 	/**
@@ -281,6 +314,7 @@ public final class DistantBodies {
 		freeRetired();
 		BeltBand.reset();
 		CloudShellRenderer.reset();
+		AtmosphereSky.reset();
 	}
 
 	/** The server says what is now shown of a body's changed ground (none: nothing changed, or all undone). Render thread. */
@@ -357,6 +391,9 @@ public final class DistantBodies {
 		ownBodiesDrawn = 0;
 		groundRings = false;
 		CloudShellRenderer.startFrame();
+		FarAir.startFrame();
+		ownGroundDrawn = false;
+		COVERS.clear();
 		clustersDrawn = 0;
 		rocksLeftToBlocks = 0;
 		shadowGround = null;
@@ -421,14 +458,17 @@ public final class DistantBodies {
 		}
 
 		GroundDraw rings = ringsToDraw;
-		ringsToDraw = null;
-		groundFar = 0;
 
-		if (rings != null && !hideGround) {
-			start = RINGS_COST.start();
-			drawRings(target, rings);
-			RINGS_COST.stop(start);
+		// (Drawn already, if anything stands in front of it: see renderSystem.)
+		if (!ownGroundDrawn) {
+			drawOwnGround(target);
 		}
+
+		if (!COVERS.isEmpty()) {
+			coverGround(target);
+		}
+
+		ringsToDraw = null;
 
 		// (From space, none: the ground is past where the pack's shadows reach, and the whole planet in its shadow map shaded the side facing the star.)
 		shadowGround = rings != null && !hideGround && PackTargets.throughPack.getAsBoolean() && rings.sections() >= 0 ? rings : null;
@@ -439,6 +479,69 @@ public final class DistantBodies {
 			GroundRings.reset();
 			Arrays.fill(FACE_LIGHT, 1);
 		}
+	}
+
+	/** Draws the ground of the body the camera is at, if it is drawn in patches ({@link #ringsToDraw}). */
+	private static void drawOwnGround(RenderTarget target) {
+		GroundDraw rings = ringsToDraw;
+		groundFar = 0;
+
+		if (rings != null && !hideGround) {
+			long start = RINGS_COST.start();
+			drawRings(target, rings);
+			RINGS_COST.stop(start);
+		}
+	}
+
+	/** Whether that was drawn already this frame, before all else was. */
+	private static boolean ownGroundDrawn;
+	/**
+	 * While what is drawn stands in front of that ground, seen from its space (its moon, its twin, a station: whatever is
+	 * nearer than it): at its true distance, keeping its depths, as the ground does, so that what comes after (the
+	 * planet's clouds) is hidden behind it. (The ground, drawn last, was drawn over it until 2026-12-22.)
+	 */
+	private static boolean overGround;
+	/** While the same is drawn with a shader pack: it is noted here, to be told from the ground after ({@link #coverGround}). */
+	private static boolean covering;
+	private static final List<Cover> COVERS = new ArrayList<>();
+
+	/** A body drawn in front of the ground, its place in the view at its true distance, and how far off its farthest side is. */
+	private record Cover(Mesh mesh, Matrix4f modelView, float farthest) {
+	}
+
+	/**
+	 * With a shader pack, what stands in front of the ground of the planet the camera is at, seen from its space, is in the
+	 * picture laid over the pack's sky once it is done, but that ground is the pack's, drawn as its terrain. So where the
+	 * one is in front of the other its depths go over the ground's in the pack's depth, and the same into the picture's own:
+	 * wherever the two are still the same in the end, the picture is laid over what the pack has there (see
+	 * {@link SpaceBackdrop}).
+	 */
+	private static void coverGround(RenderTarget picture) {
+		RenderTarget world = PackTargets.world.apply(Minecraft.getInstance().gameRenderer.mainRenderTarget());
+		RenderSystem.AutoStorageIndexBuffer quadIndices = RenderSystem.getSequentialBuffer(PrimitiveTopology.QUADS);
+
+		for (Cover cover : COVERS) {
+			// (The camera's far plane takes it in, as it does the ground: see FarGroundRenderer.groundFar.)
+			groundFar = Math.max(groundFar, cover.farthest());
+		}
+
+		for (RenderTarget into : List.of(picture, world)) {
+			for (Cover cover : COVERS) {
+				int indices = cover.mesh().tilesPerFace() * 6 * CubeFace.ALL.length;
+
+				try (RenderPass pass = RenderSystem.getDevice().createCommandEncoder()
+						.createRenderPass(() -> "OuterCraft bodies before the ground", into.getColorTextureView(), Optional.empty(), into.getDepthTextureView(), OptionalDouble.empty())) {
+					pass.setPipeline(RenderSystem.getCompiledPipeline(PackTargets.pipeline(COVER, into)));
+					RenderSystem.bindDefaultUniforms(pass);
+					pass.setVertexBuffer(0, cover.mesh().vertices().slice());
+					pass.setIndexBuffer(quadIndices.getBuffer(indices), quadIndices.type());
+					pass.setUniform("DynamicTransforms", RenderSystem.getDynamicUniforms().writeTransform(cover.modelView(), new Vector4f(1), new Vector3f(), new Matrix4f().m00(0).m30(0).m31(0)));
+					pass.drawIndexed(indices, 1, 0, 0, 0);
+				}
+			}
+		}
+
+		COVERS.clear();
 	}
 
 	/**
@@ -647,10 +750,21 @@ public final class DistantBodies {
 			// patch of its own (Phase 6m, asked for on 2026-12-08).
 			boolean ground = onFace || body == frame.body() && frame.isSpace() && body.hasSurface() && !body.isStar();
 			Eclipses.Shadow shadow = body.isStar() ? Eclipses.Shadow.NONE : ground ? new Eclipses.Shadow(hiddenHere, 0) : Eclipses.shadowOn(universe, body, t);
+			// The model is in the body's own axes, turned as the body has turned by now (for the ground
+			// underfoot, that is exactly the map's own turn).
+			Matrix3d bodyToMap = new Matrix3d(spaceToMap).mul(body.spin().toSpace(t, new Matrix3d()));
+			Vector3d lightInBody = lightFrom == null ? null : body.spin().toBody(lightFrom, t, new Vector3d());
 
 			if (!ground) {
-				drawHalo(target, draw.center(), mesh.boundingRadius(), body.isStar(), lightFrom == null ? null : spaceToMap.transform(new Vector3d(lightFrom)), Math.max(night, space),
+				// Another planet's air, from near enough, in place of the faint glow round it (the air of the one the camera is
+				// at is drawn with the sky, see AtmosphereSky).
+				float dark = Math.max(night, space), air = body == frame.body() || lightInBody == null ? 0 : FarAir.strength(body, draw.distance());
+				drawHalo(target, draw.center(), mesh.boundingRadius(), body.isStar(), lightFrom == null ? null : spaceToMap.transform(new Vector3d(lightFrom)), dark * (1 - air),
 						body.isStar() ? hiddenHere : shadow.hidden());
+
+				if (air > 0) {
+					FarAir.draw(target, level, body, draw.center(), bodyToMap, lightInBody, air, (float) (1 - shadow.hidden()), dark, haze(draw));
+				}
 
 				// Its flares, rising off its edge (Phase 7d).
 				if (body.isStar()) {
@@ -659,10 +773,6 @@ public final class DistantBodies {
 				}
 			}
 
-			// The model is in the body's own axes, turned as the body has turned by now (for the ground
-			// underfoot, that is exactly the map's own turn).
-			Matrix3d bodyToMap = new Matrix3d(spaceToMap).mul(body.spin().toSpace(t, new Matrix3d()));
-			Vector3d lightInBody = lightFrom == null ? null : body.spin().toBody(lightFrom, t, new Vector3d());
 			// A body in front of the star shows us its night side against the star's glow: black, not the
 			// faint glow night sides usually get.
 			double inFront = star == null || body.isStar() || ground ? 0 : Eclipses.hiddenBy(star.center(), Eclipses.radius(star.body()), draw.center(), Eclipses.radius(body));
@@ -699,16 +809,28 @@ public final class DistantBodies {
 				// From space, the face under the camera counts as its own, and nothing is drawn by the game (no sections: -1).
 				Vector3d eye = new Matrix3d(bodyToMap).transpose().transform(new Vector3d(draw.center()).negate());
 				CubeFace own = onFace ? frame.face() : CubeFace.owner(eye.x, eye.y, eye.z);
-				double cameraLight = cameraDaylight(body, own, eye, lightInBody);
+				double cameraLight = cameraDaylight(body, own, eye, lightInBody, GROUND_DAYBREAK), cloudLight = cameraDaylight(body, own, eye, lightInBody, CLOUD_DAYBREAK);
 				ringsToDraw = new GroundDraw(rings, draw.center(), mesh.boundingRadius(), bodyToMap, lightInBody, new Vector3f(HORIZON).mul(hazed), 1 - hazed,
 						own, onFace ? minecraft.options.getEffectiveRenderDistance() : -1, inSection, cameraLight, FaceBlend.band(body),
 						body.halfWidth() - PlanetTerrain.of(body).maxDepth() - CORE_MARGIN);
 
 				for (CubeFace face : CubeFace.ALL) {
-					FACE_LIGHT[face.ordinal()] = (float) Math.min(1, lit(face, lightInBody) / cameraLight);
+					FACE_LIGHT[face.ordinal()] = (float) Math.min(1, lit(face, lightInBody) / cloudLight);
 				}
 
 				PATCHES_COST.stop(patchesStart);
+
+				// From its space, what is nearer than it is in front of it, and is drawn after it.
+				// (With a pack also while the ground is hidden for a test: else its clouds were drawn over what is nearer.)
+				if (!onFace) {
+					if (PackTargets.throughPack.getAsBoolean()) {
+						covering = SpaceBackdrop.ownPicture();
+					} else if (!hideGround) {
+						drawOwnGround(target);
+						ownGroundDrawn = true;
+						overGround = true;
+					}
+				}
 			} else if (body.isStar() && !onFace) {
 				// A star seen from off it (asked for on 2026-12-19): from afar its disk is all shine, its ground coming out
 				// from behind it only on the way in (by the ground, its glare takes over: see StarGlare).
@@ -738,6 +860,10 @@ public final class DistantBodies {
 			// Its clouds over it, lit as it is; standing on it (or above it, in its space), they are drawn at their true size instead.
 			if (ground && !onFace) {
 				CloudShellRenderer.fromSpace(body, draw.center(), bodyToMap);
+
+				if (overGround) {
+					CloudShellRenderer.renderFromSpaceNow(camera);
+				}
 			}
 
 			if (!ground && !body.isStar()) {
@@ -752,6 +878,8 @@ public final class DistantBodies {
 			drawn++;
 		}
 
+		overGround = false;
+		covering = false;
 		bodiesDrawn += drawn;
 		clustersDrawn += clusters;
 
@@ -760,12 +888,26 @@ public final class DistantBodies {
 		}
 	}
 
-	/** How lit each face of the ground underfoot is, against the daylight the camera's lightmap has (for the clouds over it: see CloudShellRenderer). */
+	/** How lit the clouds over each face of the ground underfoot are, against the daylight at the camera, which the game gives its clouds' color by (see CloudShellRenderer). */
 	private static final float[] FACE_LIGHT = {1, 1, 1, 1, 1, 1};
 
 	public static float faceLight(CubeFace face) {
 		return FACE_LIGHT[face.ordinal()];
 	}
+
+	/**
+	 * How the game's daylight brightens something round sunrise, by how high the star stands over it (the sine of its height):
+	 * up to {@code from} it is as bright as by night, {@code night} of what it is at noon; past {@code to} as at noon; and
+	 * between them about evenly brighter.
+	 */
+	private record Daybreak(double night, double from, double to) {
+		double at(double height) {
+			return night + (1 - night) * Math.clamp((height - from) / (to - from), 0, 1);
+		}
+	}
+
+	/** Open ground by the game's lightmap (at the usual Brightness), and its clouds (by its timeline of the day). */
+	private static final Daybreak GROUND_DAYBREAK = new Daybreak(0.36, -0.29, 0.19), CLOUD_DAYBREAK = new Daybreak(0.12, -0.42, 0.035);
 
 	/**
 	 * How lit the camera's lightmap has the ground, as a face is ({@link FarGroundRenderer#lit}): its day is that of its up,
@@ -774,7 +916,7 @@ public final class DistantBodies {
 	 * going up, the ground below keeps its own day and night, with no jump where the face's map ends
 	 * (found on 2026-12-08: from space, the ground beneath turned from day to night at once).
 	 */
-	private static double cameraDaylight(BodySpec body, CubeFace own, Vector3d eye, @Nullable Vector3d sun) {
+	private static double cameraDaylight(BodySpec body, CubeFace own, Vector3d eye, @Nullable Vector3d sun, Daybreak daybreak) {
 		if (sun == null) {
 			return 1;
 		}
@@ -785,11 +927,34 @@ public final class DistantBodies {
 		double light = 0;
 
 		for (int i = 0; i < mix.count; i++) {
-			Vector3d up = SolarTime.up(body, mix.faces[i], eye.x, eye.y, eye.z, sun, new Vector3d());
-			light += mix.shares[i] * (NIGHT_SIDE + (1 - NIGHT_SIDE) * Math.max(0, up.dot(sun)));
+			light += mix.shares[i] * daylightOver(body, mix.faces[i], eye, sun, daybreak);
 		}
 
 		return light;
+	}
+
+	/**
+	 * The same at a place over a face, by its own daylight alone. Round sunrise the game's daylight comes up faster than a face
+	 * turning to the star is lit, so it counts as much more there as it would brighten what is below: by night that is never
+	 * brighter from high up than from low down. (On the way up, as the daylight round the camera turned to noon, the ground
+	 * below was twice as bright for some blocks, and its clouds went white, until 2026-12-22.)
+	 */
+	private static double daylightOver(BodySpec body, CubeFace face, Vector3d place, Vector3d sun, Daybreak daybreak) {
+		double there = SolarTime.up(body, face, place.x, place.y, place.z, sun, new Vector3d()).dot(sun);
+		double below = face.normalX() * sun.x + face.normalY() * sun.y + face.normalZ() * sun.z;
+		return Math.max(NIGHT_SIDE + (1 - NIGHT_SIDE) * Math.max(0, there), lit(face, sun) * daybreak.at(there) / daybreak.at(below));
+	}
+
+	/**
+	 * How much of a face's own daylight at a place over it reaches its ground, 0 to 1, as the far ground is lit: all of it
+	 * from low down, and by day with the star overhead; the less the darker it is on the ground, from high up, where the
+	 * daylight turns to space's noon. For the loaded chunks (see {@code FaceLightmaps}).
+	 *
+	 * @param place in the body's axes, from its center
+	 * @param sun which way the star is, in the body's axes
+	 */
+	public static double groundShare(BodySpec body, CubeFace face, Vector3d place, Vector3d sun) {
+		return Math.min(1, lit(face, sun) / daylightOver(body, face, place, sun, GROUND_DAYBREAK));
 	}
 
 	/** Lets go of a vertex buffer at the start of the next frame, once nothing drawn can still be using it. */
@@ -1068,7 +1233,7 @@ public final class DistantBodies {
 
 		try (RenderPass pass = RenderSystem.getDevice().createCommandEncoder()
 				.createRenderPass(() -> "OuterCraft body glow", target.getColorTextureView(), Optional.empty(), target.getDepthTextureView(), OptionalDouble.empty())) {
-			pass.setPipeline(RenderSystem.getCompiledPipeline(PackTargets.pipeline(HALO, target)));
+			pass.setPipeline(RenderSystem.getCompiledPipeline(PackTargets.pipeline(overGround ? HALO_OVER_SKY : HALO, target)));
 			RenderSystem.bindDefaultUniforms(pass);
 			pass.setVertexBuffer(0, haloQuad().slice());
 			pass.setIndexBuffer(quadIndices.getBuffer(6), quadIndices.type());
@@ -1113,7 +1278,16 @@ public final class DistantBodies {
 	 */
 	private static void drawBody(RenderTarget target, Mesh mesh, Vector3d center, Matrix3d bodyToMap, @Nullable Vector3d sun, Vector3f sunlight, float nightSide,
 			Vector3f haze, float exposure, boolean @Nullable [] leftOut, float leftOutWithin, boolean tinted, double band, double round) {
-		float shrink = (float) Math.min(1, DRAW_DISTANCE / (center.length() + mesh.boundingRadius()));
+		double farthest = center.length() + mesh.boundingRadius();
+		float shrink = overGround ? 1 : (float) Math.min(1, DRAW_DISTANCE / farthest);
+
+		if (overGround) {
+			groundFar = Math.max(groundFar, (float) farthest + 16);
+		} else if (covering) {
+			COVERS.add(new Cover(mesh, RenderSystem.getModelViewMatrixCopy().translate((float) center.x, (float) center.y, (float) center.z)
+					.mul(new Matrix4f().set(ClientSky.toFloat(bodyToMap))), (float) farthest + 16));
+		}
+
 		Matrix4f modelView = RenderSystem.getModelViewMatrixCopy()
 				.translate((float) center.x * shrink, (float) center.y * shrink, (float) center.z * shrink)
 				.scale(shrink)
@@ -1162,6 +1336,10 @@ public final class DistantBodies {
 					}
 				}
 			}
+		}
+
+		if (overGround) {
+			return;
 		}
 
 		// The shrunken body has left depths that mean nothing to anything else; wipe them so that the

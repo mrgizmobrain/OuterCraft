@@ -45,7 +45,8 @@ import dev.outercraft.universe.UniverseDimension;
  *
  * <p>Once the air has thinned some way (and in space), the bodies OuterCraft draws with the sky go into a
  * picture of their own, against black, laid over with the sky, rather than into the pack's sky, which
- * would dim them with it.
+ * would dim them with it. A body in front of the ground of the planet the camera is at (its twin, passing before it) is
+ * laid over that too: there the pack's depth and the picture's own are the same (see {@code DistantBodies.coverGround}).
  */
 public final class SpaceBackdrop {
 	private SpaceBackdrop() {
@@ -56,7 +57,7 @@ public final class SpaceBackdrop {
 
 	private static final RenderPipeline BACKDROP = RenderPipelines.register(RenderPipeline.builder()
 			.withBindGroupLayout(AtmosphereSky.INFO)
-			.withBindGroupLayout(BindGroupLayouts.SAMPLER0_SAMPLER1)
+			.withBindGroupLayout(BindGroupLayouts.SAMPLER0_SAMPLER1_SAMPLER2)
 			.withLocation(OuterCraft.id("pipeline/space_backdrop"))
 			.withVertexShader(OuterCraft.id("core/atmosphere"))
 			.withFragmentShader(OuterCraft.id("core/space_backdrop"))
@@ -99,7 +100,7 @@ public final class SpaceBackdrop {
 
 	/**
 	 * What the bodies are drawn into this frame, in place of the pack's sky: a picture of their own
-	 * the size of {@code main}, cleared to black and see-through (its depth is cleared by what draws in it).
+	 * the size of {@code main}, cleared to black and see-through, nothing in its depth.
 	 */
 	public static RenderTarget sky(RenderTarget main) {
 		if (sky == null || sky.width != main.width || sky.height != main.height) {
@@ -112,6 +113,7 @@ public final class SpaceBackdrop {
 
 		// Alpha none: what is drawn in it marks where it is (see space_backdrop.fsh).
 		RenderSystem.getDevice().createCommandEncoder().clearColorTexture(sky.getColorTexture(), new Vector4f(0, 0, 0, 0));
+		RenderSystem.getDevice().createCommandEncoder().clearDepthTexture(sky.getDepthTexture(), SKY_DEPTH);
 		drawnThisFrame = true;
 		return sky;
 	}
@@ -154,6 +156,7 @@ public final class SpaceBackdrop {
 			pass.setIndexBuffer(quadIndices.getBuffer(6), quadIndices.type());
 			pass.setUniform("Sampler0", sky.getColorTextureView(), RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST));
 			pass.setUniform("Sampler1", depth, RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST));
+			pass.setUniform("Sampler2", sky.getDepthTextureView(), RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST));
 			pass.setUniform("AtmosphereInfo", settings);
 			GalaxySky.bind(pass);
 			pass.drawIndexed(6, 1, 0, 0, 0);

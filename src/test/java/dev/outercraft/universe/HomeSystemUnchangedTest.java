@@ -21,9 +21,9 @@ class HomeSystemUnchangedTest {
 
 	/**
 	 * One fingerprint per rule set, over every seed, size and orbit size. Phase 8's (rules 2) are 1's: its worlds differ in
-	 * what they are like, not in their sizes and orbits.
+	 * what they are like, not in their sizes and orbits. Phase 9's (rules 4) have twin planets.
 	 */
-	private static final long[] EXPECTED = {471466708L, 2882520420L, 2882520420L, 2882520420L};
+	private static final long[] EXPECTED = {471466708L, 2882520420L, 2882520420L, 2882520420L, 2206287759L};
 
 	@Test
 	void homeIsWhereItWas() {
@@ -59,7 +59,8 @@ class HomeSystemUnchangedTest {
 			for (BodySpec b : universe.bodies()) {
 				out.append(b.index()).append(' ').append(b.name()).append(' ').append(b.halfWidth()).append(' ').append(b.seed()).append(' ')
 						.append(b.terrainAmplitude()).append(' ').append(b.kind()).append(' ').append(b.orbit()).append(' ').append(b.scale()).append(' ')
-						.append(b.influence()).append(' ').append(b.mu()).append(' ').append(b.spin()).append(' ').append(b.orbits()).append('\n');
+						.append(b.influence()).append(' ').append(b.mu()).append(' ').append(b.spin()).append(' ').append(b.orbits())
+						.append(b.isTwin() ? " twin " + b.twin() : "").append('\n');
 			}
 
 			for (Belt belt : universe.belts()) {

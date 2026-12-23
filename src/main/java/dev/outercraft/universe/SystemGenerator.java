@@ -25,8 +25,8 @@ import dev.outercraft.worldgen.Stations;
  * start in the same, tested situation: the home planet Cradle (index 0), its moon Pebble (index 1) and
  * the star Lantern (index 2) that Cradle circles. Everything after that is generated: four to seven more
  * planets (as many as fit, about five on average), each with up to three moons, placed wherever they fit. Their terrain differs per world
- * anyway, through each body's terrain seed. Systems round other stars (Phase 7) will come from the
- * same rules with their own seeds.
+ * anyway, through each body's terrain seed. One of those planets is a pair of twins, next out from Cradle (Phase 9, {@link TwinPlanets}).
+ * Systems round other stars (Phase 7) come from the same rules with their own seeds.
  *
  * <p>Every planet turns about its cube's diagonal (see {@link Spin}): Cradle's day lasts 20 minutes,
  * the others' between 10 and 40. Every moon keeps one face toward its planet, as ours does.
@@ -116,8 +116,13 @@ public final class SystemGenerator {
 	 * {@link PlanetGenerator#planet(BodySpec, double, SystemTraits, boolean)}).
 	 */
 	public static final int RULES_LIFE_SETS_AIR = 3;
+	/**
+	 * Phase 9 (worlds made from 2026-12-22), with {@link #RULES_LIFE_SETS_AIR}'s: twin planets, a pair in the home system and
+	 * in about one other in five ({@link TwinPlanets}).
+	 */
+	public static final int RULES_TWINS = 4;
 	/** The rules new worlds are made with. */
-	public static final int RULES_CURRENT = RULES_LIFE_SETS_AIR;
+	public static final int RULES_CURRENT = RULES_TWINS;
 
 	private SystemGenerator() {
 	}
@@ -145,6 +150,11 @@ public final class SystemGenerator {
 	 * (tests and tools): the original rules, which they have always had; a world always says which are its own.
 	 */
 	public static List<BodySpec> generate(long worldSeed, double scale, double orbits, int rules) {
+		return generate(worldSeed, scale, orbits, rules, 0);
+	}
+
+	/** {@link #generate(long, double, double, int)} for galaxy {@code galaxy} of the world: only home's always has twin planets. */
+	private static List<BodySpec> generate(long worldSeed, double scale, double orbits, int rules, int galaxy) {
 		boolean shrink = rules >= RULES_SHRINK;
 		// How big regions of influence are, as a share of the usual: smaller below 1x orbits, under the newer rules.
 		double regions = shrink ? Math.min(1, Math.max(orbits, 0.5)) : 1;
@@ -177,20 +187,28 @@ public final class SystemGenerator {
 		bodies.add(star);
 
 		int wanted = MIN_PLANETS + random.nextInt(MAX_PLANETS - MIN_PLANETS + 1);
+		// Twin planets before the others, which then fit in round them; at home nothing comes between Cradle and them.
+		double reserved = 0;
+
+		if (rules >= RULES_TWINS && galaxy == 0) {
+			reserved = TwinPlanets.addHome(bodies, star, names, worldSeed, scale, orbits);
+		} else if (rules >= RULES_TWINS) {
+			TwinPlanets.add(bodies, star, names, worldSeed, scale, orbits, 1, 1);
+		}
 
 		// Each candidate draws everything it needs from its own sequence, so one that does not fit
 		// does not change the ones after it.
 		for (int candidate = 0; candidate < wanted + 12 && countPlanets(bodies) - 1 < wanted; candidate++) {
 			if (shrink) {
-				addPlanetShrinking(bodies, star, new Random(random.nextLong()), names, worldSeed, scale, orbits, regions, INNERMOST, OUTERMOST);
+				addPlanetShrinking(bodies, star, new Random(random.nextLong()), names, worldSeed, scale, orbits, regions, INNERMOST, OUTERMOST, reserved);
 			} else {
 				addPlanet(bodies, star, new Random(random.nextLong()), names, worldSeed, scale, orbits);
 			}
 		}
 
 		// Every body knows its galaxy, from its star's seed (Phase 7c.3): where its star's space is between the stars.
-		long galaxy = Galaxy.seedFor(star.seed());
-		return bodies.stream().map(b -> b.inGalaxy(galaxy)).toList();
+		long galaxySeed = Galaxy.seedFor(star.seed());
+		return bodies.stream().map(b -> b.inGalaxy(galaxySeed)).toList();
 	}
 
 	/** A whole system: its bodies, and its asteroid belt with the clusters of rock it is made of. */
@@ -233,7 +251,7 @@ public final class SystemGenerator {
 	 * moon like Pebble (with the frame back to its End in its core), but with names of their own.
 	 */
 	public static Generated system(long worldSeed, double scale, double orbits, int rules, int galaxy) {
-		List<BodySpec> bodies = generate(worldSeed, scale, orbits, rules);
+		List<BodySpec> bodies = generate(worldSeed, scale, orbits, rules, galaxy);
 
 		if (galaxy != 0) {
 			Random random = new Random(worldSeed ^ 0x6172726976616CL * (galaxy + 1));
@@ -271,8 +289,10 @@ public final class SystemGenerator {
 	 * @param number the system's number in the galaxy's catalog (not 0, home's)
 	 * @param catalog its star in the catalog
 	 * @param galaxySeed the galaxy's seed, for the star's name
+	 * @param rules the world's generation rules ({@link #RULES_CURRENT}): from {@link #RULES_TWINS} on some have twin planets;
+	 *     before, all made them alike
 	 */
-	public static Generated otherSystem(long worldSeed, int number, Galaxy.StarSystem catalog, double scale, double orbits, long galaxySeed) {
+	public static Generated otherSystem(long worldSeed, int number, Galaxy.StarSystem catalog, double scale, double orbits, long galaxySeed, int rules) {
 		long seed = bodySeed(worldSeed ^ OTHER_SALT, number);
 		double regions = Math.min(1, Math.max(orbits, 0.5));
 		Random random = new Random(seed ^ 0x5DEECE66DL);
@@ -287,8 +307,12 @@ public final class SystemGenerator {
 		double spread = Math.clamp(Math.sqrt(catalog.luminosity()), CLOSEST_SPREAD, 1);
 		int wanted = MIN_PLANETS + random.nextInt(MAX_PLANETS - MIN_PLANETS + 1);
 
+		if (rules >= RULES_TWINS) {
+			TwinPlanets.add(bodies, star, names, seed, scale, orbits, spread, catalog.luminosity());
+		}
+
 		for (int candidate = 0; candidate < wanted + 12 && countPlanets(bodies) < wanted; candidate++) {
-			addPlanetShrinking(bodies, star, new Random(random.nextLong()), names, seed, scale, orbits, regions, INNERMOST * spread, OUTERMOST * spread);
+			addPlanetShrinking(bodies, star, new Random(random.nextLong()), names, seed, scale, orbits, regions, INNERMOST * spread, OUTERMOST * spread, 0);
 		}
 
 		List<BodySpec> placed = List.copyOf(bodies);
@@ -300,8 +324,9 @@ public final class SystemGenerator {
 	/**
 	 * Another system's bodies named as astronomers name stars' planets (asked for on 2026-12-14): its planets after
 	 * its star's catalog name, b, c, d and on outward from it ({@code OC-17-b}); a planet's moons after it, outward
-	 * from it ({@code OC-17-b-1}); its belt {@code OC-17-Belt}, with its clusters numbered after it as before, and
-	 * stations and satellites after their planets. (Their names drawn as before are only replaced, so nothing else
+	 * from it ({@code OC-17-b-1}); twin planets, being one planet on their way round the star, by one letter and A and B, as
+	 * the two stars of a double star are ({@code OC-17-bA}); its belt {@code OC-17-Belt}, with its clusters numbered after it
+	 * as before, and stations and satellites after their planets. (Their names drawn as before are only replaced, so nothing else
 	 * about the system changes.)
 	 */
 	private static Generated catalogNames(Generated system, BodySpec star) {
@@ -312,8 +337,13 @@ public final class SystemGenerator {
 		for (int i = 0; i < planets.size(); i++) {
 			BodySpec planet = planets.get(i);
 			String name = star.name() + "-" + (char) ('b' + Math.min(i, 24));
-			renamed.put(planet.name(), name);
-			List<BodySpec> moons = system.bodies().stream().filter(b -> b.orbit() != null && b.orbit().parent() == planet.index())
+			renamed.put(planet.name(), planet.isTwin() ? name + "A" : name);
+
+			if (planet.isTwin()) {
+				renamed.put(system.bodies().get(planet.twin()).name(), name + "B");
+			}
+
+			List<BodySpec> moons = system.bodies().stream().filter(b -> b.kind() == BodySpec.Kind.MOON && b.orbit().parent() == planet.index())
 					.sorted(Comparator.comparingDouble(b -> b.orbit().semiMajorAxis())).toList();
 
 			for (int k = 0; k < moons.size(); k++) {
@@ -347,13 +377,13 @@ public final class SystemGenerator {
 		return system.isHome() ? HOME : arrivalIndex(system.bodies(), system.starSystem().luminosity());
 	}
 
-	/** The planet whose warmth is nearest Cradle's, round a star this bright; the star's place if there are none. */
+	/** The planet whose warmth is nearest Cradle's, round a star this bright (of twins, the first); the star's place if there are none. */
 	private static int arrivalIndex(List<BodySpec> bodies, double luminosity) {
 		int best = PlotLayout.OTHER_STAR;
 		double nearest = Double.POSITIVE_INFINITY;
 
 		for (BodySpec body : bodies) {
-			if (body.kind() == BodySpec.Kind.PLANET && body.orbit() != null) {
+			if (body.kind() == BodySpec.Kind.PLANET && body.orbit() != null && !body.isSecondTwin()) {
 				double off = Math.abs(Math.log(PlanetType.warmth(body, luminosity)));
 
 				if (off < nearest) {
@@ -384,7 +414,7 @@ public final class SystemGenerator {
 
 		for (BodySpec body : bodies) {
 			if (body.orbit() != null && body.orbit().parent() == star.index()) {
-				double influence = Universe.influenceRadius(body);
+				double influence = Universe.influenceRadius(body) + TwinPlanets.swing(bodies, body);
 				zones.add(new double[] {body.orbit().periapsis() - influence - clearance, body.orbit().apoapsis() + influence + clearance});
 			}
 		}
@@ -616,10 +646,11 @@ public final class SystemGenerator {
 	 * {@link #addPlanet} by the newer rules ({@link #RULES_SHRINK}): a planet with no room is tried again smaller
 	 * before it is given up: each smaller size with the moons drawn, then the smallest size with the smallest moons,
 	 * then with one moon fewer at a time. Its moons and its orbits each draw from a sequence of their own, so every
-	 * try is drawn the same way. {@code regions} is how big regions of influence are, as a share of the usual.
+	 * try is drawn the same way. {@code regions} is how big regions of influence are, as a share of the usual;
+	 * {@code reserved} how far out from Cradle no planet may come (0 for no such rule).
 	 */
 	private static void addPlanetShrinking(List<BodySpec> bodies, BodySpec star, Random random, Set<String> names, long worldSeed, double scale, double orbits,
-			double regions, double innermost, double outermost) {
+			double regions, double innermost, double outermost, double reserved) {
 		int index = bodies.size();
 		int sizeIndex = random.nextInt(PLANET_SIZES.length);
 		double day = SHORTEST_DAY * Math.pow(LONGEST_DAY / SHORTEST_DAY, random.nextDouble());
@@ -681,7 +712,7 @@ public final class SystemGenerator {
 				BodySpec planet = new BodySpec(index, name, size, bodySeed(worldSeed, index), Math.max(4, size / 7), BodySpec.Kind.PLANET, orbit, scale, influence, mu,
 						Spin.forDay(day, meanMotion(orbit, star.mu()), phase), orbits);
 
-				if (!fits(bodies, planet)) {
+				if (!fits(bodies, planet) || distance < reserved && distance > bodies.get(HOME).orbit().semiMajorAxis()) {
 					continue;
 				}
 
@@ -716,13 +747,26 @@ public final class SystemGenerator {
 	 * wobble from the slightly oval orbit, all the time.
 	 */
 	static Spin locked(Orbit orbit, double parentMu, CubeFace near) {
-		double rate = meanMotion(orbit, parentMu);
-		// At closest approach the moon is exactly where an even turn puts it.
+		return facing(orbit, parentMu, near, true);
+	}
+
+	/**
+	 * The spin of either of two bodies locked face to face, one on this orbit round the other, pulled along it this hard:
+	 * {@code inward} for the one on the orbit, whose {@code near} side is kept toward the one it goes round ({@link #locked});
+	 * otherwise for that one, whose {@code near} side is kept toward what goes round it.
+	 */
+	static Spin facing(Orbit orbit, double mu, CubeFace near, boolean inward) {
+		double rate = meanMotion(orbit, mu);
+		// At closest approach the one on the orbit is exactly where an even turn puts it.
 		double atPeriapsis = -orbit.meanAnomalyAtEpoch() / rate;
-		Vector3d toPlanet = new Vector3d();
-		orbit.stateAt(parentMu, atPeriapsis, toPlanet, null);
-		toPlanet.negate();
-		double wanted = angleAboutAxis(toPlanet), facing = angleAboutAxis(new Vector3d(near.normalX(), near.normalY(), near.normalZ()));
+		Vector3d toOther = new Vector3d();
+		orbit.stateAt(mu, atPeriapsis, toOther, null);
+
+		if (inward) {
+			toOther.negate();
+		}
+
+		double wanted = angleAboutAxis(toOther), facing = angleAboutAxis(new Vector3d(near.normalX(), near.normalY(), near.normalZ()));
 		return new Spin(rate, wanted - facing - rate * atPeriapsis);
 	}
 
@@ -778,15 +822,21 @@ public final class SystemGenerator {
 		return Math.max(6 * ceiling, MOON_REACH * ceiling * (1 + MAX_MOON_ECCENTRICITY) + moonReach + CLEARANCE * scale + 1);
 	}
 
+	/** How many planets a system has, twins counting as one. */
 	private static int countPlanets(List<BodySpec> bodies) {
-		return (int) bodies.stream().filter(b -> b.kind() == BodySpec.Kind.PLANET).count();
+		return (int) bodies.stream().filter(b -> b.kind() == BodySpec.Kind.PLANET && !b.isSecondTwin()).count();
 	}
 
 	/** Whether a new body can join the system without its region of influence getting in anyone's way. */
 	static boolean fits(List<BodySpec> bodies, BodySpec candidate) {
+		return fits(bodies, candidate, 0);
+	}
+
+	/** {@link #fits(List, BodySpec)} for a body that strays this far from its orbit ({@link TwinPlanets#swing}). */
+	static boolean fits(List<BodySpec> bodies, BodySpec candidate, double swing) {
 		Orbit orbit = candidate.orbit();
 		BodySpec parent = bodies.get(orbit.parent());
-		double influence = Universe.influenceRadius(candidate);
+		double influence = Universe.influenceRadius(candidate) + swing;
 		double clearance = CLEARANCE * candidate.scale();
 
 		if (parent.isStar()) {
@@ -809,7 +859,7 @@ public final class SystemGenerator {
 				continue;
 			}
 
-			double otherInfluence = Universe.influenceRadius(other);
+			double otherInfluence = Universe.influenceRadius(other) + TwinPlanets.swing(bodies, other);
 			boolean inside = orbit.apoapsis() + influence + clearance < other.orbit().periapsis() - otherInfluence;
 			boolean outside = orbit.periapsis() - influence - clearance > other.orbit().apoapsis() + otherInfluence;
 
@@ -846,6 +896,20 @@ public final class SystemGenerator {
 
 			if (taken.add(name.toLowerCase(Locale.ROOT))) {
 				return name;
+			}
+		}
+	}
+
+	/** Two names alike, for a pair of twin planets: one beginning with two endings. */
+	static String[] twinNames(Random random, Set<String> taken) {
+		while (true) {
+			String beginning = FIRST[random.nextInt(FIRST.length)];
+			String one = beginning + LAST[random.nextInt(LAST.length)], other = beginning + LAST[random.nextInt(LAST.length)];
+			Set<String> both = new HashSet<>(List.of(one.toLowerCase(Locale.ROOT)));
+
+			if (both.add(other.toLowerCase(Locale.ROOT)) && both.stream().noneMatch(taken::contains)) {
+				taken.addAll(both);
+				return new String[] {one, other};
 			}
 		}
 	}

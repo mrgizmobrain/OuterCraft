@@ -133,20 +133,9 @@ public final class PlanetClimate {
 		return CACHE.computeIfAbsent(new Key(body, world == null ? null : world.terrain()), key -> new PlanetClimate(key.body(), starDistance(universe, key.body())));
 	}
 
-	/** How far the body (or, for a moon, its planet) is from the star on average. */
+	/** How far the body (or, for a moon, its planet; for twin planets, the pair) is from the star on average. */
 	static double starDistance(Universe universe, BodySpec body) {
-		BodySpec planet = body;
-
-		while (planet.orbit() != null) {
-			BodySpec parent = universe.parent(planet);
-
-			if (parent == null || parent.isStar()) {
-				break;
-			}
-
-			planet = parent;
-		}
-
+		BodySpec planet = universe.aroundStar(body);
 		return planet.orbit() == null ? MILD_DISTANCE * body.scale() * body.orbits() : planet.orbit().semiMajorAxis();
 	}
 

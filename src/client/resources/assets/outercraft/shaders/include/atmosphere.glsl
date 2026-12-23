@@ -14,7 +14,8 @@
 // runs long and low through it. A line of sight into the body ends at the ground, and is the horizon's
 // color there (whatever is drawn there hides it).
 //
-// All set up by AtmosphereSky.java, in the body's axes.
+// All set up by AtmosphereSky.java, in the body's axes; and once more for each other planet near enough for its air to be
+// seen (FarAir.java, far_air.fsh), in that one's.
 
 // How many times through the day the sky's colors are given at, evenly from sunrise.
 #define DAY_STEPS 32
@@ -403,10 +404,10 @@ vec3 mapDirection(vec2 screen) {
 }
 
 
-// The sky along a direction in the camera's map axes: its color, the stars and the Milky Way included; in w,
-// how bright the air makes it (0 in space, up to Air.z), and in the second, how far below the camera's horizon
-// it is (0 to 1, past 3 degrees down). px: how wide a pixel is there, in radians (for the stars' size).
-vec4 skyColor(vec3 mapDir, float px, out float below) {
+// The air along a direction in the camera's map axes: its color; in w, how bright it makes the sky (0 in space, up to
+// Air.z). through: how much of what is behind it (the stars) is seen through it, none where it ends in the ground;
+// below: how far below the camera's horizon the direction is (0 to 1, past 3 degrees down).
+vec4 airColor(vec3 mapDir, out float through, out float below) {
     vec3 dir = normalize(mat3(MapToBody) * mapDir);
     vec3 eye = Eye.xyz;
     vec3 sky, horizon, amounts;
@@ -436,8 +437,16 @@ vec4 skyColor(vec3 mapDir, float px, out float below) {
     }
 
     // The stars, as bright as the night (or space) makes them where the air is, fewer through more air.
-    float starLight = (1.0 - clear * hides) * exp(-0.5 * amounts.x) * (amounts.z > 0.5 ? 0.0 : 1.0);
-    vec3 galactic = normalize(mat3(MapToGalaxy) * mapDir);
-    color += (galaxyStars(galactic, px) + fieldStars(galactic, px) + milkyWay(galactic)) * starLight;
+    through = (1.0 - clear * hides) * exp(-0.5 * amounts.x) * (amounts.z > 0.5 ? 0.0 : 1.0);
     return vec4(color, bright);
+}
+
+// The sky along a direction in the camera's map axes: its color, the stars and the Milky Way included; in w,
+// how bright the air makes it, and in the second, how far below the camera's horizon it is (see airColor).
+// px: how wide a pixel is there, in radians (for the stars' size).
+vec4 skyColor(vec3 mapDir, float px, out float below) {
+    float through;
+    vec4 air = airColor(mapDir, through, below);
+    vec3 galactic = normalize(mat3(MapToGalaxy) * mapDir);
+    return vec4(air.rgb + (galaxyStars(galactic, px) + fieldStars(galactic, px) + milkyWay(galactic)) * through, air.w);
 }

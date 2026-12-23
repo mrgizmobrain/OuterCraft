@@ -66,11 +66,17 @@ class OtherSystemsTest {
 				Universe system = Universe.system(number);
 				String star = SystemGenerator.CATALOG + "-" + number;
 				assertEquals(star, system.star().name());
-				List<BodySpec> planets = system.bodies().stream().filter(b -> b.kind() == BodySpec.Kind.PLANET)
+				// Twin planets (Phase 9) go round it as one: they share a letter, A and B.
+				List<BodySpec> planets = system.bodies().stream().filter(b -> b.kind() == BodySpec.Kind.PLANET && !b.isSecondTwin())
 						.sorted(Comparator.comparingDouble(b -> b.orbit().semiMajorAxis())).toList();
 
 				for (int i = 0; i < planets.size(); i++) {
-					assertEquals(star + "-" + (char) ('b' + i), planets.get(i).name(), "planets b, c, d outward");
+					BodySpec planet = planets.get(i);
+					assertEquals(star + "-" + (char) ('b' + i) + (planet.isTwin() ? "A" : ""), planet.name(), "planets b, c, d outward");
+
+					if (planet.isTwin()) {
+						assertEquals(star + "-" + (char) ('b' + i) + "B", system.twin(planet).name());
+					}
 				}
 
 				for (BodySpec moon : system.bodies().stream().filter(b -> b.kind() == BodySpec.Kind.MOON).toList()) {
@@ -101,7 +107,8 @@ class OtherSystemsTest {
 				assertEquals(home.galaxySeed(), system.galaxySeed());
 				assertEquals(galaxy.systems().get(number), system.starSystem());
 
-				SystemGenerator.Generated again = SystemGenerator.otherSystem(SEED, number, galaxy.systems().get(number), 1.5, 1, galaxy.seed());
+				SystemGenerator.Generated again = SystemGenerator.otherSystem(SEED, number, galaxy.systems().get(number), 1.5, 1, galaxy.seed(),
+						SystemGenerator.RULES_CURRENT);
 				// (By Phase 8's rules the planets close in are then locked to their star.)
 				assertEquals(system.bodies(), system.rules() >= SystemGenerator.RULES_TRAITS ? Universe.lockSpins(again.bodies(), system.systemTraits()) : again.bodies(),
 						"the same from the same seed");
@@ -134,7 +141,7 @@ class OtherSystemsTest {
 			Universe system = Universe.system(number);
 
 			for (BodySpec body : system.bodies()) {
-				if (body.kind() == BodySpec.Kind.PLANET) {
+				if (body.kind() == BodySpec.Kind.PLANET && !body.isTwin()) {
 					redPlanets++;
 					PlanetType type = system.type(body);
 					cold += type == PlanetType.FROZEN || type == PlanetType.GAS_GIANT ? 1 : 0;
@@ -166,7 +173,7 @@ class OtherSystemsTest {
 				double arrival = Math.abs(Math.log(PlanetType.warmth(system.home(), luminosity)));
 
 				for (BodySpec body : system.bodies()) {
-					if (body.kind() == BodySpec.Kind.PLANET) {
+					if (body.kind() == BodySpec.Kind.PLANET && !body.isSecondTwin()) {
 						assertTrue(arrival <= Math.abs(Math.log(PlanetType.warmth(body, luminosity))) + 1e-12);
 					}
 				}

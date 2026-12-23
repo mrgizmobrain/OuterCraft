@@ -473,7 +473,8 @@ final class SpaceChecks {
 		lookAtBodyFrom(context, server, home.spaceFrame(), 0, 60, -620);
 		context.takeScreenshot("phase4-cradle-north-face-from-space");
 
-		lookAtBodyFrom(context, server, moon.spaceFrame(), 190, -110, 150);
+		Vector3d by = new Vector3d(190, -110, 150).normalize(moon.ceilingRadius() + 60);
+		lookAtBodyFrom(context, server, moon.spaceFrame(), by.x, by.y, by.z);
 		context.takeScreenshot("phase4-pebble-from-space");
 
 		// From high inside the atmosphere: real chunks below, the simplified planet beyond them, and

@@ -38,7 +38,8 @@ To try another pack in the in-game tests: `./gradlew runClientGameTest -Pwith=ir
 
 Limits:
 
-- The planets and moons seen from afar are drawn by OuterCraft's own shaders, not lit by the pack.
+- The planets and moons seen from afar are drawn by OuterCraft's own shaders, not lit by the pack, and so is the air round them. One that stands in front of the planet whose space you're in (a moon, or a twin planet) covers that planet's ground as it should, but the air round it isn't drawn over that ground.
+- From over a planet's night side, in its space, packs of BSL's family (Complementary, BSL, Solas) light all of the planet as by night, so its sunlit faces, seen at a slant from there, look dull, and the night side itself is a flat dark gray (seen with Complementary). Over its day side, or from farther off, they are bright.
 - High up and in space, the pack's own stars, glow and lens effects over the sky are replaced by OuterCraft's as the air thins. On the ground at night with a pack, the stars are the pack's own, not the galaxy's (the pack draws its whole night sky).
 - Per-face daylight with a pack hasn't been checked in play.
 - On a moon with no air, packs other than Complementary still lay their own haze over the ground (their fog and air glow); only the sky is replaced.

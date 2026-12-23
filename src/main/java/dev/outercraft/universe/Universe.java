@@ -228,14 +228,15 @@ public final class Universe {
 
 		BodySpec body = this.bodies.get(i);
 		boolean moon = body.kind() == BodySpec.Kind.MOON;
-		BodySpec parent = moon ? parent(body) : null;
+		// A moon, or the second of twin planets, is as far from the star as the planet it goes round.
+		BodySpec parent = moon || body.isSecondTwin() ? parent(body) : null;
 		PlanetType type = PlanetType.of(body, parent, luminosity);
 
 		if (type == null) {
 			return null;
 		}
 
-		double warmth = warmth(moon ? parent : body, luminosity);
+		double warmth = warmth(moon || body.isSecondTwin() ? parent : body, luminosity);
 		PlanetTraits world;
 
 		if (stars == null || body.isCradle() || body.isPebble()) {
@@ -296,7 +297,8 @@ public final class Universe {
 		}
 
 		PlanetType type = PlanetType.of(body, null);
-		return type == null ? null : PlanetTraits.of(type, body.kind() == BodySpec.Kind.MOON ? 1 : warmth(body, PlanetType.starLight(body)));
+		return type == null ? null
+				: PlanetTraits.of(type, body.kind() == BodySpec.Kind.MOON || body.isSecondTwin() ? 1 : warmth(body, PlanetType.starLight(body)));
 	}
 
 	/** Whether this very body is one of this universe's. */
@@ -532,7 +534,7 @@ public final class Universe {
 	private Universe makeOther(int number) {
 		Galaxy galaxy = Galaxy.of(this);
 		Galaxy.StarSystem star = galaxy.systems().get(number);
-		SystemGenerator.Generated made = SystemGenerator.otherSystem(seed, number, star, scale, orbits(), galaxy.seed());
+		SystemGenerator.Generated made = SystemGenerator.otherSystem(seed, number, star, scale, orbits(), galaxy.seed(), rules);
 		Universe other = new Universe(0, number, galaxy.seed(), rules, false, star, made.bodies(), made.belts(), made.plots(), this.galaxy, shapeSeed);
 		other.homeSystem = this;
 		return other;
@@ -661,6 +663,41 @@ public final class Universe {
 	public @Nullable BodySpec parent(BodySpec body) {
 		Universe own = own(body);
 		return body.orbit() == null ? null : own.body(body.orbit().parent());
+	}
+
+	/** The other of a pair of twin planets (Phase 9), or null for a body that is not one. */
+	public @Nullable BodySpec twin(BodySpec body) {
+		return body.isTwin() ? own(body).body(body.twin()) : null;
+	}
+
+	/**
+	 * The body that goes round the star itself, on whose orbit this one's year and warmth depend: itself for most planets, its
+	 * planet for a moon, the first of the pair for the second of twin planets. The star for the star; a body whose star is not
+	 * known (one on its own, in a test) goes round nothing further than the last body that is.
+	 */
+	public BodySpec aroundStar(BodySpec body) {
+		BodySpec b = body;
+
+		while (b.orbit() != null) {
+			BodySpec parent = parent(b);
+
+			if (parent == null || parent.isStar()) {
+				break;
+			}
+
+			b = parent;
+		}
+
+		return b;
+	}
+
+	/**
+	 * The pull that keeps a body on its orbit: its parent's, or for the second of a pair of twin planets the two's together, as
+	 * each pulls the other round. For its {@link Orbit#period} and where it is on it; 0 where its parent is not known.
+	 */
+	public double orbitMu(BodySpec body) {
+		BodySpec parent = parent(body);
+		return parent == null ? 0 : GravityField.mu(parent) + (body.isSecondTwin() ? GravityField.mu(body) : 0);
 	}
 
 	/** The bodies that orbit this one. */
@@ -808,6 +845,10 @@ public final class Universe {
 	/**
 	 * Where a body is relative to the star, and how fast it is going, at time {@code t} (game ticks).
 	 * Either output may be null.
+	 *
+	 * <p>The first of a pair of twin planets (Phase 9) circles the middle the two share, on the other side of it from its
+	 * twin, by its twin's share of their pull: that middle is what follows the first's orbit round the star. (Moons are too
+	 * light to move their planets.)
 	 */
 	public void stateOf(BodySpec body, double t, @Nullable Vector3d position, @Nullable Vector3d velocity) {
 		if (position != null) {
@@ -828,7 +869,7 @@ public final class Universe {
 				break;
 			}
 
-			b.orbit().stateAt(GravityField.mu(parent), t, position == null ? null : p, velocity == null ? null : v);
+			b.orbit().stateAt(own.orbitMu(b), t, position == null ? null : p, velocity == null ? null : v);
 
 			if (position != null) {
 				position.add(p);
@@ -836,6 +877,21 @@ public final class Universe {
 
 			if (velocity != null) {
 				velocity.add(v);
+			}
+
+			BodySpec second = b.isTwin() && !b.isSecondTwin() ? own.body(b.twin()) : null;
+
+			if (second != null) {
+				double pull = own.orbitMu(second), share = GravityField.mu(second) / pull;
+				second.orbit().stateAt(pull, t, position == null ? null : p, velocity == null ? null : v);
+
+				if (position != null) {
+					position.fma(-share, p);
+				}
+
+				if (velocity != null) {
+					velocity.fma(-share, v);
+				}
 			}
 		}
 	}

@@ -36,11 +36,20 @@ import dev.outercraft.worldgen.StarGround;
  *     ({@link dev.outercraft.galaxy.Galaxy})
  * @param galaxy the seed of the galaxy its system is in ({@link dev.outercraft.galaxy.Galaxy#seedFor}): with the
  *     system, where its star's space is between the stars ({@link Interstellar})
+ * @param twin for one of a pair of twin planets (Phase 9, {@link TwinPlanets}), the other's index; -1 for every other body.
+ *     Of the two, the first's orbit goes round the star and the second's round the first; both really circle the middle
+ *     they share ({@link Universe#stateOf(BodySpec, double, org.joml.Vector3d, org.joml.Vector3d)})
  */
 public record BodySpec(int index, String name, int halfWidth, long seed, int terrainAmplitude, Kind kind, @Nullable Orbit orbit, double scale,
-		double influence, double mu, Spin spin, double orbits, int system, long galaxy) {
+		double influence, double mu, Spin spin, double orbits, int system, long galaxy, int twin) {
 	/** The most bodies one system can have, star included: each system has this many body numbers ({@link #number()}). */
 	public static final int PER_SYSTEM = 32;
+
+	/** A body that is not one of a pair of twin planets. */
+	public BodySpec(int index, String name, int halfWidth, long seed, int terrainAmplitude, Kind kind, @Nullable Orbit orbit, double scale,
+			double influence, double mu, Spin spin, double orbits, int system, long galaxy) {
+		this(index, name, halfWidth, seed, terrainAmplitude, kind, orbit, scale, influence, mu, spin, orbits, system, galaxy, -1);
+	}
 
 	/** A body of the home system. */
 	public BodySpec(int index, String name, int halfWidth, long seed, int terrainAmplitude, Kind kind, @Nullable Orbit orbit, double scale,
@@ -98,6 +107,10 @@ public record BodySpec(int index, String name, int halfWidth, long seed, int ter
 		if (spin == null) {
 			throw new IllegalArgumentException("A body needs a spin (Spin.NONE for none)");
 		}
+
+		if (twin != -1 && (kind != Kind.PLANET || twin == index || twin < 0 || twin >= PER_SYSTEM)) {
+			throw new IllegalArgumentException("Only a planet has a twin, which is another planet of its system, got " + twin);
+		}
 	}
 
 	/** A body with the usual pull for its kind and size ({@link GravityField#usualMu}) that does not turn: for tests and tools. */
@@ -129,22 +142,42 @@ public record BodySpec(int index, String name, int halfWidth, long seed, int ter
 
 	/** The same body, turning differently. */
 	public BodySpec withSpin(Spin turning) {
-		return new BodySpec(index, name, halfWidth, seed, terrainAmplitude, kind, orbit, scale, influence, mu, turning, orbits, system, galaxy);
+		return new BodySpec(index, name, halfWidth, seed, terrainAmplitude, kind, orbit, scale, influence, mu, turning, orbits, system, galaxy, twin);
 	}
 
 	/** The same body in another star system. */
 	public BodySpec inSystem(int number) {
-		return new BodySpec(index, name, halfWidth, seed, terrainAmplitude, kind, orbit, scale, influence, mu, spin, orbits, number, galaxy);
+		return new BodySpec(index, name, halfWidth, seed, terrainAmplitude, kind, orbit, scale, influence, mu, spin, orbits, number, galaxy, twin);
 	}
 
 	/** The same body with another name. */
 	public BodySpec named(String newName) {
-		return new BodySpec(index, newName, halfWidth, seed, terrainAmplitude, kind, orbit, scale, influence, mu, spin, orbits, system, galaxy);
+		return new BodySpec(index, newName, halfWidth, seed, terrainAmplitude, kind, orbit, scale, influence, mu, spin, orbits, system, galaxy, twin);
+	}
+
+	/** The same body with another seed for its ground and everything else that is its own. */
+	public BodySpec withSeed(long newSeed) {
+		return new BodySpec(index, name, halfWidth, newSeed, terrainAmplitude, kind, orbit, scale, influence, mu, spin, orbits, system, galaxy, twin);
+	}
+
+	/** The same planet as one of a pair of twins, the other being the body with this index. */
+	public BodySpec withTwin(int other) {
+		return new BodySpec(index, name, halfWidth, seed, terrainAmplitude, kind, orbit, scale, influence, mu, spin, orbits, system, galaxy, other);
 	}
 
 	/** The same body in a galaxy with this seed. */
 	public BodySpec inGalaxy(long seed) {
-		return new BodySpec(index, name, halfWidth, this.seed, terrainAmplitude, kind, orbit, scale, influence, mu, spin, orbits, system, seed);
+		return new BodySpec(index, name, halfWidth, this.seed, terrainAmplitude, kind, orbit, scale, influence, mu, spin, orbits, system, seed, twin);
+	}
+
+	/** Whether it is one of a pair of twin planets, circling each other (Phase 9). */
+	public boolean isTwin() {
+		return twin >= 0;
+	}
+
+	/** Whether it is the second of a pair of twin planets: the one whose orbit goes round the other, not round the star. */
+	public boolean isSecondTwin() {
+		return twin >= 0 && orbit != null && orbit.parent() == twin;
 	}
 
 	/** The layout of the world it is in, which its size and orbit size decide. */

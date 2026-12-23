@@ -11,7 +11,7 @@ import org.joml.Vector3dc;
  * calendar: how much of the companion's sunlit half faces the body, and whether that is growing.
  *
  * <p>A planet's companion is its first moon; a moon's companion is its planet (seen from the moon,
- * the planet goes through phases too). Bodies with neither have no phase of their own.
+ * the planet goes through phases too); twin planets are each other's. Other bodies have no phase of their own.
  *
  * <p>Phases are numbered as the game numbers them: 0 full, 1 waning gibbous, 2 third quarter,
  * 3 waning crescent, 4 new, 5 waxing crescent, 6 first quarter, 7 waxing gibbous.
@@ -28,6 +28,10 @@ public final class MoonPhases {
 	public static @Nullable BodySpec companion(Universe universe, BodySpec body) {
 		if (body.kind() == BodySpec.Kind.MOON) {
 			return universe.parent(body);
+		}
+
+		if (body.isTwin()) {
+			return universe.twin(body);
 		}
 
 		List<BodySpec> moons = universe.children(body);

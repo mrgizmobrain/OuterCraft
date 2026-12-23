@@ -81,16 +81,16 @@ class BodyGravityTest {
 		for (BodySpec body : List.of(universe.home(), universe.body(SystemGenerator.HOME_MOON))) {
 			Frame top = new Frame(body, CubeFace.POS_Y);
 			Vector3d ground = top.transform().bodyToPlot(new Vector3d(3, body.halfWidth() + 2, -5), new Vector3d());
-			assertEquals(BodyGravity.factor(body), BodyGravity.looseFactorIn(top, ground.x, ground.y, ground.z), 1e-9, body.name() + " on the ground");
+			assertEquals(BodyGravity.factor(body), BodyGravity.looseFactorIn(top, ground.x, ground.y, ground.z, 0), 1e-9, body.name() + " on the ground");
 			Vector3d high = top.transform().bodyToPlot(new Vector3d(0, body.ceilingRadius() + 1, 0), new Vector3d());
-			assertEquals(0, BodyGravity.looseFactorIn(top, high.x, high.y, high.z), 1e-9, body.name() + " at the ceiling");
+			assertEquals(0, BodyGravity.looseFactorIn(top, high.x, high.y, high.z, 0), 1e-9, body.name() + " at the ceiling");
 		}
 
-		assertEquals(0, BodyGravity.looseFactorIn(universe.home().spaceFrame(), 0, 100, 0), "in space");
+		assertEquals(0, BodyGravity.looseFactorIn(universe.home().spaceFrame(), 0, 100, 0, 0), "in space");
 		OrbitingPlot cluster = universe.plots().get(0);
 		assertTrue(cluster.isWeightless());
-		assertEquals(0, BodyGravity.looseFactorIn(Frame.of(universe.star(), cluster), 0, 0, 0), "weightless");
-		assertEquals(1, BodyGravity.looseFactorIn(null, 0, 0, 0), "between maps");
+		assertEquals(0, BodyGravity.looseFactorIn(Frame.of(universe.star(), cluster), 0, 0, 0, 0), "weightless");
+		assertEquals(1, BodyGravity.looseFactorIn(null, 0, 0, 0, 0), "between maps");
 	}
 
 	@Test

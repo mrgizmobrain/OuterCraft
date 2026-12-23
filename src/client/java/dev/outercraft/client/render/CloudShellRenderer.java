@@ -191,6 +191,17 @@ public final class CloudShellRenderer {
 	 * blocks (found 2026-12-01). In a frame without any, they are drawn at the end of the main pass.
 	 */
 	public static void renderNearBeforeOnTop(Vec3 camera) {
+		if (!nearDrawnThisFrame) {
+			renderNear(camera);
+		}
+	}
+
+	/**
+	 * Above a planet, in its space, just after its ground: its clouds now, so that what stands in front of the planet (see
+	 * {@code DistantBodies.overGround}), its air included, is drawn over them. Later, with the world, they showed through
+	 * the air of the twin in front of them.
+	 */
+	static void renderFromSpaceNow(Vec3 camera) {
 		renderNear(camera);
 	}
 

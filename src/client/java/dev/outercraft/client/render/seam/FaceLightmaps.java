@@ -21,12 +21,15 @@ import net.minecraft.world.attribute.EnvironmentAttributes;
 import net.minecraft.world.phys.Vec3;
 
 import dev.outercraft.client.ClientSystem;
+import dev.outercraft.client.render.DistantBodies;
 import dev.outercraft.client.render.PackTargets;
 import dev.outercraft.environment.FaceBlend;
 import dev.outercraft.math.CubeFace;
 import dev.outercraft.math.FaceTransform;
 import dev.outercraft.universe.BodySpec;
 import dev.outercraft.universe.Frame;
+import dev.outercraft.universe.SolarTime;
+import dev.outercraft.universe.UniverseClock;
 import dev.outercraft.universe.UniverseDimension;
 
 /**
@@ -135,6 +138,7 @@ public final class FaceLightmaps {
 		float skyFactor = state.skyFactor;
 		Vector3fc skyColor = state.skyLightColor;
 		boolean needed = state.needsUpdate;
+		Vector3d sun = SolarTime.sunInBody(ClientSystem.current(), frame.body(), UniverseClock.time(level), new Vector3d());
 		// (A lightmap is worked out only if the game's is this frame: so, too, when the camera has come onto another face.)
 		state.needsUpdate = true;
 
@@ -148,6 +152,12 @@ public final class FaceLightmaps {
 				} finally {
 					FaceBlend.stopForcing();
 				}
+
+				// High over it, its daylight turns to space's noon, but its ground keeps its own time of day, as the far ground
+				// round the loaded chunks does: by night they lit up as by day in the middle of it, for the last of the way into
+				// space, until 2026-12-22. (Squared, as the game's lightmap brightens what is dark: so the two look alike.)
+				double share = DistantBodies.groundShare(frame.body(), face, camera.place, sun);
+				state.skyFactor *= (float) (share * share);
 
 				Lightmap map = pure[face.ordinal()];
 

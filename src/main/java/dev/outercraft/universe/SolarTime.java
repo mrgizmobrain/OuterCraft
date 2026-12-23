@@ -92,19 +92,7 @@ public final class SolarTime {
 	 * star and for anything that does not turn faster than that.
 	 */
 	public static double dayLength(Universe universe, BodySpec body) {
-		BodySpec planet = body;
-
-		while (planet.orbit() != null) {
-			BodySpec parent = universe.parent(planet);
-
-			if (parent == null || parent.isStar()) {
-				break;
-			}
-
-			planet = parent;
-		}
-
-		BodySpec star = universe.parent(planet);
+		BodySpec planet = universe.aroundStar(body), star = universe.parent(planet);
 
 		if (body.isStar() || planet.orbit() == null || star == null) {
 			return Double.POSITIVE_INFINITY;

@@ -75,6 +75,32 @@ public final class DayLayers {
 		}
 	}
 
+	/**
+	 * What one of the things daylight is made of is at a time of day (in ticks from sunrise) in the open under a clear sky,
+	 * whatever the place: the universe's own, with no biome's, no weather and no eclipse. For the air of planets seen from
+	 * far off (see the client's FarAir). Not quick: to be kept.
+	 */
+	public static <Value> Value clearDay(Level level, EnvironmentAttribute<Value> attribute, long ticks) {
+		Value value = level.dimensionType().attributes().applyModifier(attribute, attribute.defaultValue());
+
+		for (Holder<Timeline> holder : level.dimensionType().timelines()) {
+			Timeline timeline = holder.value();
+
+			if (timeline.periodTicks().orElse(0) == SolarTime.DAY && timeline.attributes().contains(attribute)) {
+				value = sampled(timeline, attribute, value, ticks);
+			}
+		}
+
+		return value;
+	}
+
+	@SuppressWarnings("unchecked")
+	private static <Value, Argument> Value sampled(Timeline timeline, EnvironmentAttribute<Value> attribute, Value value, long ticks) {
+		AttributeTrack<Value, Argument> track = (AttributeTrack<Value, Argument>) timeline.tracks.get(attribute);
+		AttributeModifier<Value, Argument> modifier = track.modifier();
+		return modifier.apply(value, track.argumentTrack().bakeSampler(timeline.periodTicks(), modifier.argumentKeyframeLerp(attribute)).sample(ticks));
+	}
+
 	/** Installs the universe's time-dependent layers in place of the game's own ones. */
 	public static void install(EnvironmentAttributeSystem.Builder builder, Level level) {
 		// First, before daylight works on them: a hothouse's colors clearing as it is terraformed.

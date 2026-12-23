@@ -3,7 +3,10 @@ package dev.outercraft.universe;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 
+import java.util.List;
+
 import io.netty.buffer.Unpooled;
+import org.joml.Vector3d;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
@@ -34,5 +37,27 @@ class UniversePayloadTest {
 		assertEquals(universe.plots(), rebuilt.plots());
 		assertEquals(universe.plotsAround(universe.star()), rebuilt.plotsAround(rebuilt.star()));
 		assertEquals(universe.rules(), rebuilt.rules());
+	}
+
+	/** Twin planets (Phase 9) come through as a pair, so a client has them where the server does and like what they are there. */
+	@Test
+	void aClientIsToldOfTwins() {
+		Universe universe = Universe.forSeed(424_242L, 1.5, 1, SystemGenerator.RULES_CURRENT);
+		FriendlyByteBuf buf = new FriendlyByteBuf(Unpooled.buffer());
+		UniversePayload.CODEC.encode(buf, new UniversePayload(universe));
+		Universe rebuilt = UniversePayload.CODEC.decode(buf).universe();
+		assertEquals(0, buf.readableBytes());
+		assertEquals(universe.bodies(), rebuilt.bodies());
+		List<BodySpec> twins = rebuilt.bodies().stream().filter(BodySpec::isTwin).toList();
+		assertEquals(2, twins.size());
+
+		for (BodySpec twin : twins) {
+			assertEquals(universe.traits(twin), rebuilt.traits(twin));
+			Vector3d here = new Vector3d(), there = new Vector3d();
+			universe.stateOf(twin, 1_234_567, here, null);
+			rebuilt.stateOf(twin, 1_234_567, there, null);
+			assertEquals(here, there);
+			assertEquals(SolarTime.dayLength(universe, twin), SolarTime.dayLength(rebuilt, twin));
+		}
 	}
 }

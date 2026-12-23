@@ -52,7 +52,8 @@ public record UniversePayload(int system, long galaxySeed, List<BodySpec> bodies
 			Orbit orbit = buf.readBoolean() ? readOrbit(buf) : null;
 			double scale = buf.readDouble(), influence = buf.readDouble(), mu = buf.readDouble();
 			Spin spin = new Spin(buf.readDouble(), buf.readDouble());
-			bodies.add(new BodySpec(index, name, halfWidth, seed, amplitude, kind, orbit, scale, influence, mu, spin, buf.readDouble(), system, galaxySeed));
+			double orbits = buf.readDouble();
+			bodies.add(new BodySpec(index, name, halfWidth, seed, amplitude, kind, orbit, scale, influence, mu, spin, orbits, system, galaxySeed, buf.readVarInt() - 1));
 		}
 
 		count = buf.readVarInt();
@@ -99,6 +100,7 @@ public record UniversePayload(int system, long galaxySeed, List<BodySpec> bodies
 
 			buf.writeDouble(body.scale()).writeDouble(body.influence()).writeDouble(body.mu());
 			buf.writeDouble(body.spin().rate()).writeDouble(body.spin().phase()).writeDouble(body.orbits());
+			buf.writeVarInt(body.twin() + 1);
 		}
 
 		buf.writeVarInt(belts.size());

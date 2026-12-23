@@ -25,7 +25,8 @@ import dev.outercraft.math.CubeFace;
  * corners: when its shadow falls on Cradle, a track about a third of a face wide sees a total eclipse
  * and a few hundred blocks round it a partial one. Seen from Pebble, Cradle covers the star for longer,
  * and Pebble passing through Cradle's shadow is a lunar eclipse seen from Cradle. Pebble's orbit is
- * tilted a little, so this happens only in some months.
+ * tilted a little, so this happens only in some months. Twin planets hide the star from each other every
+ * day for some days, in two seasons a year ({@link TwinPlanets}).
  *
  * <p>Daylight dims as the star is hidden ({@link #darkness}), so a total eclipse is as dark as night:
  * monsters come out and stop burning until it is over. Everything here works in space's fixed axes,
@@ -436,8 +437,9 @@ public final class Eclipses {
 
 	/**
 	 * The next eclipse seen from a place on a face of a body, or the one under way: the star partly
-	 * hidden while it is up, or a moon of the same planet (or, from a moon, the planet or another moon)
-	 * partly in shadow while it is in the sky. Looks up to {@code within} ticks ahead of {@code t}.
+	 * hidden while it is up, or a moon of the same planet (or, from a moon, the planet or another moon; from
+	 * a twin planet, its twin) partly in shadow while it is in the sky. Looks up to {@code within} ticks ahead
+	 * of {@code t}.
 	 *
 	 * @param inBody the place, in the body's own axes
 	 * @return the eclipse, or null if there is none that soon
@@ -450,7 +452,7 @@ public final class Eclipses {
 		Universe universe = in.own(body);
 
 		BodySpec star = starOf(universe, body);
-		BodySpec planet = body.kind() == BodySpec.Kind.MOON && universe.parent(body) != null ? universe.parent(body) : body;
+		BodySpec planet = universe.aroundStar(body);
 		List<BodySpec> among = new ArrayList<>();
 		among.add(star);
 		among.add(planet);

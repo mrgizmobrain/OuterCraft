@@ -132,7 +132,7 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 	 * {@code gradlew runClientGameTest -Ptests=survival,fixes}. With no {@code -Ptests}, all of them.
 	 * Starting the game and making the world (about a minute) happens either way.
 	 */
-	static final String[] SECTIONS = {"faces", "edges", "climb", "terrain", "space", "speed", "system", "belt", "pack", "day", "eclipses", "fixes", "survival", "planets", "performance", "moon", "impacts", "clouds", "types", "frozen", "giants", "moons", "terraform", "structures", "rooms", "aliens", "core", "far", "seaedges", "stations", "reach", "server", "caverns", "hot", "oceans", "sizes", "memory", "bigworld", "mods", "orbit", "lod", "galaxy", "systems", "interstellar", "nether", "galaxies", "ground", "worlds"};
+	static final String[] SECTIONS = {"faces", "edges", "climb", "terrain", "space", "speed", "system", "belt", "pack", "day", "eclipses", "fixes", "survival", "planets", "performance", "moon", "impacts", "clouds", "types", "frozen", "giants", "moons", "terraform", "structures", "rooms", "aliens", "core", "far", "seaedges", "stations", "reach", "server", "caverns", "hot", "oceans", "sizes", "memory", "bigworld", "mods", "orbit", "lod", "galaxy", "systems", "interstellar", "nether", "galaxies", "ground", "worlds", "twins"};
 
 	/** Sections too slow for every run: only when asked for by name. */
 	static final Set<String> ONLY_WHEN_ASKED = Set.of("bigworld");
@@ -413,6 +413,11 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 		// Phase 8e to 8g: worlds made by the generator, visited.
 		if (wanted("worlds")) {
 			WorldsChecks.run(context);
+		}
+
+		// Phase 9: twin planets.
+		if (wanted("twins")) {
+			TwinChecks.run(context);
 		}
 
 		if (wanted("galaxies")) {
@@ -1120,6 +1125,8 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 		context.waitTicks(30);
 		context.runOnClient(mc -> aim(mc, new Vec3(map.originX() - mc.player.getX(), map.originY() - mc.player.getY(), map.originZ() - mc.player.getZ()).normalize()));
 		context.waitTicks(10);
+		// (Too near, or too far, and they are handed on to another map, looking anywhere.)
+		check(isInOnClient(context, frame), "the player should still be where they look at " + frame.body().name() + " from: " + x + ", " + y + ", " + z);
 	}
 
 	/** How many places measureFrames has measured, to number their recordings. */
@@ -1284,7 +1291,8 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 		return Universe.layout().geometry().faceAt((int) Math.floor(x)).friendlyName() + (onGround ? " grounded" : " airborne") + " at " + x + " " + y + " " + z;
 	}
 
-	static void useUniverseWorldType(WorldCreationUiState state) {
+	/** The OuterCraft world type as a player picks it who does not customize it, in creative: all as its preset has it. */
+	static void pickUniverseWorldType(WorldCreationUiState state) {
 		Holder<WorldPreset> preset = state.getSettings().worldgenLoadContext()
 				.lookupOrThrow(Registries.WORLD_PRESET)
 				.getOrThrow(ResourceKey.create(Registries.WORLD_PRESET, OuterCraft.id("universe")));
@@ -1292,6 +1300,11 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 		state.setGameMode(WorldCreationUiState.SelectedGameMode.CREATIVE);
 		// As in a world made in the game (the test's own default is without), for frozen worlds' monuments.
 		state.setGenerateStructures(true);
+	}
+
+	/** {@link #pickUniverseWorldType}, made by the original rules. */
+	static void useUniverseWorldType(WorldCreationUiState state) {
+		pickUniverseWorldType(state);
 		// The test's worlds (seed 1, and HOTHOUSE_SEED's) keep the system's original rules, which the checks were
 		// written round (their gas giant, scorched world, icy moon, ocean world, hothouse) and which saved worlds
 		// from before 6h.2 keep; worlds sized with WorldSizeScreen.useSize get the current rules.

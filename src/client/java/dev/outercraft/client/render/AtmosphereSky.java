@@ -62,7 +62,7 @@ import dev.outercraft.worldgen.GiantClouds;
  * own colors through the day, read here for the camera's place), so that from space the air is lit on the
  * star's side only, dark in the body's shadow (asked for the same day). Without a shader pack it is the whole sky (in place of the game's
  * own); with one, it is laid over the pack's sky as the air thins and below the horizon (see
- * {@link SpaceBackdrop}).
+ * {@link SpaceBackdrop}). The air of the other planets near enough to see it is drawn with them (see {@link FarAir}).
  */
 public final class AtmosphereSky {
 	private AtmosphereSky() {
@@ -82,7 +82,7 @@ public final class AtmosphereSky {
 			.withUniform("StarCells", UniformType.COMBINED_IMAGE_SAMPLER)
 			.withUniform("MilkyWay", UniformType.COMBINED_IMAGE_SAMPLER)
 			.build();
-	private static final int SIZE = 3 * 64 + 5 * 16 + 3 * DAY_STEPS * 16 + (GalaxySky.NEAR + GalaxySky.NEAR / 4) * 16;
+	static final int SIZE = 3 * 64 + 5 * 16 + 3 * DAY_STEPS * 16 + (GalaxySky.NEAR + GalaxySky.NEAR / 4) * 16;
 
 	private static final RenderPipeline SKY = RenderPipelines.register(RenderPipeline.builder()
 			.withBindGroupLayout(INFO)
@@ -110,6 +110,11 @@ public final class AtmosphereSky {
 	 * changed) are measured against.
 	 */
 	private static final float[] DAY = new float[3 * 4 * DAY_STEPS];
+	/** The same, as the colors of this frame are. */
+	private static final float[] FRAME_DAY = new float[DAY.length];
+	/** The same under a clear sky, whatever the place ({@link #clearDay}), and the world it was read in. */
+	private static final float[] CLEAR_DAY = new float[DAY.length];
+	private static @Nullable ClientLevel clearDayOf;
 	private static final Vector3f SKY_NOW = new Vector3f(), HORIZON_NOW = new Vector3f();
 	private static float starsNow, glowNow;
 	private static long dayReadAt = Long.MIN_VALUE;
@@ -259,7 +264,6 @@ public final class AtmosphereSky {
 		GalaxySky.update();
 		Vector3d eye = between ? new Vector3d(0, FAR_FROM_ANY, 0) : frame.plotToSpace(new Vector3d(state.pos.x, state.pos.y, state.pos.z), t, new Vector3d());
 		spaceToBody.transform(eye);
-		Matrix4f screenToMap = new Matrix4f(state.projectionMatrix).mul(state.viewRotationMatrix).invert();
 		Vector3d sun = between || body.isStar() ? new Vector3d() : SolarTime.sunInBody(ClientSystem.current(), body, t, new Vector3d());
 		double thin = between || body.isStar() || !LocalAir.hasAir(body) ? 1 : DistantBodies.thinSky(LocalAir.density(body));
 		readDay(minecraft, level, state.pos);
@@ -268,37 +272,51 @@ public final class AtmosphereSky {
 		Vector3f horizonBy = new Vector3f(by(HORIZON.x, HORIZON_NOW.x), by(HORIZON.y, HORIZON_NOW.y), by(HORIZON.z, HORIZON_NOW.z));
 		float starsBy = by(starBrightness, starsNow), glowBy = by(GLOW.w, glowNow);
 
+		for (int i = 0; i < DAY_STEPS; i++) {
+			int sky = 4 * i, horizon = 4 * (DAY_STEPS + i), glow = 4 * (2 * DAY_STEPS + i);
+			put(FRAME_DAY, sky, DAY[sky] * skyBy.x, DAY[sky + 1] * skyBy.y, DAY[sky + 2] * skyBy.z, Math.min(1, DAY[sky + 3] * starsBy));
+			put(FRAME_DAY, horizon, DAY[horizon] * horizonBy.x, DAY[horizon + 1] * horizonBy.y, DAY[horizon + 2] * horizonBy.z, 0);
+			put(FRAME_DAY, glow, DAY[glow], DAY[glow + 1], DAY[glow + 2], Math.min(1, DAY[glow + 3] * glowBy));
+		}
+
 		if (info == null) {
 			info = new MappableRingBuffer(() -> "OuterCraft sky", GpuBuffer.USAGE_UNIFORM | GpuBuffer.USAGE_MAP_WRITE, SIZE);
 		}
 
 		GpuBuffer buffer = info.currentBuffer();
+		fill(buffer, state, mapToBody, mapToGalaxy, eye, between ? 1 : body.halfWidth(), between ? 0 : airTop(body), thin, between ? 1 : spaceness(body, eye, thin), sun, overPack,
+				skyDepth, FRAME_DAY);
+		return buffer;
+	}
 
+	/**
+	 * Fills the shader's settings for the air of a body other than the one the camera is at (see {@link FarAir}): in the
+	 * colors of a clear day, whatever the weather or the eclipse where the camera is.
+	 *
+	 * @param eye the camera, in the body's axes, from its center
+	 * @param sun which way the star is, in the body's axes
+	 */
+	static void writeFar(GpuBuffer buffer, CameraRenderState state, ClientLevel level, BodySpec body, Vector3d eye, Matrix3d mapToBody, Vector3d sun) {
+		fill(buffer, state, mapToBody, new Matrix3d(), eye, body.halfWidth(), airTop(body), DistantBodies.thinSky(LocalAir.density(body)), 1, sun, false, 0, clearDay(level));
+	}
+
+	/** Writes the shader's settings (atmosphere.glsl's AtmosphereInfo): for the body's air as seen from {@code eye}, its sky through the day as in {@code day}. */
+	private static void fill(GpuBuffer buffer, CameraRenderState state, Matrix3d mapToBody, Matrix3d mapToGalaxy, Vector3d eye, double halfWidth, double top, double thin,
+			double spaceness, Vector3d sun, boolean overPack, float skyDepth, float[] day) {
 		try (GpuBufferSlice.MappedView view = buffer.map(false, true)) {
 			Std140Builder into = Std140Builder.intoBuffer(view.data());
 			into
-					.putMat4f(screenToMap)
+					.putMat4f(new Matrix4f(state.projectionMatrix).mul(state.viewRotationMatrix).invert())
 					.putMat4f(new Matrix4f().set(ClientSky.toFloat(mapToBody)))
 					.putMat4f(new Matrix4f().set(ClientSky.toFloat(mapToGalaxy)))
-					.putVec4((float) eye.x, (float) eye.y, (float) eye.z, between ? 1 : body.halfWidth())
-					.putVec4(between ? 0 : (float) airTop(body), (float) BRIGHTENING, (float) (1 - thin), between ? 1 : (float) spaceness(body, eye, thin))
+					.putVec4((float) eye.x, (float) eye.y, (float) eye.z, (float) halfWidth)
+					.putVec4((float) top, (float) BRIGHTENING, (float) (1 - thin), (float) spaceness)
 					.putVec4((float) sun.x, (float) sun.y, (float) sun.z, overPack ? 1 : 0)
 					.putVec4((float) Spin.AXIS.x(), (float) Spin.AXIS.y(), (float) Spin.AXIS.z(), skyDepth)
 					.putVec4((float) GalaxySky.shift().x, (float) GalaxySky.shift().y, (float) GalaxySky.shift().z, GalaxySky.fieldStars());
 
-			for (int i = 0; i < DAY_STEPS; i++) {
-				int at = 4 * i;
-				into.putVec4(DAY[at] * skyBy.x, DAY[at + 1] * skyBy.y, DAY[at + 2] * skyBy.z, Math.min(1, DAY[at + 3] * starsBy));
-			}
-
-			for (int i = 0; i < DAY_STEPS; i++) {
-				int at = 4 * (DAY_STEPS + i);
-				into.putVec4(DAY[at] * horizonBy.x, DAY[at + 1] * horizonBy.y, DAY[at + 2] * horizonBy.z, 0);
-			}
-
-			for (int i = 0; i < DAY_STEPS; i++) {
-				int at = 4 * (2 * DAY_STEPS + i);
-				into.putVec4(DAY[at], DAY[at + 1], DAY[at + 2], Math.min(1, DAY[at + 3] * glowBy));
+			for (int at = 0; at < day.length; at += 4) {
+				into.putVec4(day[at], day[at + 1], day[at + 2], day[at + 3]);
 			}
 
 			// The nearest stars, drawn apart where they are (see GalaxySky.NEAR).
@@ -313,8 +331,6 @@ public final class AtmosphereSky {
 				into.putVec4(near[at], near[at + 1], near[at + 2], near[at + 3]);
 			}
 		}
-
-		return buffer;
 	}
 
 	/** How much a value was changed from the game's own: their ratio, or none where the game's is too dark to tell. */
@@ -344,9 +360,9 @@ public final class AtmosphereSky {
 				org.joml.Vector3fc fog = attributes.getValue(EnvironmentAttributes.FOG_COLOR, at, biomes);
 				org.joml.Vector4fc glow = attributes.getValue(EnvironmentAttributes.SUNRISE_SUNSET_COLOR, at, biomes);
 				float stars = attributes.getValue(EnvironmentAttributes.STAR_BRIGHTNESS, at, biomes);
-				put(4 * step, sky.x(), sky.y(), sky.z(), stars);
-				put(4 * (DAY_STEPS + step), fog.x(), fog.y(), fog.z(), 0);
-				put(4 * (2 * DAY_STEPS + step), glow.x(), glow.y(), glow.z(), glow.w());
+				put(DAY, 4 * step, sky.x(), sky.y(), sky.z(), stars);
+				put(DAY, 4 * (DAY_STEPS + step), fog.x(), fog.y(), fog.z(), 0);
+				put(DAY, 4 * (2 * DAY_STEPS + step), glow.x(), glow.y(), glow.z(), glow.w());
 				return null;
 			});
 		}
@@ -357,11 +373,35 @@ public final class AtmosphereSky {
 		glowNow = attributes.getValue(EnvironmentAttributes.SUNRISE_SUNSET_COLOR, at, biomes).w();
 	}
 
-	private static void put(int at, float a, float b, float c, float d) {
-		DAY[at] = a;
-		DAY[at + 1] = b;
-		DAY[at + 2] = c;
-		DAY[at + 3] = d;
+	/** Left the world. */
+	static void reset() {
+		clearDayOf = null;
+	}
+
+	/** The universe's own sky through a clear day, whatever the place, its biome and its weather: worked out once a world. */
+	private static float[] clearDay(ClientLevel level) {
+		if (clearDayOf != level) {
+			clearDayOf = level;
+
+			for (int i = 0; i < DAY_STEPS; i++) {
+				long ticks = (long) SolarTime.DAY * i / DAY_STEPS;
+				org.joml.Vector3fc sky = DayLayers.clearDay(level, EnvironmentAttributes.SKY_COLOR, ticks);
+				org.joml.Vector3fc fog = DayLayers.clearDay(level, EnvironmentAttributes.FOG_COLOR, ticks);
+				org.joml.Vector4fc glow = DayLayers.clearDay(level, EnvironmentAttributes.SUNRISE_SUNSET_COLOR, ticks);
+				put(CLEAR_DAY, 4 * i, sky.x(), sky.y(), sky.z(), DayLayers.clearDay(level, EnvironmentAttributes.STAR_BRIGHTNESS, ticks));
+				put(CLEAR_DAY, 4 * (DAY_STEPS + i), fog.x(), fog.y(), fog.z(), 0);
+				put(CLEAR_DAY, 4 * (2 * DAY_STEPS + i), glow.x(), glow.y(), glow.z(), glow.w());
+			}
+		}
+
+		return CLEAR_DAY;
+	}
+
+	private static void put(float[] day, int at, float a, float b, float c, float d) {
+		day[at] = a;
+		day[at + 1] = b;
+		day[at + 2] = c;
+		day[at + 3] = d;
 	}
 
 	/** Moves on to the next frame's settings, once drawn with. */

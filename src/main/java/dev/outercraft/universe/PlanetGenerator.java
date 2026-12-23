@@ -186,10 +186,11 @@ public final class PlanetGenerator {
 
 	/**
 	 * Whether a planet keeps one face to its star: close enough in to be locked by its pull ({@link SystemTraits#lockingReach}),
-	 * as round a red dwarf its warm worlds all are. Not in a galaxy's first system (home's planets keep their days).
+	 * as round a red dwarf its warm worlds all are. Not in a galaxy's first system (home's planets keep their days), nor one of
+	 * a pair of twins, which are locked to each other instead.
 	 */
 	public static boolean locks(BodySpec body, SystemTraits system) {
-		if (body.kind() != BodySpec.Kind.PLANET || body.isHomeSystem() || body.orbit() == null) {
+		if (body.kind() != BodySpec.Kind.PLANET || body.isHomeSystem() || body.orbit() == null || body.isTwin()) {
 			return false;
 		}
 
@@ -248,6 +249,18 @@ public final class PlanetGenerator {
 		shares.put(PlanetType.FROZEN, cold * (small + big) + frost * (1 - big));
 		shares.put(PlanetType.GAS_GIANT, frost * big);
 		return shares;
+	}
+
+	/** The kind of world a planet comes out as ({@link PlanetTraits#type}), without working out the rest of what it is like. */
+	static PlanetType kind(BodySpec body, double warmth) {
+		Map<PlanetType, Double> shares = shares(body, warmth);
+
+		if (shares.getOrDefault(PlanetType.GAS_GIANT, 0.0) >= 0.5) {
+			return PlanetType.GAS_GIANT;
+		}
+
+		shares.remove(PlanetType.GAS_GIANT);
+		return nearest(shares);
 	}
 
 	/** Leaves out the kinds a world is hardly near ({@link #LEAST_SHARE}), and makes the rest add up to 1 again. */
