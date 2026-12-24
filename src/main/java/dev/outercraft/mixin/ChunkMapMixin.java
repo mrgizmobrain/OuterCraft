@@ -3,7 +3,11 @@ package dev.outercraft.mixin;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.LongPredicate;
+import java.util.function.LongToDoubleFunction;
+import java.util.function.Supplier;
 
+import org.jspecify.annotations.Nullable;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -12,10 +16,12 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
+import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.llamalad7.mixinextras.injector.ModifyReturnValue;
 
 import it.unimi.dsi.fastutil.longs.Long2LongOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongIterator;
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import it.unimi.dsi.fastutil.longs.LongSet;
 
 import net.minecraft.network.protocol.game.ClientboundSetChunkCacheCenterPacket;
@@ -26,11 +32,15 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.phys.Vec3;
 
-import dev.outercraft.OuterCraft;
+import dev.outercraft.handoff.Handoff;
 import dev.outercraft.nether.NetherLayers;
 import dev.outercraft.nether.NetherService;
+import dev.outercraft.tracking.BlockColumns;
 import dev.outercraft.tracking.CompositeTrackingView;
 import dev.outercraft.tracking.ForeignViews;
+import dev.outercraft.tracking.TicketsOf;
+import dev.outercraft.tracking.ViewTickets;
+import dev.outercraft.universe.BodySpec;
 import dev.outercraft.universe.Interstellar;
 import dev.outercraft.universe.Universe;
 import dev.outercraft.universe.UniverseClock;
@@ -79,25 +89,25 @@ abstract class ChunkMapMixin {
 			return;
 		}
 
-		ChunkPos center = player.chunkPosition();
-		int fullViewDistance = getPlayerViewDistance(player), viewDistance = fullViewDistance;
-		LongSet extra;
+		int fullViewDistance = getPlayerViewDistance(player);
 
 		if (nether) {
 			// The Nether's other two layers round where the player is in each (Phase 7d).
-			extra = NetherService.otherLayersChunks(player, fullViewDistance);
-		} else {
-			extra = outercraft$foreignChunks(player, fullViewDistance);
-			viewDistance = outercraft$viewDistanceThere(player, fullViewDistance);
+			outercraft$track(player, new ChunkTrackingView.Positioned(player.chunkPosition(), fullViewDistance), NetherService.otherLayersChunks(player, fullViewDistance), null,
+					() -> NetherService.otherLayersDistance(player));
+			return;
 		}
 
-		outercraft$track(player, center, viewDistance, extra);
+		Universe universe = UniverseDimension.universe(level);
+		double t = UniverseClock.time(level);
+		ChunkTrackingView.Positioned circle = new ChunkTrackingView.Positioned(player.chunkPosition(), outercraft$viewDistanceThere(universe, player, fullViewDistance));
+		outercraft$track(player, circle, outercraft$foreignChunks(player, universe, circle, fullViewDistance, t), universe,
+				() -> ForeignViews.distanceFrom(universe, player.getX(), player.getY(), player.getZ(), t));
 	}
 
 	/** In the universe dimension: a player in empty space is sent few chunks or none (see below). */
 	@Unique
-	private int outercraft$viewDistanceThere(ServerPlayer player, int fullViewDistance) {
-		Universe universe = UniverseDimension.universe(level);
+	private int outercraft$viewDistanceThere(Universe universe, ServerPlayer player, int fullViewDistance) {
 		int viewDistance = fullViewDistance;
 
 		// Space plots hold no blocks. A few chunks around the player are enough to keep them ticking,
@@ -111,26 +121,123 @@ abstract class ChunkMapMixin {
 		return viewDistance;
 	}
 
-	/** In the universe dimension: neighboring faces' chunks and what lies ahead (see ForeignViews). */
+	/**
+	 * What was last worked out for a player (see below): where they were, how far they see, which chunks had been found to
+	 * hold blocks, the chunks in sight, and those with what is kept.
+	 */
 	@Unique
-	private LongSet outercraft$foreignChunks(ServerPlayer player, int fullViewDistance) {
-		Universe universe = UniverseDimension.universe(level);
-		double t = UniverseClock.time(level);
-		LongSet extra = ForeignViews.compute(universe, player.getX(), player.getY(), player.getZ(), fullViewDistance, t);
-		outercraft$keepAhead(player, universe, extra, t);
-		return extra;
+	private record outercraft$Seen(Vec3 at, int view, int built, LongSet chunks, LongSet withKept) {
 	}
 
 	@Unique
-	private void outercraft$track(ServerPlayer player, ChunkPos center, int viewDistance, LongSet extra) {
-		CompositeTrackingView next = new CompositeTrackingView((ChunkTrackingView.Positioned) ChunkTrackingView.of(center, viewDistance), extra);
-		ChunkTrackingView previous = player.getChunkTrackingView();
+	private final Map<UUID, outercraft$Seen> outercraft$seen = new HashMap<>();
 
-		if (next.equals(previous)) {
+	/** On a face, the chunks of the others are worked out again once the player has moved this far (blocks): it takes the best part of a millisecond with a long view. */
+	@Unique
+	private static final double SEEN_AFRESH = 1.5;
+
+	/**
+	 * In the universe dimension: neighboring faces' chunks and what lies ahead (see ForeignViews), and those kept a while
+	 * once sent. The same set again as long as nothing has changed.
+	 */
+	@Unique
+	private LongSet outercraft$foreignChunks(ServerPlayer player, Universe universe, ChunkTrackingView.Positioned circle, int view, double t) {
+		Vec3 at = player.position(), moving = player.getKnownMovement();
+		BodySpec body = universe.bodyAt(player.getBlockX(), player.getBlockZ());
+		Long2LongOpenHashMap kept = outercraft$kept.computeIfAbsent(player.getUUID(), k -> new Long2LongOpenHashMap());
+		outercraft$Seen last = outercraft$seen.get(player.getUUID());
+		LongPredicate built = BlockColumns.built(level);
+		int version = BlockColumns.version();
+		// (Fast, what lies ahead changes though the player has not come that far yet: in space, and coming down through a ceiling.)
+		boolean ahead = moving.lengthSqr() < 1000 * 1000 && (body == null || moving.lengthSqr() > Handoff.SWEEP_FROM * Handoff.SWEEP_FROM);
+		// (In a body's space the ground turns under them, however still they are. Another map is always far off.)
+		boolean same = body != null && !ahead && last != null && last.view == view && last.built == version && last.at.distanceToSqr(at) < SEEN_AFRESH * SEEN_AFRESH;
+		int simulated = 16 * level.getServer().getPlayerList().getSimulationDistance();
+		LongSet chunks = same ? last.chunks : ForeignViews.compute(universe, at.x, at.y, at.z, 0, 0, 0, view, simulated, t, built);
+		long now = level.getGameTime();
+
+		if (ahead) {
+			for (LongIterator it = ForeignViews.compute(universe, at.x, at.y, at.z, moving.x, moving.y, moving.z, view, simulated, t, built).iterator(); it.hasNext();) {
+				long chunk = it.nextLong();
+
+				if (!chunks.contains(chunk)) {
+					kept.merge(chunk, now + KEEP_AHEAD, Math::max);
+				}
+			}
+		}
+
+		if (!same) {
+			outercraft$keepBehind(player, universe, circle, body, chunks, kept, now);
+		}
+
+		boolean letGo = kept.long2LongEntrySet().removeIf(entry -> entry.getLongValue() < now);
+
+		if (same && !letGo) {
+			return last.withKept;
+		}
+
+		LongSet withKept = chunks;
+
+		if (!kept.isEmpty()) {
+			withKept = new LongOpenHashSet(chunks);
+			withKept.addAll(kept.keySet());
+		}
+
+		outercraft$seen.put(player.getUUID(), new outercraft$Seen(same ? last.at : at, view, version, chunks, withKept));
+		return withKept;
+	}
+
+	/**
+	 * Just gone over to another map of the body they were on (over an edge, or up into its space): what they were sent and no
+	 * longer see is kept a while all the same. Someone at an edge goes back and forth over it, and letting go of the thousand
+	 * chunks behind them, to make and send them again a few seconds later, held up the server and the client both ways.
+	 */
+	@Unique
+	private void outercraft$keepBehind(ServerPlayer player, Universe universe, ChunkTrackingView.Positioned circle, BodySpec body, LongSet chunks, Long2LongOpenHashMap kept, long now) {
+		if (!(player.getChunkTrackingView() instanceof CompositeTrackingView before)) {
 			return;
 		}
 
-		ChunkPos previousCenter = previous instanceof CompositeTrackingView c ? c.primary().center()
+		ChunkPos from = before.primary().center(), to = circle.center();
+
+		if (Math.max(Math.abs(from.x() - to.x()), Math.abs(from.z() - to.z())) <= CompositeTrackingView.SAME_MAP) {
+			return;
+		}
+
+		BodySpec around = body != null ? body : universe.spaceBodyAt(player.getX(), player.getY(), player.getZ());
+		int i = 0;
+
+		for (LongIterator it = before.all().iterator(); it.hasNext();) {
+			long chunk = it.nextLong();
+			int x = ChunkPos.getX(chunk), z = ChunkPos.getZ(chunk);
+
+			if (around != null && !chunks.contains(chunk) && universe.bodyAt(x * 16 + 8, z * 16 + 8) == around) {
+				// (Let go of a few at a time, not all in one tick.)
+				kept.merge(chunk, now + KEEP_BEHIND + i++ / LET_GO_PER_TICK, Math::max);
+			}
+		}
+	}
+
+	@Unique
+	private final ViewTickets outercraft$tickets = new ViewTickets();
+
+	/**
+	 * Has a player sent this circle of chunks and these others, and the others kept loaded.
+	 *
+	 * @param universe where the circle's chunks not worth having are left out by, null to leave none out
+	 * @param distance how far, in blocks, a chunk is from the player: asked for only when anything has changed
+	 */
+	@Unique
+	private void outercraft$track(ServerPlayer player, ChunkTrackingView.Positioned circle, LongSet extra, @Nullable Universe universe, Supplier<LongToDoubleFunction> distance) {
+		ChunkTrackingView previous = player.getChunkTrackingView();
+
+		if (previous instanceof CompositeTrackingView before && before.is(circle, extra)) {
+			outercraft$tickets.tick(level, player.getUUID(), before.all());
+			return;
+		}
+
+		CompositeTrackingView next = new CompositeTrackingView(circle, extra, universe, BlockColumns.built(level));
+		ChunkPos center = circle.center(), previousCenter = previous instanceof CompositeTrackingView c ? c.primary().center()
 				: previous instanceof ChunkTrackingView.Positioned p ? p.center() : null;
 
 		if (!center.equals(previousCenter)) {
@@ -140,7 +247,7 @@ abstract class ChunkMapMixin {
 		// A proper set difference: a chunk that stays visible (even if it moves between the normal
 		// circle and the extra set) is neither dropped nor sent again.
 		LongSet before = CompositeTrackingView.chunksOf(previous);
-		LongSet after = CompositeTrackingView.chunksOf(next);
+		LongSet after = next.all();
 
 		for (LongIterator it = before.iterator(); it.hasNext();) {
 			long packed = it.nextLong();
@@ -158,7 +265,24 @@ abstract class ChunkMapMixin {
 			}
 		}
 
-		outercraft$updateTickets(previous, extra);
+		// The others are kept loaded. So is what was held for the player and has come into their own circle, till it is out of
+		// sight: the game takes a while to hold a circle that has jumped to another map (four chunks at a time, nearest
+		// first), and until 2026-12-23 most of the chunks a player came over an edge to were unloaded, saved and loaded again.
+		// And what the game does not itself hold of the circle, for being past the face's edge (see PlayerTicketTrackerMixin).
+		LongOpenHashSet load = new LongOpenHashSet(extra);
+		LongPredicate held = outercraft$tickets.heldFor(player.getUUID());
+
+		for (LongIterator it = after.iterator(); it.hasNext();) {
+			long packed = it.nextLong();
+
+			if (held.test(packed) || universe != null && !BlockColumns.always(universe, ChunkPos.getX(packed), ChunkPos.getZ(packed), center.getChessboardDistance(ChunkPos.getX(packed), ChunkPos.getZ(packed)))) {
+				load.add(packed);
+			}
+		}
+
+		LongToDoubleFunction off = distance.get();
+		outercraft$tickets.hold(level, player.getUUID(), load, ForeignViews.within(extra, off, 16 * level.getServer().getPlayerList().getSimulationDistance()), off);
+		outercraft$tickets.tick(level, player.getUUID(), after);
 		player.setChunkTrackingView(next);
 	}
 
@@ -204,9 +328,9 @@ abstract class ChunkMapMixin {
 		return universe.spaceBodyAt(player.getBlockX(), player.getBlockY(), player.getBlockZ()) != null || Interstellar.isIn(player.getX(), player.getY(), player.getZ());
 	}
 
-	/** Chunks sent ahead of each fast player along their path, and until when (game time) they are kept. */
+	/** Chunks still sent to each player though out of sight, and until when (game time): ahead of them along their path, and behind them over an edge. */
 	@Unique
-	private final Map<UUID, Long2LongOpenHashMap> outercraft$ahead = new HashMap<>();
+	private final Map<UUID, Long2LongOpenHashMap> outercraft$kept = new HashMap<>();
 
 	/**
 	 * How long, in ticks, chunks sent ahead of a player stay sent after they were last foreseen. Crossing
@@ -215,56 +339,42 @@ abstract class ChunkMapMixin {
 	 */
 	@Unique
 	private static final long KEEP_AHEAD = 100;
-
-	/** Adds to {@code extra} what lies ahead on the player's path (see ForeignViews), kept a while once foreseen. */
+	/** How long, in ticks, what a player over an edge no longer sees stays sent, and how many chunks at most are then let go of a tick. */
 	@Unique
-	private void outercraft$keepAhead(ServerPlayer player, Universe universe, LongSet extra, double t) {
-		Vec3 moving = player.getKnownMovement();
-		Long2LongOpenHashMap kept = outercraft$ahead.computeIfAbsent(player.getUUID(), k -> new Long2LongOpenHashMap());
-		long now = level.getGameTime();
+	private static final long KEEP_BEHIND = 300;
+	@Unique
+	private static final int LET_GO_PER_TICK = 24;
 
-		// Anything this fast is a jump between maps, not movement.
-		if (moving.lengthSqr() < 1000 * 1000) {
-			LongSet ahead = ForeignViews.compute(universe, player.getX(), player.getY(), player.getZ(), moving.x, moving.y, moving.z, getPlayerViewDistance(player), t);
-			ahead.removeAll(extra);
+	/**
+	 * Of the chunks waiting to be saved and let go of over the game's 2000, one in so many go in each tick though it has no time left, and at least so
+	 * many. (A share of them, not a number alone: on a server that never has time left, more come than any number, and all of them stay in memory.)
+	 */
+	@Unique
+	private static final int LET_GO_SHARE = 20, LET_GO_AT_LEAST = 50;
 
-			for (LongIterator it = ahead.iterator(); it.hasNext();) {
-				kept.put(it.nextLong(), now + KEEP_AHEAD);
-			}
-		}
-
-		kept.long2LongEntrySet().removeIf(entry -> entry.getLongValue() < now);
-		extra.addAll(kept.keySet());
+	/**
+	 * The game saves and lets go of chunks in what time a tick has left, but of more than 2000 waiting, those over that at once.
+	 * Leaving a planet (through a portal, or killed on it) lets go of several faces', each with the half-made ones round it: 5000 and
+	 * more, and until 2026-12-24 one tick took up to a second over them. They go in the next second or two instead, a bit in each tick.
+	 */
+	@ModifyExpressionValue(method = "processUnloads", at = @At(value = "INVOKE", target = "Ljava/lang/Math;max(II)I"))
+	private int outercraft$letGoABitAtATime(int over) {
+		return UniverseDimension.is(level) || NetherLayers.is(level) ? Math.min(over, Math.max(LET_GO_AT_LEAST, over / LET_GO_SHARE)) : over;
 	}
 
 	/** When a player leaves (their view is replaced by a non-composite one), let the extra chunks unload. */
 	@Inject(method = "applyChunkTrackingView", at = @At("HEAD"))
 	private void outercraft$releaseOnReplace(ServerPlayer player, ChunkTrackingView next, CallbackInfo ci) {
 		if (player.level() == level && !(next instanceof CompositeTrackingView)) {
-			outercraft$updateTickets(player.getChunkTrackingView(), LongSet.of());
-			outercraft$ahead.remove(player.getUUID());
+			outercraft$tickets.release(level, player.getUUID());
+			outercraft$kept.remove(player.getUUID());
+			outercraft$seen.remove(player.getUUID());
 		}
 	}
 
-	@Unique
-	/** Holds a loading ticket on every extra chunk so the server generates and keeps it. */
-	private void outercraft$updateTickets(ChunkTrackingView previous, LongSet extra) {
-		LongSet old = previous instanceof CompositeTrackingView c ? c.extra() : LongSet.of();
-
-		for (LongIterator it = old.iterator(); it.hasNext();) {
-			long packed = it.nextLong();
-
-			if (!extra.contains(packed)) {
-				level.getChunkSource().removeTicketWithRadius(OuterCraft.FOREIGN_VIEW_TICKET, ChunkPos.unpack(packed), 2);
-			}
-		}
-
-		for (LongIterator it = extra.iterator(); it.hasNext();) {
-			long packed = it.nextLong();
-
-			if (!old.contains(packed)) {
-				level.getChunkSource().addTicketWithRadius(OuterCraft.FOREIGN_VIEW_TICKET, ChunkPos.unpack(packed), 2);
-			}
-		}
+	/** So the tickets round players can tell which chunks are worth having (see {@code PlayerTicketTrackerMixin}). */
+	@Inject(method = "<init>", at = @At("TAIL"))
+	private void outercraft$tellTheTickets(CallbackInfo ci) {
+		((TicketsOf) ((ChunkMap) (Object) this).getDistanceManager()).outercraft$setLevel(level);
 	}
 }

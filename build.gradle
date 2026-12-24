@@ -35,6 +35,10 @@ loom {
 		vmArg "-Doutercraft.tests=${project.findProperty('tests') ?: ''}"
 		// -Pprofile=<file.jfr> records where the time goes while the bigworld section's chunks are made, and logs what fills memory.
 		vmArg "-Doutercraft.profile=${project.findProperty('profile') ?: ''}"
+		// -Pview=32 measures (sections performance and lookedges) with that render distance instead of 12.
+		vmArg "-Doutercraft.view=${project.findProperty('view') ?: '12'}"
+		// The world of the looklab section: a new universe, or with -Pworld=first the tests' first one, or with -Pworld=plain one of the game's own (see LookLab).
+		vmArg "-Doutercraft.world=${project.findProperty('world') ?: ''}"
 		// -Pmultidraw=false draws the far ground's runs of quads one call each, as before 2026-12-19 (to compare).
 		vmArg "-Doutercraft.multidraw=${project.findProperty('multidraw') ?: 'true'}"
 	}
@@ -48,7 +52,8 @@ loom {
 }
 
 // With -Pwith=iris: Complementary Reimagined in the in-game tests' shader packs, turned on; or with -Ppack=<name>, another
-// pack (unbound, bsl, photon, bliss or solas: see gradle.properties), or -Ppack=<a pack's zip>, that one.
+// pack (unbound, bsl, photon, bliss or solas: see gradle.properties), or -Ppack=<a pack's zip>, that one (of several zips,
+// with commas between, the first is turned on, and the others are there for the test to turn on: see lookpacks).
 def irisWanted = (project.findProperty("with") ?: "").split(",").collect { it.trim() }.contains("iris")
 tasks.matching { it.name == "runClientGameTest" }.configureEach {
 	def runDir = file("build/run/clientGameTest")
@@ -71,12 +76,13 @@ tasks.matching { it.name == "runClientGameTest" }.configureEach {
 
 		def packs = new File(runDir, "shaderpacks")
 		packs.mkdirs()
-		def own = packFile ? new File(packFile.toString()) : null
+		def zips = packFile ? packFile.toString().split(",").collect { new File(it.trim()) } : []
+		def own = zips ? zips.first() : null
 		def name = own ? own.name : URLDecoder.decode(packUrl.substring(packUrl.lastIndexOf('/') + 1), "UTF-8")
 		def pack = new File(packs, name)
 
 		if (own) {
-			pack.bytes = own.bytes
+			zips.each { new File(packs, it.name).bytes = it.bytes }
 		} else if (!pack.exists()) {
 			new URL(packUrl).withInputStream { input -> pack.withOutputStream { it << input } }
 		}
@@ -196,6 +202,8 @@ test {
 	// the working directory: keep that out of the project.
 	def runDir = file("build/unit-test-run")
 	workingDir = runDir
+	// For tests that read the client's files (shaders), which aren't on their class path.
+	systemProperty "outercraft.project", projectDir.path
 	doFirst { runDir.mkdirs() }
 }
 

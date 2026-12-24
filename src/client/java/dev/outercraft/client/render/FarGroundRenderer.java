@@ -6,6 +6,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.OptionalDouble;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.stream.Stream;
 
@@ -49,6 +51,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.BindGroupLayouts;
 import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.client.renderer.texture.TextureAtlas;
 import net.minecraft.util.LightCoordsUtil;
 import net.minecraft.world.level.ChunkPos;
@@ -57,8 +60,12 @@ import net.minecraft.world.level.material.FogType;
 import net.minecraft.world.phys.Vec3;
 
 import dev.outercraft.OuterCraft;
+import dev.outercraft.client.render.FarGroundMesh.Kind;
+import dev.outercraft.client.render.seam.FaceLightmaps;
 import dev.outercraft.client.render.seam.FoldedFaces;
+import dev.outercraft.compat.shaderpacks.PackSourcePatches;
 import dev.outercraft.math.CubeFace;
+import dev.outercraft.universe.BodySpec;
 import dev.outercraft.universe.WorldScale;
 
 import static dev.outercraft.client.render.DistantBodies.*;
@@ -84,10 +91,14 @@ public final class FarGroundRenderer {
 	 * @param own the face the camera is on
 	 * @param sections how many sections above and below the camera's the game draws
 	 * @param inSection where the camera is in its section, in its face's map
+	 * @param section which section the camera is in, counted from the world's bottom
 	 */
-	record GroundDraw(List<GroundRings.Piece> pieces, Vector3d center, double boundingRadius, Matrix3d bodyToMap, @Nullable Vector3d sun, Vector3f haze,
-			float exposure, CubeFace own, int sections, Vector3f inSection, double cameraLight, double band, double core) {
+	record GroundDraw(BodySpec body, List<GroundRings.Piece> pieces, Vector3d center, double boundingRadius, Matrix3d bodyToMap, @Nullable Vector3d sun, CubeFace own,
+			int sections, Vector3f inSection, int section, double cameraLight, double band, double core) {
 	}
+
+	/** (No offset, in what its programs are handed.) */
+	private static final Vector3f NO_OFFSET = new Vector3f();
 
 	/** How far under the body's deepest ground its core is taken to begin, for {@link #inView} (blocks). */
 	static final int CORE_MARGIN = 4;
@@ -99,21 +110,43 @@ public final class FarGroundRenderer {
 	 * number (the first in thousandths, the second as what is over), and how far from an edge they are mixed, as the
 	 * daylight on the ground is (see FaceBlend), its sign saying whether it is the water.
 	 */
-	static Vector4f faceLights(GroundDraw ground, double ownLight, boolean water) {
+	static Vector4f faceLights(GroundDraw ground, CubeFace face, double ownLight, boolean water) {
+		// From the ground, by its light atlas, as the real ground is (see #drawFaces): which face it is.
+		if (FaceLightmaps.atlas(ground.body(), face) != null) {
+			return new Vector4f(face.ordinal(), 0, 0, water ? -1 : 1);
+		}
+
 		float[] light = new float[CubeFace.ALL.length];
 
-		for (CubeFace face : CubeFace.ALL) {
-			light[face.ordinal()] = (float) Math.min(1, lit(face, ground.sun()) / ownLight) * ground.exposure();
+		for (CubeFace each : CubeFace.ALL) {
+			light[each.ordinal()] = (float) Math.min(1, lit(each, ground.sun()) / ownLight);
 		}
 
 		return new Vector4f(twoInOne(light[0], light[1]), twoInOne(light[2], light[3]), twoInOne(light[4], light[5]), (float) ((water ? -1 : 1) * (1 + ground.band())));
 	}
 
+	/**
+	 * Likewise for a shader pack's programs, which take one color for a face: its light against the camera's, or 1 with a pack
+	 * that lights each face by its own daylight already (see {@link PackSourcePatches#lightsFaces}; darkened by both, the ground
+	 * past the loaded chunks was darker than theirs, 2026-12-23).
+	 */
+	static Vector4f packLight(GroundDraw ground, CubeFace face, double ownLight) {
+		float light = PackSourcePatches.lightsFaces() ? 1 : (float) Math.min(1, lit(face, ground.sun()) / ownLight);
+		return new Vector4f(light, light, light, 1);
+	}
+
+	/**
+	 * How much the undersides of seas are darkened with a shader pack, which lights them as the solid blocks they pass for. Near an
+	 * edge, where there is little of the sea in front of them, they shone through it brighter and bluer than the deep sea beside
+	 * them: a bright strip along the horizon (seen with Complementary, Photon and MakeUp, measured in nine packs, 2026-12-23).
+	 */
+	private static final Vector3f PACK_DEEP = new Vector3f(0.7f, 0.68f, 0.56f);
+
 	static float twoInOne(float first, float second) {
 		return Math.round(Math.clamp(first, 0, 1) * 1000) + Math.min(Math.clamp(second, 0, 1), 0.999f);
 	}
 
-	/** Chunks a side of the map of which chunks round the camera's the game draws (a texture; see far_ground.fsh). */
+	/** Chunks a side of the map of which sections round the camera's the game draws (a texture; see far_ground.fsh). */
 	static final int CHUNK_MAP = 72;
 	/** Sodium draws the loaded chunks' sections by a rule of its own (see far_ground.fsh). */
 	static final boolean SODIUM = FabricLoader.getInstance().isModLoaded("sodium");
@@ -122,7 +155,7 @@ public final class FarGroundRenderer {
 	public static volatile float fogCull = Float.MAX_VALUE;
 	/** Where the fog that ends at {@link #fogCull} begins (blocks): things drawn over the finished picture fade between them as the world does. */
 	public static volatile float fogStart = Float.MAX_VALUE;
-	static net.minecraft.client.renderer.texture.@Nullable DynamicTexture chunkMap;
+	static @Nullable DynamicTexture chunkMap;
 	/** The same, for drawing with a shader pack (see {@link #drawLeavingOutLoaded}), and the chunk in its middle. */
 	static final boolean[] drawnMap = new boolean[CHUNK_MAP * CHUNK_MAP];
 	static int drawnMapX, drawnMapZ;
@@ -130,19 +163,75 @@ public final class FarGroundRenderer {
 	static long mappedNanos;
 	static final long MAP_EVERY = 50_000_000L;
 
+	/** The map of drawn sections as it was last filled in with those built (see {@link #drawnSections}): the camera's chunk, the version, and when. */
+	private static long sectionsAt = Long.MIN_VALUE, sectionsNanos;
+	private static int sectionsVersion, sectionsRemovals;
+	/** Sections newly built are taken into the map at most this often (nanoseconds); those let go of, at once. */
+	private static final long SECTIONS_EVERY = 16_000_000L;
+
+	/** Makes the map of drawn sections, if there is none (or of another height). */
+	static void ensureMap(ClientLevel level) {
+		int rows = (level.getSectionsCount() + 31) / 32;
+
+		if (chunkMap == null || chunkMap.getPixels().getHeight() != CHUNK_MAP * rows) {
+			if (chunkMap != null) {
+				chunkMap.close();
+			}
+
+			chunkMap = new DynamicTexture(() -> "OuterCraft drawn sections", CHUNK_MAP, CHUNK_MAP * rows, true);
+			mappedAt = sectionsAt = Long.MIN_VALUE;
+		}
+	}
+
 	/**
-	 * Marks in the map of chunks round the camera's which ones the game draws: those within its render
-	 * distance (a chunk's grace given, as {@code ChunkTrackingView.isInViewDistance} has it) that are
-	 * loaded, with all eight round them loaded too (it builds none before). Of the camera's own face only:
-	 * the neighboring faces' are drawn folded (see {@link #drawLeavingOutLoaded}). Every few frames, as chunks arrive.
+	 * The map of the sections round the camera's which the game draws, as they are now: those it has built (told by
+	 * {@link DrawnSections}), or where that is not known, all of the chunks it has what it needs to build ({@link
+	 * #drawnChunks}). Of the camera's own face only: the neighboring faces' are drawn folded (see {@link
+	 * #drawLeavingOutLoaded}).
 	 */
-	static void drawnChunks(ClientLevel level, Vec3 camera, int distance) {
+	static void drawnSections(ClientLevel level, Vec3 camera, int distance) {
+		ensureMap(level);
+		drawnChunks(level, camera, distance);
+
+		if (!DrawnSections.KNOWN) {
+			return;
+		}
+
+		int cx = (int) Math.floor(camera.x / 16), cz = (int) Math.floor(camera.z / 16), half = CHUNK_MAP / 2;
+		long here = ChunkPos.pack(cx, cz), now = System.nanoTime();
+
+		if (here == sectionsAt && sectionsRemovals == DrawnSections.removals()
+				&& (sectionsVersion == DrawnSections.version() || now - sectionsNanos < SECTIONS_EVERY)) {
+			return;
+		}
+
+		sectionsAt = here;
+		sectionsNanos = now;
+		sectionsVersion = DrawnSections.version();
+		sectionsRemovals = DrawnSections.removals();
+		NativeImage pixels = chunkMap.getPixels();
+
+		for (int row = 0; row < pixels.getHeight() / CHUNK_MAP; row++) {
+			for (int dx = -half; dx < half; dx++) {
+				for (int dz = -half; dz < half; dz++) {
+					pixels.setPixel(dx + half, dz + half + row * CHUNK_MAP, DrawnSections.bits(cx + dx, cz + dz, row));
+				}
+			}
+		}
+
+		chunkMap.upload();
+	}
+
+	/**
+	 * Marks which chunks round the camera's the game has what it needs to draw: those within its render
+	 * distance (a chunk's grace given, as {@code ChunkTrackingView.isInViewDistance} has it) that are
+	 * loaded, with all eight round them loaded too (it builds none before). Every few frames, as chunks arrive.
+	 */
+	private static void drawnChunks(ClientLevel level, Vec3 camera, int distance) {
 		int cx = (int) Math.floor(camera.x / 16), cz = (int) Math.floor(camera.z / 16), half = CHUNK_MAP / 2, w = CHUNK_MAP + 2;
 		long here = ChunkPos.pack(cx, cz);
 
-		if (chunkMap == null) {
-			chunkMap = new net.minecraft.client.renderer.texture.DynamicTexture(() -> "OuterCraft drawn chunks", CHUNK_MAP, CHUNK_MAP, true);
-		} else if (here == mappedAt && System.nanoTime() - mappedNanos < MAP_EVERY) {
+		if (here == mappedAt && System.nanoTime() - mappedNanos < MAP_EVERY) {
 			// (Measured again at once in a new chunk: after a teleport, what was drawn round the old one says nothing.)
 			return;
 		}
@@ -176,21 +265,30 @@ public final class FarGroundRenderer {
 					reach = Math.min(reach, Math.max(0, Math.sqrt((double) dx * dx + (double) dz * dz) - 1));
 				}
 
-				pixels.setPixel(dx + half, dz + half, drawn ? -1 : 0);
 				drawnMap[(dx + half) * CHUNK_MAP + dz + half] = drawn;
+
+				if (!DrawnSections.KNOWN) {
+					for (int row = 0; row < pixels.getHeight() / CHUNK_MAP; row++) {
+						pixels.setPixel(dx + half, dz + half + row * CHUNK_MAP, drawn ? -1 : 0);
+					}
+				}
 			}
 		}
 
-		chunkMap.upload();
+		if (!DrawnSections.KNOWN) {
+			chunkMap.upload();
+		}
+
 		drawnAround = (int) reach;
 		drawnMapX = cx;
 		drawnMapZ = cz;
 	}
 
 	/**
-	 * How many chunks round the camera's are all drawn, as last measured ({@link #drawnChunks}): the far
-	 * ground's patches are left out only within them, so that while chunks are still arriving (just after
-	 * joining, say) it is drawn where they are not yet, rather than nothing (found on 2026-12-02).
+	 * How many chunks round the camera's the game has what it needs to draw, as last measured ({@link #drawnChunks}): the
+	 * far ground's patches are left out only within them, so that while chunks are still arriving (just after
+	 * joining, say) it is drawn where they are not yet, rather than nothing (found on 2026-12-02). Where it is known
+	 * which are drawn, patch by patch instead (see {@link GroundRings}).
 	 */
 	static int drawnAround;
 	/** The camera's chunk when they were measured. */
@@ -228,7 +326,7 @@ public final class FarGroundRenderer {
 	/** Steps of a packed place, a block (see far_ground.vsh): a place packs to a 16-bit number up to 4,095 blocks from the body's middle. */
 	static final int PACKED_STEPS = 8;
 	/** For tests: vertices too far from the body's middle to pack (there should be none: no body is that big). */
-	public static volatile long packedOutOfReach;
+	public static final AtomicLong packedOutOfReach = new AtomicLong();
 
 	/** The ground underfoot past the loaded chunks: blocks lit by the lightmap, as the real ground is, with their true depths. */
 	static final RenderPipeline GROUND = RenderPipelines.register(RenderPipeline.builder(RenderPipelines.GLOBALS_SNIPPET)
@@ -260,6 +358,11 @@ public final class FarGroundRenderer {
 	/** For tests: how many patches of far ground the last frame drew (0 while the whole model stands in for them), and the finest level among them. */
 	public static int groundPiecesDrawn() {
 		return GroundRings.piecesDrawn;
+	}
+
+	/** For tests: how many patches of far ground are wanted but not drawn as they should be yet. */
+	public static int groundWaiting() {
+		return GroundRings.waiting();
 	}
 
 	/** For tests: how many chunks round the camera's are all drawn, as far as the far ground knows. */
@@ -380,9 +483,8 @@ public final class FarGroundRenderer {
 	 * everything else, it is hidden by them where they are nearer and hides them (clouds behind a hill)
 	 * where it is. Lit as the real ground is, by the lightmap; a face turned further from the star than
 	 * the camera's own is dimmed by as much. Left out where the loaded chunks are, which are the real
-	 * ground: in the sections the game draws (the chunks it draws, from a map of them, and the sections
-	 * within its render distance above and below the camera's), so the two meet exactly; on the neighboring
-	 * faces, the chunks drawn folded over the edge.
+	 * ground: in the sections the game draws (those it has built, from a map of them, within its render
+	 * distance), so the two meet exactly; on the neighboring faces, the chunks drawn folded over the edge.
 	 */
 	static void drawRings(RenderTarget target, GroundDraw ground) {
 		Vector3d center = ground.center();
@@ -393,7 +495,7 @@ public final class FarGroundRenderer {
 		groundFar = (float) ((center.length() + ground.boundingRadius()) * PUSH) + 16;
 		List<GroundRings.Piece> pieces = inView(ground.pieces(), modelView, new Matrix3d(ground.bodyToMap()).transpose().transform(new Vector3d(center).negate()), ground.core());
 		RenderSystem.AutoStorageIndexBuffer quadIndices = RenderSystem.getSequentialBuffer(PrimitiveTopology.QUADS);
-		int most = pieces.stream().mapToInt(piece -> Math.max(piece.quads(), Math.max(piece.waterQuads(), piece.cutOutQuads()))).max().orElse(0);
+		int most = pieces.stream().mapToInt(GroundRings.Piece::mostQuads).max().orElse(0);
 
 		if (most == 0) {
 			return;
@@ -406,10 +508,13 @@ public final class FarGroundRenderer {
 		RenderTarget into = pack ? Minecraft.getInstance().gameRenderer.mainRenderTarget() : target;
 		// From space (no sections drawn by the game), nothing is drawn as real blocks.
 		boolean fromSpace = ground.sections() < 0;
+		inFluid = Minecraft.getInstance().gameRenderer.mainCamera().getFluidInCamera() != FogType.NONE;
 
 		ownDrawnByTheGame = !fromSpace;
 
-		if (fromSpace) {
+		foldedDrawn = !fromSpace;
+
+		if (fromSpace || DrawnSections.KNOWN) {
 			folded.clear();
 		} else {
 			gatherFolded();
@@ -424,15 +529,14 @@ public final class FarGroundRenderer {
 		GpuBuffer indices = quadIndices.getBuffer(most * 6);
 		GpuBufferSlice[] uniforms = new GpuBufferSlice[CubeFace.ALL.length];
 		// How the shader tells where the loaded chunks are (see far_ground.fsh): a turn from the view back into
-		// the camera's map, where the camera is in its section, the middle of the map of drawn chunks, and how
-		// many sections above and below the camera's are drawn; and whether the camera is in water (or another fluid), when the game's fog for
-		// it (which covers the loaded chunks, the game's fog wall at their edge being taken away) covers the far ground too.
-		// A pack's programs take this as the texture's matrix, and the haze as an offset: neither, there.
+		// the camera's map, where the camera is in its section, which section that is of the world's from the bottom, and how
+		// many sections above and below the camera's are drawn; and whether the camera is on the ground, when the game's fog there (a hothouse's haze,
+		// a storm, under water: the game's fog wall at the loaded chunks' edge is taken away) covers the far ground as it covers them.
+		// A pack's programs take this as the texture's matrix: none, there.
 		Vector3f in = ground.inSection();
-		Matrix4f loaded = pack ? new Matrix4f() : new Matrix4f().set(new Matrix3f(view).transpose().scale(1 / PUSH)).m30(in.x).m31(in.y).m32(in.z).m33(CHUNK_MAP / 2).m03(ground.sections())
+		Matrix4f loaded = pack ? new Matrix4f() : new Matrix4f().set(new Matrix3f(view).transpose().scale(1 / PUSH)).m30(in.x).m31(in.y).m32(in.z).m33(ground.section()).m03(ground.sections())
 				.m13(SODIUM ? Math.min(ground.sections() * 16f, fogCull + 0.5f) : 0)
-				.m23(Minecraft.getInstance().gameRenderer.mainCamera().getFluidInCamera() == FogType.NONE ? 0 : 1);
-		Vector3f haze = pack ? new Vector3f() : ground.haze();
+				.m23(fromSpace ? 0 : 1);
 		double ownLight = ground.cameraLight();
 		var atlas = Minecraft.getInstance().getTextureManager().getTexture(TextureAtlas.LOCATION_BLOCKS).getTextureView();
 
@@ -441,8 +545,7 @@ public final class FarGroundRenderer {
 			int f = face.ordinal();
 
 			if (uniforms[f] == null) {
-				float light = (float) Math.min(1, lit(face, ground.sun()) / ownLight) * ground.exposure();
-				uniforms[f] = RenderSystem.getDynamicUniforms().writeTransform(modelView, pack ? new Vector4f(light, light, light, 1) : faceLights(ground, ownLight, false), haze,
+				uniforms[f] = RenderSystem.getDynamicUniforms().writeTransform(modelView, pack ? packLight(ground, face, ownLight) : faceLights(ground, face, ownLight, false), NO_OFFSET,
 						face == ground.own() ? loaded : otherFace(loaded));
 			}
 
@@ -452,15 +555,28 @@ public final class FarGroundRenderer {
 		try (RenderPass pass = farGroundPass(into, atlas, indices, quadIndices)) {
 			pass.setVertexBuffer(0, arena.slice());
 			pass.setPipeline(RenderSystem.getCompiledPipeline(pack ? GROUND : PackTargets.pipeline(GROUND_PACKED, into)));
-			drawFaces(pass, pieces, faceUniforms, piece -> piece.ground, piece -> piece.vertices, pack, ground.own());
+			drawFaces(pass, pieces, faceUniforms, Kind.SOLID, pack, ground);
+			drawFaces(pass, pieces, !pack ? faceUniforms : face -> RenderSystem.getDynamicUniforms().writeTransform(modelView,
+					packLight(ground, face, ownLight).mul(PACK_DEEP.x, PACK_DEEP.y, PACK_DEEP.z, 1), NO_OFFSET, face == ground.own() ? loaded : otherFace(loaded)), Kind.UNDERSIDE, pack, ground);
 			// Leaves (and anything else with holes), cut out as the game draws them: what is under them shows through.
 			pass.setPipeline(RenderSystem.getCompiledPipeline(pack ? GROUND_CUT_OUT : PackTargets.pipeline(GROUND_CUT_OUT_PACKED, into)));
-			drawFaces(pass, pieces, faceUniforms, piece -> piece.cutOut, piece -> piece.cutOutVertices, pack, ground.own());
+			drawFaces(pass, pieces, faceUniforms, Kind.CUT_OUT, pack, ground);
 
-			if (!pack) {
-				drawWater(pass, into, pieces, ground, modelView, haze, loaded, ownLight, false);
+			// From space there is nothing of the world's among it, and what stands in front of the planet is drawn next.
+			if (fromSpace && !pack) {
+				drawWater(pass, PackTargets.pipeline(WATER_PACKED, into), pieces, ground, modelView, loaded, ownLight, false);
 			}
 		}
+
+		waterInTheWorld = fromSpace || pack ? null : pass -> {
+			GpuBuffer arenaNow = GroundRings.arenaBuffer();
+
+			if (arenaNow != null) {
+				bind(pass, atlas, quadIndices.getBuffer(most * 6), quadIndices);
+				pass.setVertexBuffer(0, arenaNow.slice());
+				drawWater(pass, PackTargets.pipeline(WATER_IN_THE_WORLD, into), pieces, ground, modelView, loaded, ownLight, false);
+			}
+		};
 
 		// With a pack, the water is drawn after the world's solid ground, as the game's own water is (see
 		// #drawWaterAfterTheWorld): the pack keeps what is see-through apart, and would lay it over everything.
@@ -470,7 +586,7 @@ public final class FarGroundRenderer {
 			if (arenaNow != null) {
 				try (RenderPass pass = farGroundPass(into, atlas, quadIndices.getBuffer(most * 6), quadIndices)) {
 					pass.setVertexBuffer(0, arenaNow.slice());
-					drawWater(pass, into, pieces, ground, modelView, haze, loaded, ownLight, true);
+					drawWater(pass, WATER, pieces, ground, modelView, loaded, ownLight, true);
 				}
 			}
 		} : null;
@@ -483,6 +599,9 @@ public final class FarGroundRenderer {
 	 */
 	static @Nullable GroundDraw shadowGround;
 	static @Nullable Vec3 shadowCamera;
+	/** The patches the shadow map sees in the pass being drawn, and where they are, for their water (see {@link #drawShadowWater}). */
+	private static List<GroundRings.Piece> shadowPieces = List.of();
+	private static @Nullable GpuBufferSlice shadowPlace;
 
 	/**
 	 * Draws the far ground's solid ground and leaves into a shader pack's shadow map, from the star
@@ -490,18 +609,21 @@ public final class FarGroundRenderer {
 	 * shadow programs draw it, see compat/iris): its hills and trees cast shadows on the ground and are shaded
 	 * by what is round them. Over the chunks the game draws, its own terrain casts them. With the far ground
 	 * of the last frame (this frame's is worked out as the sky is drawn, after the pass).
+	 *
+	 * @param casts whether a box can shade anything in the picture
 	 */
-	public static void drawShadow(Matrix4fc shadowModelView, Matrix4fc shadowProjection, double x, double y, double z) {
+	public static void drawShadow(Matrix4fc shadowModelView, Matrix4fc shadowProjection, double x, double y, double z, BoxTest casts) {
 		GroundDraw ground = shadowGround;
 		Vec3 then = shadowCamera;
 		RenderTarget into = Minecraft.getInstance().gameRenderer.mainRenderTarget();
+		shadowPlace = null;
 
 		if (ground == null || then == null || chunkMap == null || into.getColorTextureView() == null || into.getDepthTextureView() == null) {
 			return;
 		}
 
 		List<GroundRings.Piece> pieces = ground.pieces();
-		int most = pieces.stream().mapToInt(piece -> Math.max(piece.quads(), piece.cutOutQuads())).max().orElse(0);
+		int most = pieces.stream().mapToInt(GroundRings.Piece::mostQuads).max().orElse(0);
 		ownDrawnByTheGame = ground.sections() >= 0;
 		GpuBuffer arena = GroundRings.arenaBuffer();
 
@@ -510,12 +632,13 @@ public final class FarGroundRenderer {
 		}
 
 		Vector3d center = ground.center();
-		Matrix4f modelView = new Matrix4f(shadowModelView).translate((float) (center.x + then.x - x), (float) (center.y + then.y - y), (float) (center.z + then.z - z))
+		// From the body's coordinates to the camera, along its map's axes.
+		Matrix4f place = new Matrix4f().translation((float) (center.x + then.x - x), (float) (center.y + then.y - y), (float) (center.z + then.z - z))
 				.mul(new Matrix4f().set(ClientSky.toFloat(ground.bodyToMap())));
+		Matrix4f modelView = new Matrix4f(shadowModelView).mul(place);
 		GpuBufferSlice uniforms = RenderSystem.getDynamicUniforms().writeTransform(modelView, new Vector4f(1, 1, 1, 1), new Vector3f(), new Matrix4f());
 		RenderSystem.AutoStorageIndexBuffer quadIndices = RenderSystem.getSequentialBuffer(PrimitiveTopology.QUADS);
 		var atlas = Minecraft.getInstance().getTextureManager().getTexture(TextureAtlas.LOCATION_BLOCKS).getTextureView();
-		int drawn = 0;
 		// Only the patches the shadow map sees (the performance pass, 2026-12-19): it reaches only as far as the pack's
 		// shadow distance, and the rest of the planet's far ground, drawn into it every frame, was thrown away after
 		// all its vertices were worked out.
@@ -527,6 +650,7 @@ public final class FarGroundRenderer {
 		float toStar = shadowProjection.m22() < 0 ? 1 : -1;
 		float shaded = 2 / Math.abs(shadowProjection.m00());
 		float cameraDepth = toStar * shadowModelView.m32();
+		Vector3f least = new Vector3f(), greatest = new Vector3f();
 
 		for (GroundRings.Piece piece : pieces) {
 			float[] box = piece.bounds();
@@ -535,44 +659,79 @@ public final class FarGroundRenderer {
 				float nearest = toStar * modelView.m32() + Math.max(toStar * modelView.m02() * box[0], toStar * modelView.m02() * box[3])
 						+ Math.max(toStar * modelView.m12() * box[1], toStar * modelView.m12() * box[4]) + Math.max(toStar * modelView.m22() * box[2], toStar * modelView.m22() * box[5]);
 
-				if (nearest >= cameraDepth - shaded) {
+				place.transformAab(box[0], box[1], box[2], box[3], box[4], box[5], least, greatest);
+
+				if (nearest >= cameraDepth - shaded && casts.test(least.x, least.y, least.z, greatest.x, greatest.y, greatest.z)) {
 					inView.add(piece);
 				}
 			}
 		}
 
 		shadowPiecesCulled = pieces.size() - inView.size();
-		pieces = inView;
+		shadowPieces = inView;
+		shadowPlace = uniforms;
 
 		try (RenderPass pass = farGroundPass(into, atlas, quadIndices.getBuffer(most * 6), quadIndices)) {
 			pass.setVertexBuffer(0, arena.slice());
 			pass.setUniform("DynamicTransforms", uniforms);
-			pass.setPipeline(RenderSystem.getCompiledPipeline(GROUND));
+			shadowPiecesDrawn = drawShadowOf(pass, GROUND, Kind.SOLID, ground.own());
+			drawShadowOf(pass, GROUND_CUT_OUT, Kind.CUT_OUT, ground.own());
+		}
+	}
 
-			for (GroundRings.Piece piece : pieces) {
-				if (piece.vertices != null && piece.ground != null && piece.vertices.stride() != PACKED_SIZE) {
-					drawLeavingOutLoaded(piece, piece.ground, piece.vertices, true, ground.own());
-					drawn++;
-				}
-			}
+	/**
+	 * Draws the far ground's water into a shader pack's shadow map, once all that is solid is in it and the pack has kept a copy, as the
+	 * game's own see-through terrain is: a pack takes from there how deep the water over a floor is, and the light's color through it. (Until 2026-12-23
+	 * there was none, and the undersides of far seas were in the map as solid ground: their floors were in shade, in a straight line where the loaded chunks end.)
+	 */
+	public static void drawShadowWater() {
+		GroundDraw ground = shadowGround;
+		GpuBufferSlice place = shadowPlace;
+		RenderTarget into = Minecraft.getInstance().gameRenderer.mainRenderTarget();
+		GpuBuffer arena = GroundRings.arenaBuffer();
+		shadowPlace = null;
+		int most = shadowPieces.stream().mapToInt(GroundRings.Piece::mostQuads).max().orElse(0);
 
-			Gathered.flush(pass);
-			pass.setPipeline(RenderSystem.getCompiledPipeline(GROUND_CUT_OUT));
-
-			for (GroundRings.Piece piece : pieces) {
-				if (piece.cutOutVertices != null && piece.cutOut != null && piece.cutOutVertices.stride() != PACKED_SIZE) {
-					drawLeavingOutLoaded(piece, piece.cutOut, piece.cutOutVertices, true, ground.own());
-				}
-			}
-
-			Gathered.flush(pass);
+		if (ground == null || place == null || most == 0 || arena == null || into.getColorTextureView() == null || into.getDepthTextureView() == null) {
+			return;
 		}
 
-		shadowPiecesDrawn = drawn;
+		RenderSystem.AutoStorageIndexBuffer quadIndices = RenderSystem.getSequentialBuffer(PrimitiveTopology.QUADS);
+		var atlas = Minecraft.getInstance().getTextureManager().getTexture(TextureAtlas.LOCATION_BLOCKS).getTextureView();
+
+		try (RenderPass pass = farGroundPass(into, atlas, quadIndices.getBuffer(most * 6), quadIndices)) {
+			pass.setVertexBuffer(0, arena.slice());
+			pass.setUniform("DynamicTransforms", place);
+			drawShadowOf(pass, WATER, Kind.WATER, ground.own());
+		}
+	}
+
+	/** Draws the quads of a kind of the patches the shadow map sees; how many patches have any. */
+	private static int drawShadowOf(RenderPass pass, RenderPipeline pipeline, Kind kind, CubeFace own) {
+		int drawn = 0;
+		pass.setPipeline(RenderSystem.getCompiledPipeline(pipeline));
+
+		for (GroundRings.Piece piece : shadowPieces) {
+			VertexArena.Range range = piece.range(kind);
+
+			if (range != null && range.stride() != PACKED_SIZE) {
+				drawLeavingOutLoaded(piece, kind, range, true, own);
+				drawn++;
+			}
+		}
+
+		Gathered.flush(pass);
+		return drawn;
 	}
 
 	/** For tests: how many patches of far ground the last shadow pass drew, and how many it left out as out of its view. */
 	public static volatile int shadowPiecesDrawn, shadowPiecesCulled;
+
+	/** A test of a box from its least to its greatest corner, from the camera, along its map's axes. */
+	@FunctionalInterface
+	public interface BoxTest {
+		boolean test(float minX, float minY, float minZ, float maxX, float maxY, float maxZ);
+	}
 
 	/** The far ground's water, waiting to be drawn after the world's solid ground (with a shader pack). */
 	static @Nullable Runnable pendingWater;
@@ -592,32 +751,69 @@ public final class FarGroundRenderer {
 		RenderPass pass = RenderSystem.getDevice().createCommandEncoder()
 				.createRenderPass(() -> "OuterCraft far ground", into.getColorTextureView(), Optional.empty(), into.getDepthTextureView(), OptionalDouble.empty());
 		RenderSystem.bindDefaultUniforms(pass);
+		bind(pass, atlas, indices, quadIndices);
+		return pass;
+	}
+
+	/** What every drawing of the far ground's quads needs. */
+	private static void bind(RenderPass pass, GpuTextureView atlas, GpuBuffer indices, RenderSystem.AutoStorageIndexBuffer quadIndices) {
 		pass.setUniform("Sampler0", atlas, RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST, true));
 		pass.setUniform("Sampler1", chunkMap.getTextureView(), RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST));
 		pass.setUniform("Sampler2", Minecraft.getInstance().gameRenderer.lightmap(),
 				RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR));
 		pass.setIndexBuffer(indices, quadIndices.type());
-		return pass;
+	}
+
+	/** The far ground's water, waiting for its place in the world's own drawing (on the ground, without a shader pack). */
+	private static @Nullable Consumer<RenderPass> waterInTheWorld;
+
+	/**
+	 * Draws the far ground's water, if it waits: after all that is solid in the world and before what is see-through, as the
+	 * game's own is, so that what is behind it is seen through it, and any water behind it, drawn after it, is hidden by it. (Until
+	 * 2026-12-23 it was drawn with the rest of the far ground, under the world: the neighboring face's real chunks, drawn farther off
+	 * than the camera's own face's, lay over the far sea in front of them, a strip of another color past the loaded chunks.)
+	 *
+	 * @param open the game's own pass, if it has one open; else one is made
+	 */
+	public static void drawWaterInTheWorld(@Nullable RenderPass open) {
+		Consumer<RenderPass> water = waterInTheWorld;
+		waterInTheWorld = null;
+
+		if (water == null) {
+			return;
+		}
+
+		if (open != null) {
+			water.accept(open);
+			return;
+		}
+
+		RenderTarget into = Minecraft.getInstance().gameRenderer.mainRenderTarget();
+
+		if (into.getColorTextureView() != null && into.getDepthTextureView() != null) {
+			try (RenderPass pass = RenderSystem.getDevice().createCommandEncoder()
+					.createRenderPass(() -> "OuterCraft far water", into.getColorTextureView(), Optional.empty(), into.getDepthTextureView(), OptionalDouble.empty())) {
+				RenderSystem.bindDefaultUniforms(pass);
+				water.accept(pass);
+			}
+		}
 	}
 
 	/** The water over the far ground, see-through (its color modulator's alpha 0 tells OuterCraft's shader so). */
-	static void drawWater(RenderPass pass, RenderTarget into, List<GroundRings.Piece> pieces, GroundDraw ground, Matrix4f modelView, Vector3f haze, Matrix4f loaded,
+	static void drawWater(RenderPass pass, RenderPipeline pipeline, List<GroundRings.Piece> pieces, GroundDraw ground, Matrix4f modelView, Matrix4f loaded,
 			double ownLight, boolean pack) {
-		pass.setPipeline(RenderSystem.getCompiledPipeline(pack ? WATER : PackTargets.pipeline(WATER_PACKED, into)));
-		drawFaces(pass, pieces, face -> {
-			float light = (float) Math.min(1, lit(face, ground.sun()) / ownLight) * ground.exposure();
-			return RenderSystem.getDynamicUniforms().writeTransform(modelView, pack ? new Vector4f(light, light, light, 1) : faceLights(ground, ownLight, true), haze,
-					face == ground.own() ? loaded : otherFace(loaded));
-		}, piece -> piece.water, piece -> piece.waterVertices, pack, ground.own());
+		pass.setPipeline(RenderSystem.getCompiledPipeline(pipeline));
+		drawFaces(pass, pieces,
+				face -> RenderSystem.getDynamicUniforms().writeTransform(modelView, pack ? packLight(ground, face, ownLight) : faceLights(ground, face, ownLight, true), NO_OFFSET,
+						face == ground.own() ? loaded : otherFace(loaded)),
+				Kind.WATER, pack, ground);
 	}
 
 	/**
-	 * Draws one kind of the patches' meshes (their vertices bound, from {@link GroundRings#arenaBuffer}), a call a face
+	 * Draws the patches' quads of one kind (their vertices bound, from {@link GroundRings#arenaBuffer}), a call a face
 	 * at most, each face with its own uniforms (asked for only for a face with something to draw).
 	 */
-	static void drawFaces(RenderPass pass, List<GroundRings.Piece> pieces, Function<CubeFace, GpuBufferSlice> uniforms,
-			Function<GroundRings.Piece, @Nullable FarGroundMesh> meshOf, Function<GroundRings.Piece, VertexArena.@Nullable Range> rangeOf,
-			boolean pack, CubeFace own) {
+	static void drawFaces(RenderPass pass, List<GroundRings.Piece> pieces, Function<CubeFace, GpuBufferSlice> uniforms, Kind kind, boolean pack, GroundDraw ground) {
 		for (GroundRings.Piece piece : pieces) {
 			BY_FACE[piece.face().ordinal()].add(piece);
 		}
@@ -626,12 +822,11 @@ public final class FarGroundRenderer {
 			List<GroundRings.Piece> ofFace = BY_FACE[face.ordinal()];
 
 			for (GroundRings.Piece piece : ofFace) {
-				FarGroundMesh mesh = meshOf.apply(piece);
-				VertexArena.Range range = rangeOf.apply(piece);
+				VertexArena.Range range = piece.range(kind);
 
 				// (Only those laid out for this drawing: as a pack comes or goes, patches are laid out again a few at a time.)
-				if (mesh != null && range != null && (range.stride() == PACKED_SIZE) != pack) {
-					drawLeavingOutLoaded(piece, mesh, range, pack, own);
+				if (range != null && (range.stride() == PACKED_SIZE) != pack) {
+					drawLeavingOutLoaded(piece, kind, range, pack, ground.own());
 				}
 			}
 
@@ -639,6 +834,8 @@ public final class FarGroundRenderer {
 
 			if (Gathered.waiting() > 0) {
 				pass.setUniform("DynamicTransforms", uniforms.apply(face));
+				GpuTextureView light = pack ? null : FaceLightmaps.atlas(ground.body(), face);
+				pass.setUniform("Sampler2", light != null ? light : Minecraft.getInstance().gameRenderer.lightmap(), RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR));
 				Gathered.flush(pass);
 			}
 		}
@@ -733,8 +930,13 @@ public final class FarGroundRenderer {
 		return new Matrix4f(loaded).m03(-1);
 	}
 
-	/** The chunks of the neighboring faces the client holds and draws folded (see {@code FoldedFaces}), gathered once a frame. */
+	/** The chunks of the neighboring faces the client holds and draws folded (see {@code FoldedFaces}), gathered once a frame where {@link DrawnSections} does not know. */
 	static final LongOpenHashSet folded = new LongOpenHashSet();
+	/** Whether the neighboring faces' chunks are drawn folded at all (not from space). */
+	private static boolean foldedDrawn = true;
+
+	/** Whether the camera is in water (or another fluid). */
+	private static boolean inFluid;
 
 	/** Whether the game draws any of the camera's own face's chunks (not from space, where all of the ground is the far ground's). */
 	static boolean ownDrawnByTheGame = true;
@@ -753,21 +955,48 @@ public final class FarGroundRenderer {
 	}
 
 	/**
-	 * Draws a patch's quads, but for those over chunks drawn as real blocks: on the camera's own face, the
+	 * Draws a patch's quads of a kind, but for those over chunks drawn as real blocks: on the camera's own face, the
 	 * chunks the game draws, when asked ({@code pack}: a shader pack's programs cannot tell; OuterCraft's own
 	 * shader leaves them out itself); on the neighboring faces, always, the chunks drawn folded over the edge
 	 * (found on 2026-12-08: with a pack, the neighboring face's far trees stood among its real ones). Its quads
-	 * are sorted by chunk, and drawn in runs between those left out.
+	 * are sorted by chunk, and drawn in runs between those left out. The undersides of their seas are drawn in those
+	 * chunks too, but for a camera in the water: seen through this face's sea at the edge, the sky shone through theirs
+	 * (a border across the sea where the loaded chunks end, until 2026-12-23).
 	 */
-	static void drawLeavingOutLoaded(GroundRings.Piece piece, FarGroundMesh mesh, VertexArena.Range range, boolean pack, CubeFace own) {
+	static void drawLeavingOutLoaded(GroundRings.Piece piece, Kind kind, VertexArena.Range range, boolean pack, CubeFace own) {
+		FarGroundMesh mesh = piece.mesh(kind);
 		int[] bounds = piece.chunks;
 		int half = CHUNK_MAP / 2;
 		boolean ownFace = piece.face() == own;
 
-		if (ownFace ? !pack || !ownDrawnByTheGame || bounds[2] < drawnMapX - half || bounds[0] >= drawnMapX + half || bounds[3] < drawnMapZ - half || bounds[1] >= drawnMapZ + half
-				: folded.isEmpty()) {
+		if (kind == Kind.UNDERSIDE && !ownFace && !inFluid) {
 			Gathered.add(mesh.quads() * 6, range.baseVertex());
 			return;
+		}
+
+		if (ownFace ? !pack || !ownDrawnByTheGame || bounds[2] < drawnMapX - half || bounds[0] >= drawnMapX + half || bounds[3] < drawnMapZ - half || bounds[1] >= drawnMapZ + half
+				: !foldedDrawn || !DrawnSections.KNOWN && folded.isEmpty()) {
+			Gathered.add(mesh.quads() * 6, range.baseVertex());
+			return;
+		}
+
+		if (DrawnSections.KNOWN) {
+			int last = DrawnSections.versionIn(bounds[0], bounds[1], bounds[2], bounds[3]);
+
+			if (last == 0) {
+				Gathered.add(mesh.quads() * 6, range.baseVertex());
+				return;
+			}
+
+			if (!ownFace) {
+				int[] runs = piece.runsNotDrawn(kind, last);
+
+				for (int i = 0; i < runs.length; i += 2) {
+					Gathered.add(runs[i + 1] * 6, range.baseVertex() + runs[i] * 4);
+				}
+
+				return;
+			}
 		}
 
 		int[] chunks = mesh.groupChunk(), first = mesh.groupFirst();
@@ -806,7 +1035,8 @@ public final class FarGroundRenderer {
 	static boolean drawnByTheGame(int chunkX, int chunkZ, float low, float high, Vec3 camera, int sections) {
 		int half = CHUNK_MAP / 2, dx = chunkX - drawnMapX, dz = chunkZ - drawnMapZ;
 
-		if (dx < -half || dx >= half || dz < -half || dz >= half || !drawnMap[(dx + half) * CHUNK_MAP + dz + half]) {
+		if (dx < -half || dx >= half || dz < -half || dz >= half
+				|| !(DrawnSections.KNOWN ? DrawnSections.groundDrawn(chunkX, chunkZ) : drawnMap[(dx + half) * CHUNK_MAP + dz + half])) {
 			return false;
 		}
 
@@ -817,17 +1047,25 @@ public final class FarGroundRenderer {
 		}
 
 		if (SODIUM) {
-			// Its farthest point from the camera, from its chunk's corner nearest it, as Sodium judges a section (its sections being whole: a block's grace).
-			double nearX = Math.max(0, Math.abs(dx) - 1) * 16.0, nearZ = Math.max(0, Math.abs(dz) - 1) * 16.0;
-			double below = Math.max(0, camera.y - (Math.floorDiv((int) Math.floor(low), 16) * 16 + 16)), above = Math.max(0, Math.floorDiv((int) Math.floor(high), 16) * 16 - camera.y);
-			double up = Math.max(below, above);
-			return Math.sqrt(nearX * nearX + up * up + nearZ * nearZ) < Math.min(sections * 16.0, fogCull);
+			// As Sodium judges a section, for its lowest and its highest: within a cylinder round the camera, the section taken a block larger each way.
+			double nearX = past(camera.x, chunkX * 16), nearZ = past(camera.z, chunkZ * 16), reach = Math.min(sections * 16.0, fogCull + 0.5);
+			double up = Math.max(past(camera.y, Math.floorDiv((int) Math.floor(low), 16) * 16), past(camera.y, Math.floorDiv((int) Math.floor(high), 16) * 16));
+			return nearX * nearX + nearZ * nearZ < reach * reach && up < reach;
 		}
 
 		return true;
 	}
 
-	/** The far ground's water: see-through, over the ground under it, hiding nothing behind it from what is drawn later. */
+	/** How far along an axis a section from here on is from a place, taken a block larger each way: 0 beside or within it. */
+	private static double past(double place, int from) {
+		return Math.max(0, Math.max(from - 1 - place, place - from - 17));
+	}
+
+	/**
+	 * The far ground's water, for a shader pack: see-through, over the ground under it. It leaves its depth, as the game's own water does:
+	 * packs tell what is under water, and how deep, from the depths with and without what is see-through (Bliss, which colors water by
+	 * nothing else, drew seas seen from space as their bare floors, found on 2026-12-23).
+	 */
 	static final RenderPipeline WATER = RenderPipelines.register(RenderPipeline.builder(RenderPipelines.GLOBALS_SNIPPET)
 			.withBindGroupLayout(BindGroupLayouts.PROJECTION)
 			.withBindGroupLayout(BindGroupLayouts.FOG)
@@ -839,7 +1077,7 @@ public final class FarGroundRenderer {
 			.withColorTargetState(new ColorTargetState(BlendFunction.TRANSLUCENT))
 			.withVertexBinding(0, DefaultVertexFormat.BLOCK)
 			.withPrimitiveTopology(PrimitiveTopology.QUADS)
-			.withDepthStencilState(new DepthStencilState(DepthStencilState.DEFAULT.depthTest(), false))
+			.withDepthStencilState(DepthStencilState.DEFAULT)
 			.withCull(true)
 			.build());
 
@@ -893,22 +1131,27 @@ public final class FarGroundRenderer {
 			.withCull(true)
 			.build());
 
-	/** {@link #WATER}, from packed vertices. */
-	static final RenderPipeline WATER_PACKED = RenderPipelines.register(RenderPipeline.builder(RenderPipelines.GLOBALS_SNIPPET)
-			.withBindGroupLayout(BindGroupLayouts.PROJECTION)
-			.withBindGroupLayout(BindGroupLayouts.FOG)
-			.withBindGroupLayout(BindGroupLayouts.DYNAMIC_TRANSFORMS)
-			.withBindGroupLayout(BindGroupLayouts.SAMPLER0_SAMPLER1_SAMPLER2)
-			.withLocation(OuterCraft.id("pipeline/far_water_packed"))
-			.withVertexShader(OuterCraft.id("core/far_ground"))
-			.withFragmentShader(OuterCraft.id("core/far_ground"))
-			.withShaderDefine("PACKED")
-			.withColorTargetState(new ColorTargetState(BlendFunction.TRANSLUCENT))
-			.withVertexBinding(0, PACKED)
-			.withPrimitiveTopology(PrimitiveTopology.QUADS)
-			.withDepthStencilState(new DepthStencilState(DepthStencilState.DEFAULT.depthTest(), false))
-			.withCull(true)
-			.build());
+	/** Likewise for OuterCraft's own drawing, from packed vertices: from space, hiding nothing behind it from what is drawn later; and on the ground, hiding it ({@link #drawWaterInTheWorld}). */
+	static final RenderPipeline WATER_PACKED = packedWater("pipeline/far_water_packed", new DepthStencilState(DepthStencilState.DEFAULT.depthTest(), false)),
+			WATER_IN_THE_WORLD = packedWater("pipeline/far_water_in_the_world", DepthStencilState.DEFAULT);
+
+	private static RenderPipeline packedWater(String location, DepthStencilState depth) {
+		return RenderPipelines.register(RenderPipeline.builder(RenderPipelines.GLOBALS_SNIPPET)
+				.withBindGroupLayout(BindGroupLayouts.PROJECTION)
+				.withBindGroupLayout(BindGroupLayouts.FOG)
+				.withBindGroupLayout(BindGroupLayouts.DYNAMIC_TRANSFORMS)
+				.withBindGroupLayout(BindGroupLayouts.SAMPLER0_SAMPLER1_SAMPLER2)
+				.withLocation(OuterCraft.id(location))
+				.withVertexShader(OuterCraft.id("core/far_ground"))
+				.withFragmentShader(OuterCraft.id("core/far_ground"))
+				.withShaderDefine("PACKED")
+				.withColorTargetState(new ColorTargetState(BlendFunction.TRANSLUCENT))
+				.withVertexBinding(0, PACKED)
+				.withPrimitiveTopology(PrimitiveTopology.QUADS)
+				.withDepthStencilState(depth)
+				.withCull(true)
+				.build());
+	}
 
 	/** The pipelines the far ground, its leaves and its water are drawn with: a shader pack draws them with its terrain and water programs instead (see {@code compat/iris}). */
 	public static RenderPipeline groundPipeline() {
@@ -924,7 +1167,7 @@ public final class FarGroundRenderer {
 	}
 
 	/** How lit a face of the body is by the star: as the whole model's faces are (see {@link DistantBodies#drawBody}), without the starlight's color. */
-	static double lit(CubeFace face, @Nullable Vector3d sun) {
+	public static double lit(CubeFace face, @Nullable Vector3d sun) {
 		if (sun == null) {
 			return 1;
 		}
@@ -943,97 +1186,58 @@ public final class FarGroundRenderer {
 		}
 
 		VertexArena.Range[] made = new VertexArena.Range[1];
-		Runnable upload = () -> {
+		PackTargets.extendedBlocks.accept(() -> {
+			int[] vertices = mesh.vertices(), blocks = mesh.blocks();
+			int count = mesh.quads() * 4;
+
 			// (Growable: laid out for a pack, each vertex takes more than the game's own layout says.)
-			try (ByteBufferBuilder bytes = new ByteBufferBuilder(mesh.colors().length * DefaultVertexFormat.BLOCK.getVertexSize())) {
+			try (ByteBufferBuilder bytes = new ByteBufferBuilder(count * DefaultVertexFormat.BLOCK.getVertexSize())) {
 				BufferBuilder builder = new BufferBuilder(bytes, PrimitiveTopology.QUADS, DefaultVertexFormat.BLOCK);
-				float[] positions = mesh.positions(), uvs = mesh.uvs();
-				int[] colors = mesh.colors(), light = mesh.light(), blocks = mesh.blocks();
-				PackTargets.BlockMarker marker = extended ? PackTargets.blockMarker : null;
+				PackTargets.BlockMarker marker = PackTargets.blockMarker;
 				// A sea's floor is marked for OuterCraft's own shader by its alpha (see far_ground.fsh); a pack would take it as see-through.
-				int solid = extended && opaque ? 0xFF000000 : 0;
+				int solid = opaque ? 0xFF000000 : 0;
+				Vector3f normal = new Vector3f(), along = new Vector3f();
 
-				Vector3f normal = new Vector3f();
+				for (int v = 0; v < count; v++) {
+					float x = mesh.place(v, 0), y = mesh.place(v, 1), z = mesh.place(v, 2);
 
-				for (int v = 0; v < colors.length; v++) {
-					// Each quad's facing (a pack's layout has room for it; the game's has none, and leaves it out), and its block (for a pack).
+					// Each quad's facing (a pack's layout has room for it), and its block.
 					if (v % 4 == 0) {
-						if (marker != null) {
-							marker.mark(builder, blocks[v / 4]);
-						}
-
-						int p = v * 3;
-						float ux = positions[p + 3] - positions[p], uy = positions[p + 4] - positions[p + 1], uz = positions[p + 5] - positions[p + 2];
-						float wx = positions[p + 9] - positions[p], wy = positions[p + 10] - positions[p + 1], wz = positions[p + 11] - positions[p + 2];
-						normal.set(uy * wz - uz * wy, uz * wx - ux * wz, ux * wy - uy * wx);
+						marker.mark(builder, blocks[v / 4]);
+						normal.set(mesh.place(v + 1, 0) - x, mesh.place(v + 1, 1) - y, mesh.place(v + 1, 2) - z)
+								.cross(along.set(mesh.place(v + 3, 0) - x, mesh.place(v + 3, 1) - y, mesh.place(v + 3, 2) - z));
 
 						if (normal.lengthSquared() > 0) {
 							normal.normalize();
 						}
 					}
 
-					builder.addVertex(positions[v * 3], positions[v * 3 + 1], positions[v * 3 + 2]).setColor(colors[v] | solid).setUv(uvs[v * 2], uvs[v * 2 + 1])
-							.setLight(LightCoordsUtil.pack(light[v] >> 4, light[v] & 15)).setNormal(normal.x, normal.y, normal.z);
+					int light = vertices[v * FarGroundMesh.VERTEX + 1] >>> 16, color = vertices[v * FarGroundMesh.VERTEX + 2], uv = vertices[v * FarGroundMesh.VERTEX + 3];
+					builder.addVertex(x, y, z).setColor(color & 0xFF00FF00 | color >> 16 & 0xFF | (color & 0xFF) << 16 | solid).setUv((uv & 0xFFFF) / 65535f, (uv >>> 16) / 65535f)
+							.setLight(LightCoordsUtil.pack(light >> 4, light & 15)).setNormal(normal.x, normal.y, normal.z);
 				}
 
-				if (marker != null) {
-					marker.mark(builder, -1);
-				}
+				marker.mark(builder, -1);
 
 				try (MeshData data = builder.buildOrThrow()) {
-					ByteBuffer vertices = data.vertexBuffer();
-					made[0] = arena.put(vertices, vertices.remaining() / colors.length);
+					ByteBuffer laidOut = data.vertexBuffer();
+					made[0] = arena.put(laidOut, laidOut.remaining() / count);
 				}
 			}
-		};
-
-		if (extended) {
-			PackTargets.extendedBlocks.accept(upload);
-		} else {
-			PackTargets.plainBlocks.accept(upload);
-		}
+		});
 
 		return made[0];
 	}
 
-	/** {@link #uploadTextured} for OuterCraft's own drawing: packed (see {@link #PACKED}). */
+	/** {@link #uploadTextured} for OuterCraft's own drawing: packed (see {@link #PACKED}), as its mesh is already. */
 	private static VertexArena.Range uploadPacked(FarGroundMesh mesh, VertexArena arena) {
-		float[] positions = mesh.positions(), uvs = mesh.uvs();
-		int[] colors = mesh.colors(), light = mesh.light();
-		ByteBuffer bytes = MemoryUtil.memAlloc(colors.length * PACKED_SIZE);
+		ByteBuffer bytes = MemoryUtil.memAlloc(mesh.vertices().length * Integer.BYTES);
 
 		try {
-			for (int v = 0; v < colors.length; v++) {
-				for (int k = 0; k < 3; k++) {
-					bytes.putShort(packed(positions[v * 3 + k]));
-				}
-
-				int color = colors[v];
-				bytes.putShort((short) light[v]).put((byte) (color >> 16)).put((byte) (color >> 8)).put((byte) color).put((byte) (color >>> 24))
-						.putShort(fraction(uvs[v * 2])).putShort(fraction(uvs[v * 2 + 1]));
-			}
-
-			bytes.flip();
+			bytes.asIntBuffer().put(mesh.vertices());
 			return arena.put(bytes, PACKED_SIZE);
 		} finally {
 			MemoryUtil.memFree(bytes);
 		}
-	}
-
-	/** A place in the body as a 16-bit number of {@link #PACKED_STEPS} a block, to the nearest. */
-	private static short packed(float place) {
-		long steps = Math.round(place * PACKED_STEPS);
-
-		if (Math.abs(steps) > Short.MAX_VALUE) {
-			packedOutOfReach++;
-			steps = Math.clamp(steps, -Short.MAX_VALUE, Short.MAX_VALUE);
-		}
-
-		return (short) steps;
-	}
-
-	/** A place in the atlas (0 to 1) as a 16-bit fraction. */
-	private static short fraction(float uv) {
-		return (short) Math.round(Math.clamp(uv, 0, 1) * 65535);
 	}
 }

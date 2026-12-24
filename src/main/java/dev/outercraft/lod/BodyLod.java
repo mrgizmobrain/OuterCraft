@@ -12,10 +12,12 @@ import dev.outercraft.math.CubeFace;
 import dev.outercraft.math.Rot90;
 import dev.outercraft.universe.BodySpec;
 import dev.outercraft.universe.Universe;
+import dev.outercraft.worldgen.FrostGround;
 import dev.outercraft.worldgen.MoonGround;
 import dev.outercraft.worldgen.PlanetBiome;
 import dev.outercraft.worldgen.PlanetClimate;
 import dev.outercraft.worldgen.PlanetTerrain;
+import dev.outercraft.worldgen.WorldLook;
 
 /**
  * A simplified model of a whole body, worked out from its description alone (no chunks needed): each
@@ -40,9 +42,11 @@ public record BodyLod(BodySpec body, float[] positions, int[] colors, double bou
 	private static final int STARLIGHT = 0xFFF4D6;
 
 	// Roughly what these look like from above. Land takes its biome's color.
-	private static final int SAND = 0xDBCFA3, RED_SAND = 0xBE6630, GRAVEL = 0x8A8580, ICE = 0xB8CCE6, DEEP_WATER = 0x2A4BA6, CRAG = 0x85827E;
+	private static final int SAND = 0xDBCFA3, RED_SAND = 0xBE6630, GRAVEL = 0x8A8580, ICE = 0xB8CCE6, DEEP_WATER = 0x2A4BA6;
 	/** Shallow seas; new lakes are drawn in it too (see {@link FarGround}). */
 	static final int SHALLOW_WATER = 0x4071D8;
+	/** How much darker the deep is than the shallows, as a gray: a world's own tint is darkened there as the plain blue is. */
+	private static final int DEEP_SHADE = 0xAAAAAA;
 	/** A star's lava sea and its outcrops' rock, seen from afar (Phase 7d). */
 	public static final int STAR_LAVA = 0xFFF8861E, STAR_ROCK = 0xFF5E2420;
 	/** A hothouse's lava seas, and the sulfur along their shores. */
@@ -240,10 +244,15 @@ public record BodyLod(BodySpec body, float[] positions, int[] colors, double bou
 	 */
 	public static int groundColor(BodySpec body, PlanetTerrain terrain, PlanetClimate climate, double sx, double sy, double sz, int groundOffset) {
 		double amplitude = Math.max(1, body.terrainAmplitude());
+		WorldLook look = climate.look();
+		PlanetTerrain.Ground kind = terrain.hasGrounds() && groundOffset > PlanetTerrain.SEA_LEVEL_OFFSET ? terrain.groundAt(sx, sy, sz) : PlanetTerrain.Ground.PLAIN;
+		int form = kind == PlanetTerrain.Ground.PLAIN ? 0 : GroundColors.form(kind, look);
 
 		// Moons: highlands, dark seas and craters (dark floors, bright ejecta), higher ground a little lighter.
 		if (terrain.craters() != null) {
-			return 0xFF000000 | scale(MoonGround.of(body).colorAt(sx, sy, sz), 0.9 + 0.2 * Math.clamp((groundOffset + amplitude) / (2 * amplitude), 0, 1));
+			boolean own = body.kind() == BodySpec.Kind.MOON || MoonGround.of(body).varied();
+			int rock = own && form != 0 ? form : own ? GroundColors.rock(MoonGround.of(body).colorAt(sx, sy, sz), look) : MoonGround.of(body).colorAt(sx, sy, sz);
+			return 0xFF000000 | scale(rock, 0.9 + 0.2 * Math.clamp((groundOffset + amplitude) / (2 * amplitude), 0, 1));
 		}
 
 		PlanetBiome biome = climate.surfaceBiomeAt(sx, sy, sz, groundOffset);
@@ -259,7 +268,8 @@ public record BodyLod(BodySpec body, float[] positions, int[] colors, double bou
 				return 0xFF000000 | mix(LAVA, DEEP_LAVA, Math.min(1, (PlanetTerrain.SEA_LEVEL_OFFSET - groundOffset) / (amplitude * 1.5)));
 			}
 
-			return 0xFF000000 | mix(SHALLOW_WATER, DEEP_WATER, Math.min(1, (PlanetTerrain.SEA_LEVEL_OFFSET - groundOffset) / (amplitude * 0.5)));
+			double deep = Math.min(1, (PlanetTerrain.SEA_LEVEL_OFFSET - groundOffset) / (amplitude * 0.5));
+			return 0xFF000000 | mix(look.water(SHALLOW_WATER, 0xFFFFFF), look.water(DEEP_WATER, DEEP_SHADE), deep);
 		}
 
 		// A lava sea's shore: sulfur-crusted.
@@ -269,25 +279,27 @@ public record BodyLod(BodySpec body, float[] positions, int[] colors, double bou
 
 		if (groundOffset == PlanetTerrain.SEA_LEVEL_OFFSET && terrain.hasSeas()) {
 			// The waterline: a beach of whatever the shore is made of.
-			return 0xFF000000 | switch (biome.surface()) {
+			return 0xFF000000 | GroundColors.shore(biome, look, switch (biome.surface()) {
 				case RED_SAND, RUST -> RED_SAND;
 				case GRAVEL, STONE, ROCK, FROST -> GRAVEL;
 				default -> SAND;
-			};
+			});
 		}
 
 		// Higher ground a little lighter, so hills read as hills from above.
-		int color = scale(biome.color(), 0.92 + 0.16 * Math.min(1, groundOffset / amplitude));
+		FrostGround frost = biome.surface() == PlanetBiome.Surface.FROST ? climate.frost() : null;
+		int land = form != 0 ? form : frost != null ? frost.colorAt(sx, sy, sz, groundOffset) : GroundColors.land(biome, look);
+		int color = scale(land, 0.92 + 0.16 * Math.min(1, groundOffset / amplitude));
 
 		// Mountain crags are bare rock, gray against snow and grass.
 		if (groundOffset >= amplitude && terrain.steepness(sx, sy, sz) >= CRAG_STEEPNESS) {
-			color = mix(color, CRAG, 0.65);
+			color = mix(color, frost != null ? frost.cragColor() : GroundColors.crag(look), 0.65);
 		}
 
 		return 0xFF000000 | color;
 	}
 
-	/** Mountainsides at least this steep are drawn as {@link #CRAG}. */
+	/** Mountainsides at least this steep are drawn as bare rock ({@link GroundColors#crag}). */
 	private static final double CRAG_STEEPNESS = 1.5;
 
 	static int mix(int a, int b, double t) {

@@ -123,6 +123,57 @@ class GroundDensityTest {
 		}
 	}
 
+	/** A patch of columns, which works out only what is not known beforehand, makes the very ground the rule says: saved worlds' ground is made by it. */
+	@Test
+	void quickColumnsAreThoseTheRuleMakes() {
+		in(11, SystemGenerator.RULES_TRAITS, universe -> asTheRuleSays(universe.bodies().get(SystemGenerator.HOME)));
+		in(20261121, SystemGenerator.RULES_CURRENT, universe -> asTheRuleSays(universe.bodies().get(SystemGenerator.HOME)));
+
+		for (TerrainRecipe.Landform landform : new TerrainRecipe.Landform[] {TerrainRecipe.Landform.FLOATING_ROCKS, TerrainRecipe.Landform.SINKHOLES, TerrainRecipe.Landform.ARCHES}) {
+			inWorld(landform, GroundDensityTest::asTheRuleSays);
+		}
+	}
+
+	private static Void asTheRuleSays(BodySpec body) {
+		GroundDensity density = PlanetTerrain.of(body).density();
+		// (Past the edges too, where a face's columns hold the cells it owns of the ground there.)
+		int reach = body.halfWidth() + 12;
+		Random random = new Random(5);
+
+		for (int k = 0; k < 1200; k++) {
+			CubeFace face = CubeFace.ALL[random.nextInt(6)];
+			int lx = random.nextInt(2 * reach) - reach, lz = random.nextInt(2 * reach) - reach;
+			assertArrayEquals(density.plainColumn(face, lx, lz), density.column(face, lx, lz), body.name() + " " + face + " " + lx + ", " + lz);
+		}
+
+		return null;
+	}
+
+	/** The far ground's quick heights are those of the ground half a block away (the lattice's columns stand between the blocks'): the same, or on slopes a block off. */
+	@Test
+	void quickHeightsAreTheGroundsOwn() {
+		in(11, SystemGenerator.RULES_TRAITS, universe -> nearlyRight(universe.bodies().get(SystemGenerator.HOME)));
+		inWorld(TerrainRecipe.Landform.SINKHOLES, GroundDensityTest::nearlyRight);
+	}
+
+	private static Void nearlyRight(BodySpec body) {
+		PlanetTerrain terrain = PlanetTerrain.of(body);
+		int r = body.halfWidth(), right = 0, near = 0, columns = 3000;
+		Random random = new Random(9);
+
+		for (int k = 0; k < columns; k++) {
+			CubeFace face = CubeFace.ALL[random.nextInt(6)];
+			int lx = (random.nextInt(2 * r) - r) / GroundDensity.STEP * GroundDensity.STEP, lz = (random.nextInt(2 * r) - r) / GroundDensity.STEP * GroundDensity.STEP;
+			int off = Math.abs(terrain.roughOffset(face, lx, lz) - terrain.groundOffset(face, lx, lz));
+			right += off == 0 ? 1 : 0;
+			near += off <= 1 ? 1 : 0;
+		}
+
+		assertTrue(right > 0.6 * columns, body.name() + ": right for " + right + " of " + columns);
+		assertTrue(near > 0.85 * columns, body.name() + ": within a block for " + near + " of " + columns);
+		return null;
+	}
+
 	/** Does work on the first planet found (in home's neighbors, by the rules of Phase 8) of its own land in 3D whose recipe has a landform, in its system. */
 	private static <T> T inWorld(TerrainRecipe.Landform landform, Function<BodySpec, T> work) {
 		Universe home = Universe.forSeed(23, SCALE, 1, SystemGenerator.RULES_TRAITS);

@@ -125,7 +125,7 @@ public final class PlanetTerrain {
 	 * hold it. So ranges are lowered in proportion away from the middle of a face: full within about 0.4
 	 * of its half-width of it, about 0.4 as high at the edges, so their slopes stay within reach.
 	 */
-	private static final double RANGE_STEEPEST = 2.4;
+	static final double RANGE_STEEPEST = 2.4;
 	/** Peaks are eased in under this many hills' heights; the deepest ocean floor is cut off at this many. */
 	static final double PEAK_LIMIT = 3.2, DEPTH_LIMIT = 2.4;
 
@@ -159,6 +159,8 @@ public final class PlanetTerrain {
 	private final BodySpec body;
 	private final Noise3 noise, continents, ridges, belts, duneCrests, duneFields;
 	private final double frequency, continentFrequency, ridgeFrequency;
+	/** How high its hills and ranges stand, against the usual (1), by its recipe's {@link TerrainRecipe.Variety}. */
+	private final double relief;
 	/** How deep the basins' floors lie, and the deepest any sea floor goes, in hills' heights: deeper on ocean worlds. */
 	private final double basinDepth, depthLimit;
 	/** A desert world: fields of dunes on its plains ({@link #dunes}). */
@@ -195,13 +197,14 @@ public final class PlanetTerrain {
 	/** The highest the ground may rise anywhere, eased in under (before the build limit's own easing at the corners). */
 	private final double riseLimit;
 	/** The most the ground rises above the nominal surface anywhere, and falls below it. */
-	private final int maxRise, maxDepth;
+	private final int maxRise, maxDepth, pastEdge;
 	/** Ground in 3D, shaped by a terrain recipe (Phase 8b), else null for one height per column. */
 	private final @Nullable GroundDensity density;
-	/** Its hollow core is a ball ({@link PlanetTraits.Feature#ROUND_CORE}), not a cube. */
 	/** Phase 8d's landforms over its own land (its recipe's): any, and which. */
 	private final boolean shapes, mesas, canyons, spires, salt;
 	private final Noise3 mesaNoise, canyonNoise, saltNoise;
+	/** The landforms of {@link SystemGenerator#RULES_VARIED}, over its own land or the game's; null for none. */
+	private final @Nullable Landforms forms;
 
 	/** Shared, thread-safe terrain for a body. World generation calls this from worker threads. */
 	public static PlanetTerrain of(BodySpec body) {
@@ -227,7 +230,9 @@ public final class PlanetTerrain {
 		PlanetTraits world = landforms ? PlanetTraits.of(body) : null;
 		// An ocean world's little land is scattered in archipelagos over deep seas.
 		boolean ocean = world != null && world.oceanWorld();
-		this.continentFrequency = 1 / ((ocean ? ARCHIPELAGO_SPACING : CONTINENT_SPACING) * r);
+		TerrainRecipe.Variety variety = world == null || world.terrain() == null ? null : world.terrain().variety();
+		this.continentFrequency = 1 / ((ocean ? ARCHIPELAGO_SPACING : CONTINENT_SPACING) * (variety == null ? 1 : variety.spacing()) * r);
+		this.relief = variety == null ? 1 : variety.relief();
 		this.basinDepth = ocean ? DEEP_BASIN_DEPTH : BASIN_DEPTH;
 		this.depthLimit = ocean ? DEEP_DEPTH_LIMIT : DEPTH_LIMIT;
 		this.ridgeFrequency = 1 / (RIDGE_SPACING * body.scale());
@@ -253,6 +258,7 @@ public final class PlanetTerrain {
 		this.mesaNoise = new Noise3(body.seed() ^ 0x3E5A_5L);
 		this.canyonNoise = new Noise3(body.seed() ^ 0xCA_7E0AL);
 		this.saltNoise = new Noise3(body.seed() ^ 0x5A_17L);
+		this.forms = recipe == null || flat ? null : Landforms.of(body, recipe, seas, depthLimit * body.terrainAmplitude());
 
 		if (landforms && (recipe == null || recipe.source() == TerrainRecipe.Source.OWN)) {
 			placeContinents();
@@ -277,10 +283,12 @@ public final class PlanetTerrain {
 		this.volcanoes = moon && volcanic ? new VolcanoField(body, (x, y, z) -> field.heightAt(x, y, z, moonGround(x, y, z)), true, Double.NEGATIVE_INFINITY)
 				: volcanic ? new VolcanoField(body, this::landform, false, SEA_LEVEL_OFFSET + 3) : null;
 
+		double highest = Math.max(PEAK_LIMIT * amplitude, forms == null ? 0 : forms.highest());
+
 		if (landforms && craters != null) {
-			this.riseLimit = PEAK_LIMIT * amplitude + 2 * craters.highestRim();
+			this.riseLimit = highest + 2 * craters.highestRim();
 		} else if (landforms) {
-			this.riseLimit = flat ? GiantClouds.TOP : PEAK_LIMIT * amplitude;
+			this.riseLimit = flat ? GiantClouds.TOP : highest;
 		} else if (craters != null) {
 			// Rims and ejecta stack where craters overlap; twice the biggest rim covers it, eased in above that.
 			this.riseLimit = amplitude + 2 * craters.highestRim() + (icy != null ? IcyMoon.RIDGE_HEIGHT * Math.sqrt(body.scale()) + IcyMoon.MOUND_HEIGHT * Math.sqrt(body.scale()) : 0)
@@ -293,9 +301,11 @@ public final class PlanetTerrain {
 		double deepest = flat ? 0 : landforms ? depthLimit * amplitude + (craters != null ? 1.5 * craters.deepest() : 0)
 				: craters != null ? amplitude + 1.5 * craters.deepest() + (volcanoes != null ? volcanoes.deepestPit() : 0) : amplitude;
 		int ownDepth = (int) Math.min(Math.ceil(deepest), r - body.coreHalfWidth() - 8);
-		this.density = recipe != null && recipe.in3d() ? new GroundDensity(body, recipe, reach, riseLimit, this::ownHeight, ownDepth) : null;
+		this.density = recipe != null && recipe.in3d() ? new GroundDensity(body, recipe, reach, riseLimit, this::ownHeight, ownDepth, forms) : null;
 		this.maxRise = density != null ? density.maxRise : star ? 2 * StarGround.RISE : (int) Math.min(Math.ceil(riseLimit), Math.ceil(reach - r));
 		this.maxDepth = density != null ? density.maxDepth : star ? StarGround.DEPTH + 2 : ownDepth;
+		double more = highest - PEAK_LIMIT * amplitude;
+		this.pastEdge = more <= 0 ? maxRise : (int) Math.min(maxRise, Math.ceil(riseLimit - more + (density == null ? 0 : density.above)));
 	}
 
 	/** An icy moon's young ice keeps this share of a moon's hills. */
@@ -417,6 +427,19 @@ public final class PlanetTerrain {
 		return maxRise;
 	}
 
+	/**
+	 * How far past its edges a face's ground may stand, blocks: no farther than it rises, but for a world's one great mountain
+	 * ({@link TerrainRecipe.Landform#GREAT_PEAK}), which is near the middle of a face.
+	 */
+	public int pastEdge() {
+		return pastEdge;
+	}
+
+	/** The most the ground rises over a part of a face, from (x0, z0) to (x1, z1) from its middle: more than elsewhere only by a world's one great mountain. */
+	public int maxRise(CubeFace face, double x0, double z0, double x1, double z1) {
+		return pastEdge == maxRise || forms.peakIn(face, x0, z0, x1, z1) ? maxRise : pastEdge;
+	}
+
 	/** Whether this is a gas giant, whose ground is the top of its deck of cloud (see {@link GiantClouds}). */
 	public boolean isGiant() {
 		return flat;
@@ -425,6 +448,16 @@ public final class PlanetTerrain {
 	/** The most the ground falls below the nominal surface anywhere. */
 	public int maxDepth() {
 		return maxDepth;
+	}
+
+	/** The lowest the ground's top is anywhere, above the body's center; of a gas giant, the lowest its deck hangs. */
+	public int lowestTop() {
+		return flat ? GiantClouds.of(body).deckFloor() : r - maxDepth;
+	}
+
+	/** How far out from the body's center it is solid all the way, so that nothing behind is seen through it: under all its ground; a gas giant only up to its sea, its deck being a hollow shell with gaps. */
+	public int solidWithin() {
+		return flat ? GiantClouds.of(body).seaTop() : lowestTop();
 	}
 
 	/**
@@ -443,6 +476,25 @@ public final class PlanetTerrain {
 		}
 
 		return (int) Math.round(ownHeight(sx, sy, sz));
+	}
+
+	/** Whether a point (body coordinates) is this many blocks or more under the ground over it, up its column on the face that holds it. */
+	public boolean isUnder(double bx, double by, double bz, int depth) {
+		double height = CubeFace.height(bx, by, bz);
+
+		// So high, or so deep, that it does not matter how the ground lies.
+		if (height > r + maxRise - depth) {
+			return false;
+		}
+
+		if (height <= r - maxDepth() - depth) {
+			return true;
+		}
+
+		CubeFace face = CubeFace.owner(bx, by, bz);
+		Rot90 toLocal = face.bodyToLocal();
+		int ground = groundOffset(face, (int) Math.floor(toLocal.applyX(bx, by, bz)), (int) Math.floor(toLocal.applyZ(bx, by, bz)));
+		return ground != NO_GROUND && r + ground - height >= depth;
 	}
 
 	/**
@@ -505,8 +557,9 @@ public final class PlanetTerrain {
 			// The sea floor: a shelf off the coast, then down to the basin, with gentler hills.
 			shape = -SHELF_DEPTH * smoothstep(0, SHELF_WIDTH, -inland) - (basinDepth - SHELF_DEPTH) * smoothstep(SHELF_WIDTH, BASIN_WIDTH, -inland) + COAST_HILLS * hills;
 		} else {
-			double up = smoothstep(0, INLAND, inland), range = ranges(sx, sy, sz, inland);
-			shape = LAND_RISE * up + (COAST_HILLS + (1 - COAST_HILLS) * up) * hills + range;
+			double up = smoothstep(0, INLAND, inland), range = relief * ranges(sx, sy, sz, inland);
+			// (As high at the coast as the sea's floor's, whatever the relief, so they meet.)
+			shape = LAND_RISE * up + (COAST_HILLS + (relief - COAST_HILLS) * up) * hills + range;
 			dune = dunes ? dune(sx, sy, sz, inland, range) : 0;
 		}
 
@@ -518,7 +571,9 @@ public final class PlanetTerrain {
 
 	/** What a column's surface is among the landforms: for its blocks (salt white, the hills in it dark, mesas' cliffs banded). */
 	public enum Ground {
-		PLAIN, SALT, DARK_HILL, MESA
+		PLAIN, SALT, DARK_HILL, MESA,
+		/** Columns of basalt, blue ice in cracks and between cells, towers of pale rock grown over, and rings of sand in the sea ({@link Landforms}). */
+		BASALT, BLUE_ICE, LIMESTONE, SAND
 	}
 
 	/** Mesas: their noise's scale (blocks at 1x), where tablelands begin in it and how sharply, the noise between each table and the next higher, and their heights in hills'. */
@@ -534,10 +589,15 @@ public final class PlanetTerrain {
 	/** Steps of a mesa's or a canyon's walls, blocks. */
 	static final double TERRACE = 4;
 
-	/** Phase 8d's landforms over a planet's land, when its recipe has any (else the land as it is). */
+	/** A planet's land with its landforms, when its recipe has any (else the land as it is). */
 	private double shaped(double sx, double sy, double sz, double height) {
+		return shaped(sx, sy, sz, height, forms);
+	}
+
+	/** Phase 8d's landforms over a planet's land, and then these. */
+	private double shaped(double sx, double sy, double sz, double height, @Nullable Landforms forms) {
 		if (!shapes) {
-			return height;
+			return forms == null ? height : forms.over(sx, sy, sz, height);
 		}
 
 		double h = height, flat = 0;
@@ -563,18 +623,26 @@ public final class PlanetTerrain {
 			h += spire(sx, sy, sz, amplitude);
 		}
 
+		if (forms != null) {
+			h = forms.over(sx, sy, sz, h);
+		}
+
 		return h + flat * (plain - h);
 	}
 
 	/** Whether its surface has landforms of more than one kind of ground ({@link #groundAt}). */
 	public boolean hasGrounds() {
-		return shapes && (salt || mesas) && !star && (density == null || !density.isVanilla());
+		return !star && (forms != null && forms.hasGrounds() || shapes && (salt || mesas) && (density == null || !density.isVanilla()));
 	}
 
 	/** What a point of the surface is among the landforms (see {@link Ground}). */
 	public Ground groundAt(double sx, double sy, double sz) {
-		if (!shapes || star || density != null && density.isVanilla()) {
+		if (!shapes && forms == null || star) {
 			return Ground.PLAIN;
+		}
+
+		if (density != null && density.isVanilla()) {
+			return forms == null || !forms.hasGrounds() ? Ground.PLAIN : forms.groundAt(sx, sy, sz, density.plainAt(sx, sy, sz));
 		}
 
 		double base = baseLandform(sx, sy, sz);
@@ -586,6 +654,14 @@ public final class PlanetTerrain {
 
 			if (saltShare(sx, sy, sz, base, true) >= 0.5) {
 				return Ground.DARK_HILL;
+			}
+		}
+
+		if (forms != null && forms.hasGrounds()) {
+			Ground ground = forms.groundAt(sx, sy, sz, shaped(sx, sy, sz, base, null));
+
+			if (ground != Ground.PLAIN) {
+				return ground;
 			}
 		}
 
@@ -693,7 +769,7 @@ public final class PlanetTerrain {
 	/** How high a desert's dunes stand at a point of the cube's surface, in blocks (0 on any other world). */
 	public double duneAt(double sx, double sy, double sz) {
 		double inland = inland(sx, sy, sz);
-		return dunes && inland >= 0 ? dune(sx, sy, sz, inland, ranges(sx, sy, sz, inland)) : 0;
+		return dunes && inland >= 0 ? dune(sx, sy, sz, inland, relief * ranges(sx, sy, sz, inland)) : 0;
 	}
 
 	/** The spin axis's direction, through the poles (two opposite corners of the cube), the same in body and space axes. */
@@ -991,6 +1067,32 @@ public final class PlanetTerrain {
 		}
 
 		return top - r + 1;
+	}
+
+	/** The rock floating over a column, for ground drawn from afar; {@link GroundDensity#NO_ROCK} for none (see {@link GroundDensity#rockOver}). */
+	public long rockOver(CubeFace face, int lx, int lz) {
+		return density == null ? GroundDensity.NO_ROCK : density.rockOver(face, lx, lz);
+	}
+
+	/**
+	 * About what {@link #groundOffset} is, for ground drawn from far off in columns several blocks wide, at a small part of its
+	 * cost (see {@link GroundDensity#roughOffset}).
+	 */
+	public int roughOffset(CubeFace face, int lx, int lz) {
+		if (density != null) {
+			return density.roughOffset(face, lx, lz);
+		}
+
+		double cx = lx + 0.5, cz = lz + 0.5, out = Math.max(Math.abs(cx), Math.abs(cz));
+
+		if (out > r + maxRise) {
+			return NO_GROUND;
+		}
+
+		Rot90 toBody = face.localToBody();
+		int top = r - 1 + heightInColumn(toBody, cx, r - 0.5, cz);
+		top = r - 1 + heightInColumn(toBody, cx, top + 0.5, cz);
+		return out > r && top + 0.5 < out ? NO_GROUND : top - r + 1;
 	}
 
 	/**

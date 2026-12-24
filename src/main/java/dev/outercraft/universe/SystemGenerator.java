@@ -11,8 +11,10 @@ import java.util.Random;
 import java.util.Set;
 
 import org.joml.Vector3d;
+import org.jspecify.annotations.Nullable;
 
 import dev.outercraft.galaxy.Galaxy;
+import dev.outercraft.galaxy.GalaxyShape;
 import dev.outercraft.math.CubeFace;
 import dev.outercraft.physics.GravityField;
 import dev.outercraft.worldgen.Stations;
@@ -113,7 +115,7 @@ public final class SystemGenerator {
 	/**
 	 * Since 2026-12-21, with {@link #RULES_TRAITS}'s: a world's air follows its plant life (one green enough to be
 	 * terraformed already breathes as Cradle does, and one whose air is thin has little growing on it, see
-	 * {@link PlanetGenerator#planet(BodySpec, double, SystemTraits, boolean)}).
+	 * {@link PlanetGenerator#planet(BodySpec, double, SystemTraits, int)}).
 	 */
 	public static final int RULES_LIFE_SETS_AIR = 3;
 	/**
@@ -121,8 +123,16 @@ public final class SystemGenerator {
 	 * in about one other in five ({@link TwinPlanets}).
 	 */
 	public static final int RULES_TWINS = 4;
+	/**
+	 * Since 2026-12-23, with {@link #RULES_TWINS}'s: worlds and systems that are less alike. Each system is laid out by a plan of
+	 * its own, by its star ({@link SystemPlan}); dim stars' worlds are warmer than they were, very bright ones' cooler, so
+	 * most systems have worlds of several kinds ({@link PlanetType#felt}); and worlds of one kind differ in their land, its
+	 * shapes and its colors ({@link dev.outercraft.worldgen.TerrainRecipe.Variety}, {@link dev.outercraft.worldgen.Landforms},
+	 * {@link dev.outercraft.worldgen.WorldLook}), and moons in what they are made of.
+	 */
+	public static final int RULES_VARIED = 5;
 	/** The rules new worlds are made with. */
-	public static final int RULES_CURRENT = RULES_TWINS;
+	public static final int RULES_CURRENT = RULES_VARIED;
 
 	private SystemGenerator() {
 	}
@@ -191,9 +201,15 @@ public final class SystemGenerator {
 		double reserved = 0;
 
 		if (rules >= RULES_TWINS && galaxy == 0) {
-			reserved = TwinPlanets.addHome(bodies, star, names, worldSeed, scale, orbits);
+			reserved = TwinPlanets.addHome(bodies, star, names, worldSeed, scale, orbits, rules);
 		} else if (rules >= RULES_TWINS) {
 			TwinPlanets.add(bodies, star, names, worldSeed, scale, orbits, 1, 1);
+		}
+
+		if (rules >= RULES_VARIED) {
+			SystemPlan.home(wanted).fill(new SystemPlan.Room(bodies, star, names, worldSeed, scale, orbits, 1, 1), random, reserved);
+			long seedOfGalaxy = Galaxy.seedFor(star.seed());
+			return bodies.stream().map(b -> b.inGalaxy(seedOfGalaxy)).toList();
 		}
 
 		// Each candidate draws everything it needs from its own sequence, so one that does not fit
@@ -266,7 +282,7 @@ public final class SystemGenerator {
 			bodies = List.copyOf(bodies);
 		}
 
-		return withBelt(bodies, bodies.get(STAR), worldSeed, scale, orbits, INNERMOST, HOME);
+		return withBelts(bodies, bodies.get(STAR), worldSeed, scale, orbits, INNERMOST, HOME, 1);
 	}
 
 	private static final long OTHER_SALT = 0x6F74_6865_7253_7973L;
@@ -293,6 +309,15 @@ public final class SystemGenerator {
 	 *     before, all made them alike
 	 */
 	public static Generated otherSystem(long worldSeed, int number, Galaxy.StarSystem catalog, double scale, double orbits, long galaxySeed, int rules) {
+		return otherSystem(worldSeed, number, catalog, scale, orbits, galaxySeed, rules, SystemTraits.of(catalog, GalaxyShape.HOME));
+	}
+
+	/**
+	 * {@link #otherSystem(long, int, Galaxy.StarSystem, double, double, long, int)} in a galaxy of its own shape.
+	 *
+	 * @param traits what its star gives it (since {@link #RULES_VARIED} how it is laid out, {@link SystemPlan})
+	 */
+	public static Generated otherSystem(long worldSeed, int number, Galaxy.StarSystem catalog, double scale, double orbits, long galaxySeed, int rules, SystemTraits traits) {
 		long seed = bodySeed(worldSeed ^ OTHER_SALT, number);
 		double regions = Math.min(1, Math.max(orbits, 0.5));
 		Random random = new Random(seed ^ 0x5DEECE66DL);
@@ -305,18 +330,25 @@ public final class SystemGenerator {
 				new Spin(2 * Math.PI / (STAR_TURN * WorldScale.speed(scale)), 0), orbits);
 		bodies.add(star);
 		double spread = Math.clamp(Math.sqrt(catalog.luminosity()), CLOSEST_SPREAD, 1);
-		int wanted = MIN_PLANETS + random.nextInt(MAX_PLANETS - MIN_PLANETS + 1);
+		int wanted = MIN_PLANETS + random.nextInt(MAX_PLANETS - MIN_PLANETS + 1), belts = 1;
+		double light = PlanetType.felt(catalog.luminosity(), rules);
 
 		if (rules >= RULES_TWINS) {
-			TwinPlanets.add(bodies, star, names, seed, scale, orbits, spread, catalog.luminosity());
+			TwinPlanets.add(bodies, star, names, seed, scale, orbits, spread, light);
 		}
 
-		for (int candidate = 0; candidate < wanted + 12 && countPlanets(bodies) < wanted; candidate++) {
-			addPlanetShrinking(bodies, star, new Random(random.nextLong()), names, seed, scale, orbits, regions, INNERMOST * spread, OUTERMOST * spread, 0);
+		if (rules >= RULES_VARIED) {
+			SystemPlan plan = SystemPlan.of(traits, random);
+			plan.fill(new SystemPlan.Room(bodies, star, names, seed, scale, orbits, light, spread), random, 0);
+			belts = plan.belts();
+		} else {
+			for (int candidate = 0; candidate < wanted + 12 && countPlanets(bodies) < wanted; candidate++) {
+				addPlanetShrinking(bodies, star, new Random(random.nextLong()), names, seed, scale, orbits, regions, INNERMOST * spread, OUTERMOST * spread, 0);
+			}
 		}
 
 		List<BodySpec> placed = List.copyOf(bodies);
-		Generated system = catalogNames(withBelt(placed, star, seed, scale, orbits, INNERMOST * spread, arrivalIndex(placed, catalog.luminosity())), star);
+		Generated system = catalogNames(withBelts(placed, star, seed, scale, orbits, INNERMOST * spread, arrivalIndex(placed, light), belts), star);
 		return new Generated(system.bodies().stream().map(b -> b.inSystem(number).inGalaxy(galaxySeed)).toList(), system.belts(),
 				system.plots().stream().map(p -> p.inSystem(number)).toList());
 	}
@@ -374,7 +406,7 @@ public final class SystemGenerator {
 
 	/** Where arrivals in a system come: Cradle at home; elsewhere its most temperate planet, or its star if it has none. */
 	public static int arrival(Universe system) {
-		return system.isHome() ? HOME : arrivalIndex(system.bodies(), system.starSystem().luminosity());
+		return system.isHome() ? HOME : arrivalIndex(system.bodies(), system.light());
 	}
 
 	/** The planet whose warmth is nearest Cradle's, round a star this bright (of twins, the first); the star's place if there are none. */
@@ -397,20 +429,18 @@ public final class SystemGenerator {
 	}
 
 	/**
-	 * A system's bodies with an asteroid belt round its star, in a gap between two planets' orbits, and satellites and
+	 * A system's bodies with asteroid belts round its star, each in a gap between two planets' orbits, and satellites and
 	 * stations round its planets.
 	 *
-	 * @param innermost the nearest the belt may be to the star, at 1x
+	 * @param innermost the nearest a belt may be to the star, at 1x
 	 * @param always the planet that always has a station (Cradle at home)
+	 * @param count how many belts, one before {@link #RULES_VARIED}: fewer if there is no gap left for one
 	 */
-	private static Generated withBelt(List<BodySpec> bodies, BodySpec star, long worldSeed, double scale, double orbits, double innermost, int always) {
+	private static Generated withBelts(List<BodySpec> bodies, BodySpec star, long worldSeed, double scale, double orbits, double innermost, int always, int count) {
 		Random random = new Random(worldSeed ^ BELT_SALT);
-		double clearance = CLEARANCE * scale;
-		int reach = OrbitingPlot.reachFor(scale);
-		double spacing = 2 * reach + clearance;
-
-		// The rings round the star that its planets' regions sweep, kept clear, merged where they touch.
+		// The rings round the star that its planets' regions sweep, kept clear.
 		List<double[]> zones = new ArrayList<>();
+		double clearance = CLEARANCE * scale;
 
 		for (BodySpec body : bodies) {
 			if (body.orbit() != null && body.orbit().parent() == star.index()) {
@@ -419,7 +449,34 @@ public final class SystemGenerator {
 			}
 		}
 
+		Set<String> names = new HashSet<>();
+		bodies.forEach(b -> names.add(b.name().toLowerCase(Locale.ROOT)));
+		List<Belt> belts = new ArrayList<>();
+		List<OrbitingPlot> plots = new ArrayList<>();
+
+		for (int k = 0; k < count; k++) {
+			Belt belt = addBelt(star, zones, names, plots, random, worldSeed, scale, orbits, innermost, k, count);
+
+			if (belt == null) {
+				break;
+			}
+
+			belts.add(belt);
+			zones.add(new double[] {belt.radius() - belt.halfWidth() - clearance, belt.radius() + belt.halfWidth() + clearance});
+		}
+
+		addStations(bodies, plots, new Random(worldSeed ^ STATION_SALT), worldSeed, scale, always);
+		return new Generated(bodies, List.copyOf(belts), List.copyOf(plots));
+	}
+
+	/** One belt, its clusters added to {@code plots}: the {@code which}th of {@code count}; null if there is no gap for one more. */
+	private static @Nullable Belt addBelt(BodySpec star, List<double[]> zones, Set<String> names, List<OrbitingPlot> plots, Random random, long worldSeed, double scale,
+			double orbits, double innermost, int which, int count) {
+		double clearance = CLEARANCE * scale;
+		int reach = OrbitingPlot.reachFor(scale);
+		double spacing = 2 * reach + clearance;
 		zones.sort((a, b) -> Double.compare(a[0], b[0]));
+		// (Merged where they touch.)
 		List<double[]> merged = new ArrayList<>();
 
 		for (double[] zone : zones) {
@@ -456,26 +513,30 @@ public final class SystemGenerator {
 			}
 		}
 
+		if (gap == null && which > 0) {
+			return null;
+		}
+
 		if (gap == null) {
 			// Nowhere between planets: just outside the outermost, which space always has room for.
 			double from = merged.isEmpty() ? inner : Math.max(inner, merged.getLast()[1]);
 			gap = new double[] {from, from + least + (MOST_LANES - 1) * spacing};
 		}
 
-		int lanes = (int) Math.clamp(Math.floor((gap[1] - gap[0] - least) / spacing) + 1, 1, MOST_LANES);
+		int lanes = (int) Math.clamp(Math.floor((gap[1] - gap[0] - least) / spacing) + 1, 1, count > 1 ? 2 : MOST_LANES);
 		double middle = (gap[0] + gap[1]) / 2;
-		Set<String> names = new HashSet<>();
-		bodies.forEach(b -> names.add(b.name().toLowerCase(Locale.ROOT)));
 		String beltName = name(random, names);
-		Belt belt = new Belt(beltName, star.index(), middle, (lanes - 1) * spacing / 2 + reach, lanes, bodySeed(worldSeed, 9_999));
+		Belt belt = new Belt(beltName, star.index(), middle, (lanes - 1) * spacing / 2 + reach, lanes, bodySeed(worldSeed, 9_999 - which));
 
-		// Clusters spread round each lane, all on the lane's one circular orbit, so they never meet.
-		int count = FEWEST_CLUSTERS + random.nextInt(MOST_CLUSTERS - FEWEST_CLUSTERS + 1);
-		List<OrbitingPlot> plots = new ArrayList<>();
+		// Clusters spread round each lane, all on the lane's one circular orbit, so they never meet. (Where there are several belts,
+		// fewer in each: a system has room for so many.)
+		int clusters = FEWEST_CLUSTERS + random.nextInt(MOST_CLUSTERS - FEWEST_CLUSTERS + 1);
+		clusters = count > 1 ? Math.max(6, clusters / count) : clusters;
+		int first = plots.size();
 
 		for (int lane = 0; lane < lanes; lane++) {
 			double radius = middle + (lane - (lanes - 1) / 2.0) * spacing;
-			int inLane = count / lanes + (lane < count % lanes ? 1 : 0);
+			int inLane = clusters / lanes + (lane < clusters % lanes ? 1 : 0);
 
 			// Fewer if there is not room round a small lane for them all.
 			while (inLane > 1 && 2 * radius * Math.sin(Math.PI / inLane) < spacing) {
@@ -505,12 +566,11 @@ public final class SystemGenerator {
 			for (int k = 0; k < inLane; k++) {
 				int index = plots.size();
 				Orbit orbit = new Orbit(star.index(), radius, 0, 0, 0, 0, phases[k] - 2 * Math.PI * Math.floor(phases[k] / (2 * Math.PI)));
-				plots.add(new OrbitingPlot(index, beltName + "-" + (index + 1), OrbitingPlot.Kind.ASTEROIDS, orbit, reach, bodySeed(worldSeed, 10_000 + index), scale));
+				plots.add(new OrbitingPlot(index, beltName + "-" + (index - first + 1), OrbitingPlot.Kind.ASTEROIDS, orbit, reach, bodySeed(worldSeed, 10_000 + index), scale));
 			}
 		}
 
-		addStations(bodies, plots, new Random(worldSeed ^ STATION_SALT), worldSeed, scale, always);
-		return new Generated(bodies, List.of(belt), List.copyOf(plots));
+		return belt;
 	}
 
 	private static final long STATION_SALT = 0x7374_6174_696F_6E73L;
@@ -546,7 +606,7 @@ public final class SystemGenerator {
 				}
 			}
 
-			for (int k = 0; k < satellites + (station ? 1 : 0); k++) {
+			for (int k = 0; k < satellites + (station ? 1 : 0) && plots.size() < OrbitingPlot.PER_SYSTEM; k++) {
 				boolean isStation = station && k == 0;
 				int reach = isStation ? Stations.STATION_REACH : Stations.SATELLITE_REACH;
 				double lowest = planet.ceilingRadius() + clearance + reach, highest = Universe.influenceRadius(planet) - clearance - reach;
@@ -890,7 +950,7 @@ public final class SystemGenerator {
 		return List.copyOf(out);
 	}
 
-	private static String name(Random random, Set<String> taken) {
+	static String name(Random random, Set<String> taken) {
 		while (true) {
 			String name = FIRST[random.nextInt(FIRST.length)] + LAST[random.nextInt(LAST.length)];
 

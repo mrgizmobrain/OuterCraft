@@ -7,8 +7,11 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 import java.util.function.UnaryOperator;
 
+import org.joml.Matrix3dc;
+import org.joml.Vector3dc;
 import org.jspecify.annotations.Nullable;
 
 import com.mojang.blaze3d.pipeline.RenderTarget;
@@ -41,8 +44,6 @@ public final class PackTargets {
 	 * made (Iris does so only while the world is being drawn, and a pack is on).
 	 */
 	public static volatile Consumer<Runnable> extendedBlocks = Runnable::run;
-	/** Likewise, for the game's own drawing, as the game lays it out (Iris left from adding anything). */
-	public static volatile Consumer<Runnable> plainBlocks = Runnable::run;
 
 	/**
 	 * Says which block the next quads put into a buffer laid out for a pack ({@link #extendedBlocks}) are of
@@ -51,6 +52,11 @@ public final class PackTargets {
 	 */
 	public static volatile BlockMarker blockMarker = (builder, block) -> {
 	};
+	/**
+	 * What {@link #blockMarker} takes a block's number from now, or null: another object for each pack with numbers of its own. What was
+	 * put into buffers with one pack's numbers is some other block to another pack.
+	 */
+	public static volatile Supplier<@Nullable Object> blockNumbers = () -> null;
 
 	@FunctionalInterface
 	public interface BlockMarker {
@@ -70,6 +76,19 @@ public final class PackTargets {
 	public interface SectionMarker {
 		/** @param renderer Sodium's block renderer, or (with {@code fluid}) its fluid renderer */
 		void mark(Object renderer, net.minecraft.world.level.block.state.BlockState state, boolean fluid, int x, int y, int z);
+	}
+
+	/**
+	 * Told as the player goes from one map into another (over an edge, into space): the turn from the old map's axes to the
+	 * new one's, and a place in the old map with the same place in the new. For packs that take the last picture into the
+	 * next (see {@code compat/iris/PackAxes}).
+	 */
+	public static volatile MapChange mapChanged = (turned, here, there) -> {
+	};
+
+	@FunctionalInterface
+	public interface MapChange {
+		void changed(Matrix3dc turned, Vector3dc here, Vector3dc there);
 	}
 
 	private PackTargets() {

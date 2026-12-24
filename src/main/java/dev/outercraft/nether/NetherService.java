@@ -2,6 +2,7 @@ package dev.outercraft.nether;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.LongToDoubleFunction;
 
 import org.joml.Vector3d;
 import org.joml.Vector3dc;
@@ -9,6 +10,7 @@ import org.joml.Vector3dc;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import it.unimi.dsi.fastutil.longs.LongSet;
 
+import net.minecraft.server.level.ChunkTrackingView;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
@@ -44,9 +46,11 @@ public final class NetherService {
 
 	/**
 	 * The other two layers' chunks a player there is sent, as far round where they are in each as the
-	 * player's own view reaches.
+	 * player's own view reaches, but no farther than {@link NetherLayers#OTHER_LAYERS_VIEW}; and one more round those, as
+	 * the game sends its own (what it draws has its neighbors).
 	 */
-	public static LongSet otherLayersChunks(ServerPlayer player, int viewDistance) {
+	public static LongSet otherLayersChunks(ServerPlayer player, int playersView) {
+		int viewDistance = Math.min(playersView, NetherLayers.OTHER_LAYERS_VIEW);
 		LongSet chunks = new LongOpenHashSet();
 		Layer own = NetherLayers.layerAt(player.getZ());
 		double ticks = ticks(player.level());
@@ -60,9 +64,9 @@ public final class NetherService {
 			NetherLayers.between(own, layer, player.getX(), player.getY(), player.getZ(), ticks, there);
 			int cx = (int) Math.floor(there.x) >> 4, cz = (int) Math.floor(there.z) >> 4;
 
-			for (int dx = -viewDistance; dx <= viewDistance; dx++) {
-				for (int dz = -viewDistance; dz <= viewDistance; dz++) {
-					if (dx * dx + dz * dz <= viewDistance * viewDistance + viewDistance) {
+			for (int dx = -viewDistance - 1; dx <= viewDistance + 1; dx++) {
+				for (int dz = -viewDistance - 1; dz <= viewDistance + 1; dz++) {
+					if (ChunkTrackingView.isWithinDistance(0, 0, viewDistance, dx, dz, true)) {
 						chunks.add(ChunkPos.pack(cx + dx, cz + dz));
 					}
 				}
@@ -70,6 +74,22 @@ public final class NetherService {
 		}
 
 		return chunks;
+	}
+
+	/** How far, in blocks across, a chunk of another layer (packed) is from where the player is in it. */
+	public static LongToDoubleFunction otherLayersDistance(ServerPlayer player) {
+		Layer own = NetherLayers.layerAt(player.getZ());
+		double ticks = ticks(player.level());
+		List<Vector3d> there = new ArrayList<>();
+
+		for (Layer layer : Layer.values()) {
+			if (layer != own) {
+				there.add(NetherLayers.between(own, layer, player.getX(), player.getY(), player.getZ(), ticks, new Vector3d()));
+			}
+		}
+
+		// (The layers are far apart: the nearer of the two is the one it is of.)
+		return chunk -> there.stream().mapToDouble(at -> Math.hypot(ChunkPos.getX(chunk) * 16 + 8 - at.x, ChunkPos.getZ(chunk) * 16 + 8 - at.z)).min().orElse(0);
 	}
 
 	/** A player's client says it has moved into another layer: accepted if about right, otherwise put back. */

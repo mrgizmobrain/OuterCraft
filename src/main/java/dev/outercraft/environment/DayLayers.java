@@ -49,12 +49,18 @@ public final class DayLayers {
 			EnvironmentAttributes.SKY_LIGHT_COLOR, EnvironmentAttributes.SKY_COLOR, EnvironmentAttributes.FOG_COLOR, EnvironmentAttributes.CLOUD_COLOR,
 			EnvironmentAttributes.STAR_BRIGHTNESS, EnvironmentAttributes.MONSTERS_BURN, EnvironmentAttributes.SUNRISE_SUNSET_COLOR);
 
+	/** Where the sun and the moon stand: by the clock of the place's own face, unless asked for at another time ({@link #atTime}). */
+	private static final Set<EnvironmentAttribute<?>> ANGLES = Set.of(EnvironmentAttributes.SUN_ANGLE, EnvironmentAttributes.MOON_ANGLE);
+
 	/** What a hothouse's haze colors, which clear toward the universe's own (Cradle's) as it is terraformed. */
 	private static final List<EnvironmentAttribute<?>> CLEARING = List.of(EnvironmentAttributes.SKY_COLOR, EnvironmentAttributes.FOG_COLOR,
 			EnvironmentAttributes.CLOUD_COLOR);
 
-	/** While set (on this thread), daylight is read at this time of day wherever it is asked about (see {@link #atTime}). */
+	/** While set (on this thread), daylight and the sun's and moon's angles are read at this time of day wherever they are asked about (see {@link #atTime}). */
 	private static final ThreadLocal<Long> FORCED = new ThreadLocal<>();
+
+	/** While true (on this thread), daylight is read as if no eclipse dimmed it (see {@link #withoutEclipse}). */
+	private static final ThreadLocal<Boolean> UNECLIPSED = ThreadLocal.withInitial(() -> false);
 
 	private DayLayers() {
 	}
@@ -72,6 +78,17 @@ public final class DayLayers {
 			return query.get();
 		} finally {
 			FORCED.set(before);
+		}
+	}
+
+	/** Asks something of the game's attributes as they would be if nothing stood before the star: for shader packs (see the client's EclipseLight). */
+	public static <T> T withoutEclipse(Supplier<T> query) {
+		UNECLIPSED.set(true);
+
+		try {
+			return query.get();
+		} finally {
+			UNECLIPSED.set(false);
 		}
 	}
 
@@ -116,7 +133,12 @@ public final class DayLayers {
 					if (DAYLIGHT.contains(attribute)) {
 						addDaylight(builder, timeline, attribute, level);
 					} else {
-						addSampled(builder, timeline, attribute, pos -> (long) LocalDay.at(pos.x, pos.y, pos.z, UniverseClock.time(level)));
+						boolean angle = ANGLES.contains(attribute);
+
+						addSampled(builder, timeline, attribute, pos -> {
+							Long forced = angle ? FORCED.get() : null;
+							return forced != null ? forced : (long) LocalDay.at(pos.x, pos.y, pos.z, UniverseClock.time(level));
+						});
 					}
 				}
 			} else if (timeline.attributes().contains(EnvironmentAttributes.MOON_PHASE)) {
@@ -215,7 +237,7 @@ public final class DayLayers {
 				}
 			}
 
-			double dark = Eclipses.darkness(Eclipses.hiddenAt(Universe.layout(), pos.x, pos.y, pos.z, t));
+			double dark = UNECLIPSED.get() ? 0 : Eclipses.darkness(Eclipses.hiddenAt(Universe.layout(), pos.x, pos.y, pos.z, t));
 			return dark <= 0 ? day : attribute.type().spatialLerp().apply((float) dark, day, modifier.apply(value, midnight));
 		});
 	}

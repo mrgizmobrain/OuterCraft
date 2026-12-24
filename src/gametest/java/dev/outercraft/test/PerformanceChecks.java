@@ -93,7 +93,8 @@ final class PerformanceChecks {
 		context.runOnClient(mc -> {
 			mc.options.framerateLimit().set(260);
 			mc.options.enableVsync().set(false);
-			mc.options.renderDistance().set(12);
+			mc.options.renderDistance().set(OuterCraftClientGameTest.VIEW);
+			mc.options.broadcastOptions();
 			// Otherwise the game drops to 30 frames a second when nobody has touched the keyboard for a while.
 			mc.options.inactivityFpsLimit().set(InactivityFpsLimit.MINIMIZED);
 		});
@@ -158,9 +159,6 @@ final class PerformanceChecks {
 		FrameProbe.reset();
 		context.runOnClient(mc -> {
 			LightCatchUp.reset();
-			SeamMeshing.builtAtOnce.set(0);
-			SeamMeshing.buildAtOnceNanos.set(0);
-			SeamMeshing.slowestBuildFrameNanos.set(0);
 			SeamMeshing.viewNanos.set(0);
 			FoldedFaces.gameBuildsNearby.reset();
 			FoldedFaces.handedOver.reset();
@@ -213,12 +211,9 @@ final class PerformanceChecks {
 		OuterCraft.LOGGER.info("  crossed at {} (epoch ms); the crossing itself took {} ms (placing the player {} ms, turning and fitting them {} ms)",
 				context.computeOnClient(mc -> ClientHandoff.lastCrossingMillis), context.computeOnClient(mc -> ClientHandoff.lastCrossingNanos / 1e6),
 				context.computeOnClient(mc -> ClientHandoff.lastCrossingPlaceNanos / 1e6), context.computeOnClient(mc -> ClientHandoff.lastCrossingFitNanos / 1e6));
-		OuterCraft.LOGGER.info("  slowest frames: {}; re-sorting chunks took {} ms; sections built at once: {} taking {} ms (at most {} ms in a frame); neighboring-face snapshots {} ms in all",
+		OuterCraft.LOGGER.info("  slowest frames: {}; re-sorting chunks took {} ms; neighboring-face snapshots {} ms in all",
 				context.computeOnClient(mc -> FrameProbe.worst(5)),
 				context.computeOnClient(mc -> ClientHandoff.lastChunkReorganizeNanos / 1e6),
-				context.computeOnClient(mc -> SeamMeshing.builtAtOnce.get()),
-				context.computeOnClient(mc -> SeamMeshing.buildAtOnceNanos.get() / 1e6),
-				context.computeOnClient(mc -> SeamMeshing.slowestBuildFrameNanos.get() / 1e6),
 				context.computeOnClient(mc -> SeamMeshing.viewNanos.get() / 1e6));
 		// Folded faces (6i): crossing hands the terrain already built for the new face to the game's sections,
 		// and keeps the old face's, so nothing near the player has to be built.
@@ -287,6 +282,7 @@ final class PerformanceChecks {
 		context.runOnClient(mc -> {
 			mc.options.framerateLimit().set(before[0]);
 			mc.options.renderDistance().set(before[1]);
+			mc.options.broadcastOptions();
 			mc.options.enableVsync().set(vsyncBefore);
 			mc.options.inactivityFpsLimit().set(inactivityBefore);
 		});
@@ -338,6 +334,22 @@ final class PerformanceChecks {
 		}
 
 		OuterCraft.LOGGER.info("Performance, {}: {}", where, (Object) context.computeOnClient(mc -> FrameProbe.stats().toString()));
+		// How much of the ground the game draws itself (with Sodium, by face: how many sections there are, and how many are in the picture).
+		if (FoldedSodium.ACTIVE) {
+			OuterCraft.LOGGER.info("  sections: {}", (Object) context.computeOnClient(mc -> {
+				StringBuilder out = new StringBuilder();
+
+				for (FoldedSodium.FaceTerrain terrain : FoldedSodium.all()) {
+					if (terrain.manager.getTotalSections() > 0) {
+						out.append(terrain.key.layer() != null ? terrain.key.layer() : terrain.key.face() == null ? "space" : terrain.key.body().name() + " " + terrain.key.face())
+								.append(' ').append(terrain.manager.getTotalSections()).append(", ").append(terrain.manager.getVisibleChunkCount()).append(" drawn; ");
+					}
+				}
+
+				return out.append(FoldedSodium.foldedShadowSectionsLastFrame).append(" of other faces in a shader pack's shadow map").toString();
+			}));
+		}
+
 		long runs = FarGroundRenderer.drawRuns - runsBefore;
 		// Out between the stars, standing still, the readout is worked out once a tick, not every frame (2026-12-19).
 		int readouts = InterstellarStars.readoutsWorkedOut - readoutsBefore;
@@ -351,7 +363,7 @@ final class PerformanceChecks {
 		long arenaUsed = FarGroundRenderer.groundArenaUsed(), arenaSize = FarGroundRenderer.groundArenaSize();
 		check(arenaSize <= 2 * arenaUsed + (64L << 20), "Performance, " + where + ": the far ground's buffer is " + (arenaSize >> 20) + " MB for " + (arenaUsed >> 20) + " MB in it");
 		// Packed vertices (the far ground without a shader pack, 2026-12-19) all within the reach of their 16-bit places.
-		check(FarGroundRenderer.packedOutOfReach == 0, "Performance, " + where + ": " + FarGroundRenderer.packedOutOfReach + " far ground vertices out of a packed place's reach");
+		check(FarGroundRenderer.packedOutOfReach.get() == 0, "Performance, " + where + ": " + FarGroundRenderer.packedOutOfReach + " far ground vertices out of a packed place's reach");
 		OuterCraft.LOGGER.info("  the client's OuterCraft hooks:{}", Costs.report("client"));
 		OuterCraft.LOGGER.info("  {}", server.computeOnServer(OuterCraftCommands::perfReport));
 	}

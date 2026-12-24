@@ -1,7 +1,6 @@
 package dev.outercraft.client.render;
 
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
@@ -43,7 +42,6 @@ import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.BindGroupLayouts;
 import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.client.renderer.state.level.SkyRenderState;
-import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.util.Mth;
 import net.minecraft.world.phys.Vec3;
 
@@ -51,6 +49,7 @@ import dev.outercraft.OuterCraft;
 import dev.outercraft.client.ClientSystem;
 import dev.outercraft.client.debug.ClientCosts;
 import dev.outercraft.debug.Costs;
+import dev.outercraft.environment.CloudLight;
 import dev.outercraft.environment.FaceBlend;
 import dev.outercraft.environment.LocalAir;
 import dev.outercraft.galaxy.StarColor;
@@ -58,6 +57,7 @@ import dev.outercraft.lod.AsteroidLod;
 import dev.outercraft.lod.BodyLod;
 import dev.outercraft.math.CubeFace;
 import dev.outercraft.math.FaceTransform;
+import dev.outercraft.physics.GravityField;
 import dev.outercraft.universe.BodySpec;
 import dev.outercraft.universe.Eclipses;
 import dev.outercraft.universe.Frame;
@@ -311,6 +311,8 @@ public final class DistantBodies {
 		drawnAround = 0;
 		mappedAt = Long.MIN_VALUE;
 		shadowGround = null;
+		// (A pack may ask in one of the game's own worlds, joined next.)
+		cloudLight = CloudLight.EVEN;
 		freeRetired();
 		BeltBand.reset();
 		CloudShellRenderer.reset();
@@ -459,8 +461,16 @@ public final class DistantBodies {
 
 		GroundDraw rings = ringsToDraw;
 
-		// (Drawn already, if anything stands in front of it: see renderSystem.)
-		if (!ownGroundDrawn) {
+		if (Haze.depths(level, minecraft.gameRenderer.mainCamera()) >= 1) {
+			// Deep under a crust, past the last loaded chunks of a wide cavern: the dark its haze ends in. None of the sky, nor the far ground,
+			// whose walls would be seen from within, as bright as by day. (Over a pack's picture, all of it, the haze is laid once it is done.)
+			groundFar = 0;
+
+			if (!PackTargets.throughPack.getAsBoolean()) {
+				RenderSystem.getDevice().createCommandEncoder().clearColorTexture(target.getColorTexture(), new Vector4f(HORIZON, 1));
+			}
+		} else if (!ownGroundDrawn) {
+			// (Drawn already, if anything stands in front of it: see renderSystem.)
 			drawOwnGround(target);
 		}
 
@@ -477,7 +487,7 @@ public final class DistantBodies {
 		// Off the ground (or its model not ready): its patches are let go of.
 		if (!groundRings) {
 			GroundRings.reset();
-			Arrays.fill(FACE_LIGHT, 1);
+			cloudLight = CloudLight.EVEN;
 		}
 	}
 
@@ -672,8 +682,8 @@ public final class DistantBodies {
 		Vector3d sun = new Vector3d();
 		int drawn = 0, clusters = 0;
 		// How much of the star is hidden from the camera: a body passing in front of it (drawn over it, being
-		// nearer) also takes away its glare.
-		double hiddenHere = Eclipses.hidden(universe, frame.body(), frame.plotToSpace(new Vector3d(camera.x, camera.y, camera.z), t, new Vector3d()), t);
+		// nearer) also takes away its glare. (From another system, seen from its star's own space, never any.)
+		double hiddenHere = remote ? 0 : Eclipses.hidden(universe, frame.body(), frame.plotToSpace(new Vector3d(camera.x, camera.y, camera.z), t, new Vector3d()), t);
 		Draw star = draws.stream().filter(d -> d.body() != null && d.body().isStar()).findFirst().orElse(null);
 
 		if (remote && star != null) {
@@ -776,7 +786,8 @@ public final class DistantBodies {
 			// A body in front of the star shows us its night side against the star's glow: black, not the
 			// faint glow night sides usually get.
 			double inFront = star == null || body.isStar() || ground ? 0 : Eclipses.hiddenBy(star.center(), Eclipses.radius(star.body()), draw.center(), Eclipses.radius(body));
-			// The far-off ground, beyond the loaded chunks, is hidden by a hothouse's haze as much as their edge is.
+			// The far-off ground, beyond the loaded chunks, is hidden by a hothouse's haze as much as their edge is. (Drawn in patches, by how far off
+			// each part of it is, as they are: see far_ground.fsh.)
 			float hazed = onFace ? Haze.over(level, minecraft.gameRenderer.mainCamera(), loadedChunks(minecraft, level) * 16.0) : 0;
 			// Standing on it, the loaded chunks round the camera are the ground there; its model is left out
 			// of them, where its coarse tiles (a hilltop sampled every so many blocks) could stand above the
@@ -785,10 +796,10 @@ public final class DistantBodies {
 			long patchesStart = PATCHES_COST.start();
 
 			if (onFace) {
-				drawnChunks(level, camera, minecraft.options.getEffectiveRenderDistance());
-			} else if (ground && chunkMap == null) {
+				drawnSections(level, camera, minecraft.options.getEffectiveRenderDistance());
+			} else if (ground) {
 				// (Joined in space: the map is bound, though nothing in it is asked.)
-				chunkMap = new DynamicTexture(() -> "OuterCraft drawn chunks", CHUNK_MAP, CHUNK_MAP, true);
+				ensureMap(level);
 			}
 
 			float realGround = onFace ? Math.max(0, Math.min(loadedChunks(minecraft, level), drawnAround) - 2) * 16f : 0;
@@ -798,7 +809,8 @@ public final class DistantBodies {
 
 			if (ground) {
 				Vector3d eye = new Matrix3d(bodyToMap).transpose().transform(new Vector3d(draw.center()).negate());
-				rings = GroundRings.pieces(body, eye, realGround, GROUND_CHANGES.get(body.number()));
+				// (Where the game tells which chunks it has built, patches are left out one by one as theirs are.)
+				rings = GroundRings.pieces(body, eye, onFace && DrawnSections.KNOWN ? Math.max(0, loadedChunks(minecraft, level) - 2) * 16f : realGround, GROUND_CHANGES.get(body.number()));
 				groundRings = true;
 			}
 
@@ -809,23 +821,21 @@ public final class DistantBodies {
 				// From space, the face under the camera counts as its own, and nothing is drawn by the game (no sections: -1).
 				Vector3d eye = new Matrix3d(bodyToMap).transpose().transform(new Vector3d(draw.center()).negate());
 				CubeFace own = onFace ? frame.face() : CubeFace.owner(eye.x, eye.y, eye.z);
-				double cameraLight = cameraDaylight(body, own, eye, lightInBody, GROUND_DAYBREAK), cloudLight = cameraDaylight(body, own, eye, lightInBody, CLOUD_DAYBREAK);
-				ringsToDraw = new GroundDraw(rings, draw.center(), mesh.boundingRadius(), bodyToMap, lightInBody, new Vector3f(HORIZON).mul(hazed), 1 - hazed,
-						own, onFace ? minecraft.options.getEffectiveRenderDistance() : -1, inSection, cameraLight, FaceBlend.band(body),
-						body.halfWidth() - PlanetTerrain.of(body).maxDepth() - CORE_MARGIN);
+				double cameraLight = cameraDaylight(body, own, eye, lightInBody);
+				ringsToDraw = new GroundDraw(body, rings, draw.center(), mesh.boundingRadius(), bodyToMap, lightInBody,
+						own, onFace ? minecraft.options.getEffectiveRenderDistance() : -1, inSection, (int) Math.floor(camera.y / 16) - level.getMinSectionY(), cameraLight, FaceBlend.band(body),
+						PlanetTerrain.of(body).solidWithin() - CORE_MARGIN);
 
-				for (CubeFace face : CubeFace.ALL) {
-					FACE_LIGHT[face.ordinal()] = (float) Math.min(1, lit(face, lightInBody) / cloudLight);
-				}
+				cloudLight = cloudLight(body, own, eye, lightInBody);
 
 				PATCHES_COST.stop(patchesStart);
 
 				// From its space, what is nearer than it is in front of it, and is drawn after it.
-				// (With a pack also while the ground is hidden for a test: else its clouds were drawn over what is nearer.)
+				// (Also while the ground is hidden for a test: else its clouds were drawn over what is nearer.)
 				if (!onFace) {
 					if (PackTargets.throughPack.getAsBoolean()) {
 						covering = SpaceBackdrop.ownPicture();
-					} else if (!hideGround) {
+					} else {
 						drawOwnGround(target);
 						ownGroundDrawn = true;
 						overGround = true;
@@ -888,26 +898,36 @@ public final class DistantBodies {
 		}
 	}
 
-	/** How lit the clouds over each face of the ground underfoot are, against the daylight at the camera, which the game gives its clouds' color by (see CloudShellRenderer). */
-	private static final float[] FACE_LIGHT = {1, 1, 1, 1, 1, 1};
+	/** How the star lights the clouds of the body underfoot, against the daylight at the camera, which the game gives its clouds' color by (see CloudShellRenderer). */
+	private static CloudLight cloudLight = CloudLight.EVEN;
 
-	public static float faceLight(CubeFace face) {
-		return FACE_LIGHT[face.ordinal()];
+	public static CloudLight cloudLight() {
+		return cloudLight;
+	}
+
+	private static CloudLight cloudLight(BodySpec body, CubeFace own, Vector3d eye, @Nullable Vector3d sun) {
+		if (sun == null) {
+			return CloudLight.EVEN;
+		}
+
+		FaceBlend.Weights mix = FaceBlend.at(body, own, eye.x, eye.y, eye.z, new FaceBlend.Weights());
+		double camera = 0;
+
+		for (int i = 0; i < mix.count; i++) {
+			camera += mix.shares[i] * CloudLight.byTheGame(SolarTime.up(body, mix.faces[i], eye.x, eye.y, eye.z, sun, new Vector3d()).dot(sun));
+		}
+
+		return CloudLight.against(camera, new Vector3d(sun), body.halfWidth(), GravityField.blend(body, eye.x, eye.y, eye.z), NIGHT_SIDE);
 	}
 
 	/**
-	 * How the game's daylight brightens something round sunrise, by how high the star stands over it (the sine of its height):
-	 * up to {@code from} it is as bright as by night, {@code night} of what it is at noon; past {@code to} as at noon; and
-	 * between them about evenly brighter.
+	 * How the game's lightmap (at the usual Brightness) brightens open ground round sunrise, against noon, by how high the star
+	 * stands over it (the sine of its height): as bright as by night up to a point, as at noon past another, and between them
+	 * about evenly brighter. (Its clouds: {@link CloudLight#byTheGame}.)
 	 */
-	private record Daybreak(double night, double from, double to) {
-		double at(double height) {
-			return night + (1 - night) * Math.clamp((height - from) / (to - from), 0, 1);
-		}
+	private static double daybreak(double height) {
+		return 0.36 + 0.64 * Math.clamp((height + 0.29) / 0.48, 0, 1);
 	}
-
-	/** Open ground by the game's lightmap (at the usual Brightness), and its clouds (by its timeline of the day). */
-	private static final Daybreak GROUND_DAYBREAK = new Daybreak(0.36, -0.29, 0.19), CLOUD_DAYBREAK = new Daybreak(0.12, -0.42, 0.035);
 
 	/**
 	 * How lit the camera's lightmap has the ground, as a face is ({@link FarGroundRenderer#lit}): its day is that of its up,
@@ -916,7 +936,7 @@ public final class DistantBodies {
 	 * going up, the ground below keeps its own day and night, with no jump where the face's map ends
 	 * (found on 2026-12-08: from space, the ground beneath turned from day to night at once).
 	 */
-	private static double cameraDaylight(BodySpec body, CubeFace own, Vector3d eye, @Nullable Vector3d sun, Daybreak daybreak) {
+	private static double cameraDaylight(BodySpec body, CubeFace own, Vector3d eye, @Nullable Vector3d sun) {
 		if (sun == null) {
 			return 1;
 		}
@@ -927,7 +947,7 @@ public final class DistantBodies {
 		double light = 0;
 
 		for (int i = 0; i < mix.count; i++) {
-			light += mix.shares[i] * daylightOver(body, mix.faces[i], eye, sun, daybreak);
+			light += mix.shares[i] * daylightOver(body, mix.faces[i], eye, sun);
 		}
 
 		return light;
@@ -937,12 +957,12 @@ public final class DistantBodies {
 	 * The same at a place over a face, by its own daylight alone. Round sunrise the game's daylight comes up faster than a face
 	 * turning to the star is lit, so it counts as much more there as it would brighten what is below: by night that is never
 	 * brighter from high up than from low down. (On the way up, as the daylight round the camera turned to noon, the ground
-	 * below was twice as bright for some blocks, and its clouds went white, until 2026-12-22.)
+	 * below was twice as bright for some blocks, until 2026-12-22.)
 	 */
-	private static double daylightOver(BodySpec body, CubeFace face, Vector3d place, Vector3d sun, Daybreak daybreak) {
+	private static double daylightOver(BodySpec body, CubeFace face, Vector3d place, Vector3d sun) {
 		double there = SolarTime.up(body, face, place.x, place.y, place.z, sun, new Vector3d()).dot(sun);
 		double below = face.normalX() * sun.x + face.normalY() * sun.y + face.normalZ() * sun.z;
-		return Math.max(NIGHT_SIDE + (1 - NIGHT_SIDE) * Math.max(0, there), lit(face, sun) * daybreak.at(there) / daybreak.at(below));
+		return Math.max(NIGHT_SIDE + (1 - NIGHT_SIDE) * Math.max(0, there), lit(face, sun) * daybreak(there) / daybreak(below));
 	}
 
 	/**
@@ -954,7 +974,7 @@ public final class DistantBodies {
 	 * @param sun which way the star is, in the body's axes
 	 */
 	public static double groundShare(BodySpec body, CubeFace face, Vector3d place, Vector3d sun) {
-		return Math.min(1, lit(face, sun) / daylightOver(body, face, place, sun, GROUND_DAYBREAK));
+		return Math.min(1, lit(face, sun) / daylightOver(body, face, place, sun));
 	}
 
 	/** Lets go of a vertex buffer at the start of the next frame, once nothing drawn can still be using it. */
@@ -1185,6 +1205,12 @@ public final class DistantBodies {
 
 		float shrink = (float) Math.min(1, DRAW_DISTANCE / (center.length() + radius));
 		Vector3f inView = RenderSystem.getModelViewMatrixCopy().transformPosition(new Vector3f((float) center.x, (float) center.y, (float) center.z).mul(shrink));
+
+		// A flat disk facing the camera, behind it.
+		if (inView.z >= 0) {
+			return;
+		}
+
 		Matrix4f modelView = new Matrix4f().translation(inView).scale((float) (radius * shrink));
 		GpuBufferSlice transform = RenderSystem.getDynamicUniforms().writeTransform(modelView, new Vector4f(color.mul(strength), falloff));
 
@@ -1481,18 +1507,12 @@ public final class DistantBodies {
 		return 1 - Math.pow(Math.clamp(density, 0, 1), 0.6);
 	}
 
-	/**
-	 * Adjusts the sky the game is about to draw: the game's own sun and moon are hidden (the real star
-	 * and moons are drawn instead, where they really are), and the sky fades toward black with stars
-	 * by {@link #spaceness}.
-	 */
+	/** Adjusts the sky the game is about to draw: it fades toward black with stars by {@link #spaceness}, and has the color of its world. */
 	public static void adjustSky(ClientLevel level, Camera camera, SkyRenderState state) {
 		if (!UniverseDimension.is(level)) {
 			return;
 		}
 
-		// Sun and moon are drawn with this as their opacity.
-		state.rainBrightness = 0;
 		float s = spaceness(level, camera);
 
 		// The world's own sky: leaned to its star's light, hazed by toxic air (Phase 8e).
@@ -1512,7 +1532,7 @@ public final class DistantBodies {
 			s *= 1 - veil;
 		}
 
-		// Deep in a frozen world: a dark sky where the far ground runs out, without sunset or stars.
+		// Deep in a frozen world, or under a hollow one's crust: a dark sky where the far ground runs out, without sunset or stars.
 		float depths = Haze.depths(level, camera);
 
 		if (depths > 0) {

@@ -8,12 +8,16 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 import net.irisshaders.iris.uniforms.CommonUniforms;
 import net.minecraft.client.Minecraft;
+import net.minecraft.world.attribute.EnvironmentAttributes;
 
+import dev.outercraft.client.compat.iris.IrisSky;
 import dev.outercraft.client.render.DistantBodies;
+import dev.outercraft.client.render.EclipseLight;
 
 /**
  * The sky's color a pack is given fades to black on the way out to space, on moons and in thin air,
- * as OuterCraft's own sky does (see {@link DistantBodies#spaceness}); packs color their skies from it.
+ * as OuterCraft's own sky does (see {@link DistantBodies#spaceness}); packs color their skies from it. In an eclipse it
+ * is the open day's still (see {@link EclipseLight}).
  */
 @Mixin(value = CommonUniforms.class, remap = false)
 abstract class CommonUniformsMixin {
@@ -22,6 +26,12 @@ abstract class CommonUniformsMixin {
 		Minecraft minecraft = Minecraft.getInstance();
 
 		if (minecraft.level == null) {
+			return;
+		}
+
+		cir.setReturnValue(new Vector3d(cir.getReturnValue()).add(new Vector3d(EclipseLight.taken(EnvironmentAttributes.SKY_COLOR))));
+
+		if (IrisSky.asFromTheGround()) {
 			return;
 		}
 

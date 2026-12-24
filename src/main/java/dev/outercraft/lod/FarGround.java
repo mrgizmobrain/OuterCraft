@@ -269,6 +269,7 @@ public final class FarGround {
 
 		if (state != null && state.level == level && state.dirty.remove(chunk.getPos().pack())) {
 			measure(state, chunk);
+			RealGround.changed(level, chunk);
 		}
 	}
 

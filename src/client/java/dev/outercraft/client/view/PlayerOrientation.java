@@ -2,6 +2,7 @@ package dev.outercraft.client.view;
 
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
+import org.jspecify.annotations.Nullable;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
@@ -12,6 +13,7 @@ import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.phys.Vec3;
 
 import dev.outercraft.client.ClientSystem;
+import dev.outercraft.client.handoff.ClientHandoff;
 import dev.outercraft.nether.NetherLayers;
 import dev.outercraft.physics.Orientation;
 import dev.outercraft.universe.Frame;
@@ -29,6 +31,16 @@ import dev.outercraft.universe.UniverseDimension;
  */
 public final class PlayerOrientation {
 	private static final Quaternionf tilt = new Quaternionf(), previousTilt = new Quaternionf();
+
+	/**
+	 * Which way from the feet the eyes are, in the map's axes, at this tick and the last. Usually the player's own up; round an edge,
+	 * the up where the feet are ({@link Orientation#edgeUp}), whichever way the player looks. Until 2026-12-23 the eyes went by the
+	 * tilt there too, which does not turn for someone walking straight at the edge (the view is held, see {@link #held}): the eyes
+	 * stayed over the feet the old way until the view was handed back, and then were 2.3 blocks away in one frame.
+	 */
+	private static final Vector3f eyes = new Vector3f(0, 1, 0), previousEyes = new Vector3f(0, 1, 0);
+	/** How far they swung at the last tick (see {@link Orientation#swingEyes}). */
+	private static float eyesSwing;
 
 	/**
 	 * While weightless the view is free: kept whole as one rotation, turned about its own axes by the
@@ -51,8 +63,24 @@ public final class PlayerOrientation {
 
 	/** Called at the end of every client tick, after movement and any change of frame. */
 	public static void tick(Minecraft minecraft) {
+		previousEyes.set(eyes);
+		Vector3f round = turnView(minecraft);
+
+		if (round == null) {
+			// At once: moved elsewhere, or turning about the middle of the body.
+			up(eyes);
+			previousEyes.set(eyes);
+			eyesSwing = 0;
+		} else {
+			eyesSwing = Orientation.swingEyes(eyes, round, eyesSwing);
+		}
+	}
+
+	/** The view turned as it should be by the end of this tick; the way from the feet the eyes should then be, or null to have them there at once, by the tilt. */
+	private static @Nullable Vector3f turnView(Minecraft minecraft) {
 		LocalPlayer player = minecraft.player;
 		previousTilt.set(tilt);
+		boolean elsewhere = false;
 
 		// Into another dimension (or another world): whatever tilt there was stays behind.
 		if (minecraft.level != lastLevel) {
@@ -61,20 +89,21 @@ public final class PlayerOrientation {
 			previousTilt.identity();
 			free = false;
 			held = false;
+			elsewhere = true;
 		}
 
 		inNether = player != null && NetherLayers.is(minecraft.level);
 
 		if (inNether) {
 			netherTick(player);
-			return;
+			return null;
 		}
 
 		if (player == null || minecraft.level == null || !UniverseDimension.is(minecraft.level)) {
 			tilt.identity();
 			previousTilt.identity();
 			free = false;
-			return;
+			return null;
 		}
 
 		Frame frame = ClientSystem.current().frameAt(player.getBlockX(), player.getBlockY(), player.getBlockZ());
@@ -88,7 +117,7 @@ public final class PlayerOrientation {
 				follow(player);
 			}
 
-			return;
+			return null;
 		}
 
 		Vector3f targetUp = frame == null ? new Vector3f(0, 1, 0)
@@ -96,6 +125,7 @@ public final class PlayerOrientation {
 
 		if (free) {
 			endFree(player, targetUp);
+			elsewhere = true;
 		}
 
 		// Teleported (moved far in a tick, not by crossing an edge): a view held over an edge is let go, upright.
@@ -103,16 +133,19 @@ public final class PlayerOrientation {
 		lastPosition = player.position();
 		changedFrame = false;
 
+		elsewhere |= jumped;
+
 		if (held && jumped) {
 			tilt.identity();
 			previousTilt.identity();
 			held = false;
 		}
 
-		// Near an edge the view is held where it looks, and rolled by where the player stands (see held).
+		// Near an edge the view is held where it looks, and rolled by where the player stands (see held). Not where the
+		// floor goes on past it, and so does this face's gravity: on a bridge, it rolled over and back again.
 		Vector3f edgeUp = new Vector3f();
 		boolean nearEdge = frame != null && !player.isPassenger() && Orientation.edgeUp(frame, player.getX(), player.getY(), player.getZ(), edgeUp)
-				&& !inAHole(player.level(), player.getX(), player.getY(), player.getZ());
+				&& !inAHole(player.level(), player.getX(), player.getY(), player.getZ()) && !ClientHandoff.floorGoesOn(player, frame);
 
 		// Held coming up to an edge (not by crossing it): upright, the keys walk by the yaw, whatever way the last
 		// crossing had them walk (found on 2026-12-20: kept from then, walking straight at an edge turned sideways
@@ -127,8 +160,9 @@ public final class PlayerOrientation {
 		}
 
 		if (held) {
-			levelHeld(player, nearEdge ? edgeUp : targetUp, nearEdge);
-			return;
+			Vector3f round = nearEdge ? edgeUp : targetUp;
+			levelHeld(player, round, nearEdge);
+			return elsewhere ? null : round;
 		}
 
 		boolean aligned = Orientation.steer(tilt, targetUp);
@@ -136,6 +170,8 @@ public final class PlayerOrientation {
 		if (aligned && targetUp.y > 0.99999f) {
 			dropUprightTilt(player);
 		}
+
+		return elsewhere ? null : up(new Vector3f());
 	}
 
 	/**
@@ -382,7 +418,7 @@ public final class PlayerOrientation {
 		if (!pivotsAtMiddle()) {
 			Vector3f way = new Vector3f();
 
-			if (!eyeDirection(way)) {
+			if (!eyeDirection(way, partialTick)) {
 				return eyes;
 			}
 
@@ -423,6 +459,8 @@ public final class PlayerOrientation {
 		tilt.premul(rotation).normalize();
 		previousTilt.premul(rotation).normalize();
 		freeView.premul(rotation).normalize();
+		rotation.transform(eyes).normalize();
+		rotation.transform(previousEyes).normalize();
 	}
 
 	/** The tilt at a point between the last tick and this one. */
@@ -610,15 +648,27 @@ public final class PlayerOrientation {
 	}
 
 	/**
-	 * Which way from the feet the eyes are, this frame. Normally straight up the map; tilted with the
-	 * player; and, for the moment after crossing a cube edge, easing over from where "up" used to be
-	 * so the eyes do not jump. Returns false when it is simply straight up.
+	 * Which way from the feet the eyes are, this far from the last tick to this one. Normally straight up the map; tilted with
+	 * the player; round an edge, by where the feet are (see {@link #eyes}); and, for a moment after landing on a face or
+	 * crossing an edge riding something, easing over from where "up" used to be. Returns false when it is simply straight up.
 	 */
-	public static boolean eyeDirection(Vector3f out) {
-		Quaternionf t = new Quaternionf();
-		boolean tilted = view(t);
-		out.set(0, 1, 0).rotate(t);
-		return CameraRoll.blendEyeDirection(out) || tilted;
+	public static boolean eyeDirection(Vector3f out, float partialTick) {
+		Minecraft minecraft = Minecraft.getInstance();
+
+		if (minecraft.player == null || minecraft.getCameraEntity() != minecraft.player) {
+			out.set(0, 1, 0);
+		} else {
+			previousEyes.lerp(eyes, partialTick, out);
+
+			if (out.lengthSquared() < 1e-6f) {
+				out.set(eyes);
+			}
+
+			out.normalize();
+		}
+
+		boolean leaning = out.y < 1 - 1e-7f;
+		return CameraRoll.blendEyeDirection(out) || leaning;
 	}
 
 	/** Turns a direction worked out from the player's yaw and pitch into the direction it really is in their map. */

@@ -21,9 +21,9 @@ class HomeSystemUnchangedTest {
 
 	/**
 	 * One fingerprint per rule set, over every seed, size and orbit size. Phase 8's (rules 2) are 1's: its worlds differ in
-	 * what they are like, not in their sizes and orbits. Phase 9's (rules 4) have twin planets.
+	 * what they are like, not in their sizes and orbits. Phase 9's (rules 4) have twin planets, and rules 5 planets by a plan of the system.
 	 */
-	private static final long[] EXPECTED = {471466708L, 2882520420L, 2882520420L, 2882520420L, 2206287759L};
+	private static final long[] EXPECTED = {471466708L, 2882520420L, 2882520420L, 2882520420L, 2206287759L, 3576509470L};
 
 	@Test
 	void homeIsWhereItWas() {

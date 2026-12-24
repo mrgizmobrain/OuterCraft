@@ -1,25 +1,12 @@
 package dev.outercraft.client.render;
 
-import java.io.DataInputStream;
-import java.io.DataOutputStream;
 import java.io.IOException;
-import java.io.InputStream;
-import java.io.OutputStream;
-import java.nio.file.AccessDeniedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
-import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
+import java.util.Arrays;
 import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 import java.util.regex.Pattern;
-import java.util.zip.GZIPInputStream;
-import java.util.zip.GZIPOutputStream;
 
 import org.jspecify.annotations.Nullable;
 
@@ -28,18 +15,17 @@ import it.unimi.dsi.fastutil.longs.LongArrayList;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ServerData;
 import net.minecraft.server.MinecraftServer;
-import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.storage.LevelResource;
 
 import dev.outercraft.OuterCraft;
 import dev.outercraft.lod.GroundPatch;
-import dev.outercraft.lod.RealGround;
+import dev.outercraft.lod.GroundRegions;
 import dev.outercraft.lod.RealGroundPayload;
 import dev.outercraft.universe.BodySpec;
 import dev.outercraft.universe.Universe;
 
 /**
- * What the server has said planets' chunks really look like from afar (see {@link RealGround}), for
+ * What the server has said planets' chunks really look like from afar (see {@link dev.outercraft.lod.RealGround}), for
  * the far ground's patches. Kept on disk too, for each world (in the game's folder, under
  * {@code outercraft/far_ground}), so that coming back the far ground is as detailed at once as it was
  * when left; the server sends it all again anyway, and what it sends wins. Read from the far ground's
@@ -48,38 +34,31 @@ import dev.outercraft.universe.Universe;
 public final class KnownGround implements GroundPatch.Known {
 	static final KnownGround INSTANCE = new KnownGround();
 
-	/** Chunks a side in each file. */
-	private static final int REGION = 32;
 	/** What has been heard is written out this often, in milliseconds, and when the world is left. */
 	private static final long SAVE_EVERY = 60_000;
 
-	private final Map<Long, int[]> chunks = new ConcurrentHashMap<>();
-	private final Set<Long> regionsRead = ConcurrentHashMap.newKeySet();
-	private final Set<Long> regionsChanged = ConcurrentHashMap.newKeySet();
-	/** Regions whose file is being read in the background (see {@link #heard}): not written out until it has been. */
-	private final Set<Long> regionsPending = ConcurrentHashMap.newKeySet();
-	private static final ExecutorService WRITER = Executors.newSingleThreadExecutor(task -> {
-		Thread thread = new Thread(task, "OuterCraft far ground cache");
-		thread.setDaemon(true);
-		return thread;
-	});
-	private volatile @Nullable Path folder;
+	private static final ExecutorService FILES = GroundRegions.thread("OuterCraft far ground cache");
+	/** The universe's being played in; null before the server has said which that is. */
+	private volatile @Nullable GroundRegions regions;
 	private long savedAt;
 
 	/** For tests: how many chunks have been heard of (or read from disk). */
 	public static int heard() {
-		return INSTANCE.chunks.size();
+		return heardChunks().size();
 	}
 
 	/** For tests: the chunks heard of. */
 	public static Set<Long> heardChunks() {
-		return Set.copyOf(INSTANCE.chunks.keySet());
+		GroundRegions regions = INSTANCE.regions;
+		return regions == null ? Set.of() : regions.chunks();
 	}
 
 	/** For tests: writes out what has been heard now, and says where it went. */
 	public static @Nullable Path saveNow() {
-		INSTANCE.save(true);
-		return INSTANCE.folder;
+		GroundRegions regions = INSTANCE.regions;
+		INSTANCE.close();
+		INSTANCE.regions = regions;
+		return regions == null ? null : regions.folder();
 	}
 
 	private KnownGround() {
@@ -87,13 +66,8 @@ public final class KnownGround implements GroundPatch.Known {
 
 	@Override
 	public int @Nullable [] chunk(long pos) {
-		long region = region(pos);
-
-		if (folder != null && regionsRead.add(region)) {
-			read(region);
-		}
-
-		return chunks.get(pos);
+		GroundRegions regions = this.regions;
+		return regions == null ? null : regions.ask(pos);
 	}
 
 	/** Joined a world: what was kept of it on disk is read once the server has said which universe it is ({@link #universe}). Render thread. */
@@ -116,22 +90,15 @@ public final class KnownGround implements GroundPatch.Known {
 		long made = home.seed() * 0x9E37_79B9_7F4A_7C15L + Double.doubleToLongBits(home.scale()) * 31 + Double.doubleToLongBits(universe.orbits());
 		Path all = minecraft.gameDirectory.toPath().resolve("outercraft").resolve("far_ground"), folder = all.resolve(world + "-" + Long.toHexString(made));
 
-		if (folder.equals(INSTANCE.folder)) {
+		if (INSTANCE.regions != null && folder.equals(INSTANCE.regions.folder())) {
 			return;
 		}
 
 		// Come into another galaxy: the last one's is written out and let go of, or its chunks would be drawn at the same
 		// places on this one's planets.
-		if (INSTANCE.folder != null) {
-			INSTANCE.save(true);
-			INSTANCE.chunks.clear();
-			INSTANCE.regionsChanged.clear();
-			INSTANCE.regionsPending.clear();
-		}
-
-		INSTANCE.regionsRead.clear();
-		INSTANCE.folder = folder;
-		WRITER.submit(() -> dropOthers(all, world, folder));
+		INSTANCE.close();
+		INSTANCE.regions = new GroundRegions(folder, FILES);
+		FILES.execute(() -> dropOthers(all, world, folder));
 	}
 
 	/** Deletes what was kept of other universes once played under this world's name (and from before they were told apart). */
@@ -166,194 +133,55 @@ public final class KnownGround implements GroundPatch.Known {
 	}
 
 	/**
-	 * The server has sent some chunks' summaries. Render thread. What was kept on disk of a region not read yet
-	 * is read in the background (reading it here, as at first, held up the frame by tens of milliseconds just after
-	 * a crossing, when a whole new face's regions are heard of at once; found on 2026-12-02); it never overwrites
-	 * what was heard, and the region is not written out again until it has been read.
+	 * The server has sent some chunks' summaries. Render thread, which waits for no file (reading one here, as at first, held up
+	 * the frame by tens of milliseconds just after a crossing, when a whole new face's regions are heard of at once; found on
+	 * 2026-12-02): what is on disk round them is read in the background, and never put over what was heard.
 	 */
 	public static void heard(RealGroundPayload payload) {
-		for (int k = 0; k < payload.chunks().length; k++) {
-			long chunk = payload.chunks()[k], region = region(chunk);
+		GroundRegions regions = INSTANCE.regions;
 
-			if (INSTANCE.folder != null && INSTANCE.regionsRead.add(region)) {
-				INSTANCE.readLater(region);
-			}
-
-			INSTANCE.chunks.put(chunk, payload.summaries()[k]);
-			INSTANCE.regionsChanged.add(region);
+		if (regions == null) {
+			return;
 		}
 
-		GroundRings.heardReal(payload.chunks());
+		LongArrayList otherwise = new LongArrayList();
+
+		for (int k = 0; k < payload.chunks().length; k++) {
+			long chunk = payload.chunks()[k];
+			int[] summary = payload.summaries()[k];
+
+			// (Come back to a world, the server tells of everything again, most of it as it was when left.)
+			if (regions.ready(chunk) && Arrays.equals(regions.now(chunk), summary)) {
+				continue;
+			}
+
+			regions.put(chunk, summary);
+			otherwise.add(chunk);
+		}
+
+		if (!otherwise.isEmpty()) {
+			GroundRings.heardReal(otherwise.toLongArray());
+		}
 
 		if (System.currentTimeMillis() - INSTANCE.savedAt > SAVE_EVERY) {
 			INSTANCE.savedAt = System.currentTimeMillis();
-			INSTANCE.save(false);
+			regions.save();
 		}
-	}
-
-	/** Reads a region's file on the writing thread; the far ground's patches over what it held are made again. */
-	private void readLater(long region) {
-		regionsPending.add(region);
-		WRITER.submit(() -> {
-			try {
-				long[] found = read(region);
-
-				if (found.length > 0) {
-					Minecraft.getInstance().execute(() -> GroundRings.heardReal(found));
-				}
-			} finally {
-				regionsPending.remove(region);
-			}
-		});
 	}
 
 	/** Left the world: what was heard is written out, and forgotten here. */
 	public static void forget() {
-		INSTANCE.save(true);
-		INSTANCE.chunks.clear();
-		INSTANCE.regionsRead.clear();
-		INSTANCE.regionsPending.clear();
-		INSTANCE.folder = null;
+		INSTANCE.close();
 	}
 
-	private static long region(long chunk) {
-		return ChunkPos.pack(Math.floorDiv(ChunkPos.getX(chunk), REGION), Math.floorDiv(ChunkPos.getZ(chunk), REGION));
-	}
+	/** Writes out what was heard, waiting for it (the world may be opened again at once), and lets go of it. */
+	private void close() {
+		GroundRegions regions = this.regions;
+		this.regions = null;
 
-	/** Writes out the regions changed since they last were (off the render thread, unless leaving, when it waits for it). */
-	private void save(boolean wait) {
-		Path to = folder;
-
-		if (to == null || regionsChanged.isEmpty()) {
-			return;
+		if (regions != null) {
+			regions.save();
+			regions.finish();
 		}
-
-		if (wait) {
-			// Leaving: the regions still being read are read first (the writing thread does one thing at a time).
-			try {
-				WRITER.submit(() -> {
-				}).get();
-			} catch (Exception e) {
-				OuterCraft.LOGGER.warn("Could not finish reading the far ground kept on disk", e);
-			}
-		}
-
-		// What to write, taken now: the chunks of each changed region (not one still being read: next time).
-		Map<Long, List<long[]>> keys = new HashMap<>();
-		Map<Long, List<int[]>> values = new HashMap<>();
-
-		for (long region : regionsChanged) {
-			if (!regionsPending.contains(region)) {
-				keys.put(region, new ArrayList<>());
-				values.put(region, new ArrayList<>());
-			}
-		}
-
-		regionsChanged.removeAll(keys.keySet());
-		chunks.forEach((chunk, summary) -> {
-			List<long[]> regionKeys = keys.get(region(chunk));
-
-			if (regionKeys != null) {
-				regionKeys.add(new long[] {chunk});
-				values.get(region(chunk)).add(summary);
-			}
-		});
-
-		var writing = WRITER.submit(() -> keys.forEach((region, regionKeys) -> write(to, region, regionKeys, values.get(region))));
-
-		if (wait) {
-			try {
-				writing.get();
-			} catch (Exception e) {
-				OuterCraft.LOGGER.warn("Could not keep the far ground on disk", e);
-			}
-		}
-	}
-
-	private static void write(Path folder, long region, List<long[]> keys, List<int[]> values) {
-		try {
-			Files.createDirectories(folder);
-			Path file = file(folder, region), temporary = file.resolveSibling(file.getFileName() + ".tmp");
-
-			try (OutputStream out = Files.newOutputStream(temporary); DataOutputStream data = new DataOutputStream(new GZIPOutputStream(out))) {
-				data.writeInt(RealGround.SIZE);
-				data.writeInt(keys.size());
-
-				for (int k = 0; k < keys.size(); k++) {
-					data.writeLong(keys.get(k)[0]);
-
-					for (int value : values.get(k)) {
-						data.writeInt(value);
-					}
-				}
-			}
-
-			// On Windows a file being read cannot be replaced: tried again a few times (as when coming back to a galaxy, its
-			// regions read again while the last ones are written).
-			for (int attempt = 0; ; attempt++) {
-				try {
-					Files.move(temporary, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
-					break;
-				} catch (AccessDeniedException e) {
-					if (attempt >= 4) {
-						throw e;
-					}
-
-					try {
-						Thread.sleep(20L << attempt);
-					} catch (InterruptedException stop) {
-						Thread.currentThread().interrupt();
-						throw e;
-					}
-				}
-			}
-		} catch (IOException e) {
-			OuterCraft.LOGGER.warn("Could not keep the far ground on disk", e);
-		}
-	}
-
-	private static Path file(Path folder, long region) {
-		return folder.resolve(ChunkPos.getX(region) + "." + ChunkPos.getZ(region) + ".bin");
-	}
-
-	/** Reads what was kept of a region, filling in only chunks not heard of; returns the chunks it held. */
-	private long[] read(long region) {
-		Path from = folder;
-
-		if (from == null) {
-			return new long[0];
-		}
-
-		Path file = file(from, region);
-
-		if (!Files.exists(file)) {
-			return new long[0];
-		}
-
-		LongArrayList found = new LongArrayList();
-
-		try (InputStream in = Files.newInputStream(file); DataInputStream data = new DataInputStream(new GZIPInputStream(in))) {
-			if (data.readInt() != RealGround.SIZE) {
-				return new long[0];
-			}
-
-			int count = data.readInt();
-
-			for (int k = 0; k < count; k++) {
-				long chunk = data.readLong();
-				int[] summary = new int[RealGround.SIZE];
-
-				for (int v = 0; v < summary.length; v++) {
-					summary[v] = data.readInt();
-				}
-
-				chunks.putIfAbsent(chunk, summary);
-				found.add(chunk);
-			}
-		} catch (IOException e) {
-			OuterCraft.LOGGER.warn("Could not read the far ground kept in {}", file, e);
-		}
-
-		return found.toLongArray();
 	}
 }

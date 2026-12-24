@@ -1,13 +1,18 @@
 package dev.outercraft.tracking;
 
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
 import java.util.WeakHashMap;
+import java.util.function.LongPredicate;
+import java.util.function.LongToDoubleFunction;
 
 import org.joml.Vector3d;
 
 import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap;
+import it.unimi.dsi.fastutil.longs.LongIterator;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import it.unimi.dsi.fastutil.longs.LongSet;
 
@@ -35,13 +40,29 @@ public final class ForeignViews {
 	 */
 	public static final int MAX_RADIUS_CHUNKS = 8;
 
-	/** How far past where a face's ground can reach over its edge, in blocks, chunks are still sent (room for things built overhanging it). */
-	public static final int OVERHANG = 32;
+	/**
+	 * How far off, in blocks, the face on the far side of a body is sent: only on a small moon, where it is soon walked to, and
+	 * near the core. (From anywhere on the ground the body itself hides it; with a long view it was a sixth of all that was loaded.)
+	 */
+	public static final int FAR_SIDE = 160;
 
-	/** How far past a face's edge, in blocks, its chunks are sent: as far as a hill can reach over the edge, plus {@link #OVERHANG}. */
-	public static int overhang(BodySpec body) {
-		return PlanetTerrain.of(body).maxRise() + OVERHANG;
-	}
+	/**
+	 * A face over an edge no farther off than this, in blocks, is sent as far as the player sees, though the edge hides it: so
+	 * that it is all there when they cross. From twice as far off on, it comes a little at a time as they near the edge, from the
+	 * spot of it nearest them outward. (Until 2026-12-23 it was sent from anywhere within sight, straight through the ground: in the
+	 * middle of a face, the four round it too, and with a long view all of them. That was five times what the game loads round a
+	 * player in a world of its own.)
+	 */
+	public static final int APPROACH = 96;
+
+	/**
+	 * What lies under a neighboring face's ground counts only this near, in blocks, and as much farther as the player is under
+	 * theirs: from the ground it is hidden, though deep down, where the faces meet, it is all round them.
+	 */
+	private static final int UNDERGROUND = 96;
+
+	/** No chunk past a face's edge found to hold blocks (see {@link BlockColumns}). */
+	private static final LongPredicate NONE_BUILT = chunk -> false;
 
 	private ForeignViews() {
 	}
@@ -85,6 +106,17 @@ public final class ForeignViews {
 	 * blocks a tick: in space, also what lies ahead on their path in the next {@link #AHEAD_TICKS}.
 	 */
 	public static LongSet compute(Universe universe, double x, double y, double z, double vx, double vy, double vz, int radiusChunks, double t) {
+		return compute(universe, x, y, z, vx, vy, vz, radiusChunks, 0, t, NONE_BUILT);
+	}
+
+	/**
+	 * {@link #compute(Universe, double, double, double, double, double, double, int, double)}, with the chunks past the faces'
+	 * edges that have been found to hold blocks, and those beside them ({@link BlockColumns#built}).
+	 *
+	 * @param simulated how far round a player, in blocks, the world goes on (the simulation distance): a neighboring face as
+	 *     far as that by the way they would walk is sent wherever they are
+	 */
+	public static LongSet compute(Universe universe, double x, double y, double z, double vx, double vy, double vz, int radiusChunks, int simulated, double t, LongPredicate built) {
 		LongSet result = new LongOpenHashSet();
 		int blockX = (int) Math.floor(x), blockZ = (int) Math.floor(z);
 		BodySpec body = universe.bodyAt(blockX, blockZ);
@@ -96,22 +128,24 @@ public final class ForeignViews {
 				Vector3d velocity = new Vector3d(vx, vy, vz);
 				approachingPlots(universe, around, x, y, z, velocity, Math.min(radiusChunks, MAX_RADIUS_CHUNKS), t, result);
 				approachingGround(universe, around, x, y, z, velocity, t, result);
-				groundBelow(around, x, y, z, radiusChunks, t, result);
+				groundBelow(universe, around, x, y, z, radiusChunks, t, built, result);
 			}
 
 			return result;
 		}
 
-		int reach = radiusChunks * 16;
+		int view = radiusChunks * 16;
 		// The box of sections the game draws round the player: chunks as far as the view distance and one more
 		// (its grace, see ChunkTrackingView.isInViewDistance), and as many sections above and below the player's.
 		int across = (radiusChunks + 1) * 16, upDown = (radiusChunks + 1) * 16;
-		int r = body.halfWidth(), overhang = overhang(body);
+		int r = body.halfWidth();
 		PlanetTerrain terrain = PlanetTerrain.of(body);
 		CubeFace here = body.geometry().faceAt(blockX);
 		FaceTransform from = body.faceTransform(here);
 		Vector3d inBody = from.plotToBody(new Vector3d(x, y, z), new Vector3d());
 		Vector3d mapped = new Vector3d();
+		int groundHere = terrain.groundOffset(here, blockX - from.originX(), blockZ - from.originZ());
+		double height = y - from.originY(), buried = groundHere == PlanetTerrain.NO_GROUND ? 0 : Math.max(0, r + groundHere - height);
 
 		// Coming down fast from space, the ground where the path reaches it stays sent until they get
 		// there: the view round where they are now, high up, need not reach it.
@@ -132,11 +166,15 @@ public final class ForeignViews {
 			FaceTransform to = body.faceTransform(face);
 			to.bodyToPlot(inBody, mapped);
 			double ly = mapped.y - to.originY();
+			boolean farSide = face == here.opposite();
+			// How far in from the edge the player is, and how far off cells under the ground count.
+			double in = Math.max(0, Math.min(r, height) - ly);
+			double reach = farSide ? Math.min(view, FAR_SIDE) : Math.min(view, UNDERGROUND + buried);
 
 			// A face owns the cells at least as far out along its axis as along either other axis: a
 			// pyramid from the center out. Deep down, as near the core, every face's pyramid is close, but
 			// none of their surfaces; how far the player is from the pyramid is what counts.
-			if (ly < -Math.max(reach, upDown)) {
+			if (ly < -(farSide ? reach : upDown)) {
 				continue;
 			}
 
@@ -160,40 +198,91 @@ public final class ForeignViews {
 
 			double lx = mapped.x - to.originX(), lz = mapped.z - to.originZ();
 			// Of a neighboring face (one of whose sideways axes is the player's up), the cells under the edge are
-			// seen only along sight lines over the player's own face's ground there (see deepestSeen).
-			EdgeProfile edge = towardHere < 0 ? null : new EdgeProfile(terrain, here, face, towardHere, inBody, across);
-			double above = towardHere < 0 ? 0 : towardSign * (towardHere == 0 ? lx : lz) - r;
-			int minCx = Math.floorDiv((int) Math.floor(mapped.x - Math.max(reach, box[0])), 16), maxCx = Math.floorDiv((int) Math.floor(mapped.x + Math.max(reach, box[0])), 16);
-			int minCz = Math.floorDiv((int) Math.floor(mapped.z - Math.max(reach, box[2])), 16), maxCz = Math.floorDiv((int) Math.floor(mapped.z + Math.max(reach, box[2])), 16);
+			// seen only along sight lines over the player's own face's ground.
+			Horizon horizon = farSide ? null : new Horizon(terrain, here, face, towardHere, x - from.originX(), height, z - from.originZ());
+			// (The box holds all that is within the view distance too.)
+			int minCx = Math.floorDiv((int) Math.floor(mapped.x - box[0]), 16), maxCx = Math.floorDiv((int) Math.floor(mapped.x + box[0]), 16);
+			int minCz = Math.floorDiv((int) Math.floor(mapped.z - box[2]), 16), maxCz = Math.floorDiv((int) Math.floor(mapped.z + box[2]), 16);
+			LongOpenHashSet seen = new LongOpenHashSet();
 
 			for (int cx = minCx; cx <= maxCx; cx++) {
 				for (int cz = minCz; cz <= maxCz; cz++) {
-					// Keep chunks that overlap the face's square of ground, plus a margin: above ground a face's
-					// territory leans outward past its edges, so hills near an edge and things built there
-					// overhang the square.
+					// Chunks of the face's square of ground, and past its edge those where something leans out over it
+					// (above ground a face's territory leans outward: hills near an edge, things built there).
 					int cLx = cx * 16 - to.originX(), cLz = cz * 16 - to.originZ();
+					// (Close by, there or not: someone may be about to build there.)
+					double most = BlockColumns.pastEdge(r, cLx, cLz) < 16 || built.test(pack(cx, cz)) ? Double.MAX_VALUE : Math.min(view, 16 * BlockColumns.NEAR);
 
-					if (cLx >= r + overhang || cLx + 16 <= -r - overhang || cLz >= r + overhang || cLz + 16 <= -r - overhang) {
+					if (Math.max(Math.max(cLx - lx, lx - cLx - 16), Math.max(cLz - lz, lz - cLz - 16)) > most) {
 						continue;
 					}
 
-					// Within reach of the player; or in the box the game draws, and seen there: a column's cells
-					// under its ground are hidden in it (round the player, in a cave, they are within reach).
-					if (nearestOwned(lx, ly, lz, cLx, cLz) <= reach) {
-						result.add(pack(cx, cz));
-					} else if (ly - box[1] <= r + terrain.maxRise() + overhang
-							&& ownsInBox(lx, ly, lz, box, cLx, cLz, towardHere, towardSign, Double.NEGATIVE_INFINITY, Double.NEGATIVE_INFINITY)) {
-						double lowest = edge == null ? Double.NEGATIVE_INFINITY : r - deepestSeen(r - ly, above, edge.depthToward(cLx, cLz) + 2, 16);
+					double nearest = nearestOwned(lx, ly, lz, cLx, cLz);
 
-						if (ownsInBox(lx, ly, lz, box, cLx, cLz, towardHere, towardSign, lowest, r - 1 + lowestGround(terrain, face, cx, cz, cLx, cLz))) {
-							result.add(pack(cx, cz));
+					if (nearest > most) {
+						continue;
+					}
+
+					// Near the player through the ground too; near as they would walk there; or in the box the game draws,
+					// and seen there: a column's cells under its ground are hidden in it.
+					if (nearest <= reach || !farSide && nearest <= view && isNextOver(view, simulated, r, in, towardHere == 0 ? lz : lx,
+							towardHere == 0 ? cLx : cLz, towardHere == 0 ? cLz : cLx, towardSign)) {
+						seen.add(pack(cx, cz));
+					} else if (!farSide && ly - box[1] <= r + 2 * terrain.maxRise() + 32
+							&& ownsInBox(lx, ly, lz, box, cLx, cLz, towardHere, towardSign, Double.NEGATIVE_INFINITY, Double.NEGATIVE_INFINITY)) {
+						int ground = ground(terrain, face, cx, cz, cLx, cLz);
+						double lowest = horizon.lowestSeen(towardHere == 0 ? cLz : cLx, highest(terrain, ground) + TREES);
+
+						if (ownsInBox(lx, ly, lz, box, cLx, cLz, towardHere, towardSign, lowest, r - 1 + lowest(terrain, ground))) {
+							seen.add(pack(cx, cz));
 						}
 					}
 				}
 			}
+
+			withNeighbors(universe, seen, built, result);
 		}
 
 		return result;
+	}
+
+	/**
+	 * Whether a chunk column of a face over an edge is sent for what is about to happen, hidden by the edge or not: near enough,
+	 * by the way one would walk there, that the world goes on there, or near the spot they would cross at (see {@link #APPROACH}).
+	 *
+	 * @param view how far the player sees, in blocks
+	 * @param in how far they are from the edge
+	 * @param at where they are along it
+	 * @param toward where the column starts along the axis across the edge ({@code towardSign}: which way the edge is)
+	 * @param aside where it starts along the edge
+	 */
+	private static boolean isNextOver(int view, int simulated, int r, double in, double at, int toward, int aside, int towardSign) {
+		double down = Math.max(0, r - (towardSign > 0 ? toward + 16 : -toward)), along = Math.max(0, Math.max(aside - at, at - aside - 16));
+		return Math.hypot(in + down, along) < Math.min(view, simulated) || Math.hypot(down, along) < view * Math.min(1, 2 - in / APPROACH);
+	}
+
+	/**
+	 * Adds these chunks of a face, and those round each: the client builds a chunk once all eight round it are there with their
+	 * light, as the game does. (Until 2026-12-23 it had to build each by itself, for want of those past the rim of what is
+	 * seen, and again as each of its neighbors came: up to nine times over, just after crossing an edge.)
+	 */
+	private static void withNeighbors(Universe universe, LongSet seen, LongPredicate built, LongSet result) {
+		result.addAll(seen);
+
+		for (LongIterator it = seen.iterator(); it.hasNext();) {
+			long chunk = it.nextLong();
+			int cx = (int) chunk, cz = (int) (chunk >> 32);
+
+			for (int dx = -1; dx <= 1; dx++) {
+				for (int dz = -1; dz <= 1; dz++) {
+					long beside = pack(cx + dx, cz + dz);
+
+					if (!result.contains(beside) && BlockColumns.wanted(universe, cx + dx, cz + dz, Integer.MAX_VALUE, built)) {
+						result.add(beside);
+					}
+				}
+			}
+		}
 	}
 
 	/**
@@ -226,82 +315,116 @@ public final class ForeignViews {
 	}
 
 	/**
-	 * How deep below the nominal surface the ground of the player's face goes just inside its edge with a
-	 * neighboring face, chunk by chunk along the edge: sight lines from the player over that edge pass above it.
+	 * What a player on a face sees past the edge it shares with a neighboring face: how steeply down they can look over the ground
+	 * between, toward each chunk along the edge. (A chunk of it counts as low as its lowest ground, and a sea as its surface.) What
+	 * lies under the edge is hidden but for what stands out far, or is seen from high up, or where a valley opens at it.
 	 */
-	private static final class EdgeProfile {
-		private final int[] depth;
-		private final int first, player, origin;
-		private final boolean alongZ;
-		/** Which of the neighbor's own sideways axes runs along the edge, and whether the same way as the player's face's. */
-		private final int otherAxis, otherSign;
+	private static final class Horizon {
+		/** How far over their feet, in blocks, a player's eyes may be: with room for a jump, and for the way till this is worked out again. */
+		private static final int EYES = 4;
 
-		EdgeProfile(PlanetTerrain terrain, CubeFace here, CubeFace other, int towardHere, Vector3d inBody, int reach) {
-			int r = terrain.body().halfWidth();
-			FaceTransform map = terrain.body().faceTransform(here);
+		private final PlanetTerrain terrain;
+		private final CubeFace here;
+		private final FaceTransform map;
+		private final int r;
+		/** Whether the edge runs along this face's z axis, else its x axis, and which way along the other one it is. */
+		private final boolean alongZ;
+		private final int side;
+		/** Whether the neighbor's axis along the edge goes the same way as this face's (1), or the other (-1). */
+		private final int sameWay;
+		/** How far the player is from the edge, where along it, and how high their eyes are over the nominal surface. */
+		private final double away, along, eyes;
+		/** How many blocks down a sight line can go for each it goes out, toward each chunk along the edge; NaN till it is asked for. */
+		private final double[] falls;
+
+		Horizon(PlanetTerrain terrain, CubeFace here, CubeFace other, int towardHere, double lx, double height, double lz) {
+			this.terrain = terrain;
+			this.here = here;
+			map = terrain.body().faceTransform(here);
+			r = terrain.body().halfWidth();
 			Rot90 toLocal = here.bodyToLocal(), toBody = other.localToBody();
 			// The neighbor's up, in this face's axes: which way the edge is.
 			double ux = toLocal.applyX(toBody.applyX(0, 1, 0), toBody.applyY(0, 1, 0), toBody.applyZ(0, 1, 0));
 			double uz = toLocal.applyZ(toBody.applyX(0, 1, 0), toBody.applyY(0, 1, 0), toBody.applyZ(0, 1, 0));
 			alongZ = Math.abs(ux) > 0.5;
-			int side = (int) Math.signum(alongZ ? ux : uz);
-			otherAxis = 2 - towardHere;
-			double ox = otherAxis == 0 ? 1 : 0, oz = otherAxis == 2 ? 1 : 0;
-			double otherHere = alongZ ? toLocal.applyZ(toBody.applyX(ox, 0, oz), toBody.applyY(ox, 0, oz), toBody.applyZ(ox, 0, oz))
-					: toLocal.applyX(toBody.applyX(ox, 0, oz), toBody.applyY(ox, 0, oz), toBody.applyZ(ox, 0, oz));
-			otherSign = otherHere > 0 ? 1 : -1;
-			origin = alongZ ? map.originZ() : map.originX();
-			Vector3d local = toLocal.apply(inBody, new Vector3d());
-			double at = alongZ ? local.z : local.x;
-			player = Math.floorDiv(origin + (int) Math.floor(at), 16);
-			first = Math.floorDiv(origin + (int) Math.floor(at) - reach, 16);
-			depth = new int[Math.floorDiv(origin + (int) Math.floor(at) + reach, 16) - first + 1];
-
-			for (int i = 0; i < depth.length; i++) {
-				int start = (first + i) * 16 - origin;
-
-				if (start + 16 <= -r || start >= r) {
-					continue;
-				}
-
-				int inside = side * (r - 8), chunkAcross = Math.floorDiv((alongZ ? map.originX() : map.originZ()) + inside, 16);
-				int cx = alongZ ? chunkAcross : first + i, cz = alongZ ? first + i : chunkAcross;
-				depth[i] = Math.max(0, -lowestGround(terrain, here, cx, cz, cx * 16 - map.originX(), cz * 16 - map.originZ()));
-			}
+			side = (alongZ ? ux : uz) > 0 ? 1 : -1;
+			// Of the neighbor's own sideways axes, the one along the edge.
+			double ox = towardHere == 0 ? 0 : 1, oz = towardHere == 0 ? 1 : 0;
+			double bx = toBody.applyX(ox, 0, oz), by = toBody.applyY(ox, 0, oz), bz = toBody.applyZ(ox, 0, oz);
+			sameWay = (alongZ ? toLocal.applyZ(bx, by, bz) : toLocal.applyX(bx, by, bz)) > 0 ? 1 : -1;
+			away = r - side * (alongZ ? lx : lz);
+			along = alongZ ? lz : lx;
+			eyes = height + EYES - r;
+			falls = new double[2 * r / 16];
+			Arrays.fill(falls, Double.NaN);
 		}
 
 		/**
-		 * The deepest of it between the player and a chunk column of the neighbor (starting at (cLx, cLz) of its
-		 * own space): the stretch of the edge sight lines from the one to the other cross.
+		 * How far down, along this face's up axis, a chunk column of the neighbor's is seen that starts {@code aside} along the edge
+		 * (in the neighbor's space), and of which nothing stands higher than this over the neighbor's nominal surface.
 		 */
-		int depthToward(int cLx, int cLz) {
-			int from = otherAxis == 0 ? cLx : cLz;
-			// Along the edge, in the player's face's space: the column's span, as plot chunks.
-			int a = otherSign > 0 ? from : -(from + 16), b = a + 15;
-			int lo = Math.min(player, Math.floorDiv(origin + a, 16)) - first, hi = Math.max(player, Math.floorDiv(origin + b, 16)) - first;
-			int most = 0;
+		double lowestSeen(int aside, int highest) {
+			double off = away + highest;
 
-			for (int i = Math.max(0, lo); i <= Math.min(depth.length - 1, hi); i++) {
-				most = Math.max(most, depth[i]);
+			// Past the edge, or in a valley that opens at it: straight down along the neighbor.
+			if (away <= 0 || off <= 0) {
+				return Double.NEGATIVE_INFINITY;
 			}
 
-			return most;
+			// Where the sight lines to it cross the edge: about abreast of it, and nearer to the player for what stands out.
+			double from = (sameWay > 0 ? aside : -aside - 16) - along, to = from + 16, share = Math.min(1, away / off);
+			int first = chunk(Math.min(from, from * share)) - 1, last = chunk(Math.max(to, to * share)) + 1;
+			double fall = Double.NEGATIVE_INFINITY;
+
+			for (int i = Math.clamp(first, 0, falls.length - 1); i <= Math.clamp(last, 0, falls.length - 1); i++) {
+				fall = Math.max(fall, fall(i));
+			}
+
+			return r + eyes - fall * Math.hypot(off, fall > 0 ? Math.max(-from, to) : Math.max(0, Math.max(from, -to)));
+		}
+
+		/** Which chunk along the edge is this far along it from the player, counted from its end. */
+		private int chunk(double offset) {
+			return (int) Math.floor((along + offset + r) / 16);
+		}
+
+		private double fall(int i) {
+			if (Double.isNaN(falls[i])) {
+				double aside = 16 * i + 8 - r - along, far = Math.hypot(away, aside), fall = Double.MAX_VALUE;
+
+				for (double s = 8; s < far; s += 16) {
+					int across = (int) Math.floor(side * (r - away + away * s / far)), beside = (int) Math.floor(along + aside * s / far);
+					int cx = Math.floorDiv(map.originX() + (alongZ ? across : beside), 16), cz = Math.floorDiv(map.originZ() + (alongZ ? beside : across), 16);
+					int ground = ground(terrain, here, cx, cz, cx * 16 - map.originX(), cz * 16 - map.originZ());
+
+					if (ground != NO_GROUND) {
+						fall = Math.min(fall, (eyes - (terrain.hasSeas() ? Math.max((short) ground, PlanetTerrain.SEA_LEVEL_OFFSET) : (short) ground)) / s);
+					}
+				}
+
+				falls[i] = fall;
+			}
+
+			return falls[i];
 		}
 	}
 
-	/** Each body's columns' lowest ground (see {@link #lowestGround}), by chunk position, as the seed has it. */
-	private static final Map<PlanetTerrain, Long2IntOpenHashMap> LOWEST_GROUND = new WeakHashMap<>();
+	/** Each body's columns' lowest and highest ground (see {@link #ground}), by chunk position, as the seed has it. */
+	private static final Map<PlanetTerrain, Long2IntOpenHashMap> GROUND = new WeakHashMap<>();
+	/** How far over or under what is looked up of a column's ground the rest of it may be, and how high trees may stand on it, in blocks. */
+	private static final int BETWEEN = 6, TREES = 16;
+	/** What {@link #ground} says of a chunk column with no ground of its own: past the face's edge, or in a valley that opens at it. */
+	private static final int NO_GROUND = 0x8000;
 
 	/**
-	 * The lowest top of a chunk column's ground, in blocks from the face's nominal surface, as the seed has it
-	 * (at its corners and middle, less a few blocks for what lies between): its cells below are buried.
-	 * Where it holds no ground of its own (past the face's edge), its sea's level, or the nominal surface.
+	 * How high the ground of a chunk column goes, in blocks from the face's nominal surface, as the seed has it (at its corners and
+	 * middle, and {@link #BETWEEN} for what lies between): the highest in the upper 16 bits, the lowest in the lower.
 	 */
-	static int lowestGround(PlanetTerrain terrain, CubeFace face, int cx, int cz, int cLx, int cLz) {
+	private static int ground(PlanetTerrain terrain, CubeFace face, int cx, int cz, int cLx, int cLz) {
 		Long2IntOpenHashMap known;
 
-		synchronized (LOWEST_GROUND) {
-			known = LOWEST_GROUND.computeIfAbsent(terrain, t -> new Long2IntOpenHashMap());
+		synchronized (GROUND) {
+			known = GROUND.computeIfAbsent(terrain, t -> new Long2IntOpenHashMap());
 		}
 
 		long key = pack(cx, cz);
@@ -312,67 +435,112 @@ public final class ForeignViews {
 			}
 		}
 
-		int lowest = Integer.MAX_VALUE;
+		int r = terrain.body().halfWidth(), lowest = Integer.MAX_VALUE, highest = Integer.MIN_VALUE;
 
 		for (int[] spot : new int[][] {{0, 0}, {15, 0}, {0, 15}, {15, 15}, {8, 8}}) {
-			int ground = terrain.groundOffset(face, cLx + spot[0], cLz + spot[1]);
+			int x = cLx + spot[0], z = cLz + spot[1], ground = terrain.groundOffset(face, x, z);
 
-			if (ground != PlanetTerrain.NO_GROUND) {
-				lowest = Math.min(lowest, ground);
+			// (Ground deeper than the spot is near the edge is the other face's.)
+			if (ground != PlanetTerrain.NO_GROUND && r + ground >= Math.max(Math.abs(x + 0.5), Math.abs(z + 0.5)) - 1) {
+				lowest = Math.min(lowest, ground - BETWEEN);
+				highest = Math.max(highest, ground + BETWEEN);
 			}
 		}
 
-		lowest = lowest == Integer.MAX_VALUE ? (terrain.hasSeas() ? PlanetTerrain.SEA_LEVEL_OFFSET : 0) : lowest - 6;
+		int both = lowest == Integer.MAX_VALUE ? NO_GROUND : highest << 16 | lowest & 0xFFFF;
 
 		synchronized (known) {
-			known.put(key, lowest);
+			known.put(key, both);
 		}
 
-		return lowest;
+		return both;
+	}
+
+	/** The lowest top of a chunk column's ground (see {@link #ground}): its cells below are buried. Its sea's level, or the nominal surface, if it has none. */
+	private static int lowest(PlanetTerrain terrain, int ground) {
+		return ground == NO_GROUND ? highest(terrain, ground) : (short) ground;
+	}
+
+	/** The highest top of a chunk column's ground, or its sea's. */
+	private static int highest(PlanetTerrain terrain, int ground) {
+		if (terrain.hasSeas()) {
+			return ground == NO_GROUND ? PlanetTerrain.SEA_LEVEL_OFFSET : Math.max(PlanetTerrain.SEA_LEVEL_OFFSET, ground >> 16);
+		}
+
+		return ground == NO_GROUND ? 0 : ground >> 16;
 	}
 
 	/**
-	 * How far below the edge the player shares with a neighboring face that face's cells can be seen from
-	 * where the player is: past a ground that is at most {@code deepestGround} down, over the edge or down
-	 * through a sea, to cells at most {@code highestGround} up from it. {@code away} is how far the player is
-	 * from the neighbor's plane, {@code above} how high over the edge. A sight line over the edge's deepest
-	 * ground goes on down at the slope it came at; close to the edge (within the ground's depth of it) it
-	 * can look straight down along the neighbor, so with no end.
+	 * How far, in blocks, the cells of a chunk (packed) are from a player at (x, y, z): of the body the player is on, or the
+	 * one whose space they are in, turned as it is at time {@code t}. A chunk of anything else counts as 0 off (an orbiting
+	 * plot's, sent only to someone nearly there).
 	 */
-	static double deepestSeen(double away, double above, double deepestGround, double highestGround) {
-		if (away <= deepestGround + 1) {
-			return Double.MAX_VALUE;
+	public static LongToDoubleFunction distanceFrom(Universe universe, double x, double y, double z, double t) {
+		BodySpec on = universe.bodyAt((int) Math.floor(x), (int) Math.floor(z)), body = on != null ? on : universe.spaceBodyAt(x, y, z);
+
+		if (body == null) {
+			return chunk -> 0;
 		}
 
-		double over = Math.max(above, 0);
-		return (over + deepestGround) * (highestGround + away) / (away - deepestGround) - over + 4;
+		Vector3d inBody = on != null ? body.faceTransform(body.geometry().faceAt((int) Math.floor(x))).plotToBody(new Vector3d(x, y, z), new Vector3d())
+				: body.spin().toBody(body.spaceTransform().plotToBody(new Vector3d(x, y, z), new Vector3d()), t, new Vector3d());
+		// Where the player is in each of the body's maps, worked out as they come up.
+		Map<CubeFace, Vector3d> mapped = new EnumMap<>(CubeFace.class);
+		return chunk -> {
+			int blockX = (int) chunk * 16, blockZ = (int) (chunk >> 32) * 16;
+
+			if (universe.bodyAt(blockX + 8, blockZ + 8) != body) {
+				return 0;
+			}
+
+			CubeFace face = body.geometry().faceAt(blockX + 8);
+			FaceTransform map = body.faceTransform(face);
+			Vector3d at = mapped.computeIfAbsent(face, f -> map.bodyToPlot(inBody, new Vector3d()).sub(map.originX(), map.originY(), map.originZ()));
+			return nearestOwned(at.x, at.y, at.z, blockX - map.originX(), blockZ - map.originZ());
+		};
 	}
 
-	/** Spacing, in blocks, of the points of a chunk column {@link #nearestOwned} tries. */
-	private static final int NEAREST_STEP = 2;
+	/** Of these chunks, those no farther off by {@code distance} than this. */
+	public static LongSet within(LongSet chunks, LongToDoubleFunction distance, double blocks) {
+		LongSet near = new LongOpenHashSet();
+
+		for (LongIterator it = chunks.iterator(); it.hasNext();) {
+			long chunk = it.nextLong();
+
+			if (distance.applyAsDouble(chunk) <= blocks) {
+				near.add(chunk);
+			}
+		}
+
+		return near;
+	}
 
 	/**
 	 * At least how far a point (lx, ly, lz) of a face's local space is from the cells that face owns in
-	 * the chunk column starting at (cLx, cLz). A face owns the cells at least as high as they are far out
-	 * sideways, so over each spot (x, z) of the column the nearest owned cell is at height
-	 * max(ly, |x|, |z|). That distance is tried on a grid of spots {@link #NEAREST_STEP} apart; between
-	 * them it changes at most as fast as the spot moves, so taking off one step (and a block for cells
-	 * on the edges themselves) never makes it more than it is.
+	 * the chunk column starting at (cLx, cLz) (a block less, for cells on the edges themselves). A face owns the cells at
+	 * least as high as they are far out sideways, so over each spot (x, z) of the column the nearest owned cell is at height
+	 * max(ly, |x|, |z|).
 	 */
 	static double nearestOwned(double lx, double ly, double lz, int cLx, int cLz) {
-		double best = Double.MAX_VALUE;
+		// (The same on either side of the middle: as if the point were at positive x and z.)
+		double x = Math.abs(lx), z = Math.abs(lz), x0 = lx < 0 ? -cLx - 16 : cLx, z0 = lz < 0 ? -cLz - 16 : cLz;
+		// Of the cells no farther out sideways than some m (and so, those farthest out, that high), the nearest is at the spot
+		// nearest the point, m high. That distance has one lowest value over m: at its least, where it is level with any of
+		// the two ways across that still changes with m, or where one stops changing, at the column's side.
+		double least = Math.max(ly, Math.max(Math.max(x0, -x0 - 16), Math.max(z0, -z0 - 16)));
+		double best = apart(x, ly, z, x0, z0, least);
+		best = Math.min(best, apart(x, ly, z, x0, z0, Math.max(least, (x + ly) / 2)));
+		best = Math.min(best, apart(x, ly, z, x0, z0, Math.max(least, (z + ly) / 2)));
+		best = Math.min(best, apart(x, ly, z, x0, z0, Math.max(least, (x + z + ly) / 3)));
+		best = Math.min(best, apart(x, ly, z, x0, z0, Math.max(least, x0 + 16)));
+		best = Math.min(best, apart(x, ly, z, x0, z0, Math.max(least, z0 + 16)));
+		return Math.max(0, Math.sqrt(best) - 1);
+	}
 
-		for (int i = 0; i <= 16; i += NEAREST_STEP) {
-			double x = cLx + i, dx = x - lx;
-
-			for (int k = 0; k <= 16; k += NEAREST_STEP) {
-				double z = cLz + k, dz = z - lz;
-				double below = Math.max(0, Math.max(Math.abs(x), Math.abs(z)) - ly);
-				best = Math.min(best, dx * dx + dz * dz + below * below);
-			}
-		}
-
-		return Math.max(0, Math.sqrt(best) - NEAREST_STEP - 1);
+	/** The square of how far a point is from the nearest cell of a column (starting at (x0, z0)) no farther out sideways than {@code m} and that high. */
+	private static double apart(double x, double y, double z, double x0, double z0, double m) {
+		double dx = Math.max(Math.max(x0, -m), Math.min(Math.min(x0 + 16, m), x)) - x, dz = Math.max(Math.max(z0, -m), Math.min(Math.min(z0 + 16, m), z)) - z;
+		return dx * dx + dz * dz + (m - y) * (m - y);
 	}
 
 	/**
@@ -477,7 +645,7 @@ public final class ForeignViews {
 	 * the spot under them as they would see standing there, so the real ground (what is built on it, its
 	 * lights) is seen from orbit as it is from the ground. The client draws them turned into place.
 	 */
-	private static void groundBelow(BodySpec body, double x, double y, double z, int radiusChunks, double t, LongSet result) {
+	private static void groundBelow(Universe universe, BodySpec body, double x, double y, double z, int radiusChunks, double t, LongPredicate built, LongSet result) {
 		if (!body.hasSurface() || radiusChunks <= 0) {
 			return;
 		}
@@ -489,7 +657,7 @@ public final class ForeignViews {
 			return;
 		}
 
-		int r = body.halfWidth(), overhang = overhang(body), reach = radiusChunks * 16;
+		int reach = radiusChunks * 16;
 		Vector3d mapped = new Vector3d();
 
 		for (CubeFace face : CubeFace.ALL) {
@@ -507,9 +675,7 @@ public final class ForeignViews {
 
 			for (int cx = minCx; cx <= maxCx; cx++) {
 				for (int cz = minCz; cz <= maxCz; cz++) {
-					int cLx = cx * 16 - to.originX(), cLz = cz * 16 - to.originZ();
-
-					if (cLx >= r + overhang || cLx + 16 <= -r - overhang || cLz >= r + overhang || cLz + 16 <= -r - overhang) {
+					if (!BlockColumns.wanted(universe, cx, cz, Integer.MAX_VALUE, built)) {
 						continue;
 					}
 

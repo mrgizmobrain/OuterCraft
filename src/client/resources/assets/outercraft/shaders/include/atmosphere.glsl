@@ -34,7 +34,8 @@ layout(std140) uniform AtmosphereInfo {
     // unit of it); z: how clear of space the sky is at most (thin air's is darker); w: how far toward space the
     // camera's own sky is (0 to 1).
     vec4 Air;
-    // The star's direction in the body's axes; w: 1 when laid over a shader pack's picture.
+    // The star's direction in the body's axes; w: 1 when laid over a shader pack's picture, 2 when that pack's sky goes on
+    // below the horizon.
     vec4 Sun;
     // The axis the body turns about, in its axes (the time of day is the star's angle round it); w: the
     // depth of the sky in the pack's depth.
@@ -42,6 +43,15 @@ layout(std140) uniform AtmosphereInfo {
     // How far the camera has come (parsecs, the galaxy's axes) since the stars were worked out: each is moved by it; w: how
     // thick the galaxy's faint stars are where the camera is, against round home (GalaxySky.fieldStars).
     vec4 StarShift;
+    // Laid over a shader pack's picture: the color of the haze to lay over it too, and in w 1 where there is any (a hothouse's,
+    // Haze.java); and from how far off it hides things, how far off it hides them wholly, how high it reaches, and how high
+    // over the body's cube its clouds begin.
+    vec4 HazeColor;
+    vec4 HazeReach;
+    // Likewise in an eclipse (EclipseLight.java): what it leaves of what the open sky lights, by color, and in w how much of the
+    // daylight is gone (0 to 1); and where the camera is among the light levels kept of the blocks round it.
+    vec4 Daylight;
+    vec4 LevelsAt;
     // Through the day (step i at day tick 24000 i / DAY_STEPS): the sky's color overhead and how bright the
     // stars are; the horizon's (the fog's) color; the sunrise and sunset glow's color and strength.
     vec4 DaySky[DAY_STEPS];

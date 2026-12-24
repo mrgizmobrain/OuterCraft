@@ -159,7 +159,7 @@ final class BeltBand {
 				place.stateAt(1, 0, at, null);
 				at.fma(random.nextGaussian() * belt.halfWidth() * 0.15, up);
 				int shade = 90 + random.nextInt(90);
-				// Grey to brownish grey, and now and then the pale blue of ice.
+				// Gray to brownish gray, and now and then the pale blue of ice.
 				int color = random.nextDouble() < 0.15 ? 0xFF000000 | (shade * 7 / 10) << 16 | (shade * 8 / 10) << 8 | shade
 						: 0xFF000000 | shade << 16 | (shade * 9 / 10) << 8 | (shade * 8 / 10);
 

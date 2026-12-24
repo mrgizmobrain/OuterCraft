@@ -24,6 +24,7 @@ import dev.outercraft.universe.PlanetType.Air;
 import dev.outercraft.universe.Universe;
 import dev.outercraft.universe.UniverseDimension;
 import dev.outercraft.worldgen.FrozenCaverns;
+import dev.outercraft.worldgen.PlanetTerrain;
 
 /**
  * What air there is where, by each body's {@link PlanetTraits} and how far it has been terraformed
@@ -41,7 +42,8 @@ import dev.outercraft.worldgen.FrozenCaverns;
  *
  * <p>A frozen world's warm depths (below {@link FrozenCaverns#warmBelow}, where its cold stops too, see {@link Cold})
  * have air like Cradle's, whatever its surface's (asked for on 2026-12-21: "the warm center of ice worlds should have
- * full breathable air; just the surface should be cold and have thin atmosphere").
+ * full breathable air; just the surface should be cold and have thin atmosphere"). So has the ground under a hollow world's crust,
+ * where all its life is ({@link #underCrust}).
  */
 public final class LocalAir {
 	/** Running out of air away from water. */
@@ -80,7 +82,7 @@ public final class LocalAir {
 		return frame.isFace() ? air(frame.body()) : Air.NONE;
 	}
 
-	/** The air at a point in the universe dimension: as {@link #airAt(double, double)}, but breathable in a frozen world's warm depths. */
+	/** The air at a point in the universe dimension: as {@link #airAt(double, double)}, but breathable in a frozen world's warm depths and under a hollow world's crust. */
 	public static Air airAt(double x, double y, double z) {
 		Air air = airAt(x, z);
 
@@ -89,7 +91,22 @@ public final class LocalAir {
 		}
 
 		Frame frame = Universe.layout().groundFrameAt(x, z);
-		return frame != null && frame.isFace() && inWarmDepths(frame, x, y, z) ? Air.BREATHABLE : air;
+		return frame != null && frame.isFace() && (inWarmDepths(frame, x, y, z) || underCrust(frame, x, y, z)) ? Air.BREATHABLE : air;
+	}
+
+	/**
+	 * Whether a point of a face's map is under a hollow world's crust, as deep as its caverns begin ({@link FrozenCaverns#ROOF}): by the ground
+	 * there, as its valleys may be deeper than that.
+	 */
+	public static boolean underCrust(Frame frame, double x, double y, double z) {
+		BodySpec body = frame.body();
+
+		if (!PlanetTraits.is(body, world -> world.has(PlanetTraits.Feature.HOLLOW))) {
+			return false;
+		}
+
+		Vector3d p = frame.transform().plotToBody(new Vector3d(x, y, z), new Vector3d());
+		return PlanetTerrain.of(body).isUnder(p.x, p.y, p.z, FrozenCaverns.ROOF);
 	}
 
 	/** Whether a point of a face's map is in a frozen world's warm depths, below its frozen crust (see {@link FrozenCaverns#warmBelow}). */

@@ -22,6 +22,7 @@ import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.client.renderer.chunk.ChunkSectionLayerGroup;
 import net.minecraft.client.renderer.chunk.ChunkSectionsToRender;
+import net.minecraft.client.renderer.feature.FeatureRenderDispatcher;
 import net.minecraft.client.renderer.oit.OitRenderPassProvider;
 import net.minecraft.client.renderer.oit.OitStage;
 import net.minecraft.client.renderer.state.level.LevelRenderState;
@@ -36,6 +37,7 @@ import dev.outercraft.client.nether.GatewaysOverPicture;
 import dev.outercraft.client.nether.GlowOverPicture;
 import dev.outercraft.client.render.AtmosphereSky;
 import dev.outercraft.client.render.CloudShellRenderer;
+import dev.outercraft.client.render.FarGroundRenderer;
 import dev.outercraft.client.render.SpaceBackdrop;
 import dev.outercraft.client.render.seam.FaceLightmaps;
 import dev.outercraft.client.render.seam.FoldedBlockEntities;
@@ -78,6 +80,18 @@ abstract class LevelRendererMixin {
 	@Inject(method = "executeAlwaysOnTop", at = @At("HEAD"))
 	private void outercraft$cloudsBeforeOnTop(CallbackInfo ci) {
 		CloudShellRenderer.renderNearBeforeOnTop(levelRenderState.cameraRenderState.pos);
+	}
+
+	/** The far ground's water, after the world's solid things and before its see-through ones (see {@link FarGroundRenderer#drawWaterInTheWorld}). */
+	@Inject(method = "executeClassicTransparency", at = @At("HEAD"))
+	private void outercraft$farWater(ChunkSectionsToRender sections, FeatureRenderDispatcher.PreparedFrame features, RenderPass pass, CallbackInfo ci) {
+		FarGroundRenderer.drawWaterInTheWorld(pass);
+	}
+
+	/** The same with the game's improved transparency, which has passes of its own. */
+	@Inject(method = "executeOit", at = @At("HEAD"))
+	private void outercraft$farWaterBeforeOit(CallbackInfo ci) {
+		FarGroundRenderer.drawWaterInTheWorld(null);
 	}
 
 	// ---- Folded faces (Phase 6i, see FoldedFaces) ----

@@ -305,6 +305,14 @@ public final class FaceLightmaps {
 		return map != null && madeAt[face.ordinal()] == update ? map.getTextureView() : usual;
 	}
 
+	/**
+	 * A face's light atlas, for the far ground of the body the camera is on the ground of (so that it is lit as the real ground is,
+	 * on both sides of an edge); null where there is none now: from space, with a shader pack, and for the face on the body's other side.
+	 */
+	public static @Nullable GpuTextureView atlas(BodySpec body, CubeFace face) {
+		return atlasFace != null && filled[face.ordinal()] && body.equals(atlasBody) ? atlasViews[face.ordinal()] : null;
+	}
+
 	/** Lets the lightmaps go (the game is closing its renderer). */
 	public static void close() {
 		atlasFace = null;

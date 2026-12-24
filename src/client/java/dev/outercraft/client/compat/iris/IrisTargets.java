@@ -7,6 +7,7 @@ import com.mojang.blaze3d.pipeline.TextureTarget;
 import com.mojang.renderpearl.api.GpuFormat;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 
+import it.unimi.dsi.fastutil.ints.Int2LongOpenHashMap;
 import it.unimi.dsi.fastutil.objects.Object2IntMap;
 
 import net.irisshaders.iris.Iris;
@@ -50,6 +51,7 @@ public final class IrisTargets {
 
 	public static void install() {
 		PackTargets.sky = IrisTargets::sky;
+		PackTargets.mapChanged = PackAxes::mapChanged;
 		PackTargets.world = IrisTargets::world;
 		PackTargets.throughPack = () -> IrisApi.getInstance().isShaderPackInUse();
 		// Cloud shells overhead are drawn by the pack's cloud program, which lights and fogs them as the pack's own.
@@ -76,10 +78,12 @@ public final class IrisTargets {
 				IrisShadowProgram.SHADOW_TERRAIN_CUTOUT);
 		IrisApi.getInstance().assignPipelineShadow(FarGroundRenderer.cutOutPipeline(),
 				IrisShadowProgram.SHADOW_TERRAIN_CUTOUT);
+		IrisApi.getInstance().assignPipelineShadow(FarGroundRenderer.waterPipeline(),
+				IrisShadowProgram.SHADOW_TRANSLUCENT);
 		IrisApi.getInstance().registerShadowRenderCallback(
 				(modelView, projection, x, y, z, partialTick) -> {
 					long start = SHADOW.start();
-					FarGroundRenderer.drawShadow(modelView, projection, x, y, z);
+					FarGroundRenderer.drawShadow(modelView, projection, x, y, z, IrisShadows::casts);
 					SHADOW.stop(start);
 				});
 		PackTargets.extendedBlocks = upload -> {
@@ -103,17 +107,13 @@ public final class IrisTargets {
 
 			sensitive.endBlock();
 
-			if (block < 0) {
-				return;
+			if (block >= 0) {
+				long mark = markOf(block);
+				sensitive.beginBlock((int) mark, (byte) (mark >> 32 & 1), (byte) (mark >> 33), 0, 0, 0);
 			}
-
-			// As Iris marks the game's own terrain (with Sodium): the pack's number for the block, 1 for a fluid's, and the light it gives off.
-			BlockState state = Block.stateById(block);
-			Object2IntMap<BlockState> ids =
-					WorldRenderingSettings.INSTANCE.getBlockStateIds();
-			int id = ids == null ? -1 : ids.getOrDefault(state, -1);
-			sensitive.beginBlock(id, (byte) (state.getFluidState().isEmpty() ? 0 : 1), (byte) state.getLightEmission(), 0, 0, 0);
 		};
+		// (Iris puts another map there only when a pack's numbers aren't the same as the last one's.)
+		PackTargets.blockNumbers = WorldRenderingSettings.INSTANCE::getBlockStateIds;
 		PackTargets.sectionMarker = (renderer, state, fluid, x, y, z) -> {
 			Object2IntMap<BlockState> ids = WorldRenderingSettings.INSTANCE.getBlockStateIds();
 
@@ -123,15 +123,34 @@ public final class IrisTargets {
 				encoder.beginBlock(ids.getOrDefault(marked, -1), (byte) (fluid ? 1 : 0), (byte) state.getLightEmission(), x, y, z);
 			}
 		};
-		PackTargets.plainBlocks = upload -> {
-			ImmediateState.skipExtension.set(true);
+	}
 
-			try {
-				upload.run();
-			} finally {
-				ImmediateState.skipExtension.set(false);
-			}
-		};
+	/**
+	 * What {@link #markOf} said of each block so far, and whose numbers those are: the far ground is of a few dozen kinds of
+	 * block, and asking the pack's map of all of them for each side took more than half of a patch's laying out (2026-12-24).
+	 */
+	private static final Int2LongOpenHashMap MARKS = new Int2LongOpenHashMap();
+	private static @Nullable Object2IntMap<BlockState> marksOf;
+
+	/** As Iris marks the game's own terrain (with Sodium): the pack's number for the block (bits 0 to 31), 1 for a fluid's (bit 32), and the light it gives off (above). */
+	private static long markOf(int block) {
+		Object2IntMap<BlockState> ids = WorldRenderingSettings.INSTANCE.getBlockStateIds();
+
+		if (ids != marksOf) {
+			MARKS.clear();
+			marksOf = ids;
+		}
+
+		long known = MARKS.getOrDefault(block, -1L);
+
+		if (known >= 0) {
+			return known;
+		}
+
+		BlockState state = Block.stateById(block);
+		long mark = (ids == null ? -1 : ids.getOrDefault(state, -1)) & 0xFFFFFFFFL | (state.getFluidState().isEmpty() ? 0L : 1L) << 32 | (long) state.getLightEmission() << 33;
+		MARKS.put(block, mark);
+		return mark;
 	}
 
 	private static @Nullable RenderTargets packTargets() {

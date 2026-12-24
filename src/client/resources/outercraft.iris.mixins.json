@@ -5,14 +5,21 @@
 	"compatibilityLevel": "JAVA_25",
 	"client": [
 		"CapturedRenderingStateMixin",
+		"CameraPositionTrackerMixin",
 		"CameraUniformsMixin",
 		"CelestialUniformsMixin",
 		"CommonUniformsAccessor",
 		"CommonUniformsMixin",
+		"IrisExclusiveUniformsMixin",
 		"IrisRenderingPipelineAccessor",
 		"IrisPackOptionsMixin",
-		"JcppProcessorMixin",
-		"ShadowMatricesMixin"
+		"MatrixUniformsMixin",
+		"MinecraftLevelMixin",
+		"ProgramSetMixin",
+		"ShaderPropertiesMixin",
+		"ShadowMatricesMixin",
+		"ShadowRendererMixin",
+		"WorldTimeUniformsMixin"
 	],
 	"injectors": {
 		"defaultRequire": 1

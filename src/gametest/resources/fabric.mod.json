@@ -12,6 +12,12 @@
 			"dev.outercraft.test.ServerCheck"
 		]
 	},
+	"mixins": [
+		{
+			"config": "outercraft-test.mixins.json",
+			"environment": "client"
+		}
+	],
 	"depends": {
 		"outercraft": "*"
 	}

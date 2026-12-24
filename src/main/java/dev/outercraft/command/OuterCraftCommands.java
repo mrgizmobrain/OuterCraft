@@ -488,6 +488,12 @@ public final class OuterCraftCommands {
 
 		Vector3d p = frame.transform().plotToBody(new Vector3d(at.x, at.y, at.z), new Vector3d());
 		double wait = SolarTime.ticksUntil(universe, frame.body(), frame.face(), p.x, p.y, p.z, UniverseClock.time(level), target);
+
+		if (!Double.isFinite(wait)) {
+			source.sendFailure(Component.literal("The time of day never changes here: " + frame.body().name() + " is locked to its star, one side always toward it."));
+			return 0;
+		}
+
 		return skip(source, (long) Math.ceil(wait) + 1);
 	}
 

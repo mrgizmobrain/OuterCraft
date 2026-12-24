@@ -358,7 +358,7 @@ class TwinPlanetsTest {
 					Universe home = Universe.of(SystemGenerator.generate(seed, scale, orbits, SystemGenerator.RULES_CURRENT), List.of(), List.of());
 					BodySpec[] pair = pairOf(home);
 					double warm = PlanetType.warmth(pair[0], 1);
-					PlanetTraits first = PlanetGenerator.planet(pair[0], warm, SystemTraits.HOME, true), second = PlanetGenerator.planet(pair[1], warm, SystemTraits.HOME, true);
+					PlanetTraits first = PlanetGenerator.planet(pair[0], warm, SystemTraits.HOME, SystemGenerator.RULES_CURRENT), second = PlanetGenerator.planet(pair[1], warm, SystemTraits.HOME, SystemGenerator.RULES_CURRENT);
 					assertFalse(first.giant() || second.giant(), "never giants");
 					assertEquals(first.type(), PlanetGenerator.kind(pair[0], warm));
 					assertEquals(second.type(), PlanetGenerator.kind(pair[1], warm));
@@ -367,6 +367,7 @@ class TwinPlanetsTest {
 					desert += second.type() == PlanetType.DESERT ? 1 : 0;
 					differ += first.type() != second.type() ? 1 : 0;
 					dry += second.dry() ? 1 : 0;
+					assertTrue(second.type() != PlanetType.DESERT || second.dry(), "deserts are dry");
 					kinds.merge(first.type() + " + " + second.type(), 1, Integer::sum);
 				}
 
@@ -376,7 +377,8 @@ class TwinPlanetsTest {
 				if (warmth > 0.769) {
 					assertEquals(seeds, green, "the bigger is green at " + scale + "x, orbits " + orbits);
 					assertEquals(seeds, differ, "the two differ at " + scale + "x, orbits " + orbits);
-					assertEquals(dry, desert, "deserts are dry");
+					// (Others may be as dry, since RULES_VARIED.)
+					assertTrue(dry >= desert, dry + " dry, " + desert + " deserts");
 					assertTrue(dry > 0.3 * seeds && dry < 0.7 * seeds, "a desert about as often as not: " + dry + " of " + seeds);
 				}
 			}
@@ -394,7 +396,7 @@ class TwinPlanetsTest {
 			for (BodySpec twin : pair) {
 				PlanetTraits world = home.traits(twin);
 				assertEquals(warm, world.warmth(), 1e-12, "both as warm as the pair is far from the star");
-				assertEquals(PlanetGenerator.planet(twin, warm, SystemTraits.HOME, true).type(), world.type());
+				assertEquals(PlanetGenerator.planet(twin, warm, SystemTraits.HOME, SystemGenerator.RULES_CURRENT).type(), world.type());
 				assertFalse(world.has(PlanetTraits.Feature.LOCKED));
 			}
 		}

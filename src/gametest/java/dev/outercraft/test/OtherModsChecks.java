@@ -2,12 +2,16 @@ package dev.outercraft.test;
 
 import java.awt.image.BufferedImage;
 import java.io.IOException;
+import java.io.Reader;
 import java.io.UncheckedIOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Properties;
 import java.util.TreeMap;
+import java.util.stream.Stream;
 
 import javax.imageio.ImageIO;
 
@@ -17,6 +21,7 @@ import org.joml.Vector3f;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestServerConnection;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestServerContext;
+import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.core.QuartPos;
 import net.minecraft.core.registries.Registries;
@@ -28,11 +33,13 @@ import net.minecraft.world.level.chunk.status.ChunkStatus;
 import dev.outercraft.OuterCraft;
 import dev.outercraft.client.compat.distanthorizons.DistantHorizonsOff;
 import dev.outercraft.client.compat.iris.IrisSky;
+import dev.outercraft.client.compat.iris.PackPrograms;
 import dev.outercraft.client.compat.sodium.FoldedSodium;
 import dev.outercraft.client.compat.voxy.VoxyState;
 import dev.outercraft.client.render.DistantBodies;
 import dev.outercraft.client.render.FarGroundRenderer;
 import dev.outercraft.client.render.SpaceBackdrop;
+import dev.outercraft.compat.shaderpacks.PackCloudOptions;
 import dev.outercraft.compat.shaderpacks.PackSourcePatches;
 import dev.outercraft.math.CubeFace;
 import dev.outercraft.math.FaceTransform;
@@ -326,6 +333,35 @@ final class OtherModsChecks {
 
 	// ---- Iris ----
 
+	/** In one of the game's own worlds a pack keeps its own clouds; in the universe, joined after it, OuterCraft's are drawn (see {@link #checkIris}). */
+	static void checkPackInPlainWorld(ClientGameTestContext context) {
+		try (TestSingleplayerContext world = context.worldBuilder().adjustSettings(LookLab::pickPlainWorldType).create()) {
+			OuterCraftClientGameTest.command(world.getServer(), "gamerule advance_time false");
+			world.getConnection().waitForChunksRender();
+			check(context.computeOnClient(mc -> IrisSky.shaderPackInUse()), "Iris: no shader pack in use");
+			check(!context.computeOnClient(mc -> PackPrograms.forUniverse()), "Iris: in one of the game's own worlds the pack should be loaded as it is, with its own clouds");
+			context.takeScreenshot("phase9-iris-one-of-the-games-own-worlds");
+		}
+	}
+
+	/** What Iris has saved as the player's settings of its packs has none of those for the clouds that OuterCraft loads them with: they would lose their own clouds for good. */
+	private static void checkSavedSettings(Path packs) {
+		try (Stream<Path> files = Files.list(packs)) {
+			for (Path file : files.filter(f -> f.toString().endsWith(".txt")).toList()) {
+				Properties saved = new Properties();
+
+				try (Reader in = Files.newBufferedReader(file)) {
+					saved.load(in);
+				}
+
+				OuterCraft.LOGGER.info("Iris: {} says {}", file.getFileName(), saved);
+				PackCloudOptions.OVERRIDES.keySet().forEach(name -> check(!saved.containsKey(name), "Iris: " + name + " is saved as the player's own setting in " + file.getFileName()));
+			}
+		} catch (IOException e) {
+			throw new UncheckedIOException(e);
+		}
+	}
+
 	/**
 	 * A shader pack (Complementary Reimagined) draws the universe: the star where it really is for the
 	 * camera's face, so the pack's sun, light and shadows match it; neighboring faces drawn folded; a
@@ -333,8 +369,11 @@ final class OtherModsChecks {
 	 */
 	private static void checkIris(ClientGameTestContext context, TestServerContext server, TestServerConnection connection, Universe universe) {
 		check(context.computeOnClient(mc -> IrisSky.shaderPackInUse()), "Iris: no shader pack in use");
+		// (Loaded for the title screen or the world before, it had its own clouds here on 2026-12-24.)
+		check(context.computeOnClient(mc -> PackPrograms.forUniverse()), "Iris: the pack should be loaded for the universe, without its own clouds");
 		int sunsPatched = PackSourcePatches.SUNS_PATCHED.get();
 		OuterCraft.LOGGER.info("Iris: {} stages of the pack had their sun rewritten to the real one", sunsPatched);
+		checkSavedSettings(FabricLoader.getInstance().getGameDir().resolve("shaderpacks"));
 		BodySpec home = universe.home();
 		int r = home.halfWidth();
 		FaceTransform top = home.faceTransform(CubeFace.POS_Y);

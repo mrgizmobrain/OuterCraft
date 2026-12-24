@@ -164,7 +164,7 @@ public final class Universe {
 		}
 
 		this.children = kids.stream().map(List::copyOf).toList();
-		double luminosity = starInfo == null ? 1 : starInfo.luminosity();
+		double luminosity = light();
 		// By the rules of Phase 8 what its star gives its worlds (home's sun, or another galaxy's arrival sun, for system 0).
 		SystemTraits stars = rules < SystemGenerator.RULES_TRAITS ? null
 				: starInfo == null ? SystemTraits.arrival(shape(), galaxy) : SystemTraits.of(starInfo, shape());
@@ -181,7 +181,7 @@ public final class Universe {
 		List<WorldLook> looks = new ArrayList<>(worlds.size());
 
 		for (int i = 0; i < this.bodies.size(); i++) {
-			looks.add(WorldLook.of(this.bodies.get(i), worlds.get(i), stars));
+			looks.add(WorldLook.of(this.bodies.get(i), worlds.get(i), stars, rules));
 		}
 
 		this.looks = Collections.unmodifiableList(looks);
@@ -245,7 +245,7 @@ public final class Universe {
 			PlanetTraits planet = world(body.orbit().parent(), luminosity, stars, made);
 			world = planet == null ? PlanetTraits.of(type, warmth) : PlanetGenerator.moon(body, parent, planet, warmth, stars);
 		} else {
-			world = moon ? PlanetTraits.of(type, warmth) : PlanetGenerator.planet(body, warmth, stars, rules >= SystemGenerator.RULES_LIFE_SETS_AIR);
+			world = moon ? PlanetTraits.of(type, warmth) : PlanetGenerator.planet(body, warmth, stars, rules);
 		}
 
 		made[i] = world;
@@ -534,7 +534,7 @@ public final class Universe {
 	private Universe makeOther(int number) {
 		Galaxy galaxy = Galaxy.of(this);
 		Galaxy.StarSystem star = galaxy.systems().get(number);
-		SystemGenerator.Generated made = SystemGenerator.otherSystem(seed, number, star, scale, orbits(), galaxy.seed(), rules);
+		SystemGenerator.Generated made = SystemGenerator.otherSystem(seed, number, star, scale, orbits(), galaxy.seed(), rules, SystemTraits.of(star, shape()));
 		Universe other = new Universe(0, number, galaxy.seed(), rules, false, star, made.bodies(), made.belts(), made.plots(), this.galaxy, shapeSeed);
 		other.homeSystem = this;
 		return other;
@@ -543,6 +543,11 @@ public final class Universe {
 	/** Its star in the galaxy's catalog: its kind, temperature, brightness and mass, and where it is. */
 	public Galaxy.StarSystem starSystem() {
 		return starInfo != null ? starInfo : Galaxy.of(this).home();
+	}
+
+	/** How bright its star is, the sun's (home's) being 1, as its worlds feel it by its world's rules ({@link PlanetType#felt}). */
+	public double light() {
+		return starInfo == null ? 1 : PlanetType.felt(starInfo.luminosity(), rules);
 	}
 
 	/** The system a body belongs to: this one, or the one it is from if that is known. */

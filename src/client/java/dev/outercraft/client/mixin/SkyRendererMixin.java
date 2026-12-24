@@ -20,6 +20,7 @@ import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
 import com.mojang.renderpearl.api.commands.RenderPass;
 
 import net.minecraft.client.Camera;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.SkyRenderer;
 import net.minecraft.client.renderer.state.level.SkyRenderState;
@@ -31,6 +32,7 @@ import dev.outercraft.client.render.DistantBodies;
 import dev.outercraft.client.render.GalaxyGlows;
 import dev.outercraft.client.render.PackTargets;
 import dev.outercraft.debug.Costs;
+import dev.outercraft.universe.UniverseDimension;
 
 /**
  * Adds far-away bodies to the sky, fades the sky to black with stars on the way up to space, keeps
@@ -45,6 +47,17 @@ abstract class SkyRendererMixin {
 	/** The time spent drawing the sky's bodies, the far ground and the rest of space (see Costs). */
 	@Unique
 	private static final Costs.Meter SKY = ClientCosts.meter("frame sky and far ground");
+
+	/**
+	 * The game's own sun and moon are left out of the universe's sky: the real star and moons are drawn, where they really are. (They used to be drawn wholly
+	 * clear; Photon 1.1 draws what its program for them is given in full all the same: a yellow square and a moon, seen on 2026-12-24.)
+	 */
+	@Inject(method = {"renderSun", "renderMoon"}, at = @At("HEAD"), cancellable = true)
+	private void outercraft$notTheGamesOwn(CallbackInfo ci) {
+		if (UniverseDimension.is(Minecraft.getInstance().level)) {
+			ci.cancel();
+		}
+	}
 
 	@Inject(method = "extractRenderState", at = @At("TAIL"))
 	private void outercraft$skyOfSpace(ClientLevel level, float partialTicks, Camera camera, SkyRenderState state, CallbackInfo ci) {

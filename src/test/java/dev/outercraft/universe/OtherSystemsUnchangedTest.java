@@ -20,7 +20,7 @@ class OtherSystemsUnchangedTest {
 	private static final int SYSTEMS = 60, GALAXIES = 6;
 
 	/** One fingerprint per rule set: those before Phase 9's (rules 4, with twin planets) taken from the code as it was before it (2026-12-22). */
-	private static final long[] EXPECTED = {2839324353L, 2643925552L, 1298018005L, 1411385994L, 2820495996L};
+	private static final long[] EXPECTED = {2839324353L, 2643925552L, 1298018005L, 1411385994L, 2820495996L, 663091697L};
 
 	@AfterEach
 	void backToTheDefault() {

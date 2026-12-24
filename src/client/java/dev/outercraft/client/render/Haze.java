@@ -12,6 +12,7 @@ import net.minecraft.world.level.material.FogType;
 import net.minecraft.world.phys.Vec3;
 
 import dev.outercraft.client.ClientSystem;
+import dev.outercraft.environment.CloudShell;
 import dev.outercraft.environment.Terraforming;
 import dev.outercraft.math.CubeFace;
 import dev.outercraft.universe.BodySpec;
@@ -59,6 +60,9 @@ public final class Haze {
 			return null;
 		}
 
+		// Underground: no height over the ground to thin it, and no thin air's space showing through.
+		float under = depths(level, camera);
+		float[] dark = under > 0 ? new float[] {DEPTHS_START / under, DEPTHS_END / under} : null;
 		float start, end, storm = 1;
 		// A poisonous world's haze, as much as is left as it is terraformed.
 		float toxic = (float) Terraforming.haze(PlanetTraits.of(frame.body()), Terraforming.progress(frame.body()));
@@ -70,18 +74,37 @@ public final class Haze {
 		} else if (stormy(frame.body()) && (storm = storm(level, camera)) > 0) {
 			start = STORM_START;
 			end = STORM_END;
-		} else if ((storm = depths(level, camera)) > 0) {
-			// Underground: no height over the ground to thin it, and no thin air's space showing through.
-			return new float[] {DEPTHS_START / storm, DEPTHS_END / storm};
 		} else {
-			return null;
+			return dark;
 		}
 
 		Vec3 at = camera.position();
 		Vector3d p = frame.transform().plotToBody(new Vector3d(at.x, at.y, at.z), new Vector3d());
 		double altitude = Math.max(0, aboveGround(frame.body(), p));
 		double thickness = Math.max(storm * Math.exp(-altitude / SCALE_HEIGHT) * (1 - DistantBodies.spaceness(level, camera)), THINNEST);
-		return new float[] {(float) (start / thickness), (float) (end / thickness)};
+		float[] haze = {(float) (start / thickness), (float) (end / thickness)};
+		return dark != null && dark[1] < haze[1] ? dark : haze;
+	}
+
+	/**
+	 * The same for a shader pack's picture, over which the haze is laid once the pack is done ({@link SpaceBackdrop}): packs have fogs of their own, and
+	 * know nothing of this one (a hothouse was clear to the horizon, under a blue sky with most, until 2026-12-24). A storm's is left to them: they have
+	 * theirs for the rain it comes with, and this would hide the grains on its wind. The third is how high the haze reaches over the camera, in
+	 * blocks, if all of it were as thick as there: underground, without end. The fourth, how high over the body's cube its clouds begin, about.
+	 * None under water or lava, whose own fog a pack draws.
+	 */
+	static float @Nullable [] overPack(ClientLevel level, Camera camera) {
+		Frame frame = face(level, camera);
+		boolean under = depths(level, camera) > 0;
+		boolean toxic = !under && frame != null && Terraforming.haze(PlanetTraits.of(frame.body()), Terraforming.progress(frame.body())) > 0;
+
+		if (!toxic && !under || camera.getFluidInCamera() != FogType.NONE) {
+			return null;
+		}
+
+		float[] reach = distances(level, camera);
+		CloudShell clouds = toxic ? CloudShell.of(frame.body()) : null;
+		return reach == null ? null : new float[] {reach[0], reach[1], toxic ? (float) SCALE_HEIGHT : 1e9f, clouds == null ? 1e9f : 0.95f * (float) clouds.height()};
 	}
 
 	/**
@@ -146,17 +169,18 @@ public final class Haze {
 	}
 
 	/**
-	 * Deep in a frozen world (below its crust, where its caverns and buried sea are, so wide that their
-	 * far ends lie past the loaded ground) everything fades into a dark haze from this far off, hidden by
-	 * the second distance, and the sky is dark: no daylight, sunset or stars show through where the
-	 * ground runs out.
+	 * Deep in a frozen world, or under a hollow world's crust (where their caverns and buried seas are, so
+	 * wide that their far ends lie past the loaded ground), everything fades into a dark haze from this far
+	 * off, hidden by the second distance, and the sky is dark: no daylight, sunset or stars show through
+	 * where the ground runs out.
 	 */
 	public static final float DEPTHS_START = 24, DEPTHS_END = 144;
 	private static final Vector3f DEPTHS = new Vector3f(0.02f, 0.05f, 0.06f);
 
 	/**
 	 * How far into a world's depths the camera is: a frozen world's warm depths (1 a few blocks below where
-	 * they start, see {@link FrozenCaverns#warmBelow}), or any planet's deep layers with their caverns (1 a
+	 * they start, see {@link FrozenCaverns#warmBelow}), a hollow world's caverns (the same, but under its crust, out of
+	 * the sky's light: its valleys may lie deeper than their top), or any planet's deep layers with their caverns (1 a
 	 * dozen blocks below {@link dev.outercraft.worldgen.PlanetUnderground#PLAIN_BELOW}); 0 anywhere else.
 	 */
 	public static float depths(ClientLevel level, Camera camera) {
@@ -172,11 +196,42 @@ public final class Haze {
 		// Any planet's deep layers, where its huge caverns run on past what is drawn: dark, not the sky's color.
 		float deep = (float) Math.clamp((depth - PlanetUnderground.PLAIN_BELOW) / 12, 0, 1);
 
-		if (!PlanetTraits.is(frame.body(), PlanetTraits::frozen)) {
+		boolean hollow = PlanetTraits.is(frame.body(), world -> world.has(PlanetTraits.Feature.HOLLOW));
+
+		if (!hollow && !PlanetTraits.is(frame.body(), PlanetTraits::frozen)) {
 			return deep;
 		}
 
-		return Math.max(deep, (float) Math.clamp((depth - FrozenCaverns.of(frame.body()).warmBelow() + 2) / 6, 0, 1));
+		FrozenCaverns caverns = FrozenCaverns.of(frame.body());
+		float under = (float) Math.clamp((depth - (hollow ? frame.body().halfWidth() - caverns.highestCell() : caverns.warmBelow()) + 2) / 6, 0, 1);
+
+		if (hollow) {
+			under *= (float) Math.clamp((groundOver(frame.body(), p) - FrozenCaverns.ROOF + 2) / 6, 0, 1)
+					* Math.clamp(1 - level.getBrightness(LightLayer.SKY, BlockPos.containing(at)) / 8f, 0, 1);
+		}
+
+		return Math.max(deep, under);
+	}
+
+	/** The ground of the column the camera was last in on a hollow world: it is asked for several times a frame. */
+	private record Column(BodySpec body, CubeFace face, int x, int z, int ground) {
+	}
+
+	private static @Nullable Column overCamera;
+
+	/** How many blocks of ground are over a point (body coordinates), up its face's column; none over a point above it. */
+	private static double groundOver(BodySpec body, Vector3d p) {
+		CubeFace face = CubeFace.owner(p.x, p.y, p.z);
+		Vector3d local = face.bodyToLocal().apply(p, new Vector3d());
+		int x = (int) Math.floor(local.x), z = (int) Math.floor(local.z);
+		Column column = overCamera;
+
+		if (column == null || column.x != x || column.z != z || column.face != face || !column.body.equals(body)) {
+			column = new Column(body, face, x, z, PlanetTerrain.of(body).groundOffset(face, x, z));
+			overCamera = column;
+		}
+
+		return column.ground == PlanetTerrain.NO_GROUND ? 0 : Math.max(0, body.halfWidth() + column.ground - local.y);
 	}
 
 	/** Darkens the sky in the depths (see {@link #depths}): its color, as much as the camera is down there. */

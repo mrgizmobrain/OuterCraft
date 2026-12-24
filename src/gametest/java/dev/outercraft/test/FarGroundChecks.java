@@ -22,6 +22,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.tags.BlockTags;
 import net.minecraft.world.item.DyeColor;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.Block;
@@ -79,30 +80,50 @@ final class FarGroundChecks {
 		check(finest == 0, "the far ground just past the loaded chunks should be single blocks");
 
 		// The server sums up the chunks it has (each column's ground as the world's own heightmap has it,
-		// leaves and plants aside), makes more round the player in the background, and sends them.
+		// trees and plants aside), makes more round the player in the background, and sends them.
 		int[] matching = server.computeOnServer(s -> {
 			ServerLevel level = s.overworld();
 			ServerPlayer player = s.getPlayerList().getPlayers().getFirst();
 			LevelChunk chunk = level.getChunkAt(player.blockPosition());
 			int[] summary = RealGround.summary(chunk.getPos().pack());
 			Frame frame = UniverseDimension.universe(level).frameAt(player.getX(), player.getY(), player.getZ());
-			int surface = frame.transform().originY() + frame.body().halfWidth(), same = 0, tinted = 0;
+			int surface = frame.transform().originY() + frame.body().halfWidth(), same = 0, tinted = 0, sides = 0;
+			Map<String, Integer> others = new TreeMap<>();
 
 			for (int column = 0; summary != null && column < 256; column++) {
-				int height = chunk.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, column & 15, column >> 4);
-				same += summary[column * RealGround.PER_COLUMN] + surface == height + 1 ? 1 : 0;
 				int at = column * RealGround.PER_COLUMN, top = summary[at] + surface - 1;
+				BlockPos.MutableBlockPos highest = new BlockPos.MutableBlockPos(chunk.getPos().getMinBlockX() + (column & 15),
+						chunk.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, column & 15, column >> 4), chunk.getPos().getMinBlockZ() + (column >> 4));
+
+				// (A tree's trunk, or a giant mushroom's cap, is not the ground, nor what is over the ground under it.)
+				while (isTreeOrAir(level.getBlockState(highest))) {
+					highest.move(Direction.DOWN);
+				}
+
+				// What hovers over the ground is told apart from it.
+				boolean known = top == highest.getY() || (summary[at + 4] & RealGround.HOVERING) != 0 && summary[at + 3] + surface - 1 >= highest.getY();
+				same += known ? 1 : 0;
+
+				if (!known) {
+					others.merge(level.getBlockState(highest).getBlock().getDescriptionId() + " over " + Block.stateById(summary[at + 1]).getBlock().getDescriptionId() + " by " + (highest.getY() - top), 1, Integer::sum);
+				}
+
 				String biome = level.getBiome(new BlockPos(chunk.getPos().getMinBlockX() + (column & 15), top, chunk.getPos().getMinBlockZ() + (column >> 4))).getRegisteredName();
 				int tint = RealGround.biomeOf(summary[at + 7]);
 				tinted += tint > 0 && PlanetBiome.values()[tint - 1].key().equals(biome) ? 1 : 0;
+				// What shows in a slope's side: the block under the top (its floor's, for a sea).
+				BlockState state = Block.stateById(summary[at + 1]), under = level.getBlockState(new BlockPos(chunk.getPos().getMinBlockX() + (column & 15), top - 1, chunk.getPos().getMinBlockZ() + (column >> 4)));
+				sides += !state.getFluidState().isEmpty() || summary[at + 6] == Block.getId(under.isAir() ? state : under) ? 1 : 0;
 			}
 
-			return new int[] {summary == null ? 0 : 1, same, tinted};
+			OuterCraft.LOGGER.info("Real far ground: where the ground in the player's chunk is not the world's: {}", others);
+			return new int[] {summary == null ? 0 : 1, same, tinted, sides};
 		});
 		check(matching[0] == 1, "the chunk the player is in should be summed up");
 		OuterCraft.LOGGER.info("Real far ground: the biome at the top of {} of 256 columns of the player's chunk as the world has it", matching[2]);
 		check(matching[2] >= 200, "the summary's biomes should be the world's own: " + matching[2]);
-		check(matching[1] >= 200, "the summary's ground should be the world's own in most columns: " + matching[1]);
+		check(matching[1] >= 240, "the summary's ground should be the world's own in nearly all columns: " + matching[1]);
+		check(matching[3] >= 250, "the summary should have what is under the ground's top: in " + matching[3] + " of 256 columns");
 		context.waitFor(mc -> KnownGround.heard() >= 200, 1200);
 		context.waitTicks(600);
 		int[] counts = server.computeOnServer(s -> new int[] {RealGround.summed, RealGround.made});
@@ -149,6 +170,7 @@ final class FarGroundChecks {
 			return count + " of " + total + " columns far from the seed's ground, " + empty + " with nothing found; over the sea: " + seaTops + out;
 		});
 		OuterCraft.LOGGER.info("Real far ground: {}", odd);
+		check(!odd.contains("seagrass") && !odd.contains("kelp") && !odd.contains("lily_pad"), "plants in and on the water should be left out of the summaries: " + odd);
 		String[] tally = odd.split(" ");
 		// Trees' trunks and caves open at the top are all that should differ.
 		check(Integer.parseInt(tally[0]) * 100 < Integer.parseInt(tally[2]), "the summaries' ground should be the seed's nearly everywhere: " + odd);
@@ -356,6 +378,12 @@ final class FarGroundChecks {
 		context.waitTicks(10);
 		context.takeScreenshot("phase6g-far-ground-under-the-sea-off-a-corner");
 		context.runOnClient(mc -> mc.options.renderDistance().set(distance));
+	}
+
+	/** Whether a block is a tree's or a giant mushroom's, or air. */
+	private static boolean isTreeOrAir(BlockState state) {
+		return state.isAir() || state.is(BlockTags.LEAVES) || state.is(BlockTags.LOGS) || state.is(Blocks.MUSHROOM_STEM) || state.is(Blocks.RED_MUSHROOM_BLOCK)
+				|| state.is(Blocks.BROWN_MUSHROOM_BLOCK);
 	}
 
 	/**

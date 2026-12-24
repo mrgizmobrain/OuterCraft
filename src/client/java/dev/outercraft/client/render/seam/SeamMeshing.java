@@ -60,17 +60,9 @@ import dev.outercraft.universe.UniverseDimension;
  * with the block's top instead of its side.
  */
 public final class SeamMeshing {
-	/** For this long after crossing an edge, the sections right around the player are built at once rather than in the background. */
-	private static final long BUILD_AT_ONCE_NANOS = 1_500_000_000L;
-
-	private static volatile long lastCrossingNanos = Long.MIN_VALUE / 2;
-
-	// For tests and debugging: time spent copying neighboring faces' blocks for section builds; sections
-	// built at once after a crossing and the time that took; neighboring-face blocks and quads built so far.
+	// For tests and debugging: time spent copying neighboring faces' blocks for section builds; neighboring-face
+	// blocks and quads built so far.
 	public static final AtomicLong viewNanos = new AtomicLong();
-	public static final AtomicLong buildAtOnceNanos = new AtomicLong(), builtAtOnce = new AtomicLong();
-	/** For tests: the most time building sections at once has taken in any one frame (see LevelRendererMixin). */
-	public static final AtomicLong slowestBuildFrameNanos = new AtomicLong();
 	public static final LongAdder foreignBlocksBuilt = new LongAdder(), foreignQuadsBuilt = new LongAdder();
 	/** For tests: water cells on an edge folded over it (see WaterFold). */
 	public static final LongAdder watersFolded = new LongAdder();
@@ -92,11 +84,6 @@ public final class SeamMeshing {
 	/** The quarter-turn from one face's map to another's. */
 	static Rot90 turn(CubeFace from, CubeFace to) {
 		return TURNS[from.ordinal()][to.ordinal()];
-	}
-
-	/** The player has just changed face. */
-	public static void onCrossing() {
-		lastCrossingNanos = System.nanoTime();
 	}
 
 	/** Copies one section of the level for a section build, with the section builder's own (cached) copier. */

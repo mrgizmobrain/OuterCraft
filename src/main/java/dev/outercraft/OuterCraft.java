@@ -60,6 +60,7 @@ import dev.outercraft.pack.RocketPackService;
 import dev.outercraft.physics.CrashPayload;
 import dev.outercraft.players.TiltPayload;
 import dev.outercraft.players.Tilts;
+import dev.outercraft.tracking.BlockColumns;
 import dev.outercraft.universe.BodySpec;
 import dev.outercraft.universe.CenterHorizon;
 import dev.outercraft.universe.OldWorlds;
@@ -89,8 +90,13 @@ public final class OuterCraft implements ModInitializer {
 	public static final String MOD_ID = "outercraft";
 	public static final Logger LOGGER = LoggerFactory.getLogger(MOD_ID);
 
-	/** Keeps chunks of neighboring planet faces loaded while a player can see them. They also tick, so mobs and water on the far side of an edge keep moving. */
-	public static final TicketType FOREIGN_VIEW_TICKET = new TicketType(0L, TicketType.FLAG_LOADING | TicketType.FLAG_SIMULATION);
+	/** Keeps chunks of neighboring planet faces loaded while a player can see them (see {@code ViewTickets}). */
+	public static final TicketType FOREIGN_VIEW_TICKET = new TicketType(0L, TicketType.FLAG_LOADING);
+	/**
+	 * Has those of them within the simulation distance tick too, so mobs and water on the far side of an edge keep moving. (Every
+	 * one of them did until 2026-12-23, however far off: with a long view, more than round the player on their own face.)
+	 */
+	public static final TicketType FOREIGN_TICKING_TICKET = new TicketType(0L, TicketType.FLAG_SIMULATION);
 	/**
 	 * Has a chunk made for the far ground in the background (see {@code RealGround}), then let go a second after it
 	 * is done (the time only runs once the chunk is ready). It loads the chunk without ticking it.
@@ -110,6 +116,7 @@ public final class OuterCraft implements ModInitializer {
 		OuterCraftSounds.init();
 
 		Registry.register(BuiltInRegistries.TICKET_TYPE, id("foreign_view"), FOREIGN_VIEW_TICKET);
+		Registry.register(BuiltInRegistries.TICKET_TYPE, id("foreign_ticking"), FOREIGN_TICKING_TICKET);
 		Registry.register(BuiltInRegistries.TICKET_TYPE, id("far_ground"), FAR_GROUND_TICKET);
 
 		PayloadTypeRegistry.serverboundPlay().register(HandoffPayload.TYPE, HandoffPayload.CODEC);
@@ -177,6 +184,7 @@ public final class OuterCraft implements ModInitializer {
 		ServerTickEvents.END_SERVER_TICK.register(Costs.server("SealedRooms", SealedRooms::tick));
 		// Cells on a boundary between faces, kept in both faces' maps: put in step as their chunks load.
 		ServerChunkEvents.CHUNK_LOAD.register((level, chunk, generated) -> SharedCells.loaded(level, chunk));
+		ServerChunkEvents.CHUNK_LOAD.register((level, chunk, generated) -> BlockColumns.loaded(level, chunk));
 		// Players' tilts (worked out by each client), passed on to the others who can see them.
 		PayloadTypeRegistry.serverboundPlay().register(TiltPayload.TYPE, TiltPayload.CODEC);
 		PayloadTypeRegistry.clientboundPlay().register(TiltPayload.TYPE, TiltPayload.CODEC);
@@ -192,7 +200,6 @@ public final class OuterCraft implements ModInitializer {
 		// What planets' chunks really look like from afar, trees and builds and all: summed up, kept on disk, made in the background round players, sent to them.
 		PayloadTypeRegistry.clientboundPlay().register(RealGroundPayload.TYPE, RealGroundPayload.CODEC);
 		ServerChunkEvents.CHUNK_LOAD.register(RealGround::loaded);
-		ServerChunkEvents.CHUNK_UNLOAD.register(RealGround::changed);
 		ServerTickEvents.END_SERVER_TICK.register(Costs.server("RealGround", RealGround::tick));
 		ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> RealGround.left(handler.player));
 		ServerTickEvents.END_SERVER_TICK.register(Costs.server("SharedCells", SharedCells::tick));
@@ -245,6 +252,7 @@ public final class OuterCraft implements ModInitializer {
 			EclipseWatchers.clear();
 			SealedRooms.forget();
 			SharedCells.forget();
+			BlockColumns.forget();
 			FarGround.forget();
 			// Written out once the chunks have all been unloaded (and summed up) as the server stopped.
 			RealGround.save();

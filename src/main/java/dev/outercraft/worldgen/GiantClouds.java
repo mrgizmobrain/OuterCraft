@@ -117,9 +117,14 @@ public final class GiantClouds {
 		return r + BASE;
 	}
 
+	/** The lowest cell a lump hanging under the deck can have. */
+	public int deckFloor() {
+		return r + BASE - SAG;
+	}
+
 	/** One above the highest cell an island can have: a clear layer of air ({@link #GAP}) under the deck's lowest lumps. */
 	public int islandTop() {
-		return r + BASE - SAG - GAP;
+		return deckFloor() - GAP;
 	}
 
 	/** One above the highest cell of the deck. */

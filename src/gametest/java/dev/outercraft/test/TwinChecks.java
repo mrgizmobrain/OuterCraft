@@ -157,7 +157,7 @@ final class TwinChecks {
 	// --- Helpers -----------------------------------------------------------------------------------
 
 	/** What a command answers, run as the player where they are. */
-	private static List<String> said(TestServerContext server, String command) {
+	static List<String> said(TestServerContext server, String command) {
 		return server.computeOnServer(s -> {
 			List<String> lines = new ArrayList<>();
 			CommandSource capture = new CommandSource() {
@@ -647,7 +647,7 @@ final class TwinChecks {
 			bright[i] = brightness(context.takeScreenshot("phase9-up-at-night-" + (space ? "in-space" : Math.round(heights[i] - from.halfWidth()) + "-up")));
 			// (With a long view the loaded chunks are still in sight up here, lit by their face's own lightmap; there is none in space, nor with a shader pack.)
 			sky[i] = space || context.computeOnClient(mc -> PackTargets.throughPack.getAsBoolean()) ? 0 : context.computeOnClient(mc -> FaceLightmaps.skyFactors[CubeFace.POS_Y.ordinal()]);
-			clouds[i] = context.computeOnClient(mc -> (CloudShellRenderer.frameColor & 0xFF) * DistantBodies.faceLight(CubeFace.POS_Y));
+			clouds[i] = context.computeOnClient(mc -> (CloudShellRenderer.frameColor & 0xFF) * DistantBodies.cloudLight().at(0, from.halfWidth(), 0));
 		}
 
 		context.runOnClient(mc -> {

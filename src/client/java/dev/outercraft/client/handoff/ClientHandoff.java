@@ -24,7 +24,7 @@ import net.minecraft.world.phys.shapes.VoxelShape;
 import dev.outercraft.client.ClientSystem;
 import dev.outercraft.client.render.ClientSky;
 import dev.outercraft.client.render.DistantBodies;
-import dev.outercraft.client.render.seam.SeamMeshing;
+import dev.outercraft.client.render.PackTargets;
 import dev.outercraft.client.view.CameraRoll;
 import dev.outercraft.client.view.PlayerOrientation;
 import dev.outercraft.handoff.CrossingFit;
@@ -96,6 +96,10 @@ public final class ClientHandoff {
 		Frame to = arrival.to();
 
 		if (to.id() == from.id() && to.body() == from.body() || sticks(player, level, universe, from, to, arrival)) {
+			if (!rehearsed && from.isFace()) {
+				rehearse(player, universe, from, t);
+			}
+
 			return;
 		}
 
@@ -117,6 +121,7 @@ public final class ClientHandoff {
 		Quaternionf turn = new Quaternionf().setFromNormalized(ClientSky.toFloat(turned));
 		// Where the tick began, from where the crossing is, turned into the new map (see below).
 		Vector3d sinceStart = turned.transform(new Vector3d(arrival.x() - player.xo, arrival.y() - player.yo, arrival.z() - player.zo));
+		PackTargets.mapChanged.changed(turned, new Vector3d(arrival.x(), arrival.y(), arrival.z()), new Vector3d(r.x(), r.y(), r.z()));
 		Vector3f upThere = Orientation.targetUp(to, r.x(), r.y(), r.z(), player.onGround(), new Vector3f());
 		// Over an edge the view is kept exactly as it is, walking or flying (see PlayerOrientation.held).
 		boolean holds = PlayerOrientation.isUpright() && upThere.y > 0.99999f && from.isFace() && to.isFace() && from.body() == to.body() && !player.isPassenger();
@@ -183,7 +188,6 @@ public final class ClientHandoff {
 		level.getChunkSource().updateViewCenter(player.chunkPosition().x(), player.chunkPosition().z());
 		lastChunkReorganizeNanos = System.nanoTime() - reorganizeStart;
 
-		SeamMeshing.onCrossing();
 		ClientPlayNetworking.send(new HandoffPayload(to.body().number(), to.id(), player.getX(), player.getY(), player.getZ(), r.vx(), r.vy(), r.vz(), yaw, pitch));
 		lastCrossingNanos = System.nanoTime() - began;
 
@@ -195,6 +199,59 @@ public final class ClientHandoff {
 					: Component.translatable("outercraft.plot.leave", from.plot().name());
 			announce(player, notice);
 		}
+	}
+
+	/** Whether a crossing has been gone through already, for real or not (see {@link #rehearse}). */
+	private static boolean rehearsed;
+	/** How near a boundary, in blocks, one is gone through beforehand. */
+	private static final double REHEARSE_WITHIN = 12;
+
+	/**
+	 * The first time a player comes near an edge, working out a crossing there is gone through once, for nothing: its code is
+	 * then loaded, which made the first crossing of a game six milliseconds longer than the next, in the one frame where
+	 * everything else about it happens too.
+	 */
+	private static void rehearse(LocalPlayer player, Universe universe, Frame from, double t) {
+		CubeFace nearest = nearestFace(from, player.position());
+
+		if (Handoff.pastBoundary(from, nearest, player.getX(), player.getY(), player.getZ()) > -REHEARSE_WITHIN) {
+			rehearsed = true;
+			Frame to = from.body().frame(nearest);
+			faceCrossing(player, to, Handoff.compute(universe, from, to, player.getX(), player.getY(), player.getZ(), 0, 0, 0, player.getYRot(), player.getXRot(), t));
+			Handoff.fold(from, to, Handoff.lookVector(player.getYRot(), 0), new Vector3d());
+		}
+	}
+
+	/** The face next to the one a player is on whose boundary they are nearest. */
+	private static CubeFace nearestFace(Frame from, Vec3 at) {
+		Vector3d body = from.transform().plotToBody(new Vector3d(at.x, at.y, at.z), new Vector3d());
+		CubeFace nearest = null;
+
+		for (CubeFace face : CubeFace.ALL) {
+			if (face.axis() != from.face().axis() && (nearest == null || face.sign() * body.get(face.axis()) > nearest.sign() * body.get(nearest.axis()))) {
+				nearest = face;
+			}
+		}
+
+		return nearest;
+	}
+
+	/** How far past a boundary the feet are taken to be, to see whether the floor goes on there: a player's whole width over it. */
+	private static final double WHOLLY_PAST = 0.4;
+
+	/**
+	 * Near a boundary with another face: whether the floor goes on past it (a bridge, the hillside of the neighboring face), so
+	 * that someone walking on keeps the gravity of the face they are on (see {@link #sticks}).
+	 */
+	public static boolean floorGoesOn(LocalPlayer player, Frame from) {
+		if (player.isSpectator() || PlayerOrientation.flying(player) || player.isInWater() || player.onClimbable()) {
+			return false;
+		}
+
+		CubeFace past = nearestFace(from, player.position());
+		double on = Math.max(0, WHOLLY_PAST - Handoff.pastBoundary(from, past, player.getX(), player.getY(), player.getZ()));
+		Vector3d way = from.transform().directionToPlot(new Vector3d(past.normalX(), past.normalY(), past.normalZ()), new Vector3d()).mul(on);
+		return floorBelow(player, (ClientLevel) player.level(), ClientSystem.current(), player.getBoundingBox().move(way.x, way.y, way.z));
 	}
 
 	/** Sticky frames: how far below the feet (blocks) ground counts as about to be landed on. */
@@ -220,16 +277,19 @@ public final class ClientHandoff {
 			return false;
 		}
 
-		if (player.onGround()) {
+		if (player.onGround() || floorBelow(player, level, universe, player.getBoundingBox())) {
 			stuck++;
 			return true;
 		}
 
-		AABB box = player.getBoundingBox();
+		return false;
+	}
+
+	/** Whether there is anything to stand on under a box, no farther down than {@link #LANDING}. */
+	private static boolean floorBelow(LocalPlayer player, ClientLevel level, Universe universe, AABB box) {
 		AABB below = new AABB(box.minX, box.minY - LANDING, box.minZ, box.maxX, box.minY, box.maxZ);
 
 		if (!level.noBlockCollision(player, below)) {
-			stuck++;
 			return true;
 		}
 
@@ -239,7 +299,6 @@ public final class ClientHandoff {
 
 		for (VoxelShape shape : theirs) {
 			if (!shape.isEmpty() && shape.bounds().intersects(below)) {
-				stuck++;
 				return true;
 			}
 		}
@@ -287,7 +346,10 @@ public final class ClientHandoff {
 		float oldYaw = player.getYRot(), oldPitch = player.getXRot();
 		Handoff.Result look = overAnEdge ? Handoff.computeUpright(from, to, player.getX(), player.getY(), player.getZ(), 0, 0, 0, oldYaw, oldPitch)
 				: Handoff.compute(universe, from, to, player.getX(), player.getY(), player.getZ(), 0, 0, 0, oldYaw, oldPitch, t);
-		Quaternionf turn = new Quaternionf().setFromNormalized(ClientSky.toFloat(Handoff.turn(from, to, t, new Matrix3d())));
+		Matrix3d turned = Handoff.turn(from, to, t, new Matrix3d());
+		Quaternionf turn = new Quaternionf().setFromNormalized(ClientSky.toFloat(turned));
+		// (Where the vehicle is: over an edge only its heading is folded, its place goes over as anything's does.)
+		PackTargets.mapChanged.changed(turned, new Vector3d(arrival.x(), arrival.y(), arrival.z()), new Vector3d(r.x(), r.y(), r.z()));
 		boolean upright = PlayerOrientation.isUpright();
 
 		vehicle.snapTo(r.x(), r.y(), r.z(), r.yaw(), vehicle.getXRot());
@@ -318,7 +380,6 @@ public final class ClientHandoff {
 
 		lastCrossingMillis = System.currentTimeMillis();
 		level.getChunkSource().updateViewCenter(player.chunkPosition().x(), player.chunkPosition().z());
-		SeamMeshing.onCrossing();
 		ClientPlayNetworking.send(new HandoffPayload(to.body().number(), to.id(), vehicle.getX(), vehicle.getY(), vehicle.getZ(), r.vx(), r.vy(), r.vz(), yaw, pitch, true, r.yaw()));
 	}
 

@@ -186,7 +186,13 @@ abstract class ClientChunkCacheMixin implements FarChunks {
 			if (chunk != null && (Math.abs(chunk.getPos().x() - x) > s.chunkRadius || Math.abs(chunk.getPos().z() - z) > s.chunkRadius)) {
 				s.chunks.set(i, null);
 				s.chunkCount--;
-				s.onChunkRemoved(chunk);
+
+				// (The game's renderer is told of each of its sections; Sodium has its own list of the chunks there are. For a
+				// thousand chunks that was most of a crossing.)
+				if (!FoldedFaces.SODIUM) {
+					s.onChunkRemoved(chunk);
+				}
+
 				outercraft$farChunks.put(chunk.getPos().pack(), chunk);
 				FoldedFaces.onChunkLoaded(chunk.getPos());
 			}
@@ -209,7 +215,14 @@ abstract class ClientChunkCacheMixin implements FarChunks {
 				LevelChunk chunk = outercraft$farChunks.remove(key);
 
 				if (chunk != null) {
-					s.replace(s.getIndex(pos.x(), pos.z()), chunk);
+					int index = s.getIndex(pos.x(), pos.z());
+
+					if (FoldedFaces.SODIUM && s.chunks.compareAndSet(index, null, chunk)) {
+						s.chunkCount++;
+					} else {
+						s.replace(index, chunk);
+					}
+
 					FoldedFaces.onChunkToGame(pos);
 				}
 			}

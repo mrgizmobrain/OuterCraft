@@ -34,6 +34,7 @@ import dev.outercraft.client.pack.ReentryGlow;
 import dev.outercraft.client.pack.ReverseThrustControl;
 import dev.outercraft.client.pack.RocketPackControl;
 import dev.outercraft.client.render.CloudShellRenderer;
+import dev.outercraft.client.render.DeckTint;
 import dev.outercraft.client.render.DistantBodies;
 import dev.outercraft.client.render.ForeignFaceRenderer;
 import dev.outercraft.client.render.GalaxyGlows;
@@ -107,6 +108,7 @@ public final class OuterCraftClient implements ClientModInitializer {
 		// A burnt-out lantern's glass is dark, with no flame behind it.
 		BlockColorRegistry.register(
 				List.of(BlockTintSources.constant(BURNT_OUT_GLASS)), BurntOut.LANTERN);
+		DeckTint.init();
 
 		DistantBodies.init();
 

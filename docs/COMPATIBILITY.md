@@ -20,33 +20,51 @@ Each was checked with the in-game tests (`./gradlew runClientGameTest -Pwith=<mo
 
 The neighboring faces past each edge are drawn folded down with Sodium too, with their own daylight.
 
-Only with Sodium: not far above a planet, in its space, the real ground below (what's built on it, and its lights) is drawn from orbit, turned as the planet has turned. Without Sodium, the planet's far model is drawn there instead.
+Sodium tells OuterCraft which parts of a chunk it has built, so the far ground is left out only where real ground is drawn. The game's own renderer doesn't tell, so without Sodium there can be holes for a moment where many chunks come at once, such as after joining.
 
 ## Iris and shader packs
 
-The pack's sun, its light and its shadows follow OuterCraft's star as it really is from the face you're on: on a tilted path, low in the sky near the poles, and along each face's own axes. Packs that work the sun out from the time of day (BSL, Complementary, Solas) have those few lines rewritten as Iris loads them, so their sun is the real star too; Bliss and Photon already read it.
+OuterCraft changes a few lines of a pack's shaders as Iris loads it, never the pack's files, because packs take a flat world for granted: one sun path, one up, one time of day. The changes are written for the packs below. In another pack, whatever isn't recognized stays as the pack has it. If a pack doesn't load with the changes, it is loaded again without them, and the game's log says so.
 
-What OuterCraft draws goes through the pack:
+Looked at on 2026-12-23 at noon, sunset and midnight, over a face's edge and from space:
 
-- The far ground is drawn by the pack's terrain and water programs, textured from the block atlas (so resource packs show in it) and marked with each block's ID as the pack's own terrain is, so the pack lights, fogs and colors it as its own terrain (its water as its water, its leaves as leaves). It goes into the pack's shadow map too, so far hills and trees cast shadows. The pack's fog at the edge of the world is pushed out to where the far ground ends.
-- OuterCraft's clouds are drawn by the pack's cloud program; the pack's own flat cloud layer is switched off in the universe. So clouds wrap round edges, grow with the air, and there are none on airless moons, in space or on asteroids.
-- The neighboring faces past an edge go into the pack's shadow map too, so sunlight across an edge casts shadows onto the face beyond.
-- Going up, the pack's sky gives way to OuterCraft's as the air thins (it works out how much air each line of sight passes through, up to a little above the clouds), so space's black and the stars come in gradually, and above the air, in space and on asteroids only OuterCraft's is left: black space, the galaxy's stars and the Milky Way, and the planets, laid over whatever the pack left as sky. Below the horizon (past an edge, or from high up) the sky is OuterCraft's too, so there's no band where the pack's sky ends. What the pack draws of the world (a station, an asteroid, the ground from orbit) stays as it drew it. A moon with no air has space's sky, black with stars by day.
-- In a planet's space, packs of BSL's family (Complementary, BSL, Solas) are told which way is up there (away from the planet; on a face, the world's up as always), so they light the planet's day side by day and its night side by night. Complementary's own fog over the land thins with the air too, so there is none over a planet seen from space, or on a moon with no air.
+| Pack | Versions |
+| --- | --- |
+| Complementary Reimagined | r5.10.1 |
+| Complementary Unbound | r5.10.1, r5.4 |
+| BSL | v10.1.8, v8.4.01.2 |
+| Solas | V3.9, V2.6 |
+| Photon | v1.4, v1.1 |
+| Bliss | v2.1.2 |
+| MakeUp Ultra Fast | 9.6b |
+| Sildur's Vibrant | 2.03 Extreme VL |
 
-To try another pack in the in-game tests: `./gradlew runClientGameTest -Pwith=iris -Ppack=bsl -Ptests=mods` (or `unbound`, `photon`, `bliss`, `solas`; or a path to a pack's zip). Complementary Reimagined is the one checked in every run.
+What the changes do:
+
+- **Sun and time.** The pack's sun, light and shadows follow OuterCraft's star as it really is from the face you're on: on a tilted path, low in the sky near the poles. The time of day the pack reads is the one where you are, and it goes over smoothly from one face to the next.
+- **Up.** Packs color their sky and light by how high the sun stands against the world's up, which turns by a quarter at an edge. They are given OuterCraft's up instead, which turns as you cross, so the light doesn't jump. In a planet's space it points away from the planet.
+- **Each face its own light.** The faces past an edge, and all of a planet seen from space, are lit by their own daylight, with light spilling over the edges as it does without a pack. A pack can't light a block more than full daylight does, so this only ever darkens. The neighboring faces are in the pack's shadow map too, so sunlight across an edge casts shadows onto the face beyond.
+- **Clouds** are OuterCraft's, drawn by the pack's cloud program, lit by where the star stands over each, and over a gas giant in the giant's own color. The pack's own clouds are switched off in the universe, and only there: other worlds keep them, and your settings for the pack stay as you made them. Packs with only clouds of their own (Solas, Photon, Bliss) get a cloud program made from their own lighting.
+- **Air.** The pack's fog, haze and shafts of light thin with OuterCraft's air going up, and there are none in space or on a moon with no air. The pack's sky gives way to OuterCraft's the same way, with its sun and its lens flares, and past an edge it goes on below the horizon.
+- **Haze.** A hothouse's thick haze, and the dark that the far ends of the deepest caverns fade into, are laid over the pack's picture once the pack is done. Without that, most packs showed a hothouse clear to the horizon under a blue sky.
+- **Eclipses.** Packs know nothing of them, and most kept full daylight in the middle of a total one. Now their picture is dimmed as much as the game's own light would be, with OuterCraft's dark sky and stars behind it. What lamps light stays lit, and so do rooms and caves.
+- **Moons.** OuterCraft's are where they really are. The moon a pack paints opposite the sun, over any planet, is left out, and so is the glow of its haze round it.
+- **Colored light,** in packs that have it (Complementary, Photon, Solas), works on every face, on both sides of an edge and in bases in space.
+- **Far ground** is drawn by the pack's terrain and water programs, with each block's own texture and number, so the pack lights, fogs and colors it as its own terrain. It is in the pack's shadow map too, so far hills and trees cast shadows. The pack's fog at the edge of the world is pushed out to where the far ground ends.
+- **What a pack keeps from the last frame** (motion blur, smoothed edges, light kept over time) is carried over an edge and into space, so nothing smears there.
+
+To try a pack in the in-game tests: `./gradlew runClientGameTest -Pwith=iris -Ppack=bsl -Ptests=mods` (or `unbound`, `photon`, `bliss`, `solas`, or a path to a pack's zip). With several zips, separated by commas, `-Ptests=lookpacks` takes the same pictures with each in one start of the game. Complementary Reimagined is the one checked in every run.
 
 Limits:
 
-- The planets and moons seen from afar are drawn by OuterCraft's own shaders, not lit by the pack, and so is the air round them. One that stands in front of the planet whose space you're in (a moon, or a twin planet) covers that planet's ground as it should, but the air round it isn't drawn over that ground.
-- From over a planet's night side, in its space, packs of BSL's family (Complementary, BSL, Solas) light all of the planet as by night, so its sunlit faces, seen at a slant from there, look dull, and the night side itself is a flat dark gray (seen with Complementary). Over its day side, or from farther off, they are bright.
-- High up and in space, the pack's own stars, glow and lens effects over the sky are replaced by OuterCraft's as the air thins. On the ground at night with a pack, the stars are the pack's own, not the galaxy's (the pack draws its whole night sky).
-- Per-face daylight with a pack hasn't been checked in play.
-- On a moon with no air, packs other than Complementary still lay their own haze over the ground (their fog and air glow); only the sky is replaced.
-- Photon tells day from night by how high the star is against the world's up, worked out in its own settings: in a planet's space, where the world's up is no one's, it can light the planet's day side as night (black). On a face it is right.
-- Seen from above, Complementary colors OuterCraft's clouds a warm khaki rather than white (its light on clouds).
-- Photon's own air haze reaches as far as the far ground does, so from high up at noon it hides most of it in haze (it shows at sunset and at night); lowering its fog in Photon's options brings it back.
-- Each test run checks Complementary Reimagined; BSL and Photon were run through the same checks on 2026-12-07 (sun on the star, far ground, folded faces and their shadows, space, the ground from orbit), and through the sky checks on 2026-12-08 (the galaxy, a planet's air from space, the ground from orbit). Bliss, Solas and Complementary Unbound were looked at for their sun and clouds but not run.
+- Planets and moons seen from afar are drawn by OuterCraft's own shaders, not lit by the pack, and so is the air round them. One that stands in front of the planet whose space you're in (a moon, or a twin planet) covers that planet's ground as it should, but the air round it isn't drawn over that ground.
+- On the ground at night the stars are the pack's own, not the galaxy's (the pack draws its whole night sky). High up and in space they are OuterCraft's.
+- Going up over a face, the world's up turns bit by bit on the way into space. On that stretch a pack's colored block light, which is kept on a grid, can be off by a little.
+- In a planet's shadow a pack still lights a station as by full sun.
+- In an eclipse, lamps more than about 35 blocks away, or past an edge, go dim with the land round them.
+- A blizzard's or a dust storm's haze isn't drawn with a pack, which has its own fog for rain.
+- Lightning's own light, in packs that have one, comes from the wrong side near an edge.
+- Some things that look odd are the pack's own look: Photon's and MakeUp's water is so clear that far seas show their floor, and Sildur's shafts of light tint dark woods red.
 
 ## Distant Horizons and Voxy
 

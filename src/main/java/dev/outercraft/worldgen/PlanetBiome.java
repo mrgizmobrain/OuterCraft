@@ -2,8 +2,13 @@ package dev.outercraft.worldgen;
 
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
 
 import org.jspecify.annotations.Nullable;
+
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.world.level.biome.Biome;
 
 /**
  * The biomes planets are made of: the game's own (with their trees, plants, animals, weather and
@@ -144,6 +149,14 @@ public enum PlanetBiome {
 	/** The biome with this registry name, or null for one not of planets. */
 	public static @Nullable PlanetBiome byKey(String key) {
 		return BY_KEY.get(key);
+	}
+
+	/** The same by the game's own keys, which there is one each of: worked out once, as the climate asks for every column. */
+	private static final Map<ResourceKey<Biome>, Optional<PlanetBiome>> BY_REAL_KEY = new ConcurrentHashMap<>();
+
+	/** The biome the game knows by this key, or null for one not of planets. */
+	public static @Nullable PlanetBiome byKey(ResourceKey<Biome> key) {
+		return BY_REAL_KEY.computeIfAbsent(key, k -> Optional.ofNullable(byKey(k.identifier().toString()))).orElse(null);
 	}
 
 	/** The biome's registry name. */

@@ -132,10 +132,13 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 	 * {@code gradlew runClientGameTest -Ptests=survival,fixes}. With no {@code -Ptests}, all of them.
 	 * Starting the game and making the world (about a minute) happens either way.
 	 */
-	static final String[] SECTIONS = {"faces", "edges", "climb", "terrain", "space", "speed", "system", "belt", "pack", "day", "eclipses", "fixes", "survival", "planets", "performance", "moon", "impacts", "clouds", "types", "frozen", "giants", "moons", "terraform", "structures", "rooms", "aliens", "core", "far", "seaedges", "stations", "reach", "server", "caverns", "hot", "oceans", "sizes", "memory", "bigworld", "mods", "orbit", "lod", "galaxy", "systems", "interstellar", "nether", "galaxies", "ground", "worlds", "twins"};
+	static final String[] SECTIONS = {"faces", "edges", "climb", "terrain", "space", "speed", "system", "belt", "pack", "day", "eclipses", "fixes", "survival", "planets", "performance", "moon", "impacts", "clouds", "types", "frozen", "giants", "moons", "terraform", "structures", "rooms", "aliens", "core", "far", "seaedges", "stations", "reach", "server", "caverns", "hot", "oceans", "sizes", "memory", "bigworld", "mods", "orbit", "lod", "galaxy", "systems", "interstellar", "nether", "galaxies", "ground", "worlds", "twins", "lookpacks", "lookedges", "lookfar", "looklab"};
 
-	/** Sections too slow for every run: only when asked for by name. */
-	static final Set<String> ONLY_WHEN_ASKED = Set.of("bigworld");
+	/** Sections too slow for every run, or only for judging by eye ({@link LookChecks}): only when asked for by name. */
+	static final Set<String> ONLY_WHEN_ASKED = Set.of("bigworld", "lookpacks", "lookedges", "lookfar", "looklab");
+
+	/** Sections that make worlds of their own: with only these chosen, the first world is not made. */
+	static final Set<String> OWN_WORLDS = Set.of("sizes", "bigworld", "ground", "worlds", "twins", "lookpacks", "lookedges", "lookfar", "looklab");
 
 	static final Set<String> CHOSEN = Arrays.stream(System.getProperty("outercraft.tests", "").split(","))
 			.map(String::trim).filter(s -> !s.isEmpty()).collect(Collectors.toSet());
@@ -159,6 +162,71 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 		check(Arrays.asList(SECTIONS).containsAll(CHOSEN), "unknown test section in " + CHOSEN + "; known: " + String.join(", ", SECTIONS));
 		OuterCraft.LOGGER.info("Running test sections: {}", CHOSEN.isEmpty() ? "all" : CHOSEN);
 
+		// (Before the universe, so that the pack is loaded anew for both.)
+		if (OtherModsChecks.loaded("iris") && wanted("mods")) {
+			OtherModsChecks.checkPackInPlainWorld(context);
+		}
+
+		if (CHOSEN.isEmpty() || !OWN_WORLDS.containsAll(CHOSEN)) {
+			inTheFirstWorld(context);
+		}
+
+		// A second world, with a hothouse and an ocean world.
+		if (wanted("hot") || wanted("oceans") || wanted("moons") || wanted("terraform") || wanted("structures")) {
+			StructureChecks.checkHothouse(context);
+		}
+
+		if (wanted("sizes") || wanted("caverns")) {
+			WorldSizeChecks.checkWorldSizes(context);
+		}
+
+		if (wanted("bigworld")) {
+			WorldSizeChecks.checkBiggestWorld(context);
+		}
+
+		// Phase 8b: a world by the rules of Phase 8, its Cradle's ground in 3D.
+		if (wanted("ground")) {
+			GroundChecks.run(context);
+		}
+
+		// Phase 8e to 8g: worlds made by the generator, visited.
+		if (wanted("worlds")) {
+			WorldsChecks.run(context);
+		}
+
+		// Phase 9: twin planets.
+		if (wanted("twins")) {
+			TwinChecks.run(context);
+		}
+
+		if (wanted("galaxies")) {
+			GalaxiesChecks.checkReopened(context);
+		}
+
+		// Pictures and figures for judging by eye (2026-12-23).
+		if (wanted("lookpacks")) {
+			LookChecks.packs(context);
+		}
+
+		if (wanted("lookedges")) {
+			LookChecks.edges(context);
+		}
+
+		if (wanted("lookfar")) {
+			LookChecks.far(context);
+		}
+
+		if (wanted("looklab")) {
+			LookLab.run(context);
+		}
+
+		if (wanted("server")) {
+			checkOnDedicatedServer(context);
+		}
+	}
+
+	/** The sections that share one world, by the original rules. */
+	private static void inTheFirstWorld(ClientGameTestContext context) {
 		try (TestSingleplayerContext world = context.worldBuilder().adjustSettings(OuterCraftClientGameTest::useUniverseWorldType).create()) {
 			TestServerContext server = world.getServer();
 			TestServerConnection connection = world.getConnection();
@@ -194,6 +262,7 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 				flattenHomeEdge(server, universe.home());
 				SeamChecks.checkSharedCells(context, server, universe.home());
 				SeamChecks.checkNeighboringFaceChunksArrive(context, server, connection, universe.home());
+				SeamChecks.checkDrawnStandingStill(context, server, connection, universe.home());
 				SeamChecks.checkBuildingAcrossAnEdge(context, server, connection, universe.home());
 				SeamChecks.checkStepsOnAnEdge(context, server, connection, universe.home());
 				command(server, "execute as @p run oc tp cradle top");
@@ -390,42 +459,6 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 			if (wanted("galaxies")) {
 				GalaxiesChecks.run(context, server, connection, universe);
 			}
-		}
-
-		// A second world, with a hothouse and an ocean world.
-		if (wanted("hot") || wanted("oceans") || wanted("moons") || wanted("terraform") || wanted("structures")) {
-			StructureChecks.checkHothouse(context);
-		}
-
-		if (wanted("sizes") || wanted("caverns")) {
-			WorldSizeChecks.checkWorldSizes(context);
-		}
-
-		if (wanted("bigworld")) {
-			WorldSizeChecks.checkBiggestWorld(context);
-		}
-
-		// Phase 8b: a world by the rules of Phase 8, its Cradle's ground in 3D.
-		if (wanted("ground")) {
-			GroundChecks.run(context);
-		}
-
-		// Phase 8e to 8g: worlds made by the generator, visited.
-		if (wanted("worlds")) {
-			WorldsChecks.run(context);
-		}
-
-		// Phase 9: twin planets.
-		if (wanted("twins")) {
-			TwinChecks.run(context);
-		}
-
-		if (wanted("galaxies")) {
-			GalaxiesChecks.checkReopened(context);
-		}
-
-		if (wanted("server")) {
-			checkOnDedicatedServer(context);
 		}
 	}
 
@@ -1315,6 +1348,20 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 	static void teleport(TestServerContext server, double x, double y, double z, float yaw, float pitch) {
 		// Fixed-point: the game reads no exponents, and stars' spaces are millions of blocks out (Phase 7c.3).
 		command(server, String.format(Locale.ROOT, "execute as @p run tp @s %.4f %.4f %.4f %.2f %.2f", x, y, z, yaw, pitch));
+	}
+
+	/** The render distance to measure with (-Pview, see build.gradle). */
+	static final int VIEW = Integer.getInteger("outercraft.view", 12);
+
+	/**
+	 * Sets the render distance as the video settings do: the server is told too. (Setting the option alone leaves it sending
+	 * real chunks only as far as it was told last, the tests' five; found on 2026-12-23.)
+	 */
+	static void renderDistance(ClientGameTestContext context, int chunks) {
+		context.runOnClient(mc -> {
+			mc.options.renderDistance().set(chunks);
+			mc.options.broadcastOptions();
+		});
 	}
 
 	/** Waits for a teleport to land and the new surroundings to be drawn. */

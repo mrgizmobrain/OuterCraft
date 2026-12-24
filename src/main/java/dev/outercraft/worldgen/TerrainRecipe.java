@@ -1,7 +1,9 @@
 package dev.outercraft.worldgen;
 
 import java.util.Collections;
+import java.util.EnumMap;
 import java.util.EnumSet;
+import java.util.Map;
 import java.util.Set;
 
 import org.jspecify.annotations.Nullable;
@@ -35,8 +37,41 @@ import dev.outercraft.universe.SystemGenerator;
  * @param continents how much more (positive) or less (negative) land than the game's it has: added to its
  *                   continentalness
  * @param landforms  the landforms it has
+ * @param variety    what sets its land apart from other worlds' of its kind, since {@link SystemGenerator#RULES_VARIED}; null for
+ *                   Cradle's and for worlds made before
  */
-public record TerrainRecipe(Source source, double strength, double broad, double climate, double stretch, double continents, Set<Landform> landforms) {
+public record TerrainRecipe(Source source, double strength, double broad, double climate, double stretch, double continents, Set<Landform> landforms,
+		@Nullable Variety variety) {
+	/**
+	 * What sets a world's land apart from other worlds' of its kind.
+	 *
+	 * @param relief  how high its own land's hills and ranges stand, against the usual (1)
+	 * @param spacing how far apart its own land's continents are, against the usual (1)
+	 * @param rugged  how much more mountainous than the game's its land is (or flatter, negative): taken from its erosion
+	 * @param warmer  how much warmer than the game's its climate is (or colder): added to its temperature
+	 * @param wetter  how much wetter than the game's its climate is (or drier): added to its vegetation
+	 * @param frost   what a frozen world's ground is
+	 */
+	public record Variety(double relief, double spacing, double rugged, double warmer, double wetter, Frost frost) {
+	}
+
+	/** What a frozen world's ground is. */
+	public enum Frost {
+		/** Snow, scoured to ice in patches: all of them before. */
+		SNOW,
+		/** Bare blue ice, snow lying on it in drifts. */
+		GLACIER,
+		/** A red-brown crust, as starlight makes of the ices of far-off worlds, its heights white. */
+		TAR,
+		/** Black rock, snow only in its hollows. */
+		SOOT
+	}
+
+	/** Without anything that sets it apart. */
+	public TerrainRecipe(Source source, double strength, double broad, double climate, double stretch, double continents, Set<Landform> landforms) {
+		this(source, strength, broad, climate, stretch, continents, landforms, null);
+	}
+
 	/** Where a world's land's height comes from. */
 	public enum Source {
 		/** The game's own recipe ({@link VanillaShape}). */
@@ -62,7 +97,30 @@ public record TerrainRecipe(Source source, double strength, double broad, double
 		/** Cliffs leaning out over their feet. */
 		OVERHANGS,
 		/** Round shafts dropping from the surface. */
-		SINKHOLES
+		SINKHOLES,
+		// Since RULES_VARIED ({@link Landforms}): one or more of them give each world a face of its own.
+		/** One great rift, a third of the way round the world or more, its walls in steps. */
+		RIFT,
+		/** The scar of one great impact: a round plain (a round sea, where there are seas) in a ring of mountains, a peak in its middle. */
+		BASIN,
+		/** One mountain over all others, its foot half a face wide. */
+		GREAT_PEAK,
+		/** Steep towers of rock with flat green tops: wet worlds. */
+		KARST,
+		/** Rings of sand in the open sea, a lagoon in each: ocean worlds. */
+		ATOLLS,
+		/** Land in broad steps. */
+		TERRACES,
+		/** Tablelands cut up by a maze of narrow valleys. */
+		LABYRINTH,
+		/** Long low ridges side by side, carved by the wind: dry worlds. */
+		YARDANGS,
+		/** Deep cracks in fields of ice: frozen worlds. */
+		CREVASSES,
+		/** Plains of ice in many-sided cells, a trough round each: frozen worlds. */
+		ICE_CELLS,
+		/** Ground in many-sided columns of basalt, one a step higher than the next: volcanic and scorched worlds. */
+		COLUMNS
 	}
 
 	/** The game's own overworld, fitted to a planet: Cradle's. */
@@ -104,6 +162,10 @@ public record TerrainRecipe(Source source, double strength, double broad, double
 
 		if (body.kind() != BodySpec.Kind.PLANET || world.giant()) {
 			return null;
+		}
+
+		if (rules >= SystemGenerator.RULES_VARIED) {
+			return varied(body, world);
 		}
 
 		long seed = body.seed();
@@ -165,6 +227,129 @@ public record TerrainRecipe(Source source, double strength, double broad, double
 		}
 
 		return new TerrainRecipe(Source.OWN, strength, 1.25, 4, 1, 0, landforms);
+	}
+
+	/** How likely a world has a landform that stands out, a second and a third. */
+	private static final double[] LIKELY = {0.92, 0.5, 0.2};
+	/** The same on a world like Cradle, whose land is the game's. */
+	private static final double[] LIKELY_CRADLE_LIKE = {0.6, 0.15};
+
+	/** A planet's recipe since {@link SystemGenerator#RULES_VARIED}: its land's numbers by its seed, its climate by its warmth, and a few landforms that suit it. */
+	private static TerrainRecipe varied(BodySpec body, PlanetTraits world) {
+		long seed = body.seed();
+		double low = lowGravity(body);
+		Map<Landform, Double> suits = new EnumMap<>(Landform.class);
+
+		if (cradleLike(world)) {
+			double continents = (PlanetTraits.CRADLE_SHARE - world.oceanShare()) * CONTINENTS_PER_SHARE;
+			double warmer = Math.clamp(1.6 * (world.warmth() - 1), -0.45, 0.45) + 0.2 * (unit(seed, 15) - 0.5), wetter = 0.8 * (unit(seed, 16) - 0.5) - 0.5 * world.dryness();
+			Variety variety = new Variety(1, 1, 0.55 * (unit(seed, 14) - 0.45), warmer, wetter, Frost.SNOW);
+			suits.put(Landform.KARST, wetter > 0 ? 3.0 : 0.7);
+			suits.put(Landform.RIFT, 1.5);
+			suits.put(Landform.BASIN, 1.5);
+			suits.put(Landform.GREAT_PEAK, 1.8);
+			suits.put(Landform.ATOLLS, world.oceanShare() > 0.5 ? 5.0 : 0.3);
+			Set<Landform> landforms = chosen(suits, seed, LIKELY_CRADLE_LIKE);
+			boolean hangs = low > 0.3 || unit(seed, 17) < 0.2;
+
+			if (hangs) {
+				landforms.add(Landform.OVERHANGS);
+			}
+
+			if (hangs && unit(seed, 18) < 0.5) {
+				landforms.add(Landform.ARCHES);
+			}
+
+			if (unit(seed, 1) < 0.6 * low) {
+				landforms.add(Landform.FLOATING_ROCKS);
+			}
+
+			return new TerrainRecipe(Source.VANILLA, 0.7 + 0.8 * unit(seed, 13) + 1.3 * low, 0.9 + 0.7 * unit(seed, 10), 2.6 + 3.2 * unit(seed, 11), 0.8 + 0.6 * unit(seed, 12), continents,
+					landforms, variety);
+		}
+
+		boolean keeps = world.cratered() || world.has(PlanetTraits.Feature.VOLCANOES), dry = world.dryness() >= 0.4, frozen = world.ice() >= 0.4;
+		Frost frost = !world.frozen() ? Frost.SNOW : frost(world.warmth(), unit(seed, 20));
+		Variety variety = new Variety(0.6 + 0.65 * unit(seed, 13), 0.65 + 1.2 * unit(seed, 14), 0, 0, 0, frost);
+		suits.put(Landform.RIFT, 2.0);
+		suits.put(Landform.BASIN, world.cratered() ? 2.5 : 1.5);
+		suits.put(Landform.GREAT_PEAK, keeps ? 0.6 : 1.6);
+		suits.put(Landform.TERRACES, 1.0);
+		suits.put(Landform.LABYRINTH, frost == Frost.TAR ? 3.0 : dry ? 1.6 : 0.8);
+		suits.put(Landform.CANYONS, dry || !world.hasSeas() ? 1.6 : 0.6);
+
+		if (dry) {
+			suits.put(Landform.MESAS, 2.4);
+			suits.put(Landform.YARDANGS, 2.0);
+		}
+
+		if (dry || !world.hasSeas()) {
+			suits.put(Landform.SALT_PLAINS, 1.5);
+		}
+
+		if (frozen) {
+			suits.put(Landform.CREVASSES, frost == Frost.GLACIER ? 4.0 : 2.0);
+			suits.put(Landform.ICE_CELLS, frost == Frost.SOOT ? 1.0 : 2.5);
+		}
+
+		if (keeps || world.volcanism() >= 0.3) {
+			suits.put(Landform.COLUMNS, 2.5);
+		}
+
+		if (low >= 0.3) {
+			suits.put(Landform.SPIRES, 1.6);
+		}
+
+		Set<Landform> landforms = chosen(suits, seed, LIKELY);
+		double strength = 0;
+
+		// A light world's land in 3D: one or two shapes of it, not all.
+		if (!keeps && low > 0.3) {
+			Map<Landform, Double> light = new EnumMap<>(Landform.class);
+			light.put(Landform.OVERHANGS, 2.0);
+			light.put(Landform.FLOATING_ROCKS, 2 * low);
+			light.put(Landform.SINKHOLES, 1.0);
+
+			if (world.hasSeas()) {
+				light.put(Landform.ARCHES, 1.5);
+			}
+
+			Set<Landform> hangs = chosen(light, seed ^ 0x3D, new double[] {0.8, 0.45});
+			landforms.addAll(hangs);
+			strength = hangs.isEmpty() ? 0 : hangs.contains(Landform.OVERHANGS) ? 1 + 1.5 * low : 0.5;
+		}
+
+		return new TerrainRecipe(Source.OWN, strength, 1.25, 4, 1, 0, landforms, variety);
+	}
+
+	/** What a frozen world's ground is, by how warm it is and a roll of its own: the farther out, the oftener dark with tar. */
+	private static Frost frost(double warmth, double roll) {
+		double tar = warmth < 0.5 ? 0.35 : 0.12, glacier = 0.28, soot = 0.17;
+		return roll < tar ? Frost.TAR : roll < tar + glacier ? Frost.GLACIER : roll < tar + glacier + soot ? Frost.SOOT : Frost.SNOW;
+	}
+
+	/** Landforms drawn from those that suit a world, each as likely as it is suited: a first, a second and so on, each this likely if there was one before. */
+	private static Set<Landform> chosen(Map<Landform, Double> suits, long seed, double[] likely) {
+		Set<Landform> landforms = EnumSet.noneOf(Landform.class);
+
+		for (int k = 0; k < likely.length && !suits.isEmpty() && unit(seed, 30 + 2 * k) < likely[k]; k++) {
+			double total = suits.values().stream().mapToDouble(Double::doubleValue).sum(), roll = unit(seed, 31 + 2 * k) * total;
+			Landform one = null;
+
+			for (Map.Entry<Landform, Double> entry : suits.entrySet()) {
+				one = entry.getKey();
+				roll -= entry.getValue();
+
+				if (roll < 0) {
+					break;
+				}
+			}
+
+			landforms.add(one);
+			suits.remove(one);
+		}
+
+		return landforms;
 	}
 
 	/** Whether a world is like Cradle, and has the game's own land: water seas, air to breathe, life, neither frozen nor dry. */

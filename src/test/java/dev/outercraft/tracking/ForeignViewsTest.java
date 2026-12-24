@@ -1,6 +1,7 @@
 package dev.outercraft.tracking;
 
 import java.util.EnumSet;
+import java.util.Random;
 
 import org.joml.Vector3d;
 import org.junit.jupiter.api.Test;
@@ -13,6 +14,8 @@ import dev.outercraft.universe.BodySpec;
 import dev.outercraft.universe.OrbitingPlot;
 import dev.outercraft.universe.PlotLayout;
 import dev.outercraft.universe.Universe;
+import dev.outercraft.universe.WorldScale;
+import dev.outercraft.worldgen.PlanetTerrain;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -34,6 +37,61 @@ class ForeignViewsTest {
 		// is about 94 blocks away, deep under the edges; a view of three chunks (the sections drawn reach 64
 		// blocks every way) does not reach it.
 		assertTrue(ForeignViews.compute(UNIVERSE, top.originX() + 0.5, 70, top.originZ() + 0.5, 3).isEmpty());
+	}
+
+	/** The home planet at the size worlds have by default, and what a player on its top face is sent of the others, seeing this many chunks. */
+	private static final Universe LARGER = Universe.forSeed(1, WorldScale.DEFAULT, 1);
+
+	/** (So high over the ground.) */
+	private static LongSet sentFrom(int lx, double up, int lz, int view, int simulated) {
+		FaceTransform top = LARGER.home().faceTransform(CubeFace.POS_Y);
+		int ground = LARGER.home().halfWidth() + PlanetTerrain.of(LARGER.home()).groundOffset(CubeFace.POS_Y, lx, lz);
+		return ForeignViews.compute(LARGER, top.originX() + lx + 0.5, top.originY() + ground + up, top.originZ() + lz + 0.5, 0, 0, 0, view, 16 * simulated, 0, chunk -> false);
+	}
+
+	private static int of(LongSet chunks, CubeFace face) {
+		int n = 0;
+
+		for (long packed : chunks) {
+			n += LARGER.home().geometry().faceAt((int) packed * 16) == face ? 1 : 0;
+		}
+
+		return n;
+	}
+
+	@Test
+	void theFacesRoundOneAreNotSentStraightThroughTheGround() {
+		// (Until 2026-12-23 some 1100 chunks here, and with the longest view 2700: all of the four faces round it, though the edges hide them.)
+		int near = sentFrom(0, 2, 0, 12, 12).size(), far = sentFrom(0, 2, 0, 32, 16).size();
+		assertTrue(near < 400, "in the middle of a face, at the game's own settings, only the rows along the edges: " + near);
+		assertTrue(far < 700, "with a long view, only what is as near by foot as the world goes on: " + far);
+		// Deep down, where the faces meet, they are near.
+		LongSet deep = sentFrom(0, -140, 0, 12, 12);
+
+		for (CubeFace face : new CubeFace[] {CubeFace.POS_X, CubeFace.NEG_X, CubeFace.POS_Z, CubeFace.NEG_Z}) {
+			assertTrue(of(deep, face) > 100, face + " deep down: " + of(deep, face));
+		}
+	}
+
+	@Test
+	void theNextFaceComesALittleAtATimeAndIsAllThereWellBeforeItsEdge() {
+		int r = LARGER.home().halfWidth(), before = of(sentFrom(0, 2, 0, 32, 16), CubeFace.POS_X), most = 0;
+
+		for (int in = r - 8; in >= ForeignViews.APPROACH; in -= 8) {
+			int now = of(sentFrom(r - in, 2, 0, 32, 16), CubeFace.POS_X);
+			most = Math.max(most, now - before);
+			before = now;
+		}
+
+		assertTrue(most <= 120, "at most so many chunks more for every half chunk walked: " + most);
+		LongSet near = sentFrom(r - ForeignViews.APPROACH, 2, 0, 32, 16);
+		FaceTransform east = LARGER.home().faceTransform(CubeFace.POS_X);
+
+		for (int lx = -r; lx < r; lx += 16) {
+			for (int lz = -r; lz < r; lz += 16) {
+				assertTrue(near.contains(chunkOf(east, lx, lz)), "all of the next face is there: " + lx + ", " + lz);
+			}
+		}
 	}
 
 	@Test
@@ -102,13 +160,83 @@ class ForeignViewsTest {
 	}
 
 	@Test
-	void howFarUnderAnEdgeCanBeSeen() {
-		// Within the ground's depth of the edge, a sight line can go straight down past it: no end.
-		assertEquals(Double.MAX_VALUE, ForeignViews.deepestSeen(30, 3, 40, 16));
-		// Farther off, less deep the farther, and over ground at the edge's level, hardly any way under it.
-		double near = ForeignViews.deepestSeen(60, 3, 40, 16), far = ForeignViews.deepestSeen(150, 3, 40, 16);
-		assertTrue(near > far && far > 0, near + " then " + far);
-		assertTrue(ForeignViews.deepestSeen(150, 3, 2, 16) < 12);
+	void howFarAColumnsOwnCellsAre() {
+		Random random = new Random(3);
+
+		for (int i = 0; i < 2000; i++) {
+			double lx = random.nextInt(-300, 300) + 0.5, ly = random.nextInt(-200, 300) + 0.5, lz = random.nextInt(-300, 300) + 0.5;
+			int cLx = 16 * random.nextInt(-14, 14), cLz = 16 * random.nextInt(-14, 14);
+			double best = Double.MAX_VALUE;
+
+			for (int x = cLx; x <= cLx + 16; x++) {
+				for (int z = cLz; z <= cLz + 16; z++) {
+					double y = Math.max(ly, Math.max(Math.abs(x), Math.abs(z)));
+					best = Math.min(best, Math.sqrt((x - lx) * (x - lx) + (y - ly) * (y - ly) + (z - lz) * (z - lz)));
+				}
+			}
+
+			double off = ForeignViews.nearestOwned(lx, ly, lz, cLx, cLz);
+			assertTrue(off <= Math.max(0, best - 1) + 1e-9 && off >= best - 2, lx + ", " + ly + ", " + lz + " from the column at " + cLx + ", " + cLz + ": " + off + ", tried out " + best);
+		}
+	}
+
+	/** Whether a spot of a body is seen from another: no ground or sea in between. */
+	private static boolean isSeen(PlanetTerrain terrain, Vector3d eye, Vector3d spot) {
+		Vector3d step = eye.sub(spot, new Vector3d()), at = new Vector3d(spot);
+		int steps = (int) Math.ceil(step.length());
+		step.div(steps);
+
+		for (int i = 1; i < steps; i++) {
+			at.add(step);
+			int x = (int) Math.floor(at.x), y = (int) Math.floor(at.y), z = (int) Math.floor(at.z);
+
+			if (terrain.isGround(x, y, z) || terrain.isWater(x, y, z)) {
+				return false;
+			}
+		}
+
+		return true;
+	}
+
+	@Test
+	void whatIsSeenOverAnEdgeIsSent() {
+		int seen = 0, missed = 0;
+
+		for (int seed = 1; seed <= 6; seed++) {
+			Universe universe = Universe.forSeed(seed, WorldScale.DEFAULT, 1);
+			BodySpec home = universe.home();
+			PlanetTerrain terrain = PlanetTerrain.of(home);
+			FaceTransform top = home.faceTransform(CubeFace.POS_Y);
+			int r = home.halfWidth(), farIn = r - ForeignViews.APPROACH;
+
+			// From well in on a face, on the ground, on a tower and flying: too far in for the next face to be sent for its own sake.
+			for (int[] at : new int[][] {{0, 2, 0}, {farIn - 10, 2, 0}, {-farIn + 20, 30, 40}, {30, 60, farIn - 25}, {-60, 150, -70}, {50, 150, -farIn + 5}}) {
+				double x = top.originX() + at[0] + 0.5, y = top.originY() + r + terrain.groundOffset(CubeFace.POS_Y, at[0], at[2]) + at[1], z = top.originZ() + at[2] + 0.5;
+				LongSet chunks = ForeignViews.compute(universe, x, y, z, 32);
+				Vector3d eye = top.plotToBody(new Vector3d(x, y + 1.62, z), new Vector3d());
+
+				for (CubeFace face : new CubeFace[] {CubeFace.POS_X, CubeFace.NEG_X, CubeFace.POS_Z, CubeFace.NEG_Z}) {
+					FaceTransform map = home.faceTransform(face);
+
+					for (int lx = -r + 4; lx < r; lx += 8) {
+						for (int lz = -r + 4; lz < r; lz += 8) {
+							// (The top of a tree there.)
+							int offset = Math.max(terrain.groundOffset(face, lx, lz) + 10, PlanetTerrain.SEA_LEVEL_OFFSET);
+							Vector3d spot = map.plotToBody(new Vector3d(map.originX() + lx + 0.5, map.originY() + r + offset + 0.5, map.originZ() + lz + 0.5), new Vector3d());
+
+							if (isSeen(terrain, eye, spot)) {
+								seen++;
+								missed += chunks.contains(chunkOf(map, lx, lz)) ? 0 : 1;
+							}
+						}
+					}
+				}
+			}
+		}
+
+		System.out.println(seen + " spots of other faces seen, " + missed + " of them not sent");
+		assertTrue(seen > 500, "spots seen: " + seen);
+		assertTrue(missed <= seen / 50, missed + " of " + seen + " spots seen are in chunks not sent");
 	}
 
 	@Test

@@ -16,11 +16,13 @@ import net.minecraft.world.level.ChunkPos;
 import dev.outercraft.client.compat.sodium.FoldedSodium;
 
 /**
- * Sodium builds a chunk once it and all eight round it have their blocks and light. Of a neighboring
- * face only what can be seen is sent, so the chunks at the rim of that would never be built (holes in
- * the face, the far ground showing through). With folded faces a chunk is built once it has its own
- * blocks and light; those round it arriving later have it built again (the game marks it changed as
- * their light is turned on), as the game's own renderer does.
+ * Sodium builds a chunk once it and all eight round it have their blocks and light. Of an orbiting plot only
+ * what is near is sent, with nothing round it, so its chunks at the rim of that would never be built: there a
+ * chunk is built once it has its own blocks and light, and again as those round it come.
+ *
+ * <p>(Until 2026-12-23 the faces' chunks were too, for want of those past the rim of what can be seen of a
+ * neighboring face; now those are sent with it, see ForeignViews. Built again for each neighbor that came, every
+ * section was built up to nine times over just after crossing an edge.)
  */
 @Mixin(ChunkTracker.class)
 abstract class ChunkTrackerMixin {
@@ -42,7 +44,7 @@ abstract class ChunkTrackerMixin {
 
 	@Inject(method = "updateMerged", at = @At("HEAD"), cancellable = true)
 	private void outercraft$readyOnItsOwn(int x, int z, CallbackInfo ci) {
-		if (!FoldedSodium.ACTIVE) {
+		if (!FoldedSodium.ACTIVE || FoldedSodium.comesWithNeighbors(x, z)) {
 			return;
 		}
 

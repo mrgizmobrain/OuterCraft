@@ -4,7 +4,9 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.EnumMap;
+import java.util.EnumSet;
 import java.util.Map;
+import java.util.Set;
 
 import net.minecraft.SharedConstants;
 import net.minecraft.server.Bootstrap;
@@ -56,7 +58,13 @@ class WorldLookTest {
 
 	@Test
 	void plantsFollowTheirStarAndEveryPaletteOccurs() {
-		Universe home = Universe.forSeed(WORLD, 1, 1, SystemGenerator.RULES_TRAITS);
+		plantsAndPalettes(SystemGenerator.RULES_TRAITS, EnumSet.range(WorldLook.Palette.NATURAL, WorldLook.Palette.MUD), 0.3);
+		plantsAndPalettes(SystemGenerator.RULES_VARIED, EnumSet.allOf(WorldLook.Palette.class), 0.45);
+	}
+
+	/** By these rules exactly these palettes occur, and giants are pale from this cold on. */
+	private static void plantsAndPalettes(int rules, Set<WorldLook.Palette> occur, double cold) {
+		Universe home = Universe.forSeed(WORLD, 1, 1, rules);
 		Map<WorldLook.Palette, Integer> palettes = new EnumMap<>(WorldLook.Palette.class);
 		int red = 0, blue = 0;
 		double warmest = 0, coldest = 9, warmestLuma = 0, coldestLuma = 0;
@@ -109,12 +117,37 @@ class WorldLookTest {
 			}
 		}
 
-		for (WorldLook.Palette palette : WorldLook.Palette.values()) {
-			assertTrue(palettes.getOrDefault(palette, 0) > 0, palette + " never occurs: " + palettes);
-		}
+		System.out.println("Palettes by rules " + rules + ": " + palettes);
+		assertEquals(occur, palettes.keySet(), "palettes by rules " + rules + ": " + palettes);
 
 		assertTrue(red > 0 && blue > 0, red + " round red dwarfs, " + blue + " round hot stars");
-		assertTrue(warmest > 0.55 && coldest < 0.3 && warmestLuma < coldestLuma, "the warmest giant (" + warmest + ") " + warmestLuma + ", the coldest (" + coldest + ") " + coldestLuma);
+		assertTrue(warmest > 0.55 && coldest < cold && warmestLuma < coldestLuma, "the warmest giant (" + warmest + ") " + warmestLuma + ", the coldest (" + coldest + ") " + coldestLuma);
+	}
+
+	/** Water's texture tinted as near by (the biome's color leaned to the world's, laid on the texture's gray) comes out as the far ground has it (what is already on it leaned). */
+	@Test
+	void watersTintIsTheSameNearAndFar() {
+		Universe home = Universe.forSeed(WORLD, 1, 1, SystemGenerator.RULES_CURRENT);
+		int tinted = 0;
+
+		for (int n = 1; n <= 60; n++) {
+			Universe system = home.systemFor(n);
+
+			for (BodySpec body : system.bodies()) {
+				WorldLook look = system.look(body);
+
+				for (int tint : new int[] {0x3F76E4, 0x45ADF2, 0x617B64}) {
+					int gray = 0xB1B1B1, near = WorldLook.multiplyMix(look.water(tint), gray, 1), far = look.water(WorldLook.multiplyMix(tint, gray, 1), gray);
+					tinted += look.water(tint) == tint ? 0 : 1;
+
+					for (int shift = 0; shift <= 16; shift += 8) {
+						assertTrue(Math.abs((near >> shift & 0xFF) - (far >> shift & 0xFF)) <= 2, body.name() + ": water " + Integer.toHexString(near) + " near by, " + Integer.toHexString(far) + " from afar");
+					}
+				}
+			}
+		}
+
+		assertTrue(tinted > 30, tinted + " waters of another color");
 	}
 
 	@Test

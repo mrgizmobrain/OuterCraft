@@ -26,6 +26,7 @@ import dev.outercraft.environment.LocalWeather;
 import dev.outercraft.environment.SealedRooms;
 import dev.outercraft.environment.SkyContext;
 import dev.outercraft.lod.FarGround;
+import dev.outercraft.tracking.BlockColumns;
 import dev.outercraft.universe.Seams;
 import dev.outercraft.universe.SharedCells;
 import dev.outercraft.universe.UniverseDimension;
@@ -128,6 +129,7 @@ abstract class LevelMixin implements SkyContext {
 	@Inject(method = "setBlock(Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/block/state/BlockState;II)Z", at = @At("RETURN"))
 	private void outercraft$roomsChanged(BlockPos pos, BlockState state, int flags, int limit, CallbackInfoReturnable<Boolean> cir) {
 		if (cir.getReturnValueZ()) {
+			BlockColumns.changed((Level) (Object) this, pos, state);
 			SharedCells.changed((Level) (Object) this, pos);
 			SealedRooms.changed((Level) (Object) this, pos, state);
 		}

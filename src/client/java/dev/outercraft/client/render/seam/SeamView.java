@@ -11,6 +11,7 @@ import net.minecraft.world.level.block.state.BlockState;
 import dev.outercraft.math.CubeFace;
 import dev.outercraft.math.FaceTransform;
 import dev.outercraft.universe.BodySpec;
+import dev.outercraft.universe.PlotLayout;
 import dev.outercraft.universe.Universe;
 import dev.outercraft.worldgen.PlanetTerrain;
 
@@ -30,6 +31,9 @@ public final class SeamView {
 	final CubeFace viewer;
 	private final FaceTransform[] maps = new FaceTransform[6];
 	private final int minX, minY, minZ, maxX, maxY, maxZ;
+	/** Where the viewer's map has the body's middle; and how the maps are laid out (asked for at each lookup, of a thread's own, it was a third of building a section at an edge). */
+	private final int originX, originY, originZ;
+	private final PlotLayout.Geometry geometry = Universe.layout().geometry();
 	/** Copies of other faces' sections, keyed by section position in the owning face's own map. */
 	private final Long2ObjectOpenHashMap<Blocks> foreign = new Long2ObjectOpenHashMap<>();
 
@@ -57,6 +61,9 @@ public final class SeamView {
 			maps[face.ordinal()] = body.faceTransform(face);
 		}
 
+		originX = maps[viewer.ordinal()].originX();
+		originY = maps[viewer.ordinal()].originY();
+		originZ = maps[viewer.ordinal()].originZ();
 		// The game's snapshot covers the section and one section all round it.
 		minX = (sectionX - 1) << 4;
 		minY = (sectionY - 1) << 4;
@@ -90,11 +97,22 @@ public final class SeamView {
 	 * @return false if the position is not in one of this body's face maps
 	 */
 	boolean resolve(int x, int y, int z) {
-		if (Universe.layout().geometry().bodyIndexAt(x, z) != body.number()) {
+		if (inSnapshot(x, y, z)) {
+			// Most are here, of the viewer's own map, and clearly its own: higher up than they are far out (by cells' middles).
+			int up = 2 * (y - originY) + 1;
+
+			if (up > Math.abs(2 * (x - originX) + 1) && up > Math.abs(2 * (z - originZ) + 1)) {
+				askedIn = owner = viewer;
+				ownerPos.set(x, y, z);
+				return true;
+			}
+		}
+
+		if (geometry.bodyIndexAt(x, z) != body.number()) {
 			return false;
 		}
 
-		CubeFace face = Universe.layout().geometry().faceAt(x);
+		CubeFace face = geometry.faceAt(x);
 		askedIn = face;
 		FaceTransform here = maps[face.ordinal()];
 		face.localToBody().applyCell(x - here.originX(), y - here.originY(), z - here.originZ(), cell);

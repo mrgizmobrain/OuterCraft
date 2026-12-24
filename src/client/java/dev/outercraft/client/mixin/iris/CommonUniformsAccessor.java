@@ -6,7 +6,7 @@ import org.spongepowered.asm.mixin.gen.Invoker;
 
 import net.irisshaders.iris.uniforms.CommonUniforms;
 
-/** For tests: the sky's color as Iris gives it to the pack. */
+/** The sky's color as Iris gives it to the pack (see {@code IrisSky.daySky}, and for tests). */
 @Mixin(value = CommonUniforms.class, remap = false)
 public interface CommonUniformsAccessor {
 	@Invoker("getSkyColor")

@@ -1,42 +1,31 @@
 package dev.outercraft.lod;
 
-import java.io.BufferedInputStream;
-import java.io.BufferedOutputStream;
-import java.io.DataInputStream;
-import java.io.DataOutputStream;
-import java.io.IOException;
-import java.io.InputStream;
-import java.io.OutputStream;
-import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.UUID;
-import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.zip.GZIPInputStream;
-import java.util.zip.GZIPOutputStream;
 
 import org.joml.Vector3d;
 import org.jspecify.annotations.Nullable;
 
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.core.Holder;
 import net.minecraft.core.QuartPos;
+import net.minecraft.core.Registry;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.tags.BlockTags;
+import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.EmptyBlockGetter;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.block.Block;
@@ -44,8 +33,10 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.LiquidBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
+import net.minecraft.world.level.LightLayer;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.storage.LevelResource;
+import net.minecraft.world.phys.shapes.VoxelShape;
 
 import dev.outercraft.OuterCraft;
 import dev.outercraft.galaxy.Galaxies;
@@ -55,6 +46,7 @@ import dev.outercraft.universe.BodySpec;
 import dev.outercraft.universe.Frame;
 import dev.outercraft.universe.Universe;
 import dev.outercraft.universe.UniverseDimension;
+import dev.outercraft.worldgen.GiantClouds;
 import dev.outercraft.worldgen.PlanetBiome;
 import dev.outercraft.worldgen.PlanetTerrain;
 
@@ -70,13 +62,19 @@ import dev.outercraft.worldgen.PlanetTerrain;
  * top of any leaves over it and their block, and under water (or lava) the top of the floor and its
  * block (0 if none was found: near an edge, the cells under a deep sea can be the neighboring face's),
  * and the biome at its top (as {@link dev.outercraft.worldgen.PlanetBiome#ordinal} + 1; 0 for none of
- * planets; in its low 16 bits, see {@link #biomeOf}; and above those, the biome as the game has it, {@link #realBiomeOf}),
+ * planets; in its low 12 bits, see {@link #biomeOf}; and above those, the biome as the game has it, {@link #realBiomeOf}),
  * which tints grass, leaves and water, and the brightest
  * light anything on its ground gives off (a torch, a lantern, lava; {@link #glowOf}), so lights show from afar
- * at night; and the log of a tree's trunk standing in the column under its crown (0 if none). A tree's logs
+ * at night, and apart from it that of what hovers over it ({@link #hungGlowOf}; since 2026-12-24); and the log of a tree's trunk standing in the column under its crown (0 if none). A tree's logs
  * under or among its leaves are not the ground (taken for it, a far tree stood as a pillar from the ground to
  * its top), and its crown ends where two blocks of air come under its leaves (a bush under a tree is not part of
- * it; taken for it, the crown hung to the ground). Heights are above the face's nominal surface, as
+ * it; taken for it, the crown hung to the ground). On land, the two numbers that under water say what its floor is are
+ * the two blocks under the top (or the top's own, where those are air), the higher one last, for the sides of slopes
+ * (since 2026-12-23; until a chunk summed up before is loaded again, they are 0); and the leaves' block has
+ * {@link #SNOWY_CROWN} with it where snow lies on them. Something hovering over the ground (a floating rock, a bridge, an
+ * arch) is kept as a crown is, with {@link #HOVERING}: its top block, and for a trunk's log the block its sides show, with how
+ * many blocks deep its top one goes ({@link #hungCap}; since 2026-12-23; taken for the ground, floating rocks were pillars standing in the sea). A gas giant's
+ * ground is its deck of cloud, with nothing under it (since 2026-12-24; its islands were taken for it, and its deck was full of holes from afar). Heights are above the face's nominal surface, as
  * {@link PlanetTerrain#groundOffset} gives them, and blocks are by {@link Block#getId} (0: none).
  *
  * <p>Each galaxy's universe keeps its own ({@link Store}, Phase 7f): home's in the world's folder's
@@ -88,6 +86,28 @@ public final class RealGround {
 	public static final int PER_COLUMN = 9;
 	public static final int SIZE = 256 * PER_COLUMN;
 
+	/** What a summary's number for a crown's leaves is their block's, and whether snow lies on them. */
+	static final int CROWN_BLOCK = 0x1FFF_FFFF, SNOWY_CROWN = 1 << 30;
+	/** And whether it is no crown, but something else hovering over the ground. */
+	public static final int HOVERING = 1 << 29;
+
+	/** For something hovering, a summary's number for its sides is their block's, and above that how many blocks under its top still are of its top block, less one. */
+	private static final int CAP_SHIFT = 24, CAP_MOST = 32, SIDE_BLOCK = (1 << CAP_SHIFT) - 1;
+
+	/** The block the sides of something hovering show, below its {@link #hungCap}. */
+	static int hungSide(int value) {
+		return value & SIDE_BLOCK;
+	}
+
+	/** How many blocks down from its top the sides of something hovering show its top block. */
+	static int hungCap(int value) {
+		return (value >>> CAP_SHIFT) + 1;
+	}
+
+	static int hung(int side, int cap) {
+		return side & SIDE_BLOCK | Math.clamp(cap - 1, 0, CAP_MOST - 1) << CAP_SHIFT;
+	}
+
 	/** How many chunks round a player, along their face, are sent, and made where never made. */
 	public static final int REACH = 32;
 
@@ -96,29 +116,30 @@ public final class RealGround {
 	/** At most this many summaries go to a player each time; and so many to a packet. */
 	private static final int SENDS = 64, PER_PACKET = 16;
 	/**
-	 * At most this many chunks are being made for the far ground at once, and only while the server's ticks take less
-	 * than this; one not made within {@link #MAKING_TICKS} is given up on (tried again later).
+	 * At most this many chunks are being made for the far ground at once: this few while the server's ticks take less than {@link #SPARE_NANOS}
+	 * (none if they take longer), and this many while they take less than {@link #IDLE_NANOS}. Making them is the game's worker threads' work, so
+	 * more at once are made that much faster, and hardly cost the server anything (measured on 2026-12-23 with six cores: 2 at once, 9 a second and
+	 * ticks of 1.8 ms; 8 at once, 37 a second and 2.1 ms). One not made within {@link #MAKING_TICKS} is given up on (tried again later).
 	 */
-	private static final int MAKING = 2, MAKING_TICKS = 600;
-	private static final long SPARE_NANOS = 25_000_000L;
+	private static final int FEW = 2, MANY = Math.clamp(Runtime.getRuntime().availableProcessors() / 2, FEW, 8), MAKING_TICKS = 600;
+	private static final long SPARE_NANOS = 25_000_000L, IDLE_NANOS = 8_000_000L;
 	/** None are made for this long (ticks) after a player has jumped somewhere (teleported, or gone fast), while the chunks round them load; nor while the server has this many tasks waiting. */
 	private static final int QUIET = 200, BUSY = 16;
 	/** How far down from a column's highest block it is looked through for its ground. */
-	private static final int SCAN = 128;
-	/** Chunks a side in each file. */
-	private static final int REGION = 32;
+	static final int SCAN = 128;
+	/** As high as a carpet, or a lily pad: what is no higher lies on the ground. */
+	private static final double FLAT = 0.125;
+	/** What hovers over the ground is no thicker than this, and has at least so much air under it (blocks), lit by the sky from beside it (a cave's roof is the ground). */
+	private static final int HOVER_THICKEST = 24, HOVER_GAP = 6;
 	/** Summaries are written out this often (ticks), and when the server stops. */
 	private static final int SAVE_EVERY = 1200;
 
 	/** What one galaxy's universe level keeps. */
 	private static final class Store {
 		final ServerLevel level;
-		final Path folder;
-		final Map<Long, int[]> summaries = new HashMap<>();
+		final GroundRegions regions;
 		/** How many times each chunk has been summed up since the server started: a player is sent a chunk again when it has been since. */
 		final Map<Long, Integer> versions = new HashMap<>();
-		final Set<Long> regionsRead = new HashSet<>();
-		final Set<Long> regionsChanged = new HashSet<>();
 		final Map<UUID, Map<Long, Integer>> sent = new HashMap<>();
 		/** Chunks being made for the far ground (with the server tick each was asked for), and those to make next, nearest a player first. */
 		final Map<Long, Integer> makingNow = new HashMap<>();
@@ -129,9 +150,11 @@ public final class RealGround {
 
 		Store(ServerLevel level, Path folder) {
 			this.level = level;
-			this.folder = folder;
+			regions = new GroundRegions(folder, FILES);
 		}
 	}
+
+	private static final ExecutorService FILES = GroundRegions.thread("OuterCraft far ground saving");
 
 	/** Each galaxy's universe's, by the galaxy's number, as each is first wanted once the server has started. */
 	private static final Map<Integer, Store> STORES = new HashMap<>();
@@ -140,7 +163,7 @@ public final class RealGround {
 
 	/** A column's biome from its summary's last number (as {@link dev.outercraft.worldgen.PlanetBiome#ordinal} + 1; 0 for none). */
 	public static int biomeOf(int value) {
-		return value & 0xFFFF;
+		return value & 0xFFF;
 	}
 
 	/** How many biomes a summary can tell apart by their own registry numbers (see {@link #realBiomeOf}). */
@@ -158,6 +181,11 @@ public final class RealGround {
 	/** The brightest light given off on a column's ground, 0 to 15, from its summary's last number (0 in summaries from before 2026-12-07). */
 	public static int glowOf(int value) {
 		return (value >>> 16) & 15;
+	}
+
+	/** Likewise of what hovers over a column's ground (the lamps on a bridge, or on a floating base), from its summary's last number. */
+	public static int hungGlowOf(int value) {
+		return (value >>> 12) & 15;
 	}
 
 	/** For tests: how many chunks have been summed up, and asked to be made, since the server started. */
@@ -195,7 +223,7 @@ public final class RealGround {
 
 		if (store == null || store.level != server) {
 			if (store != null) {
-				save(store);
+				store.regions.save();
 			}
 
 			store = new Store(server, root.resolve(galaxy == 0 ? "outercraft_far_ground" : "outercraft_far_ground_galaxy_" + galaxy));
@@ -213,20 +241,28 @@ public final class RealGround {
 		}
 	}
 
-	/** A chunk has been loaded: summed up if new, or if it never was. */
+	/** A chunk has been loaded: summed up if new, or if it never was (or before what is under its top was noted). */
 	public static void loaded(ServerLevel level, LevelChunk chunk, boolean generated) {
 		Store store = store(level);
 
-		if (store != null && (generated || summary(store, chunk.getPos().pack()) == null)) {
+		if (store == null) {
+			return;
+		}
+
+		long key = chunk.getPos().pack();
+		int[] known = store.regions.now(key);
+
+		// (What is on disk of it is read in the background; until it has been, a chunk is summed up again, which takes far less than
+		// waiting for it here would: a file held up the server for a twentieth of a second.)
+		if (generated || known == null || isOld(known, deckOf(frameOf(store, chunk)) != null)) {
+			store.regions.ready(key);
 			sumUp(store, chunk);
 		}
 
-		if (store != null) {
-			store.makingNow.remove(chunk.getPos().pack());
-		}
+		store.makingNow.remove(key);
 	}
 
-	/** A chunk is leaving memory, or what is on top of it has changed: summed up again. */
+	/** What is on top of a chunk has changed: summed up again. */
 	public static void changed(ServerLevel level, LevelChunk chunk) {
 		Store store = store(level);
 
@@ -235,74 +271,126 @@ public final class RealGround {
 		}
 	}
 
-	/** A chunk of home's galaxy's summary, read from disk if need be; null if it has none. */
-	public static int @Nullable [] summary(long chunk) {
-		Store store = STORES.get(0);
-		return store == null ? null : summary(store, chunk);
+	/** The face's map a chunk is in; null for none. */
+	private static @Nullable Frame frameOf(Store store, LevelChunk chunk) {
+		Frame frame = UniverseDimension.universe(store.level).groundFrameAt(chunk.getPos().getMinBlockX() + 8, chunk.getPos().getMinBlockZ() + 8);
+		return frame != null && frame.isFace() ? frame : null;
 	}
 
-	/** A chunk of a universe level's summary, read from disk if need be; null if it has none. */
-	public static int @Nullable [] summary(ServerLevel level, long chunk) {
-		Store store = store(level);
-		return store == null ? null : summary(store, chunk);
-	}
-
-	private static int @Nullable [] summary(Store store, long chunk) {
-		long region = region(chunk);
-
-		if (store.regionsRead.add(region)) {
-			read(store, region);
-		}
-
-		return store.summaries.get(chunk);
-	}
-
-	private static long region(long chunk) {
-		return ChunkPos.pack(Math.floorDiv(ChunkPos.getX(chunk), REGION), Math.floorDiv(ChunkPos.getZ(chunk), REGION));
-	}
-
-	private static void sumUp(Store store, LevelChunk chunk) {
-		ChunkPos pos = chunk.getPos();
-		Frame frame = UniverseDimension.universe(store.level).groundFrameAt(pos.getMinBlockX() + 8, pos.getMinBlockZ() + 8);
-
-		if (frame == null || !frame.isFace()) {
-			return;
-		}
-
-		int[] summary = sumUp(chunk, frame.transform().originY() + frame.body().halfWidth());
-		long key = pos.pack();
-		summed++;
-
-		// Unchanged (a chunk let go of as it was, or changed out of sight below its top): not sent again.
-		if (Arrays.equals(summary(store, key), summary)) {
-			return;
-		}
-
-		store.summaries.put(key, summary);
-		store.versions.merge(key, 1, Integer::sum);
-		store.regionsChanged.add(region(key));
+	/** The clouds of the gas giant a map is of; null for the map of anything else. */
+	private static @Nullable GiantClouds deckOf(@Nullable Frame frame) {
+		return frame != null && PlanetTerrain.of(frame.body()).isGiant() ? GiantClouds.of(frame.body()) : null;
 	}
 
 	/**
-	 * Sums up a chunk.
-	 *
-	 * @param surface the world height of the face's nominal surface
+	 * Whether a summary is from before what is under a column's top was noted, or plants on and in water were left out (2026-12-23): it has
+	 * land without, or such plants. Or a gas giant's from before its deck was (2026-12-24), or with none in it.
 	 */
-	static int[] sumUp(LevelChunk chunk, int surface) {
+	private static boolean isOld(int[] summary, boolean giant) {
+		if (giant && !hasDeck(summary)) {
+			return true;
+		}
+
+		for (int at = 0; at < SIZE; at += PER_COLUMN) {
+			if (summary[at + 1] == 0) {
+				continue;
+			}
+
+			BlockState top = Block.stateById(summary[at + 1]);
+
+			if (summary[at + 6] == 0 && top.getFluidState().isEmpty() || top.is(Blocks.LILY_PAD) || standsInWater(top, EmptyBlockGetter.INSTANCE, BlockPos.ZERO)) {
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	/** Whether there is any of a gas giant's deck in one of its chunks' summaries. */
+	static boolean hasDeck(int[] summary) {
+		int cloud = Block.getId(Blocks.POWDER_SNOW.defaultBlockState());
+
+		for (int at = 0; at < SIZE; at += PER_COLUMN) {
+			if (summary[at + 1] == cloud) {
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	/** Whether a block is not the ground, as seen from afar: a plant, a torch, or as flat as a carpet or a lily pad. (Snow is, however thin; and powder snow, though one sinks into it.) */
+	private static boolean isOnTheGround(BlockState state, BlockGetter level, BlockPos pos) {
+		if (!state.getFluidState().isEmpty() || state.is(Blocks.SNOW) || state.is(Blocks.POWDER_SNOW)) {
+			return false;
+		}
+
+		VoxelShape shape = state.getCollisionShape(level, pos);
+		return shape.isEmpty() || shape.max(Direction.Axis.Y) <= FLAT;
+	}
+
+	/** Whether a block is a plant or the like in water, as seagrass is: from afar, it is the water. */
+	private static boolean standsInWater(BlockState state, BlockGetter level, BlockPos pos) {
+		return !(state.getBlock() instanceof LiquidBlock) && !state.getFluidState().isEmpty() && state.getCollisionShape(level, pos).isEmpty();
+	}
+
+	/** For tests: a chunk of home's galaxy's summary; null if it has none. */
+	public static int @Nullable [] summary(long chunk) {
+		Store store = STORES.get(0);
+		return store == null ? null : store.regions.ask(chunk);
+	}
+
+	private static void sumUp(Store store, LevelChunk chunk) {
+		Frame frame = frameOf(store, chunk);
+
+		if (frame == null) {
+			return;
+		}
+
+		GiantClouds deck = deckOf(frame);
+		int[] summary = sumUp(chunk, frame.transform(), frame.body().halfWidth(), deck == null ? 0 : deck.deckFloor());
+		long key = chunk.getPos().pack();
+		summed++;
+
+		// Unchanged (a chunk let go of as it was, or changed out of sight below its top): not sent again.
+		if (Arrays.equals(store.regions.now(key), summary)) {
+			return;
+		}
+
+		store.regions.put(key, summary);
+		store.versions.merge(key, 1, Integer::sum);
+	}
+
+	/**
+	 * Sums up a chunk of a face's map.
+	 *
+	 * @param halfWidth the body's
+	 * @param floor the lowest cell looked at, above the body's center: its deck hides all that is under a gas giant's
+	 */
+	static int[] sumUp(LevelChunk chunk, FaceTransform map, int halfWidth, int floor) {
 		int[] summary = new int[SIZE];
+		// The world height of the face's nominal surface.
+		int surface = map.originY() + halfWidth;
 		BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
 		int x0 = chunk.getPos().getMinBlockX(), z0 = chunk.getPos().getMinBlockZ();
+		Registry<Biome> biomes = chunk.getLevel().registryAccess().lookupOrThrow(Registries.BIOME);
+		// (The last column's biome, and its number: mostly the next one's too.)
+		Holder<Biome> last = null;
+		int number = 0;
 
 		for (int z = 0; z < 16; z++) {
 			for (int x = 0; x < 16; x++) {
 				int at = (x + 16 * z) * PER_COLUMN;
 				int top = chunk.getHeight(Heightmap.Types.WORLD_SURFACE, x, z);
-				int crownTop = Integer.MIN_VALUE, crownBottom = 0, glow = 0, gap = 0;
-				BlockState leaves = null, log = null;
-				// Under a crown's leaves: still in it, or below it (the crown has ended).
-				boolean crownEnded = false;
+				// The lowest cell of the column the face can hold. (Those under it are its neighbor's, and empty in this map: the ground of a hill
+				// that reaches out over the edge ends there, and hovers over nothing.)
+				int lowest = Math.max(map.originY() + Math.max(floor, PlanetTerrain.lowestHeld(x0 + x - map.originX(), z0 + z - map.originZ())), chunk.getMinY());
+				int crownTop = Integer.MIN_VALUE, crownBottom = 0, glow = 0, hungGlow = 0, gap = 0, cap = 1;
+				BlockState leaves = null, log = null, hovering = null, hoveringSide = null;
+				// Under a crown's leaves: still in it, or below it (the crown has ended). And whether any tree has been seen here.
+				boolean crownEnded = false, snowy = false, tree = false;
 
-				for (int y = top; y >= Math.max(top - SCAN, chunk.getMinY()); y--) {
+				for (int y = top; y >= Math.max(top - SCAN, lowest); y--) {
 					BlockState state = chunk.getBlockState(pos.set(x0 + x, y, z0 + z));
 
 					if (state.isAir()) {
@@ -315,7 +403,20 @@ public final class RealGround {
 
 					glow = Math.max(glow, state.getLightEmission());
 
-					if (state.is(BlockTags.LEAVES)) {
+					// (Seagrass in the shallows, taken for the ground, was a green block standing in the sea.)
+					if (standsInWater(state, chunk, pos)) {
+						state = state.getFluidState().createLegacyBlock();
+					}
+
+					// (Bamboo stands as thick as leaves do, from the ground up: taken for the ground, bamboo jungles were brown pillars from afar.)
+					if (isCrown(state)) {
+						tree = true;
+
+						// (Under something hovering, a tree is let go: there is room for one of the two.)
+						if (hovering != null) {
+							continue;
+						}
+
 						if (leaves == null) {
 							leaves = state;
 							crownTop = y + 1;
@@ -330,7 +431,7 @@ public final class RealGround {
 					}
 
 					// A tree's trunk (and the logs among its leaves) under its crown.
-					if (leaves != null && state.is(BlockTags.LOGS)) {
+					if (tree && isTrunk(state)) {
 						continue;
 					}
 
@@ -340,13 +441,41 @@ public final class RealGround {
 						pos.set(x0 + x, y, z0 + z);
 
 						if (onLeaves) {
+							snowy |= leaves == null;
 							continue;
 						}
 					}
 
-					// Plants, torches and the like are not the ground.
-					if (state.getFluidState().isEmpty() && state.getCollisionShape(chunk, pos).isEmpty() && !state.is(Blocks.SNOW)) {
+					if (isOnTheGround(state, chunk, pos)) {
 						continue;
+					}
+
+					// Something hovering over the ground, with the tree on it if there is one; the ground is under it.
+					if (hovering == null && !(state.getBlock() instanceof LiquidBlock)) {
+						int bottom = hoversDownTo(chunk, pos, x0 + x, y, z0 + z, lowest);
+
+						if (bottom <= y) {
+							hovering = leaves == null ? state : snowy ? Blocks.SNOW_BLOCK.defaultBlockState() : leaves;
+							hoveringSide = chunk.getBlockState(pos.set(x0 + x, (bottom + y) / 2, z0 + z));
+
+							if (leaves == null) {
+								crownTop = y + 1;
+
+								while (cap < 4 && y - cap >= bottom && chunk.getBlockState(pos.set(x0 + x, y - cap, z0 + z)) == state) {
+									cap++;
+								}
+							} else {
+								cap = crownTop - y - 1;
+							}
+
+							crownBottom = bottom;
+							leaves = null;
+							y = bottom;
+							// (Its lights are its own: the ground under it is not lit by them.)
+							hungGlow = glow;
+							glow = 0;
+							continue;
+						}
 					}
 
 					summary[at] = y + 1 - surface;
@@ -354,14 +483,20 @@ public final class RealGround {
 					// A trunk stands on the ground (a branch higher up is no trunk).
 					BlockState onIt = chunk.getBlockState(pos.set(x0 + x, y + 1, z0 + z));
 
-					if (leaves != null && onIt.is(BlockTags.LOGS)) {
+					if (leaves != null && isTrunk(onIt)) {
 						log = onIt;
 					}
-					Holder<Biome> real = chunk.getNoiseBiome(QuartPos.fromBlock(x0 + x),
-							QuartPos.fromBlock(y), QuartPos.fromBlock(z0 + z));
-					PlanetBiome biome = real.unwrapKey().map(key -> PlanetBiome.byKey(key.identifier().toString())).orElse(null);
-					int realId = chunk.getLevel().registryAccess().lookupOrThrow(Registries.BIOME).getId(real.value());
-					summary[at + 7] = (biome == null ? 0 : biome.ordinal() + 1) | (realId >= 0 && realId < REAL_BIOMES - 1 ? realId + 1 : 0) << 20;
+
+					Holder<Biome> real = chunk.getNoiseBiome(QuartPos.fromBlock(x0 + x), QuartPos.fromBlock(y), QuartPos.fromBlock(z0 + z));
+
+					if (real != last) {
+						PlanetBiome biome = real.unwrapKey().map(PlanetBiome::byKey).orElse(null);
+						int realId = biomes.getId(real.value());
+						number = (biome == null ? 0 : biome.ordinal() + 1) | (realId >= 0 && realId < REAL_BIOMES - 1 ? realId + 1 : 0) << 20;
+						last = real;
+					}
+
+					summary[at + 7] = number;
 
 					// Under water, its floor.
 					if (state.getBlock() instanceof LiquidBlock) {
@@ -378,23 +513,73 @@ public final class RealGround {
 								break;
 							}
 						}
+					} else {
+						summary[at + 6] = under(chunk, pos.set(x0 + x, y - 1, z0 + z), state);
+						summary[at + 5] = under(chunk, pos.set(x0 + x, y - 2, z0 + z), state);
 					}
 
 					break;
 				}
 
-				summary[at + 7] |= Math.min(glow, 15) << 16;
+				summary[at + 7] |= Math.min(glow, 15) << 16 | Math.min(hungGlow, 15) << 12;
 
-				if (leaves != null) {
+				if (hovering != null) {
 					summary[at + 2] = crownBottom - surface;
 					summary[at + 3] = crownTop - surface;
-					summary[at + 4] = Block.getId(leaves);
+					summary[at + 4] = Block.getId(hovering) | HOVERING;
+					summary[at + 8] = hung(Block.getId(hoveringSide), cap);
+				} else if (leaves != null) {
+					summary[at + 2] = crownBottom - surface;
+					summary[at + 3] = crownTop - surface;
+					summary[at + 4] = Block.getId(leaves) | (snowy ? SNOWY_CROWN : 0);
 					summary[at + 8] = log == null ? 0 : Block.getId(log);
 				}
 			}
 		}
 
 		return summary;
+	}
+
+	/** Whether a block is a tree's crown: leaves, bamboo, or the hat of a giant fungus or mushroom (taken for the ground, a mushroom stood as a pillar as wide as its cap). */
+	private static boolean isCrown(BlockState state) {
+		return state.is(BlockTags.LEAVES) || state.is(Blocks.BAMBOO) || state.is(BlockTags.WART_BLOCKS) || state.is(Blocks.SHROOMLIGHT) || state.is(Blocks.RED_MUSHROOM_BLOCK)
+				|| state.is(Blocks.BROWN_MUSHROOM_BLOCK);
+	}
+
+	private static boolean isTrunk(BlockState state) {
+		return state.is(BlockTags.LOGS) || state.is(Blocks.MUSHROOM_STEM);
+	}
+
+	/** The lowest block of what a column's top block, at y, is the top of, if that hovers over the ground (a gap being of cells from {@code lowest} up); y + 1 if it is the ground. */
+	private static int hoversDownTo(LevelChunk chunk, BlockPos.MutableBlockPos pos, int x, int y, int z, int lowest) {
+		// (Any gap long enough holds one of every so many blocks.)
+		for (int in = y - HOVER_GAP; in > y - HOVER_THICKEST - HOVER_GAP && in >= lowest; in -= HOVER_GAP) {
+			if (!chunk.getBlockState(pos.set(x, in, z)).isAir()) {
+				continue;
+			}
+
+			int bottom = in + 1, floor = in - 1;
+
+			while (chunk.getBlockState(pos.set(x, bottom, z)).isAir()) {
+				bottom++;
+			}
+
+			while (bottom - 1 - floor < HOVER_GAP && floor >= lowest && chunk.getBlockState(pos.set(x, floor, z)).isAir()) {
+				floor--;
+			}
+
+			if (bottom - 1 - floor >= HOVER_GAP && chunk.getLevel().getBrightness(LightLayer.SKY, pos.set(x, bottom - HOVER_GAP, z)) > 0) {
+				return bottom;
+			}
+		}
+
+		return y + 1;
+	}
+
+	/** The block under a column's top, for its sides; the top's own where there is none to see. */
+	private static int under(LevelChunk chunk, BlockPos pos, BlockState top) {
+		BlockState state = chunk.getBlockState(pos);
+		return Block.getId(state.isAir() || !state.getFluidState().isEmpty() ? top : state);
 	}
 
 	/** Every tick: sends what players are near, makes chunks never made, and every so often writes summaries out; in every galaxy. */
@@ -433,9 +618,10 @@ public final class RealGround {
 		}
 
 		store.makingNow.values().removeIf(asked -> server.getTickCount() - asked > MAKING_TICKS);
+		long tick = server.getAverageTickTimeNanos();
+		int most = tick < IDLE_NANOS ? MANY : tick < SPARE_NANOS ? FEW : 0;
 
-		while (store.makingNow.size() < MAKING && !store.toMake.isEmpty() && server.getTickCount() >= store.quietUntil && server.getAverageTickTimeNanos() < SPARE_NANOS
-				&& level.getChunkSource().getPendingTasksCount() < BUSY) {
+		while (store.makingNow.size() < most && !store.toMake.isEmpty() && server.getTickCount() >= store.quietUntil && level.getChunkSource().getPendingTasksCount() < BUSY) {
 			long chunk = store.toMake.removeFirst();
 
 			// A ticket of its own, so the chunk is made in the background: asking for it (getChunkFuture) on the server's
@@ -462,7 +648,7 @@ public final class RealGround {
 		}
 
 		BodySpec body = frame.body();
-		int r = body.halfWidth(), reach = r + PlanetTerrain.of(body).maxRise() + 16;
+		int r = body.halfWidth(), reach = r + PlanetTerrain.of(body).pastEdge() + 16;
 		Map<Long, Integer> sent = store.sent.computeIfAbsent(player.getUUID(), id -> new HashMap<>());
 		List<Long> chunks = new ArrayList<>();
 		List<int[]> summaries = new ArrayList<>();
@@ -520,10 +706,11 @@ public final class RealGround {
 					}
 
 					long key = ChunkPos.pack(cx, cz);
-					int[] summary = summary(store, key);
+					int[] summary = store.regions.now(key);
 
 					if (summary == null) {
-						if (!store.makingNow.containsKey(key) && !store.toMake.contains(key) && store.toMake.size() < 4 * MAKING) {
+						// (What is on disk there is read first: it is sent the next time.)
+						if (store.regions.ready(key) && !store.makingNow.containsKey(key) && !store.toMake.contains(key) && store.toMake.size() < 4 * MANY) {
 							store.toMake.add(key);
 						}
 
@@ -543,114 +730,15 @@ public final class RealGround {
 		}
 	}
 
-	/**
-	 * Writes out the summaries changed since they last were, in every galaxy: what to write is taken on the server's
-	 * thread, and written on a thread of its own (the performance pass, round 2, 2026-12-19: written there, each region
-	 * file gzipped an int at a time after a search of every summary for the region's, it held up a tick by up to a
-	 * second, once a minute while exploring).
-	 */
+	/** Writes out the summaries changed since they last were, in every galaxy, on a thread of its own. */
 	public static void save() {
 		for (Store store : STORES.values()) {
-			save(store);
+			store.regions.save();
 		}
 	}
 
 	/** Waits for what is being written out (as the server stops, before the next world may read it). */
 	public static void finishSaving() {
-		writing.join();
-	}
-
-	/** The thread the summaries are written on, in turn, and the last writing given it. */
-	private static final ExecutorService WRITER = Executors.newSingleThreadExecutor(task -> {
-		Thread thread = new Thread(task, "OuterCraft far ground saving");
-		thread.setDaemon(true);
-		return thread;
-	});
-	private static CompletableFuture<Void> writing = CompletableFuture.completedFuture(null);
-
-	private static void save(Store store) {
-		if (store.regionsChanged.isEmpty()) {
-			return;
-		}
-
-		// Each changed region's chunks, in one look over them all, with their summaries as they are now (a changed
-		// summary is a new array, never changed in place, so these stay as they are while written).
-		Map<Long, List<Map.Entry<Long, int[]>>> byRegion = new HashMap<>();
-
-		for (long region : store.regionsChanged) {
-			byRegion.put(region, new ArrayList<>());
-		}
-
-		for (Map.Entry<Long, int[]> entry : store.summaries.entrySet()) {
-			List<Map.Entry<Long, int[]>> chunks = byRegion.get(region(entry.getKey()));
-
-			if (chunks != null) {
-				chunks.add(Map.entry(entry.getKey(), entry.getValue()));
-			}
-		}
-
-		store.regionsChanged.clear();
-		Path folder = store.folder;
-		writing = writing.thenRunAsync(() -> byRegion.forEach((region, chunks) -> write(folder, region, chunks)), WRITER);
-	}
-
-	private static void write(Path folder, long region, List<Map.Entry<Long, int[]>> chunks) {
-		int rx = ChunkPos.getX(region), rz = ChunkPos.getZ(region);
-
-		try {
-			Files.createDirectories(folder);
-			Path file = file(folder, region), temporary = folder.resolve(rx + "." + rz + ".tmp");
-
-			try (OutputStream out = Files.newOutputStream(temporary);
-					DataOutputStream data = new DataOutputStream(new BufferedOutputStream(new GZIPOutputStream(out), 1 << 16))) {
-				data.writeInt(SIZE);
-				data.writeInt(chunks.size());
-
-				for (Map.Entry<Long, int[]> chunk : chunks) {
-					data.writeLong(chunk.getKey());
-
-					for (int value : chunk.getValue()) {
-						data.writeInt(value);
-					}
-				}
-			}
-
-			Files.move(temporary, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
-		} catch (IOException | RuntimeException e) {
-			OuterCraft.LOGGER.warn("Could not save the far ground's summaries of region {}, {} in {}", rx, rz, folder, e);
-		}
-	}
-
-	private static Path file(Path folder, long region) {
-		return folder.resolve(ChunkPos.getX(region) + "." + ChunkPos.getZ(region) + ".bin");
-	}
-
-	private static void read(Store store, long region) {
-		Path file = file(store.folder, region);
-
-		if (!Files.exists(file)) {
-			return;
-		}
-
-		try (InputStream in = Files.newInputStream(file); DataInputStream data = new DataInputStream(new BufferedInputStream(new GZIPInputStream(in), 1 << 16))) {
-			if (data.readInt() != SIZE) {
-				return;
-			}
-
-			int count = data.readInt();
-
-			for (int k = 0; k < count; k++) {
-				long chunk = data.readLong();
-				int[] summary = new int[SIZE];
-
-				for (int v = 0; v < SIZE; v++) {
-					summary[v] = data.readInt();
-				}
-
-				store.summaries.putIfAbsent(chunk, summary);
-			}
-		} catch (IOException e) {
-			OuterCraft.LOGGER.warn("Could not read the far ground's summaries from {}", file, e);
-		}
+		STORES.values().forEach(store -> store.regions.finish());
 	}
 }

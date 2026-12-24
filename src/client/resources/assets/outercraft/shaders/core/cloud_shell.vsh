@@ -11,11 +11,28 @@ layout(location = 0) out vec4 vertexColor;
 layout(location = 1) out vec3 bodyPosition;
 layout(location = 2) out float viewDistance;
 
+// How bright the star makes the clouds here, against those at the camera, whose color ColorModulator is (see CloudLight, which has
+// the same). In TextureMat, column 2: which way the star is (xyz) and how near an edge up starts to turn (w; 0 for all alike);
+// column 3: how bright they are by night (x), and how much brighter by day as the game's clouds are (y) and facing the star (z).
+float starlight(vec3 place) {
+    float reach = TextureMat[2].w;
+
+    if (reach <= 0.0) {
+        return 1.0;
+    }
+
+    vec3 along = abs(place);
+    float most = max(max(along.x, along.y), along.z);
+    vec3 up = normalize(smoothstep(vec3(most - reach), vec3(most), along) * sign(place));
+    float height = dot(up, TextureMat[2].xyz);
+    return min(TextureMat[3].x + TextureMat[3].y * clamp((height + 0.42) / 0.455, 0.0, 1.0) + TextureMat[3].z * max(height, 0.0), 3.0);
+}
+
 // A planet's cloud shell. Position is in the planet's own coordinates (its center at 0).
 void main() {
     vec4 view = ModelViewMat * vec4(Position, 1.0);
     gl_Position = ProjMat * view;
-    vertexColor = Color;
+    vertexColor = vec4(Color.rgb * starlight(Position), Color.a);
     bodyPosition = Position;
     viewDistance = length(view.xyz);
 }

@@ -9,12 +9,13 @@ layout(location = 2) in float viewDistance;
 
 layout(location = 0) out vec4 fragColor;
 
-// A planet's cloud shell: each cell's shade and thickness (vertexColor) times the light on it
-// (ColorModulator). TextureMat, unused for anything else here, carries the rest:
+// A planet's cloud shell: each cell's shade with the star's light on it (vertexColor), times the light at the
+// camera (ColorModulator). TextureMat, unused for anything else here, carries the rest:
 //   column 0: the camera, in the planet's own coordinates (xyz), and the half-width of the cube that
 //             stands for the planet itself (w): clouds whose line of sight passes through it are
 //             behind the planet and left out (0 for none);
-//   column 1: how far off the clouds start to fade (x) and are gone (y) (y 0 for no fading).
+//   column 1: how far off the clouds start to fade (x) and are gone (y) (y 0 for no fading);
+//   columns 2 and 3: the star's light (see cloud_shell.vsh).
 // ModelOffset is the daylight the air between the camera and a far-off planet scatters, laid over its
 // clouds as over the planet itself (see distant_body.fsh): black at night, in space and overhead.
 void main() {

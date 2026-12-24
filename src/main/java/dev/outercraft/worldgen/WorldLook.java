@@ -13,6 +13,7 @@ import net.minecraft.world.level.block.state.BlockState;
 
 import dev.outercraft.universe.BodySpec;
 import dev.outercraft.universe.PlanetTraits;
+import dev.outercraft.universe.SystemGenerator;
 import dev.outercraft.universe.SystemTraits;
 
 /**
@@ -36,7 +37,9 @@ import dev.outercraft.universe.SystemTraits;
 public record WorldLook(int plants, double plantShare, int water, double waterShare, int sky, double skyShare, Palette palette, int clouds, double cloudShare) {
 	/** The sets of the game's blocks a world's ground can be of. */
 	public enum Palette {
-		NATURAL, WHITE, RED, BLACK, PALE, MUD
+		NATURAL, WHITE, RED, BLACK, PALE, MUD,
+		// Since RULES_VARIED: black ash over all of it, red dust too; dusky violet clays; green-blue prismarine.
+		ASH, MAUVE, TEAL
 	}
 
 	/** The game's own look: nothing changed. */
@@ -60,8 +63,16 @@ public record WorldLook(int plants, double plantShare, int water, double waterSh
 	/** Toxic air's color, for plants and the haze. */
 	static final int TOXIC = 0xB8C032;
 
-	/** How a world looks, by its traits and its star's; the natural look for Cradle, the star, or worlds made before. */
-	public static WorldLook of(BodySpec body, @Nullable PlanetTraits world, @Nullable SystemTraits star) {
+	/** The sky over a crust of tar, where there is air: tan, as such haze is. */
+	private static final int TAR_SKY = 0xD8944E;
+
+	/**
+	 * How a world looks, by its traits and its star's; the natural look for Cradle, the star, or worlds made before.
+	 *
+	 * @param rules the generation rules of its world: since {@link dev.outercraft.universe.SystemGenerator#RULES_VARIED} moons are of rock of
+	 *              several colors
+	 */
+	public static WorldLook of(BodySpec body, @Nullable PlanetTraits world, @Nullable SystemTraits star, int rules) {
 		// (Worlds made before Phase 8 have no star's traits; home's own two keep theirs exactly.)
 		if (world == null || star == null || body.isCradle() || body.isPebble()) {
 			return NATURAL;
@@ -108,7 +119,60 @@ public record WorldLook(int plants, double plantShare, int water, double waterSh
 			return new WorldLook(plants, 0, water, 0, mix(sky, clouds, 0.5), Math.max(skyShare, 0.3), Palette.NATURAL, clouds, cloudShare);
 		}
 
-		return new WorldLook(plants, plantShare, water, waterShare, sky, skyShare, paletteOf(body, world), 0, 0);
+		if (varietyOf(world) != null && world.frozen() && varietyOf(world).frost() == TerrainRecipe.Frost.TAR && world.airDensity() >= 0.12) {
+			sky = mix(sky, TAR_SKY, 0.75);
+			skyShare = Math.max(skyShare, 0.6);
+		}
+
+		boolean moon = body.kind() == BodySpec.Kind.MOON;
+		Palette palette = !moon ? paletteOf(body, world) : rules >= SystemGenerator.RULES_VARIED && world.features().isEmpty() ? moonPalette(body) : Palette.NATURAL;
+		return new WorldLook(plants, plantShare, water, waterShare, sky, skyShare, palette, 0, 0);
+	}
+
+	private static TerrainRecipe.@Nullable Variety varietyOf(PlanetTraits world) {
+		return world.terrain() == null ? null : world.terrain().variety();
+	}
+
+	/** What rock a moon is of, by its seed: gray as Pebble's nearly half the time. */
+	private static Palette moonPalette(BodySpec body) {
+		return drawn(unit(body.seed(), 4), Palette.BLACK, 0.17, Palette.RED, 0.12, Palette.WHITE, 0.1, Palette.PALE, 0.07, Palette.MAUVE, 0.05, Palette.TEAL, 0.03);
+	}
+
+	/** One of these palettes, each as likely as given with it, by a roll; the natural one for the rest. */
+	private static Palette drawn(double roll, Object... chances) {
+		for (int i = 0; i < chances.length; i += 2) {
+			roll -= (Double) chances[i + 1];
+
+			if (roll < 0) {
+				return (Palette) chances[i];
+			}
+		}
+
+		return Palette.NATURAL;
+	}
+
+	/** Which blocks the ground of a world with a {@link TerrainRecipe.Variety} is of: any of them on some, those that suit it on more. */
+	private static Palette varied(BodySpec body, PlanetTraits world) {
+		double roll = unit(body.seed(), 2);
+
+		if (world.volcanism() >= 0.5) {
+			return drawn(roll, Palette.ASH, 0.55, Palette.MAUVE, 0.08, Palette.TEAL, 0.07);
+		}
+
+		if (world.dryness() >= 0.4) {
+			return world.metals() >= 1.1 ? drawn(roll, Palette.RED, 0.25, Palette.TEAL, 0.17, Palette.ASH, 0.13, Palette.MAUVE, 0.08)
+					: drawn(roll, Palette.WHITE, 0.2, Palette.MAUVE, 0.17, Palette.PALE, 0.13, Palette.RED, 0.1, Palette.ASH, 0.08);
+		}
+
+		if (world.lifeless() && !world.frozen()) {
+			return drawn(roll, Palette.BLACK, 0.18, Palette.RED, 0.17, Palette.PALE, 0.15, Palette.MAUVE, 0.1, Palette.WHITE, 0.08);
+		}
+
+		if (world.oceanShare() >= 0.55) {
+			return drawn(roll, Palette.WHITE, 0.25, Palette.BLACK, 0.17, Palette.MUD, 0.15, Palette.RED, 0.08);
+		}
+
+		return drawn(roll, Palette.WHITE, 0.1, Palette.RED, 0.08, Palette.BLACK, 0.08, Palette.PALE, 0.05, Palette.MUD, 0.05);
 	}
 
 	/** Which blocks its ground is of: by its traits where they say, else now and then by its seed. Worlds like Cradle keep the game's. */
@@ -117,6 +181,10 @@ public record WorldLook(int plants, double plantShare, int water, double waterSh
 
 		if (recipe == null || recipe.source() == TerrainRecipe.Source.VANILLA || world.giant()) {
 			return Palette.NATURAL;
+		}
+
+		if (recipe.variety() != null) {
+			return varied(body, world);
 		}
 
 		double roll = unit(body.seed(), 2);
@@ -142,7 +210,7 @@ public record WorldLook(int plants, double plantShare, int water, double waterSh
 		}
 
 		// Elsewhere one world in four of its own.
-		return roll < 0.25 ? Palette.values()[1 + (int) (unit(body.seed(), 3) * (Palette.values().length - 1))] : Palette.NATURAL;
+		return roll < 0.25 ? Palette.values()[1 + (int) (unit(body.seed(), 3) * Palette.MUD.ordinal())] : Palette.NATURAL;
 	}
 
 	/** Whether anything about it differs from the game's own look. */
@@ -155,12 +223,21 @@ public record WorldLook(int plants, double plantShare, int water, double waterSh
 		return plantShare <= 0 ? rgb : recolor(rgb, plants, plantShare);
 	}
 
-	/** Water's color as on this world. */
+	/** Water's tint as on this world. */
 	public int water(int rgb) {
-		return waterShare <= 0 ? rgb : mix(rgb, water, waterShare);
+		return water(rgb, 0xFFFFFF);
 	}
 
-	/** A gas giant's clouds' color from afar (any block of it): as white cloud lit through its color. */
+	/**
+	 * Water's color as on this world, where it is not its tint alone but that laid on its texture, or darkened in the deep
+	 * ({@code under}): the world's own is laid on the same. (Without it, a toxic world's seas were a third brighter from afar
+	 * than near by, with a border where the loaded chunks end, until 2026-12-23.)
+	 */
+	public int water(int rgb, int under) {
+		return waterShare <= 0 ? rgb : mix(rgb, multiplyMix(water, under, 1), waterShare);
+	}
+
+	/** A gas giant's clouds' color, near by and from afar: as white cloud lit through its color; any other world's as they are. */
 	public int cloud(int rgb) {
 		return cloudShare <= 0 ? rgb : multiplyMix(rgb, clouds, cloudShare);
 	}
@@ -193,7 +270,26 @@ public record WorldLook(int plants, double plantShare, int water, double waterSh
 			SWAPS.put(Palette.PALE, swaps(Blocks.STONE, Blocks.END_STONE, Blocks.ANDESITE, Blocks.END_STONE, Blocks.DIORITE, Blocks.CALCITE, Blocks.GRANITE, Blocks.END_STONE,
 					Blocks.SANDSTONE, Blocks.END_STONE, Blocks.COBBLESTONE, Blocks.END_STONE));
 			SWAPS.put(Palette.MUD, swaps(Blocks.SAND, Blocks.MUD, Blocks.SANDSTONE, Blocks.PACKED_MUD, Blocks.GRAVEL, Blocks.CLAY, Blocks.DIRT, Blocks.ROOTED_DIRT));
+			// (These three take the deserts' red sand and bands of terracotta too.)
+			SWAPS.put(Palette.ASH, swaps(Blocks.STONE, Blocks.BLACKSTONE, Blocks.ANDESITE, Blocks.BASALT, Blocks.DIORITE, Blocks.TUFF, Blocks.GRANITE, Blocks.TUFF,
+					Blocks.SAND, Blocks.CONCRETE_POWDER.pick(DyeColor.BLACK), Blocks.RED_SAND, Blocks.CONCRETE_POWDER.pick(DyeColor.GRAY), Blocks.SANDSTONE, Blocks.SMOOTH_BASALT,
+					Blocks.RED_SANDSTONE, Blocks.SMOOTH_BASALT, Blocks.GRAVEL, Blocks.TUFF, Blocks.COBBLESTONE, Blocks.BLACKSTONE, Blocks.TERRACOTTA, Blocks.TUFF,
+					terracotta(DyeColor.ORANGE), Blocks.BASALT, terracotta(DyeColor.YELLOW), Blocks.TUFF, terracotta(DyeColor.WHITE), Blocks.SMOOTH_BASALT,
+					terracotta(DyeColor.RED), Blocks.BLACKSTONE, terracotta(DyeColor.BROWN), Blocks.BLACKSTONE));
+			SWAPS.put(Palette.MAUVE, swaps(Blocks.STONE, terracotta(DyeColor.PURPLE), Blocks.ANDESITE, terracotta(DyeColor.MAGENTA), Blocks.DIORITE, terracotta(DyeColor.LIGHT_BLUE),
+					Blocks.GRANITE, terracotta(DyeColor.MAGENTA), Blocks.SAND, terracotta(DyeColor.LIGHT_BLUE), Blocks.RED_SAND, terracotta(DyeColor.MAGENTA), Blocks.SANDSTONE,
+					terracotta(DyeColor.PURPLE), Blocks.RED_SANDSTONE, terracotta(DyeColor.PURPLE), Blocks.GRAVEL, terracotta(DyeColor.BLUE), Blocks.COBBLESTONE,
+					terracotta(DyeColor.PURPLE), Blocks.TERRACOTTA, terracotta(DyeColor.MAGENTA), terracotta(DyeColor.ORANGE), terracotta(DyeColor.LIGHT_BLUE),
+					terracotta(DyeColor.YELLOW), Blocks.CALCITE, terracotta(DyeColor.RED), terracotta(DyeColor.PURPLE), terracotta(DyeColor.BROWN), terracotta(DyeColor.BLUE)));
+			SWAPS.put(Palette.TEAL, swaps(Blocks.STONE, terracotta(DyeColor.CYAN), Blocks.ANDESITE, Blocks.DARK_PRISMARINE, Blocks.DIORITE, Blocks.PRISMARINE, Blocks.GRANITE,
+					Blocks.DARK_PRISMARINE, Blocks.SAND, Blocks.PRISMARINE, Blocks.RED_SAND, Blocks.PRISMARINE, Blocks.SANDSTONE, terracotta(DyeColor.CYAN), Blocks.RED_SANDSTONE,
+					Blocks.DARK_PRISMARINE, Blocks.COBBLESTONE, terracotta(DyeColor.CYAN), Blocks.TERRACOTTA, Blocks.DARK_PRISMARINE, terracotta(DyeColor.ORANGE), Blocks.PRISMARINE,
+					terracotta(DyeColor.YELLOW), Blocks.PRISMARINE, terracotta(DyeColor.RED), terracotta(DyeColor.CYAN), terracotta(DyeColor.BROWN), Blocks.DARK_PRISMARINE));
 		}
+	}
+
+	private static Block terracotta(DyeColor color) {
+		return Blocks.DYED_TERRACOTTA.pick(color);
 	}
 
 	private static Map<Block, BlockState> swaps(Block... pairs) {

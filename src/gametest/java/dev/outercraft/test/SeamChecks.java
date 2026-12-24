@@ -411,6 +411,34 @@ final class SeamChecks {
 	}
 
 	/**
+	 * What is built of a neighboring face while the player holds still must be drawn without their moving or turning:
+	 * with Sodium most of it was missing until they did, a hole past every edge one had just come to (found on 2026-12-24).
+	 */
+	static void checkDrawnStandingStill(ClientGameTestContext context, TestServerContext server, TestServerConnection connection, BodySpec home) {
+		FaceTransform top = home.faceTransform(CubeFace.POS_Y);
+		server.runOnServer(OuterCraftClientGameTest::letPlayerHover);
+		teleport(server, top.originX() + home.halfWidth() - 22, PlotLayout.SURFACE_Y + 30, top.originZ() + 0.5, -90, 45);
+		settle(context, connection);
+		context.waitTicks(80);
+		int still = neighborsDrawn(context);
+		context.runOnClient(mc -> mc.player.setYRot(mc.player.getYRot() + 1));
+		context.waitTicks(3);
+		context.runOnClient(mc -> mc.player.setYRot(mc.player.getYRot() - 1));
+		context.waitTicks(5);
+		int looked = neighborsDrawn(context);
+		OuterCraft.LOGGER.info("Sections of neighboring faces drawn just inside an edge: {} standing still since coming there, {} after turning and back", still, looked);
+		check(looked > 10, "no neighboring face in view from just inside the edge: " + looked);
+		check(still >= looked * 0.9, "only " + still + " of " + looked + " sections of the next face are drawn until the player turns");
+		command(server, "execute as @p run oc tp cradle top");
+		settle(context, connection);
+	}
+
+	/** How many sections of neighboring faces the last frame drew, with Sodium or without. */
+	private static int neighborsDrawn(ClientGameTestContext context) {
+		return context.computeOnClient(mc -> FoldedFaces.SODIUM ? FoldedSodium.foldedSectionsLastFrame : (int) FoldedFaces.drawnLastFrame);
+	}
+
+	/**
 	 * A row of grass standing on the top face's east edge, one block up from the ground: the edge row
 	 * of the ground under it shows its top over the edge (the ground goes on level there on both faces),
 	 * but the steps stand up out of the ground, so they keep their own sides, grass edged, from both

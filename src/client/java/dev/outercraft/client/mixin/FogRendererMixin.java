@@ -21,8 +21,14 @@ import dev.outercraft.client.render.DistantBodies;
 import dev.outercraft.client.render.FarGroundRenderer;
 import dev.outercraft.client.render.Haze;
 
-/** Fog changes needed once whole planets are drawn in the sky. */
-@Mixin(FogRenderer.class)
+/**
+ * Fog changes needed once whole planets are drawn in the sky.
+ *
+ * <p>Put in before other mods' (a lower priority than theirs): Sodium copies the fog's distances at the end of the same method,
+ * and by equal priorities it is the order the mods are loaded in that decides whether it copies them before or after they are
+ * changed here (it was seen to copy the game's own, 2026-12-23: a ring of sky-colored fog over the last loaded chunks).
+ */
+@Mixin(value = FogRenderer.class, priority = 900)
 abstract class FogRendererMixin {
 	/**
 	 * The fog color is also what the screen is wiped with before each frame, which shows through below

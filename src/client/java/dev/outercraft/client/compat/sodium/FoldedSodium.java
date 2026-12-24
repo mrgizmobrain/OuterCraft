@@ -19,23 +19,28 @@ import net.caffeinemc.mods.sodium.client.render.chunk.compile.executor.ChunkBuil
 import net.caffeinemc.mods.sodium.client.render.chunk.map.ChunkTrackerHolder;
 import net.caffeinemc.mods.sodium.client.render.chunk.vertex.format.ChunkVertexType;
 import net.caffeinemc.mods.sodium.client.render.viewport.Viewport;
+import net.caffeinemc.mods.sodium.client.render.viewport.frustum.Frustum;
 import net.caffeinemc.mods.sodium.client.render.viewport.frustum.SimpleFrustum;
 import net.caffeinemc.mods.sodium.client.util.FogParameters;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.phys.Vec3;
 
 import dev.outercraft.client.ClientSystem;
 import dev.outercraft.client.compat.iris.IrisShadows;
+import dev.outercraft.client.render.DrawnSections;
 import dev.outercraft.client.render.seam.FoldedFaces;
 import dev.outercraft.math.CubeFace;
 import dev.outercraft.nether.NetherLayers;
+import dev.outercraft.tracking.BlockColumns;
 import dev.outercraft.universe.BodySpec;
 import dev.outercraft.universe.Frame;
+import dev.outercraft.universe.UniverseDimension;
 
 /**
  * Neighboring faces drawn folded with Sodium (as {@link FoldedFaces} does with the game's own renderer).
@@ -114,8 +119,8 @@ public final class FoldedSodium {
 
 	/** For tests: crossings that swapped which face's manager is Sodium's own; sections drawn folded in the last frame. */
 	public static int swaps;
-	/** For tests: sections Sodium built for the camera's face, and those of them near the camera (see FoldedFaces#NEARBY). */
-	public static final LongAdder builds = new LongAdder(), buildsNearby = new LongAdder();
+	/** For tests: sections Sodium built for the camera's face, those of them near the camera (see FoldedFaces#NEARBY), and for the faces drawn folded. */
+	public static final LongAdder builds = new LongAdder(), buildsNearby = new LongAdder(), foldedBuilds = new LongAdder();
 	public static volatile int foldedSectionsLastFrame;
 	/** For tests: sections drawn folded in Iris's last shadow pass (cast shadows). */
 	public static volatile int foldedShadowSectionsLastFrame;
@@ -175,6 +180,7 @@ public final class FoldedSodium {
 	public static void begin(RenderSectionManager main, UniformBufferManager uniforms) {
 		terrains.clear();
 		folded.clear();
+		DrawnSections.forget();
 		terrains.put(Key.OTHER, new FaceTerrain(Key.OTHER, main, uniforms));
 	}
 
@@ -189,6 +195,36 @@ public final class FoldedSodium {
 
 		terrains.clear();
 		folded.clear();
+		DrawnSections.forget();
+	}
+
+	/**
+	 * Whether a chunk is sent with all eight round it, so that Sodium can wait for them before building it: a face's (past its
+	 * edge, those with anything in them) and a layer of the Nether's are, an orbiting plot's are not.
+	 */
+	public static boolean comesWithNeighbors(int chunkX, int chunkZ) {
+		return inNether() || !UniverseDimension.is(Minecraft.getInstance().level) || ClientSystem.current().groundFrameAt(chunkX << 4, chunkZ << 4) instanceof Frame frame && frame.isFace();
+	}
+
+	/** The ground of the face whose map a column of sections is in and the ring of chunks round it, in sections: its first x and z, and past its last. Null in other dimensions, in space and round orbiting plots. */
+	public static int @Nullable [] groundOf(Level level, int sectionX, int sectionZ) {
+		Frame frame = UniverseDimension.is(level) ? ClientSystem.current().groundFrameAt(sectionX << 4, sectionZ << 4) : null;
+
+		if (frame == null || frame.face() == null) {
+			return null;
+		}
+
+		int r = frame.body().halfWidth(), x = (int) Math.round(frame.transform().originX()), z = (int) Math.round(frame.transform().originZ());
+		return new int[] {(x - r >> 4) - 1, (z - r >> 4) - 1, (x + r + 15 >> 4) + 1, (z + r + 15 >> 4) + 1};
+	}
+
+	/**
+	 * Whether what can be seen from a column of sections can be found by walking from it through the sections round it: over a
+	 * face's ground or in an orbiting plot, where every chunk comes (and in other dimensions). Farther out, chunks with nothing
+	 * in them are never sent: there may be no way through to the ground (seen on 2026-12-23: its far corner was a hole).
+	 */
+	public static boolean canWalk(Level level, int sectionX, int sectionZ) {
+		return !UniverseDimension.is(level) || BlockColumns.always(ClientSystem.current(), sectionX, sectionZ, Integer.MAX_VALUE);
 	}
 
 	public static Key keyOf(int chunkX, int chunkZ) {
@@ -261,11 +297,11 @@ public final class FoldedSodium {
 	 * The fog another of the Nether's layers is drawn in. The game's fog for the render distance counts
 	 * height as distance too, so a layer farther above or below than that would be lost in it; instead it
 	 * has none of that, and its own haze, by plain distance, ends where its chunks end round the camera
-	 * (as far across as the render distance, and as far up or down as the layer is), so its edge is never seen.
+	 * (as far across as they are sent, and as far up or down as the layer is), so its edge is never seen.
 	 */
 	public static FogParameters netherFog(FogParameters usual, FaceTerrain terrain,
 			int renderDistanceChunks) {
-		double across = renderDistanceChunks * 16.0;
+		double across = Math.min(renderDistanceChunks, NetherLayers.OTHER_LAYERS_VIEW) * 16.0;
 		float start = (float) Math.max(usual.environmentalStart(), terrain.netherGap);
 		float end = (float) Math.max(start + 16, Math.min(usual.environmentalEnd(), Math.hypot(across, terrain.netherGap)));
 		return new FogParameters(usual.red(), usual.green(), usual.blue(), usual.alpha(), start, end, Float.MAX_VALUE / 4,
@@ -443,12 +479,11 @@ public final class FoldedSodium {
 	/** How far from the camera a folded face's block entities are looked for (the game draws most out to 64 blocks). */
 	private static final int BLOCK_ENTITY_REACH = 80;
 
-	/** What a face sees:the camera's view turned into its axes, from the camera as seen from its map. */
+	/** What a face sees: the camera's view turned into its axes, from the camera as seen from its map. */
 	public static Viewport viewport(FaceTerrain terrain, Matrix4fc cullMatrix) {
-		// In Iris's shadow pass, what the shadow map sees (from the star): the face's sections there cast its shadows.
-		Matrix4fc sees = shadowPass() ? IrisShadows.cullMatrix() : cullMatrix;
-		Matrix4f turned = new Matrix4f(sees).mul(terrain.rotation);
-		return new Viewport(new SimpleFrustum(new FrustumIntersection(turned)), terrain.there);
+		// In Iris's shadow pass, what goes into the shadow map (from the star): the face's sections there cast its shadows.
+		Frustum sees = shadowPass() ? IrisShadows.casting(terrain.rotation) : new SimpleFrustum(new FrustumIntersection(new Matrix4f(cullMatrix).mul(terrain.rotation)));
+		return new Viewport(sees, terrain.there);
 	}
 
 	/** The model-view matrix a face is drawn with. */

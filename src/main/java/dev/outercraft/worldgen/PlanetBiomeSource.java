@@ -25,6 +25,7 @@ import net.minecraft.world.level.biome.Climate;
 
 import dev.outercraft.OuterCraft;
 import dev.outercraft.math.CubeFace;
+import dev.outercraft.universe.BodySpec;
 import dev.outercraft.universe.Frame;
 import dev.outercraft.universe.Universe;
 
@@ -96,40 +97,88 @@ public final class PlanetBiomeSource extends BiomeSource {
 	@Override
 	public BiomeResolver createResolver(Climate.Sampler sampler) {
 		ModdedBiomes modded = ModdedBiomes.current();
-		return (quartX, quartY, quartZ) -> {
-			int x = QuartPos.toBlock(quartX) + 2, y = QuartPos.toBlock(quartY) + 2, z = QuartPos.toBlock(quartZ) + 2;
-			// High in the sky, the whole sub-chunk takes the biome at its middle (so it is kept as one value).
-			int midX = (x & ~15) + 8, midY = (y & ~15) + 8, midZ = (z & ~15) + 8;
-			return highInTheSky(midX, midY, midZ) ? holderAt(midX, midY, midZ, modded) : holderAt(x, y, z, modded);
-		};
+		return (quartX, quartY, quartZ) -> new Together(modded).getNoiseBiome(quartX, quartY, quartZ);
 	}
 
-	/** The biome at a block: the planet's own, or on a living world's land with a biome mod, the mod's for its climate (see {@link ModdedBiomes}). */
-	private Holder<Biome> holderAt(double x, double y, double z, @Nullable ModdedBiomes modded) {
-		Universe u = universe();
-		Frame frame = u.frameAt(x, y, z);
+	/** A chunk's: asked for each of its cells, a sub-chunk after another, by the one thread that makes it. */
+	@Override
+	public BiomeResolver createResolverForChunk(Climate.Sampler sampler, int minQuartX, int minQuartY, int minQuartZ, int sizeX, int sizeY, int sizeZ) {
+		return new Together(ModdedBiomes.current());
+	}
 
-		if (frame != null && frame.isFace() && frame.body().isStar()) {
-			return star;
+	/**
+	 * The biomes of many cells near each other, for one thread: what they have in common is looked up once. (A chunk has
+	 * thousands of cells, and until 2026-12-23 each looked its planet and its climate up, and a sub-chunk of sky worked out its
+	 * one biome 64 times.)
+	 */
+	private final class Together implements BiomeResolver {
+		private final Universe universe = universe();
+		private final @Nullable ModdedBiomes modded;
+		/** The sub-chunk last asked in, and its one biome where it is high in the sky. */
+		private int sectionX = Integer.MIN_VALUE, sectionY, sectionZ;
+		private @Nullable Holder<Biome> sky;
+		/** The body last asked on, and its climate. */
+		private @Nullable BodySpec body;
+		private @Nullable PlanetClimate climate;
+
+		Together(@Nullable ModdedBiomes modded) {
+			this.modded = modded;
 		}
 
-		if (frame == null || !frame.isFace() || !frame.body().hasSurface()) {
-			return empty;
-		}
+		@Override
+		public Holder<Biome> getNoiseBiome(int quartX, int quartY, int quartZ) {
+			int sx = QuartPos.toSection(quartX), sy = QuartPos.toSection(quartY), sz = QuartPos.toSection(quartZ);
 
-		Vector3d b = frame.transform().plotToBody(new Vector3d(x, y, z), new Vector3d());
-		PlanetClimate climate = PlanetClimate.of(u, frame.body());
-
-		if (modded != null) {
-			PlanetClimate.LandClimate land = climate.landClimate(b.x, b.y, b.z);
-			Holder<Biome> biome = land == null ? null : modded.landBiome(land.target(), land.region());
-
-			if (biome != null) {
-				return biome;
+			if (sx != sectionX || sy != sectionY || sz != sectionZ) {
+				sectionX = sx;
+				sectionY = sy;
+				sectionZ = sz;
+				// High in the sky, the whole sub-chunk takes the biome at its middle (so it is kept as one value).
+				int midX = sx * 16 + 8, midY = sy * 16 + 8, midZ = sz * 16 + 8;
+				sky = highInTheSky(midX, midY, midZ) ? holderAt(midX, midY, midZ) : null;
 			}
+
+			return sky != null ? sky : holderAt(QuartPos.toBlock(quartX) + 2, QuartPos.toBlock(quartY) + 2, QuartPos.toBlock(quartZ) + 2);
 		}
 
-		return holders.get(climate.biomeAt(b.x, b.y, b.z));
+		private PlanetClimate climateOf(BodySpec on) {
+			PlanetClimate its = climate;
+
+			if (its == null || body != on) {
+				its = PlanetClimate.of(universe, on);
+				body = on;
+				climate = its;
+			}
+
+			return its;
+		}
+
+		/** The biome at a block: the planet's own, or on a living world's land with a biome mod, the mod's for its climate (see {@link ModdedBiomes}). */
+		private Holder<Biome> holderAt(double x, double y, double z) {
+			Frame frame = universe.frameAt(x, y, z);
+
+			if (frame != null && frame.isFace() && frame.body().isStar()) {
+				return star;
+			}
+
+			if (frame == null || !frame.isFace() || !frame.body().hasSurface()) {
+				return empty;
+			}
+
+			Vector3d b = frame.transform().plotToBody(new Vector3d(x, y, z), new Vector3d());
+			PlanetClimate climate = climateOf(frame.body());
+
+			if (modded != null) {
+				PlanetClimate.LandClimate land = climate.landClimate(b.x, b.y, b.z);
+				Holder<Biome> biome = land == null ? null : modded.landBiome(land.target(), land.region());
+
+				if (biome != null) {
+					return biome;
+				}
+			}
+
+			return holders.get(climate.biomeAt(b.x, b.y, b.z));
+		}
 	}
 
 	/** Over a planet's ground, by more than this many blocks over its highest peaks, the sky's biomes are kept a sub-chunk at a time. */

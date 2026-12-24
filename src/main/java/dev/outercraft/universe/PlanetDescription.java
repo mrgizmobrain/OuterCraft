@@ -97,6 +97,16 @@ public final class PlanetDescription {
 
 		TerrainRecipe recipe = world.terrain();
 
+		if (recipe != null && recipe.variety() != null && world.frozen()) {
+			switch (recipe.variety().frost()) {
+				case GLACIER -> parts.add("glaciers of blue ice");
+				case TAR -> parts.add("a red-brown crust of tar");
+				case SOOT -> parts.add("black rock under thin snow");
+				case SNOW -> {
+				}
+			}
+		}
+
 		if (recipe != null && !recipe.landforms().isEmpty()) {
 			parts.add(landforms(recipe));
 		}
@@ -128,6 +138,16 @@ public final class PlanetDescription {
 		lines.add(recipe == null ? "ground: hand-made"
 				: String.format(Locale.ROOT, "ground: %s's, 3D strength %.2f, continents %+.2f%s", recipe.source() == TerrainRecipe.Source.VANILLA ? "the game" : "its own",
 						recipe.in3d() ? recipe.strength() : 0, recipe.continents(), recipe.landforms().isEmpty() ? "" : "; " + landforms(recipe)));
+
+		if (recipe != null && recipe.variety() != null) {
+			TerrainRecipe.Variety variety = recipe.variety();
+			lines.add(recipe.source() == TerrainRecipe.Source.VANILLA
+					? String.format(Locale.ROOT, "variety: rugged %+.2f, warmer %+.2f, wetter %+.2f, broad %.2f, stretch %.2f, climate %.1f", variety.rugged(), variety.warmer(),
+							variety.wetter(), recipe.broad(), recipe.stretch(), recipe.climate())
+					: String.format(Locale.ROOT, "variety: relief %.2f, continents %.2f as far apart%s", variety.relief(), variety.spacing(),
+							world.frozen() ? ", ground of " + variety.frost().name().toLowerCase(Locale.ROOT) : ""));
+		}
+
 		return lines;
 	}
 
@@ -148,6 +168,17 @@ public final class PlanetDescription {
 				case FLOATING_ROCKS -> "floating rocks";
 				case OVERHANGS -> "overhanging cliffs";
 				case SINKHOLES -> "sinkholes";
+				case RIFT -> "a great rift";
+				case BASIN -> "the scar of a great impact";
+				case GREAT_PEAK -> "one mountain over all others";
+				case KARST -> "towers of rock";
+				case ATOLLS -> "atolls";
+				case TERRACES -> "land in broad steps";
+				case LABYRINTH -> "a maze of narrow valleys";
+				case YARDANGS -> "ridges carved by the wind";
+				case CREVASSES -> "deep cracks in the ice";
+				case ICE_CELLS -> "plains of ice in cells";
+				case COLUMNS -> "columns of basalt";
 			});
 		}
 

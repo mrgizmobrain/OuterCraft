@@ -11,6 +11,7 @@
 		"DefaultChunkRendererMixin",
 		"DefaultFluidRendererMixin",
 		"LevelSliceMixin",
+		"RayOcclusionSectionTreeMixin",
 		"RenderSectionManagerMixin",
 		"SodiumWorldRendererMixin",
 		"UniformBufferManagerMixin"

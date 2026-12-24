@@ -1,6 +1,7 @@
 package dev.outercraft.client.render;
 
 import com.mojang.blaze3d.pipeline.RenderTarget;
+import com.mojang.blaze3d.systems.RenderSystem;
 import org.joml.Vector3d;
 import org.joml.Vector3f;
 
@@ -66,6 +67,11 @@ public final class StarFlares {
 		double distance = center.length();
 
 		if (strength < 0.01f || distance < 1e-6 || edge / distance < SMALLEST) {
+			return;
+		}
+
+		// All of them behind the camera (some two hundred glows, each with its place to work out and send).
+		if (RenderSystem.getModelViewMatrixCopy().transformDirection(new Vector3f((float) center.x, (float) center.y, (float) center.z)).z > 2 * edge) {
 			return;
 		}
 

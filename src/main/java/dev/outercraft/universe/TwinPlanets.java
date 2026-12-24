@@ -88,9 +88,10 @@ final class TwinPlanets {
 	 * {@link #HOME_WARMTH} or as near that as Cradle's region leaves room for. The bigger is green wherever it is warm enough
 	 * for that, the smaller another kind of world.
 	 *
+	 * @param rules the world's generation rules ({@link SystemGenerator#RULES_CURRENT})
 	 * @return how far the pair is from the star: no planet may come between Cradle and it. 0 if it could not be placed
 	 */
-	static double addHome(List<BodySpec> bodies, BodySpec star, Set<String> names, long worldSeed, double scale, double orbits) {
+	static double addHome(List<BodySpec> bodies, BodySpec star, Set<String> names, long worldSeed, double scale, double orbits, int rules) {
 		Random random = new Random(worldSeed ^ SALT);
 		BodySpec cradle = bodies.get(SystemGenerator.HOME);
 		double clearance = SystemGenerator.CLEARANCE * scale, eccentricity = random.nextDouble() * HOME_ECCENTRICITY;
@@ -105,12 +106,12 @@ final class TwinPlanets {
 
 		double warmth = PlanetType.warmth(pair.getFirst(), 1);
 		// Where it is too cold for one truly green (small worlds with small orbits), one nearly so if there is one.
-		BodySpec first = drawn(pair.getFirst(), worldSeed, 0, HOME_DRAWS, List.of(body -> green(PlanetGenerator.planet(body, warmth, SystemTraits.HOME, true)),
+		BodySpec first = drawn(pair.getFirst(), worldSeed, 0, HOME_DRAWS, List.of(body -> green(PlanetGenerator.planet(body, warmth, SystemTraits.HOME, rules)),
 				body -> PlanetGenerator.kind(body, warmth) == PlanetType.TEMPERATE || PlanetGenerator.kind(body, warmth) == PlanetType.OCEAN));
 		PlanetType kind = PlanetGenerator.kind(first, warmth);
 		// If a desert, a real one, not a world between a desert and something greener.
 		Predicate<BodySpec> another = body -> PlanetGenerator.kind(body, warmth) != kind;
-		Predicate<BodySpec> plain = body -> PlanetGenerator.kind(body, warmth) != PlanetType.DESERT || PlanetGenerator.planet(body, warmth, SystemTraits.HOME, true).dry();
+		Predicate<BodySpec> plain = body -> PlanetGenerator.kind(body, warmth) != PlanetType.DESERT || PlanetGenerator.planet(body, warmth, SystemTraits.HOME, rules).dry();
 		bodies.add(first);
 		bodies.add(drawn(pair.getLast(), worldSeed, 1, HOME_DRAWS, List.of(another.and(plain), another)));
 		return distance;
@@ -122,7 +123,7 @@ final class TwinPlanets {
 	 * like that, just where it fits.
 	 *
 	 * @param spread how near the star the system is crowded, as a share of home's distances
-	 * @param luminosity how bright its star is, the sun's being 1
+	 * @param luminosity how bright its star is, the sun's being 1, as its worlds feel it ({@link PlanetType#felt})
 	 */
 	static void add(List<BodySpec> bodies, BodySpec star, Set<String> names, long worldSeed, double scale, double orbits, double spread, double luminosity) {
 		Random random = new Random(worldSeed ^ SALT);

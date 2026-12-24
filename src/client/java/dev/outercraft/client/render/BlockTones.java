@@ -1,10 +1,11 @@
 package dev.outercraft.client.render;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.EnumMap;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 
 import org.joml.Vector3fc;
@@ -45,6 +46,7 @@ import net.minecraft.world.level.lighting.LevelLightEngine;
 import net.minecraft.world.level.material.FluidState;
 import net.minecraft.world.level.material.Fluids;
 
+import dev.outercraft.OuterCraft;
 import dev.outercraft.client.mixin.SpriteContentsAccessor;
 import dev.outercraft.lod.GroundPatch;
 import dev.outercraft.worldgen.PlanetBiome;
@@ -69,9 +71,16 @@ final class BlockTones implements GroundPatch.Palette {
 		colors = minecraft.getBlockColors();
 		var registry = level.registryAccess().lookupOrThrow(Registries.BIOME);
 		realBiomes = registry;
+		seaLevel = level.getSeaLevel();
 
 		for (PlanetBiome biome : PlanetBiome.values()) {
-			registry.get(ResourceKey.create(Registries.BIOME, Identifier.parse(biome.key()))).ifPresent(holder -> biomes.put(biome, holder.value()));
+			Identifier key = Identifier.parse(biome.key());
+			registry.get(ResourceKey.create(Registries.BIOME, key)).ifPresent(holder -> biomes.put(biome, holder.value()));
+			Weather itsWeather = Weather.of(biomes.get(biome), key);
+
+			if (itsWeather != null) {
+				weather.put(biome, itsWeather);
+			}
 		}
 	}
 
@@ -79,9 +88,26 @@ final class BlockTones implements GroundPatch.Palette {
 
 	/**
 	 * What the far ground's textured quads show, by the number {@link #sprite} gives it: a block's top or its
-	 * sides (or the plain white texture, {@link #plainSprite}, with no block).
+	 * sides (or the plain white texture, {@link #plainSprite}, with no block). Asked for every quad, by several threads at once,
+	 * so what is worked out of it is kept in plain fields (worked out twice at worst).
 	 */
-	private record Surface(@Nullable BlockState state, boolean top) {
+	private static final class Surface {
+		final @Nullable BlockState state;
+		final boolean top;
+		/** The block as a shader pack is told of it (see {@link #markOf}). */
+		final int mark;
+		/** How it looks facing each way ({@link Direction#ordinal}), once asked for. */
+		final @Nullable Look[] looks = new Look[6];
+		/** Whether it has holes: 1 if so, 0 if not, -1 till asked for. */
+		int cutOut = -1;
+
+		Surface(@Nullable BlockState state, boolean top) {
+			this.state = state;
+			this.top = top;
+			// (Thin snow stands for all the ground there: marked as such, Complementary's packs left it out wherever it was higher than
+			// the camera, against flicker, and a planet seen from space had holes where it was snowy, found on 2026-12-23.)
+			mark = state == null ? -1 : Block.getId(state.is(Blocks.SNOW) ? Blocks.SNOW_BLOCK.defaultBlockState() : state);
+		}
 	}
 
 	/**
@@ -102,11 +128,9 @@ final class BlockTones implements GroundPatch.Palette {
 		}
 	}
 
-	private final List<Surface> surfaces = new ArrayList<>();
-	private final Map<Surface, Integer> surfaceNumbers = new HashMap<>();
+	/** By number; another array each time one is added. The first is the plain white texture. */
+	private volatile Surface[] surfaces = {new Surface(null, true)};
 	private final Map<Long, Integer> blockSprites = new ConcurrentHashMap<>();
-	private final Map<Long, Look> looks = new ConcurrentHashMap<>();
-	private volatile int plain = -1;
 
 	/**
 	 * The texture a block shows on top (or on its sides), as a number for {@link #look}: of its model's faces
@@ -116,29 +140,31 @@ final class BlockTones implements GroundPatch.Palette {
 	@Override
 	public int sprite(BlockState state, boolean top) {
 		long key = (long) Block.getId(state) << 1 | (top ? 1 : 0);
-		return blockSprites.computeIfAbsent(key, k -> number(new Surface(state, top)));
+		return blockSprites.computeIfAbsent(key, k -> add(new Surface(state, top)));
+	}
+
+	private synchronized int add(Surface surface) {
+		Surface[] more = Arrays.copyOf(surfaces, surfaces.length + 1);
+		more[more.length - 1] = surface;
+		surfaces = more;
+		return more.length - 1;
 	}
 
 	/** Whether what a number stands for has holes (leaves, glass): drawn cut out, its holes showing what is behind. A fluid's see-through texture is not. */
 	boolean cutOut(int number) {
-		Surface surface = surface(number);
-		return surface.state() != null && surface.state().getFluidState().isEmpty() && ARGB.alpha(look(number, Direction.UP).average()) < 250;
+		Surface surface = surfaces[number];
+		int cutOut = surface.cutOut;
+
+		if (cutOut < 0) {
+			surface.cutOut = cutOut = surface.state != null && surface.state.getFluidState().isEmpty() && ARGB.alpha(look(number, Direction.UP).average()) < 250 ? 1 : 0;
+		}
+
+		return cutOut == 1;
 	}
 
-	/** The block a number stands for (for a shader pack, which tells blocks apart), or null for the plain texture. */
-	@Nullable BlockState blockOf(int number) {
-		return surface(number).state();
-	}
-
-	private synchronized Surface surface(int number) {
-		return surfaces.get(number);
-	}
-
-	private synchronized int number(Surface surface) {
-		return surfaceNumbers.computeIfAbsent(surface, s -> {
-			surfaces.add(s);
-			return surfaces.size() - 1;
-		});
+	/** The block a number stands for, for a shader pack, which tells blocks apart ({@link Block#getId}); -1 for the plain texture. */
+	int markOf(int number) {
+		return surfaces[number].mark;
 	}
 
 	/**
@@ -147,19 +173,16 @@ final class BlockTones implements GroundPatch.Palette {
 	 * up or down).
 	 */
 	Look look(int number, Direction facing) {
-		Surface surface = surface(number);
+		Surface surface = surfaces[number];
+		Look look = surface.looks[facing.ordinal()];
 
-		if (surface.state() == null) {
-			return plainLook();
+		if (look == null) {
+			look = surface.state == null ? plainLook()
+					: findLook(surface.state, surface.top ? Direction.UP : facing.getAxis().isVertical() ? Direction.NORTH : facing);
+			surface.looks[facing.ordinal()] = look;
 		}
 
-		Direction way = surface.top() ? Direction.UP : facing.getAxis().isVertical() ? Direction.NORTH : facing;
-		return look(surface.state(), way);
-	}
-
-	private Look look(BlockState state, Direction way) {
-		long key = (long) Block.getId(state) << 3 | way.ordinal();
-		return looks.computeIfAbsent(key, k -> findLook(state, way));
+		return look;
 	}
 
 	private Look findLook(BlockState state, Direction way) {
@@ -175,6 +198,12 @@ final class BlockTones implements GroundPatch.Palette {
 		List<BlockStateModelPart> parts = new ArrayList<>();
 		model.collectParts(RandomSource.create(42), parts);
 		BakedQuad found = null, any = null;
+
+		// Bamboo's stalk is a few pixels wide: from afar it is its leaves (the last of its model's parts).
+		if (state.is(Blocks.BAMBOO) && !parts.isEmpty() && !parts.getLast().getQuads(null).isEmpty()) {
+			TextureAtlasSprite sprite = parts.getLast().getQuads(null).getFirst().materialInfo().sprite();
+			return new Look(sprite, average(sprite), plainUv(sprite, way));
+		}
 
 		for (BlockStateModelPart part : parts) {
 			for (BakedQuad quad : part.getQuads(way)) {
@@ -252,61 +281,133 @@ final class BlockTones implements GroundPatch.Palette {
 	}
 
 	private Look plainLook() {
-		Look look = plainLookCache;
-
-		if (look == null) {
-			TextureAtlasSprite sprite = models.getBlockStateModelSet().get(Blocks.CONCRETE.pick(DyeColor.WHITE).defaultBlockState()).particleMaterial().sprite();
-			plainLookCache = look = new Look(sprite, average(sprite), plainUv(sprite, Direction.UP));
-		}
-
-		return look;
+		TextureAtlasSprite sprite = models.getBlockStateModelSet().get(Blocks.CONCRETE.pick(DyeColor.WHITE).defaultBlockState()).particleMaterial().sprite();
+		return new Look(sprite, average(sprite), plainUv(sprite, Direction.UP));
 	}
-
-	private volatile @Nullable Look plainLookCache;
 
 	/** A plain white texture, for what has none of its own (drawn in its color alone). */
 	int plainSprite() {
-		int number = plain;
+		return 0;
+	}
 
-		if (number < 0) {
-			plain = number = number(new Surface(null, true));
+	// ---- Ice and snow ----
+
+	/** Under this, water freezes and snow lies ({@link Biome#coldEnoughToSnow}); and how much colder it gets a block up, from {@link #COLDER_FROM} blocks over the seas. */
+	private static final float COLD = 0.15f, COLDER = 0.00125f;
+	private static final int COLDER_FROM = 17;
+
+	/** What decides a biome's ice and snow, asked for every far column of a cold place. */
+	private record Weather(Biome biome, boolean snows, boolean plain) {
+		/**
+		 * @param key the biome's name. Of OuterCraft's own biomes none lays ice or snow (what weather they have is no part of their
+		 *     ground, see their files); a frozen sea's warmth goes in patches, as other mods' may, so those are always asked of the game
+		 */
+		static @Nullable Weather of(@Nullable Biome biome, Identifier key) {
+			return biome == null || key.getNamespace().equals(OuterCraft.MOD_ID) ? null
+					: new Weather(biome, biome.hasPrecipitation(), key.getNamespace().equals(Identifier.DEFAULT_NAMESPACE) && !key.getPath().endsWith("frozen_ocean"));
 		}
 
-		return number;
+		boolean cold(int x, int y, int z, int seaLevel) {
+			if (plain) {
+				// (The game shifts the height it goes by up to 8 blocks either way, by noise.)
+				float base = biome.getBaseTemperature();
+
+				if (base < COLD - 8 * COLDER) {
+					return true;
+				}
+
+				if (base - Math.max(0, y + 8 - seaLevel - COLDER_FROM) * COLDER >= COLD) {
+					return false;
+				}
+			}
+
+			return !biome.warmEnoughToRain(new BlockPos(x, y, z), seaLevel);
+		}
+	}
+
+	private final Map<PlanetBiome, Weather> weather = new EnumMap<>(PlanetBiome.class);
+	private final Map<Integer, Optional<Weather>> realWeather = new ConcurrentHashMap<>();
+	private final int seaLevel;
+
+	private @Nullable Weather weather(PlanetBiome biome, int realBiome) {
+		if (realBiome <= 0) {
+			return weather.get(biome);
+		}
+
+		return realWeather.computeIfAbsent(realBiome, k -> {
+			Biome real = realBiomes.byId(k - 1);
+			Identifier key = real == null ? null : realBiomes.getKey(real);
+			return Optional.ofNullable(key == null ? weather.get(biome) : Weather.of(real, key));
+		}).orElse(null);
+	}
+
+	@Override
+	public boolean freezes(PlanetBiome biome, int realBiome, int x, int y, int z) {
+		Weather weather = weather(biome, realBiome);
+		return weather != null && weather.cold(x, y, z, seaLevel);
+	}
+
+	@Override
+	public boolean snows(PlanetBiome biome, int realBiome, int x, int y, int z) {
+		Weather weather = weather(biome, realBiome);
+		return weather != null && weather.snows() && weather.cold(x, y, z, seaLevel);
+	}
+
+	// ---- Colors ----
+
+	/** Two places of the map: one where swamps' grass is the usual one of its two greens, and one where it is the darker. */
+	private static final BlockPos[] GREENS = greens();
+
+	@SuppressWarnings("deprecation")
+	private static BlockPos[] greens() {
+		BlockPos[] places = new BlockPos[2];
+
+		for (int x = 0; places[0] == null || places[1] == null; x += 16) {
+			places[Biome.BIOME_INFO_NOISE.get(x * 0.0225, 0) < -0.1 ? 1 : 0] = new BlockPos(x, 0, 0);
+		}
+
+		return places;
 	}
 
 	@Override
 	public int top(BlockState state, PlanetBiome biome) {
-		return tone(state, biome, Direction.UP);
+		return tone(state, biome, Direction.UP, false);
+	}
+
+	@Override
+	public int water() {
+		return average(models.getFluidStateModelSet().get(Blocks.WATER.defaultBlockState().getFluidState()).stillMaterial().sprite()) & 0xFFFFFF;
 	}
 
 	@Override
 	public int tone(BlockState state, PlanetBiome biome, int realBiome, boolean top) {
+		return tone(state, biome, realBiome, top, false);
+	}
+
+	@Override
+	public int tone(BlockState state, PlanetBiome biome, int realBiome, boolean top, boolean darker) {
 		Biome real = realBiome > 0 ? realBiomes.byId(realBiome - 1) : null;
+		Direction direction = top ? Direction.UP : Direction.NORTH;
 
 		if (real == null) {
-			return top ? top(state, biome) : side(state, biome);
+			return tone(state, biome, direction, darker);
 		}
 
-		long key = (long) Block.getId(state) << 16 | (long) realBiome << 1 | (top ? 1 : 0);
-		return realTones.computeIfAbsent(key, k -> work(state, real, top ? Direction.UP : Direction.NORTH));
+		long key = (long) Block.getId(state) << 16 | (darker ? 1 << 15 : 0) | (long) realBiome << 1 | (top ? 1 : 0);
+		return realTones.computeIfAbsent(key, k -> work(state, real, direction, darker));
 	}
 
 	@Override
 	public int side(BlockState state, PlanetBiome biome) {
-		return tone(state, biome, Direction.NORTH);
+		return tone(state, biome, Direction.NORTH, false);
 	}
 
-	private int tone(BlockState state, PlanetBiome biome, Direction direction) {
-		long key = (long) Block.getId(state) << 16 | (long) biome.ordinal() << 1 | (direction == Direction.UP ? 1 : 0);
-		return tones.computeIfAbsent(key, k -> work(state, biome, direction));
+	private int tone(BlockState state, PlanetBiome biome, Direction direction, boolean darker) {
+		long key = (long) Block.getId(state) << 16 | (darker ? 1 << 15 : 0) | (long) biome.ordinal() << 1 | (direction == Direction.UP ? 1 : 0);
+		return tones.computeIfAbsent(key, k -> work(state, biomes.get(biome), direction, darker));
 	}
 
-	private int work(BlockState state, PlanetBiome biome, Direction direction) {
-		return work(state, biomes.get(biome), direction);
-	}
-
-	private int work(BlockState state, @Nullable Biome tintBiome, Direction direction) {
+	private int work(BlockState state, @Nullable Biome tintBiome, Direction direction, boolean darker) {
 		FluidState fluid = state.getFluidState();
 
 		// Water and lava are drawn from their own models.
@@ -341,7 +442,7 @@ final class BlockTones implements GroundPatch.Palette {
 					BlockTintSource tint = colors.getTintSource(state, quad.materialInfo().tintIndex());
 
 					if (tint != null) {
-						tone = ARGB.multiply(tone, 0xFF000000 | tint.colorInWorld(state, new Tinted(tintBiome), BlockPos.ZERO));
+						tone = ARGB.multiply(tone, 0xFF000000 | tint.colorInWorld(state, new Tinted(tintBiome), GREENS[darker ? 1 : 0]));
 					}
 				}
 

@@ -1,5 +1,6 @@
 package dev.outercraft.client.mixin.sodium;
 
+import org.jspecify.annotations.Nullable;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -16,14 +17,19 @@ import com.llamalad7.mixinextras.sugar.Local;
 
 import net.caffeinemc.mods.sodium.client.render.SodiumWorldRenderer;
 import net.caffeinemc.mods.sodium.client.render.chunk.RenderSection;
+import net.caffeinemc.mods.sodium.client.render.chunk.RenderSectionFlags;
 import net.caffeinemc.mods.sodium.client.render.chunk.RenderSectionManager;
 import net.caffeinemc.mods.sodium.client.render.chunk.compile.executor.ChunkBuilder;
+import net.caffeinemc.mods.sodium.client.render.chunk.data.BuiltSectionInfo;
 import net.caffeinemc.mods.sodium.client.render.chunk.vertex.format.ChunkVertexType;
+import net.caffeinemc.mods.sodium.client.render.viewport.Viewport;
+import net.caffeinemc.mods.sodium.client.util.FogParameters;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.SectionPos;
 import net.minecraft.world.level.chunk.LevelChunkSection;
 
 import dev.outercraft.client.compat.sodium.FoldedSodium;
+import dev.outercraft.client.render.DrawnSections;
 import dev.outercraft.client.render.seam.FoldedFaces;
 import dev.outercraft.client.render.seam.SeamMeshing;
 
@@ -83,18 +89,55 @@ abstract class RenderSectionManagerMixin {
 	 * Sodium finds what to draw by walking from the camera's section through the ones it can see into. A
 	 * neighboring face's camera is not in that face's ground, so there is nothing to walk from: every
 	 * built section in reach is tested against the view instead (Sodium's own way when the camera is
-	 * outside its sections), as the game's own renderer does for folded faces.
+	 * outside its sections), as the game's own renderer does for folded faces. So too where the camera is not over
+	 * its own face's ground (see {@link FoldedSodium#canWalk}).
 	 */
 	@ModifyReturnValue(method = "isOutOfGraph", at = @At("RETURN"))
-	private boolean outercraft$noWalkWhenFolded(boolean outside) {
-		return outside || FoldedSodium.ACTIVE && FoldedSodium.isFolded((RenderSectionManager) (Object) this);
+	private boolean outercraft$noWalkWhenFolded(boolean outside, SectionPos camera) {
+		return outside || FoldedSodium.ACTIVE && (FoldedSodium.isFolded((RenderSectionManager) (Object) this) || !FoldedSodium.canWalk(level, camera.getX(), camera.getZ()));
+	}
+
+	@Shadow
+	private boolean needsGraphUpdate;
+
+	@Shadow
+	private boolean needsRenderListUpdate;
+
+	@Shadow
+	private boolean isOutOfGraph(SectionPos camera) {
+		throw new AssertionError();
+	}
+
+	/**
+	 * What is found without a walk is looked for again as soon as a section has come, gone or been built. Sodium itself does so only
+	 * once the camera moves or turns: arriving near an edge and standing still, most of the next face's ground was built but not
+	 * drawn, and the far ground left out there, a hole till the next move (found on 2026-12-24).
+	 */
+	@Inject(method = "prepareRenderTrees", at = @At("TAIL"))
+	private void outercraft$lookAgainAsSectionsChange(Viewport viewport, FogParameters fog, boolean useOcclusionCulling, CallbackInfo ci) {
+		if (FoldedSodium.ACTIVE && needsGraphUpdate && isOutOfGraph(viewport.getChunkCoord())) {
+			needsGraphUpdate = false;
+			needsRenderListUpdate = true;
+		}
+	}
+
+	/** The one place a section's state changes: built (or built again), or let go of. */
+	@Inject(method = "updateSectionInfo", at = @At("HEAD"))
+	private void outercraft$noteWhatIsBuilt(RenderSection render, @Nullable BuiltSectionInfo info, CallbackInfoReturnable<Integer> cir) {
+		DrawnSections.set(render.getChunkX(), render.getChunkY(), render.getChunkZ(), info != null, info != null && (info.flags & RenderSectionFlags.MASK_HAS_BLOCK_GEOMETRY) != 0);
 	}
 
 	/** For tests: what Sodium builds near the camera for its own face (see FoldedSodium#buildsNearby). */
 	@Inject(method = "createRebuildTask", at = @At("HEAD"))
 	private void outercraft$countNearbyBuilds(RenderSection render, int frame, boolean blocking, long captureTime,
 			CallbackInfoReturnable<?> cir) {
-		if (FoldedSodium.ACTIVE && !FoldedSodium.isFolded((RenderSectionManager) (Object) this)) {
+		if (!FoldedSodium.ACTIVE) {
+			return;
+		}
+
+		if (FoldedSodium.isFolded((RenderSectionManager) (Object) this)) {
+			FoldedSodium.foldedBuilds.increment();
+		} else {
 			FoldedSodium.countBuild(render.getChunkX(), render.getChunkY(), render.getChunkZ());
 		}
 	}

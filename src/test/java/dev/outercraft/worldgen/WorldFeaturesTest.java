@@ -13,18 +13,25 @@ import org.junit.jupiter.api.Test;
 
 import net.minecraft.SharedConstants;
 import net.minecraft.server.Bootstrap;
+import net.minecraft.world.level.LevelHeightAccessor;
+import net.minecraft.world.level.block.state.BlockState;
 
+import dev.outercraft.environment.LocalAir;
 import dev.outercraft.math.CubeFace;
+import dev.outercraft.math.FaceTransform;
 import dev.outercraft.universe.BodySpec;
 import dev.outercraft.universe.PlanetDescription;
 import dev.outercraft.universe.PlanetGenerator;
 import dev.outercraft.universe.PlanetTraits;
 import dev.outercraft.universe.PlanetTraits.Feature;
+import dev.outercraft.universe.PlanetType;
 import dev.outercraft.universe.SolarTime;
 import dev.outercraft.universe.SystemGenerator;
 import dev.outercraft.universe.Universe;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** Phase 8f: tidally locked worlds, crystal fields, hollow worlds and fungal worlds; and Phase 8g, life by traits. */
@@ -177,6 +184,74 @@ class WorldFeaturesTest {
 		assertTrue(hollowOpen > 20 && hollowOpen > 2 * frozenOpen, body.name() + ": " + hollowOpen + " open a column, against " + frozenOpen + " under a frozen world's crust");
 		assertTrue(roof >= FrozenCaverns.ROOF, "a roof only " + roof + " thick");
 		System.out.println(body.name() + " (half-width " + r + "): " + hollowOpen + " open a column (frozen " + frozenOpen + "), middle " + hollow.middle() + ", thinnest roof " + roof);
+	}
+
+	/**
+	 * A hollow world that is scorched too: block for block, it has its caverns (by the rules since 2026-12-23; its cratered crust was made
+	 * without asking for them). Its open valleys, deeper than the caverns' top as they may be, are no caves by their biome or their air; under
+	 * the crust, however low it lies, there is air.
+	 */
+	@Test
+	void aScorchedHollowWorldIsHollowToo() {
+		Universe home = Universe.forSeed(1, 1.5, 1, SystemGenerator.RULES_VARIED);
+		Universe.setCurrent(home);
+
+		try {
+			Universe system = home;
+			BodySpec body = null;
+
+			for (int n = 1; n < 200 && body == null; n++) {
+				system = home.systemFor(n);
+
+				for (BodySpec one : system.bodies()) {
+					PlanetTraits world = system.traits(one);
+					body = body == null && one.kind() == BodySpec.Kind.PLANET && world.has(Feature.HOLLOW) && world.cratered() ? one : body;
+				}
+			}
+
+			assertNotNull(body, "no scorched hollow world among 200 systems");
+			PlanetTerrain terrain = PlanetTerrain.of(body);
+			FaceTransform map = body.faceTransform(CubeFace.POS_Y);
+			int r = body.halfWidth(), columns = 0, open = 0, deep = 0, low = 0;
+			LevelHeightAccessor heights = LevelHeightAccessor.create(map.originY() + r - 128, 192);
+			PlanetClimate climate = PlanetClimate.of(system, body);
+			Vector3d p = new Vector3d();
+
+			for (int lx = -r + 11; lx < r - 8; lx += 22) {
+				for (int lz = -r + 11; lz < r - 8; lz += 22) {
+					int ground = terrain.groundOffset(CubeFace.POS_Y, lx, lz), top = map.originY() + r + ground - 1;
+					// (Lower, the cells are other faces'.)
+					int held = map.originY() + Math.max(Math.abs(lx), Math.abs(lz)) + 1;
+					double x = map.originX() + lx + 0.5, z = map.originZ() + lz + 0.5;
+					Universe within = system;
+					BlockState[] column = Universe.within(system, () -> UniverseChunkGenerator.columnOf(within, (int) Math.floor(x), (int) Math.floor(z), heights, false));
+					columns++;
+					low += ground < -FrozenCaverns.ROOF ? 1 : 0;
+
+					for (int y = top - FrozenCaverns.ROOF; y >= Math.max(held, heights.getMinY()); y--) {
+						open += column[y - heights.getMinY()].isAir() ? 1 : 0;
+						deep++;
+					}
+
+					CubeFace.POS_Y.localToBody().apply(p.set(lx + 0.5, r + ground + 2, lz + 0.5), p);
+					PlanetBiome over = climate.biomeAt(p.x, p.y, p.z);
+					assertTrue(over != PlanetBiome.LUSH_CAVES && over != PlanetBiome.WARM_OCEAN, body.name() + ": " + over + " under the open sky, the ground at " + ground);
+					assertNotEquals(PlanetType.Air.BREATHABLE, LocalAir.airAt(x, top + 2, z), body.name() + ": over the ground, at " + ground);
+
+					if (top - 30 >= held) {
+						assertEquals(PlanetType.Air.BREATHABLE, LocalAir.airAt(x, top - 30, z), body.name() + ": under the crust, the ground at " + ground);
+					}
+				}
+			}
+
+			System.out.println(body.name() + " (" + PlanetDescription.phrase(system.traits(body)) + "): " + open + " of " + deep + " cells open under the crust, " + low + " of "
+					+ columns + " columns in deep valleys");
+			assertTrue(low > 0, body.name() + " should have deep valleys, for this test");
+			// (Without its caverns, 7 in a hundred: its caves.)
+			assertTrue(open > 0.25 * deep, body.name() + ": only " + open + " of " + deep + " cells open under the crust");
+		} finally {
+			Universe.setCurrent(null);
+		}
 	}
 
 	@Test

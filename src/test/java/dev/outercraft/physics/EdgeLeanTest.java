@@ -35,8 +35,43 @@ class EdgeLeanTest {
 	void noLeanAwayFromEdges() {
 		assertTrue(leanAt(CubeFace.POS_Y, 0, R + 40, 0) == null, "in the middle of a face the view should not lean");
 		assertTrue(leanAt(CubeFace.POS_Y, R - 10, R + 40, 0) == null, "well short of an edge the view should not lean");
-		int deep = R - PlanetTerrain.of(HOME).maxDepth() - 5;
-		assertTrue(leanAt(CubeFace.POS_Y, deep, deep, 0) == null, "underground, on the boundary in the rock, the view should not lean");
+	}
+
+	/** Under someone running over an edge the eyes are where the up there is, tick by tick. */
+	@Test
+	void theEyesFollowSomeoneRunningOverAnEdge() {
+		double height = R + PlanetTerrain.of(HOME).maxRise() + 3;
+		Vector3f eyes = new Vector3f(0, 1, 0);
+		float swing = 0;
+
+		for (double x = height - 2; x <= height + 2; x += 0.281) {
+			Vector3d up = leanAt(CubeFace.POS_Y, x, height, 0);
+			Vector3f target = up == null ? x < height ? new Vector3f(0, 1, 0) : new Vector3f(1, 0, 0) : new Vector3f((float) up.x, (float) up.y, (float) up.z);
+			swing = Orientation.swingEyes(eyes, target, swing);
+			assertEquals(0, swing, "nothing to catch up with, at " + (x - height));
+			assertEquals(0, eyes.distance(target), 1e-6, "at " + (x - height));
+		}
+	}
+
+	/** Suddenly a quarter turn off, or right behind them, the eyes swing over: never far in a tick, and there within half a second. */
+	@Test
+	void theEyesSwingOverRatherThanJump() {
+		for (Vector3f target : new Vector3f[] {new Vector3f(1, 0, 0), new Vector3f(0, -1, 0), new Vector3f(0.6f, 0.8f, 0)}) {
+			Vector3f eyes = new Vector3f(0, 1, 0);
+			float swing = 0;
+			int ticks = 0;
+
+			do {
+				Vector3f before = new Vector3f(eyes);
+				swing = Orientation.swingEyes(eyes, target, swing);
+				assertTrue(Math.toDegrees(before.angle(eyes)) < 45, "a step of " + Math.toDegrees(before.angle(eyes)) + " degrees toward " + target);
+				assertEquals(1, eyes.length(), 1e-5);
+				ticks++;
+			} while (swing > 0 && ticks < 40);
+
+			assertEquals(0, eyes.distance(target), 1e-5, "there in the end");
+			assertTrue(ticks > 2 && ticks <= 10, "in " + ticks + " ticks toward " + target);
+		}
 	}
 
 	/** Over the edge between the top and east faces: from upright on the top to upright on the east, smoothly, halfway at the boundary. */

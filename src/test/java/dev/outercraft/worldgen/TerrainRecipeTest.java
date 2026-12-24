@@ -1,8 +1,10 @@
 package dev.outercraft.worldgen;
 
 import java.util.EnumMap;
+import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Set;
 
 import org.joml.Vector3d;
 import org.junit.jupiter.api.BeforeAll;
@@ -35,7 +37,13 @@ class TerrainRecipeTest {
 
 	@Test
 	void everyLandformOccursAndCradleLikeWorldsAreTheGames() {
-		Universe home = Universe.forSeed(WORLD, 1, 1, SystemGenerator.RULES_TRAITS);
+		landforms(SystemGenerator.RULES_TRAITS, EnumSet.range(TerrainRecipe.Landform.MESAS, TerrainRecipe.Landform.SINKHOLES));
+		landforms(SystemGenerator.RULES_VARIED, EnumSet.allOf(TerrainRecipe.Landform.class));
+	}
+
+	/** By these rules exactly these landforms occur. */
+	private static void landforms(int rules, Set<TerrainRecipe.Landform> occur) {
+		Universe home = Universe.forSeed(WORLD, 1, 1, rules);
 		Map<TerrainRecipe.Landform, Integer> counts = new EnumMap<>(TerrainRecipe.Landform.class);
 		int planets = 0, vanilla = 0, own3d = 0;
 
@@ -79,12 +87,10 @@ class TerrainRecipeTest {
 			}
 		}
 
-		for (TerrainRecipe.Landform landform : TerrainRecipe.Landform.values()) {
-			assertTrue(counts.getOrDefault(landform, 0) > 0, landform + " never occurs in " + planets + " planets: " + counts);
-		}
+		assertEquals(occur, counts.keySet(), "in " + planets + " planets by rules " + rules + ": " + counts);
 
 		assertTrue(vanilla > 0 && own3d > 0, vanilla + " like Cradle, " + own3d + " of their own land in 3D");
-		System.out.println(planets + " planets: " + vanilla + " like Cradle, " + own3d + " of their own land in 3D; " + counts);
+		System.out.println("Rules " + rules + ", " + planets + " planets: " + vanilla + " like Cradle, " + own3d + " of their own land in 3D; " + counts);
 	}
 
 	@Test

@@ -78,8 +78,41 @@ float lightAt(vec3 p) {
     return light;
 }
 
+// On the ground, without a shader pack, Sampler2 is not the game's lightmap but the light atlas of the patch's face (which
+// ColorModulator.r says), as the real ground is handed (see TerrainLightPatch.java, whose look-up this is): its own lightmap in
+// rows 0 to 15, its four neighbors' in the next sixteens, by CubeFace.ALL's order. So the far ground of a face by night is as the
+// real ground there is by night, seen from the lit face beside it, and the other way round. (Until 2026-12-23 it was the camera's
+// lightmap darkened, as from space: black past the edge of the loaded chunks, and by day no brighter than the camera's night.)
+vec3 atlasPart(int part, vec2 level) {
+    vec2 at = clamp(level, vec2(0.0), vec2(15.0)) + 0.5;
+    return texture(Sampler2, vec2(at.x / 16.0, (float(part * 16) + at.y) / 96.0)).rgb;
+}
+
+vec3 atlasLight(vec3 p, vec2 level) {
+    int own = int(ColorModulator.r + 0.5), part = 0;
+    float height = dot(p, AXES[own]), past = 0.0;
+    vec3 light = vec3(0.0);
+
+    for (int i = 0; i < 6; i++) {
+        if (i / 2 == own / 2) {
+            continue;
+        }
+
+        float d = height - dot(p, AXES[i]);
+        past = min(past, d);
+        part++;
+
+        if (d < level.y) {
+            light = max(light, atlasPart(part, vec2(level.x, level.y - max(d, 0.0))));
+        }
+    }
+
+    return max(light, atlasPart(0, vec2(level.x, level.y + past)));
+}
+
 // Lit as the game lights its terrain: by the lightmap, at the light the vertex has (sky light full in the
-// open, less under water; block light where the real ground there has lights).
+// open, less under water; block light where the real ground there has lights). From space it is a face's daylight that is dimmed
+// by night: a town's lights and seas of lava shine on (until 2026-12-24 they went dark with it).
 void main() {
 #ifdef PACKED
     vec3 position = vec3(Position.xyz) / 8.0;
@@ -92,7 +125,16 @@ void main() {
     gl_Position = ProjMat * view;
     viewPosition = view.xyz;
 
-    vertexColor = vec4(Color.rgb * lightAt(position), Color.a);
-    vertexLight = sample_lightmap(Sampler2, light).rgb;
     texCoord = UV0;
+    vertexColor = Color;
+
+    if (textureSize(Sampler2, 0) == ivec2(16, 96)) {
+        vertexLight = atlasLight(position, vec2(light) / 16.0);
+    } else {
+        vertexLight = sample_lightmap(Sampler2, ivec2(0, light.y)).rgb * lightAt(position);
+
+        if (light.x > 0) {
+            vertexLight = max(vertexLight, sample_lightmap(Sampler2, ivec2(light.x, 0)).rgb);
+        }
+    }
 }

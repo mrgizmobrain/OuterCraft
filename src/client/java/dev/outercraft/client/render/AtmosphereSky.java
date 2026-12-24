@@ -31,6 +31,7 @@ import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.MappableRingBuffer;
 import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
+import net.minecraft.util.Mth;
 import net.minecraft.world.attribute.EnvironmentAttributeSystem;
 import net.minecraft.world.attribute.EnvironmentAttributes;
 import net.minecraft.world.attribute.SpatialAttributeInterpolator;
@@ -39,6 +40,7 @@ import net.minecraft.world.phys.Vec3;
 import dev.outercraft.OuterCraft;
 import dev.outercraft.client.ClientSystem;
 import dev.outercraft.client.mixin.AttributeProbeAccessor;
+import dev.outercraft.compat.shaderpacks.PackSourcePatches;
 import dev.outercraft.environment.CloudShell;
 import dev.outercraft.environment.DayLayers;
 import dev.outercraft.environment.LocalAir;
@@ -82,7 +84,7 @@ public final class AtmosphereSky {
 			.withUniform("StarCells", UniformType.COMBINED_IMAGE_SAMPLER)
 			.withUniform("MilkyWay", UniformType.COMBINED_IMAGE_SAMPLER)
 			.build();
-	static final int SIZE = 3 * 64 + 5 * 16 + 3 * DAY_STEPS * 16 + (GalaxySky.NEAR + GalaxySky.NEAR / 4) * 16;
+	static final int SIZE = 3 * 64 + 9 * 16 + 3 * DAY_STEPS * 16 + (GalaxySky.NEAR + GalaxySky.NEAR / 4) * 16;
 
 	private static final RenderPipeline SKY = RenderPipelines.register(RenderPipeline.builder()
 			.withBindGroupLayout(INFO)
@@ -285,7 +287,7 @@ public final class AtmosphereSky {
 
 		GpuBuffer buffer = info.currentBuffer();
 		fill(buffer, state, mapToBody, mapToGalaxy, eye, between ? 1 : body.halfWidth(), between ? 0 : airTop(body), thin, between ? 1 : spaceness(body, eye, thin), sun, overPack,
-				skyDepth, FRAME_DAY);
+				skyDepth, FRAME_DAY, overPack ? Haze.overPack(level, minecraft.gameRenderer.mainCamera()) : null);
 		return buffer;
 	}
 
@@ -297,12 +299,12 @@ public final class AtmosphereSky {
 	 * @param sun which way the star is, in the body's axes
 	 */
 	static void writeFar(GpuBuffer buffer, CameraRenderState state, ClientLevel level, BodySpec body, Vector3d eye, Matrix3d mapToBody, Vector3d sun) {
-		fill(buffer, state, mapToBody, new Matrix3d(), eye, body.halfWidth(), airTop(body), DistantBodies.thinSky(LocalAir.density(body)), 1, sun, false, 0, clearDay(level));
+		fill(buffer, state, mapToBody, new Matrix3d(), eye, body.halfWidth(), airTop(body), DistantBodies.thinSky(LocalAir.density(body)), 1, sun, false, 0, clearDay(level), null);
 	}
 
 	/** Writes the shader's settings (atmosphere.glsl's AtmosphereInfo): for the body's air as seen from {@code eye}, its sky through the day as in {@code day}. */
 	private static void fill(GpuBuffer buffer, CameraRenderState state, Matrix3d mapToBody, Matrix3d mapToGalaxy, Vector3d eye, double halfWidth, double top, double thin,
-			double spaceness, Vector3d sun, boolean overPack, float skyDepth, float[] day) {
+			double spaceness, Vector3d sun, boolean overPack, float skyDepth, float[] day, float @Nullable [] haze) {
 		try (GpuBufferSlice.MappedView view = buffer.map(false, true)) {
 			Std140Builder into = Std140Builder.intoBuffer(view.data());
 			into
@@ -311,9 +313,15 @@ public final class AtmosphereSky {
 					.putMat4f(new Matrix4f().set(ClientSky.toFloat(mapToGalaxy)))
 					.putVec4((float) eye.x, (float) eye.y, (float) eye.z, (float) halfWidth)
 					.putVec4((float) top, (float) BRIGHTENING, (float) (1 - thin), (float) spaceness)
-					.putVec4((float) sun.x, (float) sun.y, (float) sun.z, overPack ? 1 : 0)
+					.putVec4((float) sun.x, (float) sun.y, (float) sun.z, !overPack ? 0 : PackSourcePatches.skyGoesOn() ? 2 : 1)
 					.putVec4((float) Spin.AXIS.x(), (float) Spin.AXIS.y(), (float) Spin.AXIS.z(), skyDepth)
-					.putVec4((float) GalaxySky.shift().x, (float) GalaxySky.shift().y, (float) GalaxySky.shift().z, GalaxySky.fieldStars());
+					.putVec4((float) GalaxySky.shift().x, (float) GalaxySky.shift().y, (float) GalaxySky.shift().z, GalaxySky.fieldStars())
+					// (Going up it thins, but is no darker: before the thinning of the air.)
+					.putVec4(HORIZON.x, HORIZON.y, HORIZON.z, haze == null ? 0 : 1)
+					.putVec4(haze == null ? 0 : haze[0], haze == null ? 0 : haze[1], haze == null ? 0 : haze[2], haze == null ? 0 : haze[3])
+					.putVec4(EclipseLight.left().x, EclipseLight.left().y, EclipseLight.left().z, overPack ? EclipseLight.dark() : 0)
+					.putVec4((float) Mth.positiveModulo(state.pos.x, EclipseLight.SIZE), (float) Mth.positiveModulo(state.pos.y, EclipseLight.SIZE),
+							(float) Mth.positiveModulo(state.pos.z, EclipseLight.SIZE), 0);
 
 			for (int at = 0; at < day.length; at += 4) {
 				into.putVec4(day[at], day[at + 1], day[at + 2], day[at + 3]);

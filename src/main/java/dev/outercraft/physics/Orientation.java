@@ -8,7 +8,6 @@ import org.joml.Vector3fc;
 
 import dev.outercraft.universe.BodySpec;
 import dev.outercraft.universe.Frame;
-import dev.outercraft.worldgen.PlanetTerrain;
 
 /**
  * Which way is "up" for something high above a body, and how to keep a viewpoint upright as that
@@ -60,8 +59,6 @@ public final class Orientation {
 
 	/** How far either side of the boundary between two faces the view is held and rolled by where the player is, in blocks (see {@link #edgeUp}). */
 	public static final double EDGE_LEAN = 1;
-	/** More than this far below the ground (as the seed has it), in blocks, there is no edge to go over. */
-	static final double UNDERGROUND = 2;
 
 	/**
 	 * Near a boundary between faces, the up the view is rolled level with, looking where it looks (see
@@ -70,7 +67,9 @@ public final class Orientation {
 	 * {@link #EDGE_LEAN} blocks short of the boundary to as far past it, halfway at the boundary itself, and
 	 * where three faces meet, between all three. Gravity still turns a quarter turn at once, at the crossing.
 	 * It is the same physical direction whichever face's map it is asked in, so the view is unchanged by the
-	 * crossing itself.
+	 * crossing itself. (Underground the boundary runs through the rock, with no edge to go over: whoever asks tells that by
+	 * the blocks there, see {@code PlayerOrientation.inAHole}. Until 2026-12-23 the seed's ground told it here, so where
+	 * the ground at an edge had been dug away nothing leaned.)
 	 *
 	 * @param out set to the up there, in the frame's plot's axes
 	 * @return false (leaving {@code out} alone) where there is none: anywhere but a face, and away from boundaries
@@ -83,16 +82,7 @@ public final class Orientation {
 		Vector3d b = frame.transform().plotToBody(new Vector3d(x, y, z), new Vector3d());
 		double most = Math.max(Math.abs(b.x), Math.max(Math.abs(b.y), Math.abs(b.z)));
 
-		// Underground the boundary runs through the rock, with no edge to go over: no lean there (digging
-		// straight down beside it, say, the view stays straight).
 		if (most < 1e-6) {
-			return false;
-		}
-
-		int r = frame.body().halfWidth();
-		double k = r / most;
-
-		if (most < r + PlanetTerrain.of(frame.body()).heightAt(b.x * k, b.y * k, b.z * k) - UNDERGROUND) {
 			return false;
 		}
 
@@ -116,6 +106,48 @@ public final class Orientation {
 		frame.transform().directionToPlot(up.normalize(), up);
 		out.set((float) up.x, (float) up.y, (float) up.z).normalize();
 		return true;
+	}
+
+	/** How far the way the eyes are may turn in a tick and be followed exactly (radians): more than it does under someone running over an edge. */
+	static final float EYES_FOLLOW = (float) Math.toRadians(25);
+	/** Farther off than that, the eyes swing over: gathering speed by this much a tick, */
+	private static final float EYES_GATHER = (float) Math.toRadians(10);
+	/** and slowing down to this share of what is left, and never less than this. */
+	private static final float EYES_SLOW = 0.5f, EYES_LEAST = (float) Math.toRadians(3);
+
+	/**
+	 * A tick of the way from the feet to the eyes, turned toward where it should be: followed exactly while that turns no faster
+	 * than under someone running over an edge ({@link #edgeUp}), and where it is suddenly somewhere else (crossing through a
+	 * tunnel, flying over an edge at speed) swung over in about a third of a second.
+	 *
+	 * @param eyes turned; a unit long
+	 * @param swing what the last tick returned
+	 * @return how far it swung (radians), or 0 when it is there
+	 */
+	public static float swingEyes(Vector3f eyes, Vector3fc target, float swing) {
+		float angle = eyes.angle(target);
+
+		if (angle < ALIGNED || swing <= 0 && angle <= EYES_FOLLOW) {
+			eyes.set(target);
+			return 0;
+		}
+
+		float step = Math.min(angle, Math.min(swing + EYES_GATHER, angle * EYES_SLOW + EYES_LEAST));
+
+		if (step >= angle - ALIGNED) {
+			eyes.set(target);
+			return 0;
+		}
+
+		Vector3f axis = eyes.cross(target, new Vector3f());
+
+		if (axis.lengthSquared() < 1e-10f) {
+			// Exactly opposite: over any axis square to it.
+			axis.set(Math.abs(eyes.x) < 0.9f ? 1 : 0, 0, Math.abs(eyes.x) < 0.9f ? 0 : 1).cross(eyes);
+		}
+
+		eyes.rotateAxis(step, axis.normalize().x, axis.y, axis.z).normalize();
+		return step;
 	}
 
 	/** Whether anything turns a player's "up" in this frame: not where they are weightless, where whichever way they face is as good as any. */

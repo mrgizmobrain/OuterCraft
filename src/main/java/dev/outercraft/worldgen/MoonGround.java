@@ -101,8 +101,8 @@ public final class MoonGround {
 	/** What kind of cratered body it is, and an icy moon's crust and ocean (else null). */
 	private final Kind kind;
 	private final @Nullable IcyMoon icyMoon;
-	/** A scorched world (a planet), not a moon. */
-	private final boolean scorched;
+	/** A scorched world (a planet), not a moon; and one made by the rules since 2026-12-23, whose crust is of its own blocks ({@link WorldLook}) as its rock is. */
+	private final boolean scorched, varied;
 
 	/** The ground of a body with craters: a moon or a scorched world. */
 	public static MoonGround of(BodySpec body) {
@@ -117,6 +117,7 @@ public final class MoonGround {
 		this.seed = body.seed() ^ 0x300D_6E0DL;
 		this.scorched = body.kind() == BodySpec.Kind.PLANET;
 		PlanetTraits world = PlanetTraits.of(body);
+		this.varied = scorched && world != null && world.terrain() != null && world.terrain().variety() != null;
 		this.kind = scorched ? Kind.SCORCHED : world != null && world.has(PlanetTraits.Feature.ICY_CRUST) ? Kind.ICY
 				: world != null && world.has(PlanetTraits.Feature.VOLCANOES) ? Kind.VOLCANIC : Kind.ROCKY;
 		this.icyMoon = terrain.icy();
@@ -125,6 +126,11 @@ public final class MoonGround {
 	/** Whether this is a scorched world's ground (over a planet's rock), not a moon's (over deepslate). */
 	public boolean scorched() {
 		return scorched;
+	}
+
+	/** Whether it is a scorched world whose crust is of the blocks its look says ({@link WorldLook#swap}); before, only the rock under it was. */
+	public boolean varied() {
+		return varied;
 	}
 
 	/** What kind of cratered body it is. */

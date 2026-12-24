@@ -12,7 +12,6 @@ import net.minecraft.util.CubicSpline;
 import net.minecraft.util.Interval;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.biome.Biome;
-import net.minecraft.world.level.biome.Climate;
 import net.minecraft.world.level.biome.MultiNoiseBiomeSourceParameterList;
 import net.minecraft.world.level.biome.OverworldBiomeBuilder;
 import net.minecraft.world.level.levelgen.XoroshiroRandomSource;
@@ -64,7 +63,7 @@ public final class VanillaShape {
 	private static final CubicSpline<Coordinate> FACTOR = TerrainProvider.overworldFactor(CONTINENTS, EROSION, RIDGES, FOLDED, false);
 	private static final CubicSpline<Coordinate> JAGGEDNESS = TerrainProvider.overworldJaggedness(CONTINENTS, EROSION, RIDGES, FOLDED, false);
 
-	private static volatile Climate.@Nullable ParameterList<ResourceKey<Biome>> biomes;
+	private static volatile @Nullable SurfaceBiomes<ResourceKey<Biome>> biomes;
 
 	/**
 	 * Everything vanilla's land reads at one point of a planet's surface: its climate, and the terrain curves' values
@@ -86,6 +85,8 @@ public final class VanillaShape {
 	private final double broad, climate;
 	/** How much more land than vanilla's (added to its continentalness). */
 	private final double continents;
+	/** How much more rugged, warmer and wetter than vanilla's (taken from its erosion, added to its temperature and vegetation). */
+	private final float rugged, warmer, wetter;
 
 	/**
 	 * @param seed  the body's own seed
@@ -99,6 +100,14 @@ public final class VanillaShape {
 
 	/** @param continents how much more land than vanilla's (positive) or less (negative): added to its continentalness */
 	public VanillaShape(long seed, double broad, double climate, double continents) {
+		this(seed, broad, climate, continents, null);
+	}
+
+	/** @param variety how much more rugged, warm and wet its land is than vanilla's; null for vanilla's own */
+	public VanillaShape(long seed, double broad, double climate, double continents, TerrainRecipe.@Nullable Variety variety) {
+		this.rugged = variety == null ? 0 : (float) variety.rugged();
+		this.warmer = variety == null ? 0 : (float) variety.warmer();
+		this.wetter = variety == null ? 0 : (float) variety.wetter();
 		this.broad = broad;
 		this.climate = climate;
 		this.continents = continents;
@@ -138,9 +147,9 @@ public final class VanillaShape {
 		double qx = x * CLIMATE_SCALE, qy = y * CLIMATE_SCALE, qz = z * CLIMATE_SCALE;
 		double sx = qx + SHIFT * shift.get(x * 0.25, y * 0.25, z * 0.25), sy = qy + SHIFT * shift.get(y * 0.25, z * 0.25, x * 0.25),
 				sz = qz + SHIFT * shift.get(z * 0.25, x * 0.25, y * 0.25);
-		float c = (float) (continentalness.get(sx * broad, sy * broad, sz * broad) + continents), e = erosion.get(sx * broad, sy * broad, sz * broad);
+		float c = (float) (continentalness.get(sx * broad, sy * broad, sz * broad) + continents), e = erosion.get(sx * broad, sy * broad, sz * broad) - rugged;
 		float w = ridge.get(sx, sy, sz);
-		float t = temperature.get(sx * climate, sy * climate, sz * climate), v = vegetation.get(sx * climate, sy * climate, sz * climate);
+		float t = temperature.get(sx * climate, sy * climate, sz * climate) + warmer, v = vegetation.get(sx * climate, sy * climate, sz * climate) + wetter;
 		Climb climb = new Climb(c, e, w, TerrainProvider.peaksAndValleys(w));
 		return new Sample(c, e, w, t, v, OFFSET_BASE + CubicSpline.sample(OFFSET, climb), CubicSpline.sample(FACTOR, climb), CubicSpline.sample(JAGGEDNESS, climb));
 	}
@@ -158,17 +167,17 @@ public final class VanillaShape {
 
 	/** The biome vanilla's table puts at a point of the surface (depth 0) of this temperature, vegetation, continentalness, erosion and weirdness (its ridges). */
 	public static ResourceKey<Biome> biome(float temperature, float vegetation, float continents, float erosion, float ridges) {
-		return table().findValue(Climate.target(temperature, vegetation, continents, erosion, 0, ridges));
+		return table().at(temperature, vegetation, continents, erosion, ridges);
 	}
 
-	private static Climate.ParameterList<ResourceKey<Biome>> table() {
-		Climate.ParameterList<ResourceKey<Biome>> list = biomes;
+	private static SurfaceBiomes<ResourceKey<Biome>> table() {
+		SurfaceBiomes<ResourceKey<Biome>> table = biomes;
 
-		if (list == null) {
-			list = MultiNoiseBiomeSourceParameterList.knownPresets().get(MultiNoiseBiomeSourceParameterList.Preset.OVERWORLD);
-			biomes = list;
+		if (table == null) {
+			table = new SurfaceBiomes<>(MultiNoiseBiomeSourceParameterList.knownPresets().get(MultiNoiseBiomeSourceParameterList.Preset.OVERWORLD));
+			biomes = table;
 		}
 
-		return list;
+		return table;
 	}
 }

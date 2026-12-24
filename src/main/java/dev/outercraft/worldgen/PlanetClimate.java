@@ -84,13 +84,14 @@ public final class PlanetClimate {
 	static final double FROZEN_WARMTH = -0.95;
 
 	/** Shared climate, by body and terrain recipe (Cradle's body is the same whether its world's rules give it one or not). */
-	private record Key(BodySpec body, @Nullable TerrainRecipe recipe) {
+	private record Key(BodySpec body, @Nullable TerrainRecipe recipe, WorldLook look) {
 	}
 
 	private static final Map<Key, PlanetClimate> CACHE = new ConcurrentHashMap<>();
 
 	private final BodySpec body;
 	private final PlanetTerrain terrain;
+	private final WorldLook look;
 	/** Land shaped by the game's own recipe (Phase 8b), whose biomes are the game's own table's, from the same climate; else null. */
 	private final @Nullable GroundDensity vanilla;
 	private final Noise3 temperatureNoise, humidityNoise, caveNoise;
@@ -118,6 +119,11 @@ public final class PlanetClimate {
 	private final boolean fungal;
 	/** A frozen world's caverns, else null. */
 	private final @Nullable FrozenCaverns caverns;
+	/**
+	 * Whether the caverns' biomes are only under the ground: on a world with no seas in its low land, which may lie deeper than the caverns'
+	 * top. Since {@link dev.outercraft.universe.SystemGenerator#RULES_VARIED}; before, a dry hollow world's valleys were lush caves under the open sky.
+	 */
+	private final boolean cavernsUnderGround;
 	/** A hothouse's sulfur caves, else null. */
 	private final @Nullable SulfurCaves sulfur;
 	/** How big biome patches are: bigger planets get more biomes, not just bigger ones, so this grows with only the square root of the world's size. */
@@ -130,7 +136,8 @@ public final class PlanetClimate {
 	/** Shared, thread-safe climate for a body. */
 	public static PlanetClimate of(Universe universe, BodySpec body) {
 		PlanetTraits world = body.kind() == BodySpec.Kind.PLANET ? universe.traits(body) : null;
-		return CACHE.computeIfAbsent(new Key(body, world == null ? null : world.terrain()), key -> new PlanetClimate(key.body(), starDistance(universe, key.body())));
+		return CACHE.computeIfAbsent(new Key(body, world == null ? null : world.terrain(), universe.look(body)),
+				key -> new PlanetClimate(key.body(), starDistance(universe, key.body()), key.look()));
 	}
 
 	/** How far the body (or, for a moon, its planet; for twin planets, the pair) is from the star on average. */
@@ -140,7 +147,12 @@ public final class PlanetClimate {
 	}
 
 	PlanetClimate(BodySpec body, double starDistance) {
+		this(body, starDistance, WorldLook.NATURAL);
+	}
+
+	PlanetClimate(BodySpec body, double starDistance, WorldLook look) {
 		this.body = body;
+		this.look = look;
 		this.terrain = PlanetTerrain.of(body);
 		this.vanilla = terrain.density() != null && terrain.density().isVanilla() ? terrain.density() : null;
 		this.temperatureNoise = new Noise3(body.seed() ^ 0x7E3F_A11CL);
@@ -157,6 +169,12 @@ public final class PlanetClimate {
 		this.sunward = world != null && world.has(PlanetTraits.Feature.LOCKED) ? sunward(body) : null;
 		this.oceanWorld = world != null && world.oceanWorld();
 		double byDistance = 0.15 + 0.9 * Math.log(MILD_DISTANCE * body.scale() * body.orbits() / Math.max(1, starDistance));
+
+		// (By its star's light too, since RULES_VARIED: before, a mild world far out round a bright star was as cold as one there round home's.)
+		if (world != null && world.terrain() != null && world.terrain().variety() != null) {
+			byDistance = 0.15 + 0.9 * 2 * Math.log(world.warmth());
+		}
+
 		// Each planet a little wetter or drier than the next; the home planet exactly in between.
 		double bySeed = body.isCradle() ? 0 : (((body.seed() >>> 20) & 0xFF) / 255.0 - 0.5) * 0.6;
 
@@ -174,6 +192,7 @@ public final class PlanetClimate {
 
 		this.waste = body.kind() == BodySpec.Kind.MOON ? PlanetBiome.BARREN : wasteOf(world);
 		this.caverns = world != null && world.has(PlanetTraits.Feature.FROZEN_CAVERNS) ? FrozenCaverns.of(body, world.has(PlanetTraits.Feature.HOLLOW)) : null;
+		this.cavernsUnderGround = caverns != null && !terrain.hasSeas() && world.terrain() != null && world.terrain().variety() != null;
 		this.sulfur = world != null && world.has(PlanetTraits.Feature.SULFUR_CAVES) ? SulfurCaves.of(body) : null;
 		this.climateScale = CLIMATE_SCALE * Math.sqrt(body.scale());
 		double dryness = world == null ? 0 : world.dryness(), oceanic = world == null ? 0 : world.oceanic();
@@ -276,6 +295,16 @@ public final class PlanetClimate {
 		return body;
 	}
 
+	/** What a frozen world's ground is of; null where it is snow, or not frozen. */
+	public @Nullable FrostGround frost() {
+		return FrostGround.of(body, world);
+	}
+
+	/** How the world looks: what its ground, plants and water are colored by. */
+	public WorldLook look() {
+		return look;
+	}
+
 	/** The planet's overall temperature: around 0.15 for the home planet, higher nearer the star. */
 	public double baseTemperature() {
 		return baseTemperature;
@@ -340,7 +369,7 @@ public final class PlanetClimate {
 		float temperature = climate[GroundDensity.TEMPERATURE] + (sunward == null ? 0 : (float) (LOCKED_VANILLA * lockedShift(sx, sy, sz)));
 		var key = VanillaShape.biome(temperature, climate[GroundDensity.VEGETATION], climate[GroundDensity.CONTINENTS],
 				climate[GroundDensity.EROSION], climate[GroundDensity.RIDGES]);
-		PlanetBiome biome = PlanetBiome.byKey(key.identifier().toString());
+		PlanetBiome biome = PlanetBiome.byKey(key);
 		return biome != null ? biome : PlanetBiome.PLAINS;
 	}
 
@@ -423,7 +452,8 @@ public final class PlanetClimate {
 		if (waste != null) {
 			// A frozen world's life is all in its caverns.
 			if (caverns != null) {
-				return !caverns.isCavernZone(bx, by, bz) ? waste : caverns.isSeaZone(bx, by, bz) ? PlanetBiome.WARM_OCEAN : PlanetBiome.LUSH_CAVES;
+				return !caverns.isCavernZone(bx, by, bz) || cavernsUnderGround && !terrain.isUnder(bx, by, bz, FrozenCaverns.ROOF - 4) ? waste
+						: caverns.isSeaZone(bx, by, bz) ? PlanetBiome.WARM_OCEAN : PlanetBiome.LUSH_CAVES;
 			}
 
 			// A hothouse's deep ground is mostly the game's sulfur caves.
@@ -439,26 +469,29 @@ public final class PlanetClimate {
 		// The point on the cube's surface in the same direction from the center, and the ground there.
 		double height = CubeFace.height(bx, by, bz);
 		int r = body.halfWidth();
+		// So deep that it is underground wherever the ground is: a cave biome there needs nothing of the surface over it.
+		boolean deep = r - terrain.maxDepth() - height >= CAVE_BIOME_DEPTH;
+		PlanetBiome cave = deep ? caveBiomeAt(bx, by, bz) : null;
+
+		if (cave != null) {
+			return cave;
+		}
+
 		double k = r / Math.max(height, 1e-9);
 		double sx = bx * k, sy = by * k, sz = bz * k;
 		int ground = terrain.heightAt(sx, sy, sz);
-		PlanetBiome surface = surfaceBiomeAt(sx, sy, sz, ground);
 
-		double depth = r + ground - height;
-
-		if (depth >= CAVE_BIOME_DEPTH) {
-			double c = caveNoise.fbm(bx / CAVE_BIOME_SCALE, by / CAVE_BIOME_SCALE, bz / CAVE_BIOME_SCALE, 2);
-
-			if (c > 0.22) {
-				return PlanetBiome.LUSH_CAVES;
-			}
-
-			if (c < -0.22) {
-				return PlanetBiome.DRIPSTONE_CAVES;
-			}
+		if (!deep && r + ground - height >= CAVE_BIOME_DEPTH) {
+			cave = caveBiomeAt(bx, by, bz);
 		}
 
-		return surface;
+		return cave != null ? cave : surfaceBiomeAt(sx, sy, sz, ground);
+	}
+
+	/** The cave biome deep under a living world's ground, or null where the surface's goes on down. */
+	private @Nullable PlanetBiome caveBiomeAt(double bx, double by, double bz) {
+		double c = caveNoise.fbm(bx / CAVE_BIOME_SCALE, by / CAVE_BIOME_SCALE, bz / CAVE_BIOME_SCALE, 2);
+		return c > 0.22 ? PlanetBiome.LUSH_CAVES : c < -0.22 ? PlanetBiome.DRIPSTONE_CAVES : null;
 	}
 
 	/** The game's climate values at a place on land, and where it falls among a biome table's regions (0 to 1). */

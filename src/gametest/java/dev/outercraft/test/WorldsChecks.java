@@ -16,10 +16,12 @@ import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestServerConnection;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestServerContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.BiomeColors;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
@@ -28,7 +30,9 @@ import net.minecraft.world.phys.Vec3;
 import dev.outercraft.OuterCraft;
 import dev.outercraft.client.ClientSystem;
 import dev.outercraft.client.render.ClientSky;
+import dev.outercraft.client.render.Haze;
 import dev.outercraft.client.render.PlanetTints;
+import dev.outercraft.environment.LocalAir;
 import dev.outercraft.galaxy.Galaxy;
 import dev.outercraft.math.CubeFace;
 import dev.outercraft.universe.BodySpec;
@@ -214,6 +218,9 @@ final class WorldsChecks {
 					first, later, biome, temperatures[side]);
 			check(first != null && later != null && first.dot(later) > 0.99, body.name() + "'s star should stand still in its sky: " + first + ", then " + later);
 			check(side == 0 ? first.y > 0.3 : first.y < -0.3, body.name() + "'s star should be " + (side == 0 ? "up on its day side" : "down on its night side") + ": " + first);
+			// Waiting for another time of day would take forever: the command says so.
+			List<String> answer = TwinChecks.said(server, "oc time until " + (side == 0 ? "midnight" : "noon"));
+			check(answer.size() == 1 && answer.getFirst().contains("never changes here"), "/oc time until should tell that " + body.name() + " is locked: " + answer);
 
 			if (side == 0) {
 				context.runOnClient(mc -> {
@@ -285,6 +292,8 @@ final class WorldsChecks {
 		String surface = server.computeOnServer(s -> s.overworld().getBiome(s.getPlayerList().getPlayers().get(0).blockPosition()).getRegisteredName());
 		context.runOnClient(mc -> mc.player.setXRot(15));
 		context.waitTicks(10);
+		float outside = context.computeOnClient(mc -> Haze.depths(mc.level, mc.gameRenderer.mainCamera()));
+		check(outside == 0, body.name() + "'s open ground should have no dark haze over it: depths " + outside);
 		context.takeScreenshot("phase8f-hollow-crust");
 		// A cavern floor near the top face's middle, open a good way up.
 		int[] floor = server.computeOnServer(s -> Universe.within(system, () -> cavernFloor(body)));
@@ -297,8 +306,10 @@ final class WorldsChecks {
 		context.waitTicks(60);
 		String[] below = server.computeOnServer(s -> {
 			ServerLevel level = s.overworld();
-			BlockPos feet = s.getPlayerList().getPlayers().get(0).blockPosition();
-			return new String[] {level.getBiome(feet).getRegisteredName(), String.valueOf(level.canSeeSky(feet)), level.getBlockState(feet.below()).getBlock().getName().getString()};
+			ServerPlayer player = s.getPlayerList().getPlayers().get(0);
+			BlockPos feet = player.blockPosition();
+			return new String[] {level.getBiome(feet).getRegisteredName(), String.valueOf(level.canSeeSky(feet)), level.getBlockState(feet.below()).getBlock().getName().getString(),
+					String.valueOf(player.isInWall()), LocalAir.airAround(player).name()};
 		});
 		int lights = count(server, 32, Blocks.SHROOMLIGHT, Blocks.OCHRE_FROGLIGHT, Blocks.VERDANT_FROGLIGHT, Blocks.PEARLESCENT_FROGLIGHT, Blocks.CAVE_VINES, Blocks.CAVE_VINES_PLANT);
 		int green = count(server, 16, Blocks.GRASS_BLOCK, Blocks.MOSS_BLOCK, Blocks.MOSS_CARPET, Blocks.SHORT_GRASS, Blocks.AZALEA, Blocks.FLOWERING_AZALEA);
@@ -306,25 +317,43 @@ final class WorldsChecks {
 				below[2], body.halfWidth() - floor[1], below[0], below[1], lights, green);
 		check(below[0].equals("minecraft:lush_caves"), body.name() + "'s caverns should be lush caves, are " + below[0]);
 		check(below[1].equals("false"), body.name() + "'s caverns should be under its crust");
+		check(below[3].equals("false"), body.name() + "'s caverns should be open where they are said to be, but the player stands in rock");
+		check(below[4].equals("BREATHABLE"), body.name() + "'s caverns, green with life, should have air: " + below[4]);
 		check(lights >= 3 && green >= 20, body.name() + "'s caverns should be lit and green: " + lights + " lights, " + green + " green");
+		context.runOnClient(mc -> {
+			mc.player.setYRot(longestView(mc));
+			mc.player.setXRot(0);
+			mc.gui.hud.getChat().clearMessages(false);
+		});
+		context.waitTicks(10);
+		float depths = context.computeOnClient(mc -> Haze.depths(mc.level, mc.gameRenderer.mainCamera()));
+		check(depths == 1, body.name() + "'s caverns' far ends should fade into the dark, not into daylight: depths " + depths);
 		context.takeScreenshot("phase8f-hollow-cavern");
 		context.runOnClient(mc -> mc.player.setXRot(-35));
 		context.waitTicks(10);
 		context.takeScreenshot("phase8f-hollow-cavern-ceiling");
 	}
 
-	/** A cavern floor cell under a hollow world's top face, near its middle, with at least 12 open cells over it: x, the cell over the floor (face-local y), z. */
+	/**
+	 * A cavern floor cell under a hollow world's top face, near its middle, with at least 12 open cells over it: x, the cell over the floor
+	 * (face-local y), z. By the ground really over it: under a deep valley the caverns are closed.
+	 */
 	private static int @Nullable [] cavernFloor(BodySpec body) {
 		FrozenCaverns caverns = FrozenCaverns.of(body, true);
+		PlanetTerrain terrain = PlanetTerrain.of(body);
 		int r = body.halfWidth();
 
 		for (int ring = 0; ring < r - 24; ring += 4) {
 			for (int k = -ring; k <= ring; k += 4) {
 				for (int[] spot : new int[][] {{k, -ring}, {k, ring}, {-ring, k}, {ring, k}}) {
-					for (int ly = caverns.lowestCell(); ly < r - FrozenCaverns.ROOF; ly++) {
-						FrozenCaverns.Cell cell = caverns.at(spot[0] + 0.5, ly + 0.5, spot[1] + 0.5, 0, 1, 0, ly, r - 1 - ly);
+					int ground = terrain.groundOffset(CubeFace.POS_Y, spot[0], spot[1]);
+					int[] runs = terrain.column(CubeFace.POS_Y, spot[0], spot[1]);
 
-						if (cell == FrozenCaverns.Cell.ON_FLOOR && caverns.openAbove(spot[0] + 0.5, ly + 0.5, spot[1] + 0.5, 0, 1, 0, ly, r - 1 - ly, 12) >= 12) {
+					for (int ly = caverns.lowestCell(); ground != PlanetTerrain.NO_GROUND && ly < r - FrozenCaverns.ROOF; ly++) {
+						int depth = terrain.depthBelow(runs, ly, ground);
+						FrozenCaverns.Cell cell = caverns.at(spot[0] + 0.5, ly + 0.5, spot[1] + 0.5, 0, 1, 0, ly, depth);
+
+						if (cell == FrozenCaverns.Cell.ON_FLOOR && caverns.openAbove(spot[0] + 0.5, ly + 0.5, spot[1] + 0.5, 0, 1, 0, ly, depth, 12) >= 12) {
 							return new int[] {spot[0], ly, spot[1]};
 						}
 					}
@@ -355,7 +384,8 @@ final class WorldsChecks {
 	}
 
 	/**
-	 * A dry column of a body's faces in a biome, nearest a face's middle: its face, x and z; null if none.
+	 * A dry column of a body's faces in a biome, nearest a face's middle, with that biome's dry land all round it too if there is
+	 * such a place (or it may be a strip of beach, or a rock in the sea): its face, x and z; null if none.
 	 *
 	 * @param facing if not null, only where the ground faces within 60 degrees of this way (a locked world's day side)
 	 */
@@ -363,6 +393,7 @@ final class WorldsChecks {
 		PlanetTerrain terrain = PlanetTerrain.of(body);
 		PlanetClimate climate = PlanetClimate.of(system, body);
 		int r = body.halfWidth();
+		int[] first = null;
 
 		for (CubeFace face : CubeFace.ALL) {
 			for (int ring = 0; ring < r - 20; ring += 4) {
@@ -379,14 +410,34 @@ final class WorldsChecks {
 						}
 
 						if (climate.surfaceBiome(face, spot[0], spot[1], ground) == wanted) {
-							return new int[] {face.ordinal(), spot[0], spot[1]};
+							int[] here = {face.ordinal(), spot[0], spot[1]};
+							first = first == null ? here : first;
+
+							if (allRound(terrain, climate, face, spot[0], spot[1], wanted)) {
+								return here;
+							}
 						}
 					}
 				}
 			}
 		}
 
-		return null;
+		return first;
+	}
+
+	/** Whether the land 6 and 12 blocks from a column, every way, is of a biome and well over the sea. */
+	private static boolean allRound(PlanetTerrain terrain, PlanetClimate climate, CubeFace face, int x, int z, PlanetBiome wanted) {
+		for (int dx = -12; dx <= 12; dx += 6) {
+			for (int dz = -12; dz <= 12; dz += 6) {
+				int ground = terrain.groundOffset(face, x + dx, z + dz);
+
+				if (ground <= PlanetTerrain.SEA_LEVEL_OFFSET + 1 || climate.surfaceBiome(face, x + dx, z + dz, ground) != wanted) {
+					return false;
+				}
+			}
+		}
+
+		return true;
 	}
 
 	/** A red dwarf's world, its plants dark, or a hot star's, its plants blue-green: the grass at one's feet tinted so. */
@@ -453,6 +504,25 @@ final class WorldsChecks {
 		context.waitTicks(40);
 		context.runOnClient(mc -> mc.gui.hud.getChat().clearMessages(false));
 		context.waitTicks(2);
+	}
+
+	/** Which way (of twelve) one sees farthest from where the player stands, level: its yaw. */
+	private static float longestView(Minecraft mc) {
+		Vec3 eyes = mc.player.getEyePosition();
+		float best = 0;
+		double farthest = -1;
+
+		for (int yaw = 0; yaw < 360; yaw += 30) {
+			Vec3 end = eyes.add(Vec3.directionFromRotation(0, yaw).scale(64));
+			double far = mc.level.clip(new ClipContext(eyes, end, ClipContext.Block.VISUAL, ClipContext.Fluid.NONE, mc.player)).getLocation().distanceTo(eyes);
+
+			if (far > farthest) {
+				farthest = far;
+				best = yaw;
+			}
+		}
+
+		return best;
 	}
 
 	/** How many blocks of the given kinds are within a cube this far round the player. */

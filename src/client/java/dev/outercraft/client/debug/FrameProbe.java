@@ -3,20 +3,24 @@ package dev.outercraft.client.debug;
 import java.util.Arrays;
 import java.util.Locale;
 
+import org.jspecify.annotations.Nullable;
+
 /**
  * Records how long each frame took, for measuring the mod's cost (used by the in-game test). Holds
  * the last few thousand frame times; recording is a single array write per frame. Each frame is marked
- * if the game ticked in it: in the in-game tests, a tick waits for the test's own step with the server
- * (Fabric's client game tests run the two in lockstep), which can hold frames to a few dozen a second
- * that would be hundreds in a game, so the frames with no tick tell what drawing alone takes.
+ * if the game ticked in it, so the frames with no tick tell what drawing alone takes. In the in-game tests a
+ * tick also waits for the server's and for the test's own step (Fabric's client game tests run them in lockstep),
+ * which no game does: the tests have that time left out ({@link #leaveOut}).
  */
 public final class FrameProbe {
 	private static final int CAPACITY = 65536;
 	private static final long[] DURATIONS = new long[CAPACITY];
 	private static final boolean[] TICKED = new boolean[CAPACITY];
 	private static int count;
-	private static long last;
+	private static volatile long last;
 	private static boolean tickedSince;
+	/** For tests: run once a frame, as the world is about to be drawn (null: nothing). */
+	public static volatile @Nullable Runnable onFrame;
 
 	private FrameProbe() {
 	}
@@ -30,6 +34,23 @@ public final class FrameProbe {
 
 		last = nanos;
 		tickedSince = false;
+		Runnable also = onFrame;
+
+		if (also != null) {
+			also.run();
+		}
+	}
+
+	/** When the last frame was, for a watcher on another thread (see the tests' LookChecks). */
+	public static long lastFrame() {
+		return last;
+	}
+
+	/** For the in-game tests, from the render thread: time spent waiting for the test, not to be counted in the frame it is in. */
+	public static void leaveOut(long nanos) {
+		if (last != 0) {
+			last += nanos;
+		}
 	}
 
 	/** Called as the game ticks, from the render thread. */

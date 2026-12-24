@@ -256,6 +256,17 @@ final class DayChecks {
 		settle(context, connection);
 	}
 
+	/** How bright the ground straight down is in a picture of it, 0 to 255. */
+	private static double groundBrightness(ClientGameTestContext context, String name) {
+		context.runOnClient(mc -> {
+			aim(mc, new Vec3(0, -1, 0));
+			mc.gui.hud.getChat().clearMessages(false);
+		});
+		context.waitTicks(5);
+		double[] color = LookChecks.average(LookChecks.read(context.takeScreenshot(name)), 0.2, 0.2, 0.8, 0.8);
+		return (color[0] + color[1] + color[2]) / 3;
+	}
+
 	/**
 	 * Phase 6c.1 milestone 3: eclipses. Stands right under the middle of Pebble's shadow on Cradle, with
 	 * the star well up, and lets {@code /oc eclipse until peak} move the system to the middle of the total
@@ -338,6 +349,11 @@ final class DayChecks {
 		double[] day = localSky(server, plot.x, plot.y, plot.z);
 		check(day[1] < 4, "it should be day before the eclipse, darkening " + day[1]);
 
+		// How bright the ground is just before it starts, with the star as high as it will be in the middle of it.
+		command(server, "oc time skip " + (long) Math.floor(before[4] - 80 - clientTime(context)));
+		context.waitTicks(20);
+		double lit = groundBrightness(context, "phase9-ground-before-an-eclipse");
+
 		// Partway in, Pebble has taken a bite out of the star.
 		command(server, "oc time skip " + (long) Math.ceil(before[4] + 0.7 * (before[2] - before[4]) - clientTime(context)));
 		context.waitTicks(5);
@@ -364,6 +380,10 @@ final class DayChecks {
 		check(dark[0] < SolarTime.SUNSET && dark[1] >= 9, "a total eclipse should be about as dark as night in the middle of the day: " + Arrays.toString(dark));
 		check(!burning, "monsters should not burn in a total eclipse");
 		check(clientLight < 6, "the client should see it dark: sky light " + clientLight);
+		// (With a shader pack too, which knows nothing of an eclipse: see EclipseLight, 2026-12-24.)
+		double left = groundBrightness(context, "phase9-ground-in-a-total-eclipse");
+		OuterCraft.LOGGER.info("The ground straight down is {} bright before the eclipse, {} in the middle of it", lit, left);
+		check(left < 0.6 * lit, "the ground should be dark in a total eclipse: " + left + ", before it " + lit);
 
 		context.runOnClient(mc -> {
 			Vector3f star = ClientSky.starDirection();

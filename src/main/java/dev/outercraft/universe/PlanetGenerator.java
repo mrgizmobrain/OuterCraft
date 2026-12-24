@@ -51,18 +51,20 @@ public final class PlanetGenerator {
 	 * @param warmth how warm it is against Cradle ({@link PlanetType#warmth})
 	 */
 	public static PlanetTraits planet(BodySpec body, double warmth, SystemTraits system) {
-		return planet(body, warmth, system, false);
+		return planet(body, warmth, system, SystemGenerator.RULES_TRAITS);
 	}
 
 	/**
 	 * A planet's traits.
 	 *
-	 * @param warmth       how warm it is against Cradle ({@link PlanetType#warmth})
-	 * @param lifeSetsAir by the rules since 2026-12-21 ({@link SystemGenerator#RULES_LIFE_SETS_AIR}): a world green enough to be
-	 *                     terraformed ({@link #GREEN_ENOUGH}) breathes as Cradle does, however thin its air would be; one whose
-	 *                     air stays thin has little growing on it ({@link #THIN_AIR_LIFE})
+	 * @param warmth how warm it is against Cradle ({@link PlanetType#warmth})
+	 * @param rules  the world's generation rules. Since {@link SystemGenerator#RULES_LIFE_SETS_AIR} a world green enough to be
+	 *               terraformed ({@link #GREEN_ENOUGH}) breathes as Cradle does, however thin its air would be; one whose
+	 *               air stays thin has little growing on it ({@link #THIN_AIR_LIFE}). Since {@link SystemGenerator#RULES_VARIED} worlds
+	 *               of one kind differ more ({@link #varied})
 	 */
-	public static PlanetTraits planet(BodySpec body, double warmth, SystemTraits system, boolean lifeSetsAir) {
+	public static PlanetTraits planet(BodySpec body, double warmth, SystemTraits system, int rules) {
+		boolean lifeSetsAir = rules >= SystemGenerator.RULES_LIFE_SETS_AIR;
 		Map<PlanetType, Double> shares = shares(body, warmth);
 
 		// Giants are giants: gas all the way down, nothing between.
@@ -97,6 +99,16 @@ public final class PlanetGenerator {
 			for (Feature feature : point.features()) {
 				features.merge(feature, share, Double::sum);
 			}
+		}
+
+		if (rules >= SystemGenerator.RULES_VARIED) {
+			// Worlds of one kind differ: more sea or less, drier or colder, more restless, richer or poorer ground and life.
+			oceanShare = Math.clamp(oceanShare + SEAS_VARY * (2 * unit(body.seed(), 9) - 1) * Math.min(oceanShare, 1 - oceanShare), 0.03, 0.93);
+			dryness += dryness < 0.3 && ice < 0.3 ? DRIER * Math.max(0, 2 * unit(body.seed(), 10) - 1) : 0;
+			ice += ice < 0.3 && life > 0 ? COLDER * Math.clamp(1 - warmth, 0, 0.3) * unit(body.seed(), 11) : 0;
+			volcanism = Math.min(1, volcanism + RESTLESS * unit(body.seed(), 12) * unit(body.seed(), 12));
+			metals *= 0.65 + 0.75 * unit(body.seed(), 13);
+			life *= 0.85 + 0.3 * unit(body.seed(), 14);
 		}
 
 		// A stronger pull holds more air, and each world's seed a little more or less.
@@ -164,6 +176,13 @@ public final class PlanetGenerator {
 		return new PlanetTraits(nearest, warmth, air, air == Air.NONE ? 0 : airDensity, toxicity, sea,
 				oceanShare, ice, dryness, volcanism, metals, life, lifeBelow, chosen);
 	}
+
+	/**
+	 * How worlds of one kind differ (since {@link SystemGenerator#RULES_VARIED}): their share of sea by up to this much of what it is
+	 * (or of their land, if they have less of that); how much drier a mild one may be; how much ice one cooler than Cradle may have,
+	 * per unit it is cooler; and how much more volcanic any may be.
+	 */
+	static final double SEAS_VARY = 0.75, DRIER = 0.3, COLDER = 1.2, RESTLESS = 0.35;
 
 	/** How green a world with this much life is, 0 to about 1.4: its life, less where it is dry or frozen (a desert's life is mostly scrub). */
 	static double greenery(double life, double dryness, double ice) {

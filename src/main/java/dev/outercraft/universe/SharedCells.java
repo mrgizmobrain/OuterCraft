@@ -106,7 +106,7 @@ public final class SharedCells {
 			if (copies.getFirst().owner()) {
 				BlockPos owner = copies.getFirst().pos();
 
-				if (server.getChunkSource().getChunkNow(owner.getX() >> 4, owner.getZ() >> 4) != null) {
+				if (isLoaded(server, owner.getX(), owner.getZ())) {
 					mirror(server, owner, pos);
 				}
 
@@ -116,9 +116,11 @@ public final class SharedCells {
 			BlockState state = level.getBlockState(pos);
 
 			for (Seams.Copy copy : copies) {
-				// The other map's chunk is loaded if need be, so the change is not lost when it is.
-				server.getChunk(copy.pos());
-				put(server, copy.pos(), turned(state, copy.rotation()), false, Block.UPDATE_ALL);
+				// (A chunk not loaded has it put in step when it is, see inStep. Loaded for it, as it was until 2026-12-23,
+				// kelp growing at the rim of what is loaded held up a tick by 60 milliseconds.)
+				if (isLoaded(server, copy.pos().getX(), copy.pos().getZ())) {
+					put(server, copy.pos(), turned(state, copy.rotation()), false, isLoadedAround(server, copy.pos()) ? Block.UPDATE_ALL : Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE);
+				}
 			}
 		} finally {
 			COPYING.set(false);
@@ -129,9 +131,19 @@ public final class SharedCells {
 	private static void mirror(ServerLevel level, BlockPos owner, BlockPos copy) {
 		for (Seams.Copy other : Seams.copiesOf(owner.getX(), owner.getY(), owner.getZ())) {
 			if (other.pos().equals(copy)) {
-				put(level, copy, turned(level.getBlockState(owner), other.rotation()), false, Block.UPDATE_CLIENTS);
+				put(level, copy, turned(level.getBlockState(owner), other.rotation()), false, isLoadedAround(level, copy) ? Block.UPDATE_CLIENTS : Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE);
 			}
 		}
+	}
+
+	private static boolean isLoaded(ServerLevel level, int x, int z) {
+		return level.getChunkSource().getChunkNow(x >> 4, z >> 4) != null;
+	}
+
+	/** Whether the blocks beside a cell are all in loaded chunks: telling one that is not of a change makes the server load it there and then. */
+	private static boolean isLoadedAround(ServerLevel level, BlockPos pos) {
+		return isLoaded(level, pos.getX() - 1, pos.getZ()) && isLoaded(level, pos.getX() + 1, pos.getZ())
+				&& isLoaded(level, pos.getX(), pos.getZ() - 1) && isLoaded(level, pos.getX(), pos.getZ() + 1);
 	}
 
 	private static void put(ServerLevel level, BlockPos pos, BlockState state, boolean owner, int flags) {
@@ -206,14 +218,14 @@ public final class SharedCells {
 					// From the owner's map: this one, or the first copy's.
 					BlockPos owner = copies.getFirst().owner() ? copies.getFirst().pos() : new BlockPos(x, y, z);
 
-					if (level.getChunkSource().getChunkNow(owner.getX() >> 4, owner.getZ() >> 4) == null) {
+					if (!isLoaded(level, owner.getX(), owner.getZ())) {
 						continue;
 					}
 
 					BlockState state = level.getBlockState(owner);
 
 					for (Seams.Copy copy : Seams.copiesOf(owner.getX(), owner.getY(), owner.getZ())) {
-						if (level.getChunkSource().getChunkNow(copy.pos().getX() >> 4, copy.pos().getZ() >> 4) != null) {
+						if (isLoaded(level, copy.pos().getX(), copy.pos().getZ())) {
 							// Its shape already known (a copy of its owner's): the game would otherwise update its
 							// neighbors' shapes, and the one past the seam is in a chunk not loaded, which the server
 							// then loads (or makes) there and then, holding up its tick by up to tens of

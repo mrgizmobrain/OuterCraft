@@ -529,8 +529,86 @@ Pebble's tilt (0.05 radians) would then need doubling or so to keep eclipses to 
   - *A world made without opening Customize* was made by the rules of Phase 6 with the old layout, as the world type's own settings (`world_preset/universe.json`) still said: none of Phase 8's planets, no twins, and the message that the world is an old one. They now say what Customize does, and `WorldPresetTest` keeps them so. A world made that way stays as it was made; dedicated servers were always right.
 - **Left as they are** (both from before the twins):
   - Where the two pull equally hard, the twin ahead turns from its simpler far-off model into its real ground, and the one behind the other way: bluer water and no single trees on the model. Every planet does so at the edge of its space (Phase 6m).
-  - With a shader pack of BSL's family, from over a planet's night side in its space, all of it is lit as by night, so its sunlit faces look dull (see `COMPATIBILITY.md`). Such a pack takes the time of day from how high the star stands against "up", which in a planet's space is away from the planet. Up toward the star, as the game's own daylight there has it, would light those faces; but the pack takes its daylight in the shade from the sky's color, black there, so night sides would go all black. It would take telling the pack two different sky colors.
+  - With a shader pack of BSL's family, from over a planet's night side in its space, all of it was lit as by night, so its sunlit faces looked dull. (Put right on 2026-12-23, below: a pack now lights each face by the star over it.)
 - **Checked:** unit tests over hundreds of seeds and every mix of world and orbit sizes (`TwinPlanetsTest`: the pair next out from Cradle, its regions overlapping nothing, the near sides staying turned to each other, the two as near as they can be, lighter under the twin and heavier on the far side, the eclipses in two seasons, a client working out the same pair). In the game, the `twins` section, in a new world by its type alone: each twin from the other's ground through a whole day (20 to 78 degrees up) and from a side next to it (18); lighter on the smaller under the bigger (0.54 g) than on its far side (0.88), the same for the client and the server; straight up into space by night, the ground, its loaded chunks and its clouds never getting brighter; from space; one in front of the other; each from the place between them, its air the same from either side; flying across both ways, with the right notices and no jump; coming down; skipping to an eclipse, dark, with its Watchers; another star's twins; and all as it was when the world is opened again. With `-Pwith=iris` the same section checks what is drawn from space. The checks of the air and of what is in front fail on the drawing as it was. Then the sections of what changed: system, systems, worlds, ground, day, eclipses, server, space, belt, moon, clouds, giants, far, stations, orbit and interstellar.
+
+### Edges, shader packs, far ground and generators refined (2026-12-23)
+**Asked for on 2026-12-23:** "4 things I want you to look at: Refine shader pack compatibility; Refine edge performance and transition visual smoothness; Refine terrain generation and meta procedural generators; Refine LOD visuals and performance both seed based and chunk based." **Done (2026-12-24), not yet play-tested.**
+
+**Edges**
+- **Fewer chunks round an edge** (`BlockColumns`, `ViewTickets`, `CompositeTrackingView`, `ForeignViews`). Each face near an edge was loaded and sent as a whole square of its own, most of it empty space past the edge. Only columns with anything in them now come, and each once.
+- **The next face comes as its edge nears** (`ForeignViews`). From the middle of a face the four round it were sent too, straight through the ground, though their edges hide them. Now what is seen over an edge is worked out along sight lines over the ground between, and the rest of the next face comes a little at a time from 192 blocks off, all of it there from 96 on. With both changes a player near an edge has some 2,100 chunks where it was 11,500 (view distance 32), and 1,140 in the middle of a face.
+- **The ground there comes sooner,** as less is sent: ten seconds after a jump to the middle of Cradle's top (view distance 12) all 522 columns of chunks in view are there, where it was 157.
+- **Leaving a planet** (through a portal, by a command, or killed on it) held the server up for as much as a second, while it saved everything there in one tick. It now does so over the next second or two (`ChunkMapMixin`).
+- **The view goes over smoothly** (`Orientation.swingEyes`, `PlayerOrientation`, `ClientHandoff`). The eyes' way round the corner is one curve through the crossing: at most 0.22 blocks in a frame, where it was up to 2.9.
+- **Drawing** (`DrawnSections`, `FoldedSodium`, `SectionOcclusionGraphMixin`). Which sections are drawn is known section by section, so the far ground is left out just where real ground stands in for it. Neighboring faces keep their finished chunks through a crossing, and what is hidden is found from the camera as each face sees it.
+- **Standing still after arriving,** most of the next face's ground was built but not drawn, a hole until the player moved or turned: Sodium looks for what is new only as the camera moves, in the way it is used for neighboring faces. It now looks again as sections are built (`RenderSectionManagerMixin`; near an edge 229 sections at once, where 17 were drawn).
+- **Over an edge with Sodium, view distance 32** (frames a second; worst server tick; the frame of the crossing):
+
+  | Way over | Before | Now |
+  |---|---|---|
+  | Walking, the first time | 400; 21.9 s; 7.7 ms | 817; 31 ms; 2.2 ms |
+  | Walking again | 172; 420 ms; 13.0 ms | 1232; 19 ms; 1.1 ms |
+  | At a slant | 250; 191 ms; 10.6 ms | 1031; 16 ms; 0.9 ms |
+  | Flying low | 340; 234 ms; 8.2 ms | 1238; 20 ms; 0.8 ms |
+
+  No frame took over 21 ms (before, up to five on each way took over 50), and the server's ticks 7 ms on average at most (before, 518 the first time).
+
+**Shader packs** (`PackSourcePatches`, `PackTurn`, `PackAxes`, `PackPrograms`; what works and what doesn't is in [COMPATIBILITY.md](COMPATIBILITY.md))
+- **Eight packs looked at** by day, at sunset, by night, over an edge and from space, most in two versions: both Complementaries, BSL, Solas, Photon, Bliss, MakeUp and Sildur's. All are lit rightly in all five.
+- **One world for the pack.** A pack is given the world's axes, up, time of day and the last frame's view as they should be where the camera is, and they turn smoothly over an edge and on the way into space. Before, Photon went from day to night there, and other packs' skies changed color.
+- **Each face its own daylight, seen from space too,** and clouds lit by where the star stands over each (`CloudLight`, `CloudRims`). Packs with only clouds of their own are given a program for OuterCraft's.
+- **The shadow map holds only what can shade the picture** (`IrisShadows.casts`). The neighboring faces and the far ground went into it whole, half a millisecond of each frame near an edge. They now have to pass the test Iris itself has for the ground round the camera; the pictures are the same.
+- **The pack's own sky goes out with the air,** and so do its sun, lens flares, fog, haze and shafts of light. From space that sky showed through thin clouds, blue with a huge sun over a planet's night side, and its sun's glow lay orange over the ground beside the star.
+- **No false moons.** Most packs paint a moon of their own opposite the sun, over every planet alike. OuterCraft's moons are where they are, so the packs' are left out, with the glow their haze and fog had round them. The game's own sun and moon are no longer drawn at all there: Photon 1.1 showed them, a yellow diamond and a square moon, though they were made see-through.
+- **Colored light,** which some packs have (tried with the settings that turn it on), is right on both sides of an edge and in rooms in space. Complementary wrote a warning about high coordinates right across the picture, as it was told the camera's place unshortened.
+- **A pack's clouds are switched off in the universe only,** and that is never saved (`PackCloudOptions`, `IrisPackOptionsMixin`). Before, they were off in every world, and Iris wrote OuterCraft's settings among the player's own for the pack, where they would have stayed without the mod too. In worlds of the game's own twelve packs look as they do without OuterCraft's changes.
+- **Eclipses go dark** (`EclipseLight`). Packs light the world by the time of day alone, so in the middle of a total eclipse it stayed bright day with nine of the twelve, the moon or twin black in a blue sky. Their finished picture is now dimmed as much as the game's own light would be, over OuterCraft's own sky. What was daylight and what was lamplight is told by the light levels of the blocks round the camera, so lamps, rooms and caves stay lit.
+- **A hothouse's haze** (`Haze.overPack`) and the dark of the deepest caverns are laid over the picture too. With most packs a hothouse was clear to the horizon, under a blue sky.
+- **The right pack for the world.** Iris loads a pack at the title screen, before it is known what world is joined, and some packs kept what was made then: their own clouds in the universe. A pack is loaded again on joining a world of the other kind (`MinecraftLevelMixin`).
+- **Seas at edges** have no bright strip along the horizon: what closes them past the edge is darkened to match the deep sea in nine packs.
+- **A pack that fails with these changes** is loaded again without them, with a warning in the log. (One program that doesn't compile turns a whole pack off.)
+
+**Far ground, by the seed and from real chunks**
+- **It looks like the real ground** (`PatchColumns`, `FarTrees`, `GroundPatch`): trees in their real shapes and on trunks, bamboo where the game grows it, a swamp's two greens, snow and ice by the game's own rule, dirt and stone on slopes, the texture's own colors.
+- **What hangs, hangs:** floating rocks, arches and bridges have air under them, and huge fungi and mushrooms stand on stems, where all of them were pillars (`RealGround.hoversDownTo`, `GroundDensity.rockOver`).
+- **Edges are whole from afar.** Trees at a face's edge were cut off along it, half a crown with no trunk, and hills reaching over it were taken for floating rocks. The server's summaries now count past the edge line too, down to where the neighboring face begins.
+- **Gas giants.** From afar their deck of cloud was full of holes, showed the islands under it as ground, and had no underside. Now it is the deck, whole, with its real gaps, and through them one sees its inside and the glowing sea far down instead of the sky behind the planet. The cloud blocks near by have the giant's own color, as it has from afar (`DeckTint`), and its drawn clouds a lighter shade of it, with shader packs too: before, tan or blue giants turned white where the real chunks begin.
+- **Seas at edges.** No sky shows through a neighboring face's sea any more, near or far. A world's own water tint is the same near and far. A frozen sea is a block of ice over its water and floor. Far water is drawn among the world's things, after what is solid and before what is see-through, so a neighbor's water behind it no longer lies over it as a darker strip.
+- **Lit by each face's own light** on both sides of an edge, from the ground and going up.
+- **Seas of lava** lie as low as the game's own. They stood a ninth of a block too high, which showed as black dashes where the real chunks ended.
+- **In haze, storms and blindness** the far ground fades by how far off it is, as real chunks do, where all of it had one even haze: a line showed where the real chunks ended, and with packs far mountains went nearly black.
+- **Lights by night.** A town's lamps and pools of lava shine on a planet's night side seen from orbit too, where they went dark with the ground, and lamps on bridges and floating bases light those and not the ground under them (`RealGround.hungGlowOf`).
+- **No slits where the real chunks end.** On hillsides the sky showed through in lines along their border: a side standing right on it was taken for theirs and cut (`far_ground.fsh`), and wide columns lay half in one chunk and half in the next (`GroundPatch.extent`). Caves and ravines open toward the border end in a dark wall now (`GroundPatch.walls`), where one saw through the planet.
+- **Water is water:** seagrass in the shallows and lily pads stood on far ponds as green cubes. Far ice is as dark as real ice.
+- **Patches cost a fifth:** the view from Cradle's west face 0.48 s of work where it was 2.4 s, from space 0.12 s where it was 1.8 s. After a jump to another face the far ground stands in 0.5 to 1 s, where it took 1.4 to 2.2.
+- **Real chunks beyond the view** are made up to four times as fast while the server is idle, and more slowly or not at all when it is busy (`RealGround`). Their summaries take a quarter of the room on disk, are read off the main threads, and leave memory when nobody has asked for them in some minutes (`GroundRegions`; before, a planet walked all round kept some 60 MB).
+- **Making ground is cheaper everywhere,** with the very same result: the noise it is made from picks its gradients from a table (`Noise3`, 15 ns a sample where it was 84 at places apart from each other), biomes are looked up in a table made from the game's (`SurfaceBiomes`), and a chunk's biome cells share what they have in common (`PlanetBiomeSource`).
+
+**Generators: new rules, `SystemGenerator.RULES_VARIED` (5), for new worlds only**
+- **Systems by a plan** (`SystemPlan`). Each star's system is laid out one of five ways (compact, like ours, ruled by giants, sparse, or mostly belts), chosen by its star's kind, mass, metals and age, with one to eight planets and up to three belts. Of 400 systems, 54 have one or two planets and 81 have six or more; there are 176 giants among them all.
+- **Warmth as felt.** How warm a planet is goes by its star's real light. So dim stars' planets are near them and bright ones' far out, and most systems have something mild.
+- **Eleven new landforms** (`Landforms`, `SurfaceCells`, `TerrainRecipe.Landform`): rift valleys, great basins, single great peaks, karst towers, atolls, terraces, labyrinths, yardangs, crevasses, ice cells and basalt columns. A world has at most a few, which fit what it is like.
+- **Cold worlds of four kinds** (`FrostGround`): snow, glacier, dark tar and soot.
+- **More to look at:** three new block palettes (ash, mauve, teal) and rock colors for moons, and climate bands by how warm the world is.
+- **Far off the same:** the simple models of planets seen from space take their colors from the same rules (`GroundColors`).
+- **Hollow worlds really hollow** (since Phase 8f, a scorched one had no caverns under its crust, for all that is told of it: its cratered ground was made without asking for them). By the new rules 39 in 100 cells under such a crust are open, against 7 before, its caves. On a dry one, open valleys deeper than the caverns' top are barren as the rest of the crust, not lush caves under the open sky. In saved worlds too, there is now air to breathe under a hollow world's crust (`LocalAir.underCrust`), and its caverns' far ends fade into the dark as a frozen world's do. (From deep under any crust the far ground is not drawn: its walls showed from within, as bright as by day.)
+- **Worlds locked to their star:** `/oc time until noon` there now says that the time of day never changes. It claimed to have gone back some nine quintillion ticks (and did nothing).
+- **Saved worlds stay as they are.** Systems, planets and now also the ground, block for block, are fingerprinted for rules 0 to 4 (`GroundUnchangedTest`), and match the code from before this.
+
+**Frames a second** at a view distance of 12, without vsync, some ten seconds after a jump there. (Where it is less than before, in the middles of faces and in the Nether, the ground is there sooner, see above: two to four times as many sections of it are in the picture at that moment, in the Nether many times as many.)
+
+| Place | Sodium before | now | With Complementary Reimagined before | now |
+|---|---|---|---|---|
+| Middle of Cradle's top | 1226 | 980 | 440 | 333 |
+| The same, far ground hidden | 1342 | 1249 | 689 | 477 |
+| At Cradle's east edge | 1356 | 1401 | 597 | 691 |
+| Middle of Pebble's top | 1687 | 1653 | 748 | 589 |
+| Walking over Pebble's edge | 1276 | 1411 | 501 | 671 |
+| In orbit over Cradle | 1229 | 1203 | 571 | 556 |
+| In the Nether, 400 blocks from the black hole | 3556 | 2514 | 1615 | 1130 |
+
+**Checked:** 531 unit tests, and every section in the game, group by group as the work went on (with Sodium; `edges`, `far` and `giants` without it too; `mods`, `edges`, `eclipses` and `performance` with Iris). By eye with twelve pack versions: noon, sunset, midnight, edges, seas, space, gas giants, eclipses and a hothouse. Then the full suite in one go, with Sodium (2026-12-24): all passed.
 
 ## Main risks
 
@@ -539,7 +617,7 @@ Pebble's tilt (0.05 radians) would then need doubling or so to keep eclipses to 
 | 26.3 render API details differ from what I know (my knowledge predates 26.3; Vulkan transition ongoing) | Phase 0 notes + Phase 2b spike before committing; all drawing goes through the game's render abstraction, never raw OpenGL |
 | Client-predicted handoff desyncs | Server validation with tolerance; fall back to a server-driven teleport (small hitch) |
 | Quarterly Minecraft releases break mixins | Stay on 26.3 until Phase 5; keep mixins thin |
-| Mesh cost near corners (three faces in view) | The neighboring faces are sent as far as the player can see, like their own face: folded round the cube, that is no more ground than a flat world's view (the 8-chunk cap there was before made them end short of the player's own face) |
+| Mesh cost near corners (three faces in view) | The neighboring faces are sent as far as the player can see near their edge, like their own face, and from farther in only what is seen of them over it (`ForeignViews`): folded round the cube, that is no more ground than a flat world's view (the 8-chunk cap there was before made them end short of the player's own face) |
 | Per-position time/weather inside one dimension | Explicit, tested override list |
 | Other mods assume one continuous world (minimaps, Distant Horizons) | Document as unsupported in the universe dimension |
 

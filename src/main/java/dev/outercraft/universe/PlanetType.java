@@ -250,7 +250,24 @@ public enum PlanetType {
 		}
 
 		Universe system = Universe.system(body.system());
-		return system == null ? 1 : system.starSystem().luminosity();
+		return system == null ? 1 : system.light();
+	}
+
+	/** Light dimmer than this (the sun's being 1) and brighter than the sun's counts for less than it is, by this power ({@link #felt}). */
+	private static final double DIM_LIGHT = SystemGenerator.CLOSEST_SPREAD * SystemGenerator.CLOSEST_SPREAD, FELT_POWER = 0.35;
+
+	/**
+	 * How bright a star counts for how warm its worlds are, the sun being 1. Planets here are far bigger against their orbits
+	 * than real ones, so they can't crowd as close round a dim star as its warmth asks for, nor keep as far from a bright one:
+	 * four in five of all stars had only frozen worlds and gas giants, and giant stars only scorched ones. Since
+	 * {@link SystemGenerator#RULES_VARIED} dim stars warm their worlds more than their light alone would, and bright ones less.
+	 */
+	public static double felt(double luminosity, int rules) {
+		if (rules < SystemGenerator.RULES_VARIED) {
+			return luminosity;
+		}
+
+		return luminosity > 1 ? Math.pow(luminosity, FELT_POWER) : luminosity < DIM_LIGHT ? DIM_LIGHT * Math.pow(luminosity / DIM_LIGHT, FELT_POWER) : luminosity;
 	}
 
 	/** A body's half-width at 1x. */

@@ -119,7 +119,8 @@ class OtherSystemsTest {
 				assertEquals(galaxy.name(number), star.name());
 				assertTrue(system.bodies().size() <= BodySpec.PER_SYSTEM && system.plots().size() <= OrbitingPlot.PER_SYSTEM);
 				assertTrue(system.bodies().stream().allMatch(b -> b.system() == number) && system.plots().stream().allMatch(p -> p.system() == number));
-				assertTrue(system.bodies().stream().filter(b -> b.kind() == BodySpec.Kind.PLANET).count() >= 2, "planets round " + star.name());
+				// (One at least, to come to: few round some, since RULES_VARIED; before, never less than two.)
+				assertTrue(system.bodies().stream().anyMatch(b -> b.kind() == BodySpec.Kind.PLANET), "planets round " + star.name());
 				// Pulling by its mass: a year at Cradle's distance as long as round a star that heavy.
 				assertEquals(home.star().mu() * galaxy.systems().get(number).mass(), star.mu(), 1e-9 * star.mu());
 
@@ -135,7 +136,7 @@ class OtherSystemsTest {
 		home(1.5, 1);
 		Galaxy galaxy = Galaxy.of(Universe.layout());
 		Map<Galaxy.Kind, List<Integer>> kinds = byKind(galaxy, 25);
-		int cold = 0, redPlanets = 0;
+		int cold = 0, redPlanets = 0, hot = 0, bluePlanets = 0;
 
 		for (int number : kinds.get(Galaxy.Kind.RED_DWARF)) {
 			Universe system = Universe.system(number);
@@ -151,25 +152,28 @@ class OtherSystemsTest {
 			}
 		}
 
-		assertTrue(cold > redPlanets / 2, "most of red dwarfs' planets are cold: " + cold + " of " + redPlanets);
+		assertTrue(cold > 0.4 * redPlanets && cold < 0.75 * redPlanets, "about half of red dwarfs' planets are cold: " + cold + " of " + redPlanets);
 
 		for (int number : kinds.get(Galaxy.Kind.BLUE_GIANT)) {
 			Universe system = Universe.system(number);
 
 			for (BodySpec body : system.bodies()) {
 				if (body.kind() == BodySpec.Kind.PLANET) {
+					bluePlanets++;
 					PlanetType type = system.type(body);
-					assertTrue(type == PlanetType.SCORCHED || type == PlanetType.HOTHOUSE || type == PlanetType.DESERT,
-							"a blue giant's planets are scorched: " + body.name() + " is " + type);
+					hot += type == PlanetType.SCORCHED || type == PlanetType.HOTHOUSE || type == PlanetType.DESERT ? 1 : 0;
 				}
 			}
 		}
+
+		// (All of them, before RULES_VARIED.)
+		assertTrue(hot > 0.55 * bluePlanets, "most of a blue giant's planets are hot: " + hot + " of " + bluePlanets);
 
 		// The most temperate planet is where arrivals come, as near Cradle's warmth as the system has.
 		for (List<Integer> numbers : kinds.values()) {
 			for (int number : numbers) {
 				Universe system = Universe.system(number);
-				double luminosity = system.starSystem().luminosity();
+				double luminosity = system.light();
 				double arrival = Math.abs(Math.log(PlanetType.warmth(system.home(), luminosity)));
 
 				for (BodySpec body : system.bodies()) {

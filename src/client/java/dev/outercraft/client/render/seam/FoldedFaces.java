@@ -45,8 +45,10 @@ import dev.outercraft.math.CubeFace;
 import dev.outercraft.math.FaceTransform;
 import dev.outercraft.math.Rot90;
 import dev.outercraft.nether.NetherLayers;
+import dev.outercraft.tracking.BlockColumns;
 import dev.outercraft.universe.BodySpec;
 import dev.outercraft.universe.Frame;
+import dev.outercraft.universe.Universe;
 import dev.outercraft.universe.UniverseDimension;
 
 /**
@@ -161,6 +163,19 @@ public final class FoldedFaces {
 	/** Whether a chunk held here has no sections made yet (with the game's own renderer; Sodium makes its own as it draws). */
 	public static boolean waitsToBeBuilt(long chunk) {
 		return ACTIVE && pendingChunks.contains(chunk);
+	}
+
+	/** Whether a chunk the client does not have may never come, having nothing in it (see {@link BlockColumns}): past a face's edge, or round an orbiting plot. (Called off the main thread too.) */
+	public static boolean mayNeverCome(int chunkX, int chunkZ) {
+		ClientLevel level = Minecraft.getInstance().level;
+
+		if (level == null || !UniverseDimension.is(level)) {
+			return false;
+		}
+
+		Universe universe = ClientSystem.current();
+		int x = chunkX * 16 + 8, z = chunkZ * 16 + 8;
+		return !BlockColumns.always(universe, chunkX, chunkZ, Integer.MAX_VALUE) && (universe.bodyAt(x, z) != null || universe.plotAt(x, z) != null);
 	}
 
 	/** A chunk is gone from the client. */

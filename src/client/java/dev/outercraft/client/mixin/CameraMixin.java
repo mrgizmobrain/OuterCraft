@@ -103,7 +103,7 @@ abstract class CameraMixin {
 			float eye = Mth.lerp(partialTicks, eyeHeightOld, eyeHeight);
 			double half = entity.getBbHeight() / 2, out = eye - half;
 			original.call(self, x + up.x * out, y - eye + half + up.y * out, z + up.z * out);
-		} else if (PlayerOrientation.eyeDirection(outercraft$eyes)) {
+		} else if (PlayerOrientation.eyeDirection(outercraft$eyes, partialTicks)) {
 			// Vanilla has already added the eye height straight up the map; move it to where the eyes really are.
 			float eye = Mth.lerp(partialTicks, eyeHeightOld, eyeHeight);
 			original.call(self, x + outercraft$eyes.x * eye, y - eye + outercraft$eyes.y * eye, z + outercraft$eyes.z * eye);

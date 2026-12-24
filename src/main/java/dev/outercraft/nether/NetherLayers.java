@@ -39,6 +39,11 @@ public final class NetherLayers {
 	public static final int AREA = 20_000_000;
 	/** How far the floor and the roof each slide a tick, in blocks (opposite ways). */
 	public static final double SLIDE_PER_TICK = 0.05;
+	/**
+	 * How far round them, in chunks, a player in one layer is sent the others (2026-12-23; until then, as far as they see: with
+	 * a view of 32 chunks 6,600 of them). The Nether's fog hides everything past 96 blocks, and a shader pack's past about this.
+	 */
+	public static final int OTHER_LAYERS_VIEW = 16;
 	/** Over this many blocks under the top of a layer's terrain its gravity fades out. */
 	public static final double GRAVITY_FADE = 16;
 
