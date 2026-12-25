@@ -27,6 +27,7 @@ import net.minecraft.server.Bootstrap;
 
 import dev.outercraft.galaxy.Galaxy;
 import dev.outercraft.lod.BodyLod;
+import dev.outercraft.text.English;
 import dev.outercraft.universe.BodySpec;
 import dev.outercraft.universe.PlanetDescription;
 import dev.outercraft.universe.PlanetTraits;
@@ -52,6 +53,7 @@ class WorldsPreview {
 	static void bootstrap() {
 		SharedConstants.tryDetectVersion();
 		Bootstrap.bootStrap();
+		English.load();
 	}
 
 	private record World(Universe universe, BodySpec body) {

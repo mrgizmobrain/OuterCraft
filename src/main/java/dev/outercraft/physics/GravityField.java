@@ -37,11 +37,8 @@ public final class GravityField {
 	 */
 	public static final double HOME_YEAR_TICKS = 720000;
 
-	/** The star's gravitational parameter at 1x, which follows from the two numbers above. */
-	public static final double STAR_MU = starMu(1);
-
 	/**
-	 * The star's gravitational parameter in a world of a given size: the home planet's orbit is
+	 * The star's gravitational parameter in a world of a given size, from the two numbers above: the home planet's orbit is
 	 * {@code scale} times as wide and its year √scale times as long.
 	 */
 	public static double starMu(double scale) {

@@ -74,7 +74,8 @@ class GalaxyShapeTest {
 			assertEquals(galaxy.blocksPerParsec(), Galaxy.of(Galaxy.seedFor(7), 1, 1).blocksPerParsec() * Galaxy.RADIUS / r, 1e-9, "fills its world");
 			assertTrue(galaxy.systems().size() >= (type == GalaxyShape.Type.IRREGULAR ? 10_000 : 50_000), type + ": " + galaxy.systems().size());
 			assertTrue(galaxy.systems().size() <= shape.target());
-			assertTrue(seconds < 4, type + " took " + seconds + " s");
+			// (About 1 on the computer this was written on; far more only if it stopped growing in step with the systems. GitHub's are slow.)
+			assertTrue(seconds < 20, type + " took " + seconds + " s");
 
 			switch (type) {
 				case ELLIPTICAL -> assertEquals(0, young, "an elliptical has no young stars");

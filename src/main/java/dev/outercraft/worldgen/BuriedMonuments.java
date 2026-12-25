@@ -15,6 +15,7 @@ import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.levelgen.structure.StructurePiece;
 import net.minecraft.world.level.levelgen.structure.structures.OceanMonumentPieces;
 
+import dev.outercraft.WorldMemory;
 import dev.outercraft.math.CubeFace;
 import dev.outercraft.universe.BodySpec;
 import dev.outercraft.universe.Frame;
@@ -77,7 +78,7 @@ public final class BuriedMonuments {
 	static final double OCEAN_DEEP_SHARE = 0.6;
 
 	/** Ocean worlds' sites, by body, face and cell, once worked out (the sea floor is costly to sample). */
-	private static final Map<String, Optional<Site>> OCEAN_SITES = new ConcurrentHashMap<>();
+	private static final Map<String, Optional<Site>> OCEAN_SITES = WorldMemory.ofWorld(new ConcurrentHashMap<>());
 
 	/** While a monument is made here or reloaded: the height its base goes at, in place of the game's 39. */
 	public static final ThreadLocal<Integer> BASE = new ThreadLocal<>();
@@ -148,7 +149,7 @@ public final class BuriedMonuments {
 	}
 
 	/** Each face of an ocean world's one cell with a monument (asked for on 2026-12-01: in big worlds there were far too many), if any. */
-	private static final Map<String, Optional<int[]>> OCEAN_FACES = new ConcurrentHashMap<>();
+	private static final Map<String, Optional<int[]>> OCEAN_FACES = WorldMemory.ofWorld(new ConcurrentHashMap<>());
 
 	/**
 	 * The one cell of a face of an ocean world that has its monument, at most one a face (six a world): the

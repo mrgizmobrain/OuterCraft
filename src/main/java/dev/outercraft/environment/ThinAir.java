@@ -10,6 +10,7 @@ import net.minecraft.world.effect.MobEffectUtil;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.player.Player;
 
+import dev.outercraft.WorldMemory;
 import dev.outercraft.universe.PlanetType.Air;
 
 /**
@@ -43,7 +44,7 @@ public final class ThinAir {
 	static final double MOST_OWED = 20;
 
 	/** Air each player owes short of whole breaths. */
-	private static final Map<UUID, Double> OWED = new ConcurrentHashMap<>();
+	private static final Map<UUID, Double> OWED = WorldMemory.ofPlayers(new ConcurrentHashMap<>());
 	/** Whether the game is counting a player's movement (whose hunger is counted here per block instead). Server thread only. */
 	private static boolean moving;
 
@@ -133,10 +134,5 @@ public final class ThinAir {
 	/** Air a tick, on average, moving this many blocks a tick on the ground, walking or sprinting. */
 	static double perTick(double blocksPerTick, boolean sprinting) {
 		return 1.0 / RESTING + blocksPerTick * (sprinting ? SPRINTING : WALKING);
-	}
-
-	/** When a player leaves: forgets what they owed. */
-	public static void forget(ServerPlayer player) {
-		OWED.remove(player.getUUID());
 	}
 }

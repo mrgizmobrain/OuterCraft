@@ -6,6 +6,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import org.joml.Vector3d;
 import org.jspecify.annotations.Nullable;
 
+import dev.outercraft.WorldMemory;
 import dev.outercraft.math.CubeFace;
 import dev.outercraft.math.Noise3;
 import dev.outercraft.universe.BodySpec;
@@ -90,7 +91,7 @@ public final class FrozenCaverns {
 	private record Key(BodySpec body, boolean hollow) {
 	}
 
-	private static final Map<Key, FrozenCaverns> CACHE = new ConcurrentHashMap<>();
+	private static final Map<Key, FrozenCaverns> CACHE = WorldMemory.ofWorld(new ConcurrentHashMap<>());
 
 	private final boolean hollow;
 	/**

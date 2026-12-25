@@ -46,6 +46,7 @@ import net.minecraft.util.Mth;
 import net.minecraft.world.phys.Vec3;
 
 import dev.outercraft.OuterCraft;
+import dev.outercraft.WorldMemory;
 import dev.outercraft.client.ClientSystem;
 import dev.outercraft.client.debug.ClientCosts;
 import dev.outercraft.debug.Costs;
@@ -227,6 +228,7 @@ public final class DistantBodies {
 
 	/** Makes sure the pipeline is registered before the game first compiles its shaders. */
 	public static void init() {
+		WorldMemory.ofClient(DistantBodies::reset);
 		FarGroundRenderer.init();
 		BeltBand.init();
 		CloudShellRenderer.init();
@@ -290,7 +292,7 @@ public final class DistantBodies {
 	}
 
 	/** Left the world: forget the models and free the graphics memory. Render thread only. */
-	public static void reset() {
+	private static void reset() {
 		ready = false;
 		MODELS.clear();
 		MESHES.values().forEach(mesh -> mesh.vertices().close());
@@ -301,6 +303,8 @@ public final class DistantBodies {
 		GROUND_CHANGES.clear();
 		REMAKE.clear();
 		PATCHES.clear();
+		REMOTE_STARS.clear();
+		STAR_SIZES.clear();
 		GroundRings.reset();
 
 		if (chunkMap != null) {
@@ -470,7 +474,7 @@ public final class DistantBodies {
 				RenderSystem.getDevice().createCommandEncoder().clearColorTexture(target.getColorTexture(), new Vector4f(HORIZON, 1));
 			}
 		} else if (!ownGroundDrawn) {
-			// (Drawn already, if anything stands in front of it: see renderSystem.)
+			// (Drawn already, if anything stands in front of it: see drawInPatches.)
 			drawOwnGround(target);
 		}
 
@@ -634,6 +638,53 @@ public final class DistantBodies {
 		}
 
 		MODELS.keySet().removeIf(key -> !keep.contains(BodySpec.systemOf((int) (key >> 1))));
+		CloudShellRenderer.keepOnly(body -> keep.contains(body.system()));
+	}
+
+	/**
+	 * What is the same for all that is drawn of one system in a frame.
+	 *
+	 * @param camera where it is seen from, in the frame's map
+	 * @param remote whether it is another system than the one the camera is in
+	 * @param spaceToMap turns space's fixed axes into the camera's map's, which turns with its body
+	 * @param star its star, where it is known
+	 * @param starHidden how much of the star is hidden from the camera
+	 * @param night how dark the sky behind the bodies is: 0 by day, 1 at night
+	 * @param space how far out of the air the camera is
+	 */
+	private record Scene(RenderTarget target, ClientLevel level, Universe universe, Frame frame, Vec3 camera, double t, boolean remote, Matrix3d spaceToMap,
+			double pixelsPerRadian, @Nullable Draw star, double starHidden, float night, float space) {
+		/** How dark it is behind what is drawn: in space, or under a night's sky. */
+		float dark() {
+			return Math.max(night, space);
+		}
+
+		/** Against a dark sky from the ground, the eye opens up and moons look bright; in space, things look as they are. */
+		float exposure() {
+			return 1 + EXPOSURE_BOOST * night * (1 - space);
+		}
+	}
+
+	/**
+	 * How one body is seen in a scene.
+	 *
+	 * @param onFace whether the camera stands on it: its model is the far-off ground, with no glow round it, no haze over it, and in the
+	 *     same light as where we stand
+	 * @param ground whether its ground is drawn as from the ground: from there, and from above it, in its space. (In blocks, coarser the
+	 *     farther they are, so that going up into space it does not turn into its model, nor the real ground below into a patch of its
+	 *     own: Phase 6m, asked for on 2026-12-08.)
+	 * @param shadow how much of the starlight other bodies keep from it
+	 * @param bodyToMap turns its own axes into the camera's map's (for the ground underfoot, that is exactly the map's own turn)
+	 * @param lightFrom which way the star is from it, in space's axes; null for the star itself
+	 * @param lightInBody the same in its own axes
+	 * @param nightSide how bright its faces turned away from the star look
+	 */
+	private record Shown(Draw draw, Mesh mesh, boolean onFace, boolean ground, Eclipses.Shadow shadow, Matrix3d bodyToMap, @Nullable Vector3d lightFrom,
+			@Nullable Vector3d lightInBody, float nightSide) {
+		/** Where the camera is from its center, in its own axes. */
+		Vector3d eye() {
+			return new Matrix3d(bodyToMap).transpose().transform(new Vector3d(draw.center()).negate());
+		}
 	}
 
 	/**
@@ -644,16 +695,64 @@ public final class DistantBodies {
 	private static void renderSystem(RenderTarget target, ClientLevel level, Universe universe, Frame frame, Vec3 camera, double t, float fade, boolean remote,
 			@Nullable Matrix3d turn) {
 		Minecraft minecraft = Minecraft.getInstance();
-		FaceTransform map = frame.transform();
 		// Where things are is worked out in space's fixed axes; the camera's map turns with its body. (Another system seen
 		// from inside one: its star's space has space's axes, the camera's map those of where the camera really is.)
 		Matrix3d spaceToMap = turn != null ? new Matrix3d(turn) : frame.fromSpace(t, new Matrix3d());
-		// The camera as placed for that: the frame's middle seen from it turned too.
+		double pixelsPerRadian = pixelsPerRadian(minecraft);
+		List<Draw> draws = placed(universe, frame, camera, t, remote, turn, spaceToMap, pixelsPerRadian);
+		Draw star = draws.stream().filter(d -> d.body() != null && d.body().isStar()).findFirst().orElse(null);
+		noteStar(universe, star, fade, remote);
+		// How much of the star is hidden from the camera: a body passing in front of it (drawn over it, being
+		// nearer) also takes away its glare. (From another system, seen from its star's own space, never any.)
+		double starHidden = remote ? 0 : Eclipses.hidden(universe, frame.body(), frame.plotToSpace(new Vector3d(camera.x, camera.y, camera.z), t, new Vector3d()), t);
+		float night = 1 - Math.clamp(Math.max(SKY.x, Math.max(SKY.y, SKY.z)) / 0.6f, 0, 1);
+		float space = spaceness(level, minecraft.gameRenderer.mainCamera());
+		Scene scene = new Scene(target, level, universe, frame, camera, t, remote, spaceToMap, pixelsPerRadian, star, starHidden, night, space);
+
+		// The belt's band of specks is behind everything else.
+		if (star != null) {
+			BeltBand.render(target, universe, star.center(), spaceToMap, t, scene.dark() * haloFade, pixelsPerRadian);
+		}
+
+		// Shooting stars, high in the air, seen only from under it at night.
+		if (!remote) {
+			ShootingStars.render(target, night * (1 - space), minecraft.getDeltaTracker().getGameTimeDeltaPartialTick(true));
+		}
+
+		int drawn = 0, clusters = 0;
+
+		for (Draw draw : draws) {
+			if (draw.plot() != null) {
+				long start = CLUSTERS_COST.start();
+				clusters += drawCluster(scene, draw) ? 1 : 0;
+				CLUSTERS_COST.stop(start);
+			} else {
+				drawn += drawWorld(scene, draw) ? 1 : 0;
+			}
+		}
+
+		overGround = false;
+		covering = false;
+		bodiesDrawn += drawn;
+		clustersDrawn += clusters;
+
+		if (!remote) {
+			ownBodiesDrawn = drawn;
+		}
+	}
+
+	/**
+	 * Where a system's bodies and clusters are from the camera, in its map's axes, farthest first.
+	 *
+	 * @param turn from space's axes to the camera's map's, for another system seen from inside one; else null
+	 */
+	private static List<Draw> placed(Universe universe, Frame frame, Vec3 camera, double t, boolean remote, @Nullable Matrix3d turn, Matrix3d spaceToMap, double pixelsPerRadian) {
+		FaceTransform map = frame.transform();
+		// The camera as placed for such a turn: the frame's middle seen from it turned too.
 		Vector3d seen = turn == null ? null : turn.transform(new Vector3d(map.originX() - camera.x, map.originY() - camera.y, map.originZ() - camera.z));
 		Vec3 placing = seen == null ? camera : new Vec3(map.originX() - seen.x, map.originY() - seen.y, map.originZ() - seen.z);
 		// Where the camera's map has its middle, from its body: an orbiting plot's place on its orbit, otherwise the body's center.
 		Vector3d mapMiddle = frame.originInSpace(t, new Vector3d());
-		double pixelsPerRadian = pixelsPerRadian(minecraft);
 		List<Draw> draws = new ArrayList<>();
 
 		for (BodySpec body : universe.bodies()) {
@@ -679,223 +778,250 @@ public final class DistantBodies {
 		}
 
 		draws.sort(Comparator.comparingDouble(Draw::distance).reversed());
-		Vector3d sun = new Vector3d();
-		int drawn = 0, clusters = 0;
-		// How much of the star is hidden from the camera: a body passing in front of it (drawn over it, being
-		// nearer) also takes away its glare. (From another system, seen from its star's own space, never any.)
-		double hiddenHere = remote ? 0 : Eclipses.hidden(universe, frame.body(), frame.plotToSpace(new Vector3d(camera.x, camera.y, camera.z), t, new Vector3d()), t);
-		Draw star = draws.stream().filter(d -> d.body() != null && d.body().isStar()).findFirst().orElse(null);
+		return draws;
+	}
 
-		if (remote && star != null) {
+	/** Notes where a system's star is and how wide it looks from here, and how strong the glows of its system are by that ({@link #haloFade}). */
+	private static void noteStar(Universe universe, @Nullable Draw star, float fade, boolean remote) {
+		if (star == null) {
+			haloFade = fade;
+			return;
+		}
+
+		if (remote) {
 			REMOTE_STARS.put(universe.system(), new Vector3d(star.center()).normalize());
 		}
 
-		if (star != null) {
-			STAR_SIZES.put(universe.system(), Eclipses.radius(star.body()) / Math.max(star.distance(), 1e-9));
-		}
-
-		if (star != null) {
-			frameStarRadius = Math.max(frameStarRadius, Eclipses.radius(star.body()) / Math.max(star.distance(), 1e-9));
-		}
-
+		double radius = Eclipses.radius(star.body()) / Math.max(star.distance(), 1e-9);
+		STAR_SIZES.put(universe.system(), radius);
+		frameStarRadius = Math.max(frameStarRadius, radius);
 		// Past the system's edge (seen from out between the stars), its light falls off as the square of the distance, from
 		// as it is at the edge; nearer, as it always was.
 		double edge = universe.geometry().spaceRadius();
-		haloFade = fade * (star == null ? 1 : (float) Math.min(1, edge * edge / (star.distance() * star.distance())));
-		// How dark the sky behind the bodies is (0 by day, 1 at night), and how far out of the air we are.
-		float night = 1 - Math.clamp(Math.max(SKY.x, Math.max(SKY.y, SKY.z)) / 0.6f, 0, 1);
-		float space = spaceness(level, minecraft.gameRenderer.mainCamera());
-		// Against a dark sky from the ground, the eye opens up and moons look bright; in space, things look as they are.
-		float exposure = 1 + EXPOSURE_BOOST * night * (1 - space);
+		haloFade = fade * (float) Math.min(1, edge * edge / (star.distance() * star.distance()));
+	}
 
-		// The belt's band of specks is behind everything else.
-		if (star != null) {
-			BeltBand.render(target, universe, star.center(), spaceToMap, t, Math.max(night, space) * haloFade, pixelsPerRadian);
+	/**
+	 * Draws a star, planet or moon: the glow round it, its model or its ground, and its clouds.
+	 *
+	 * @return whether it was drawn (not while its model is still being worked out)
+	 */
+	private static boolean drawWorld(Scene scene, Draw draw) {
+		BodySpec body = draw.body();
+		boolean here = body == scene.frame().body();
+		// (A star with ground shows it, as a planet does: Phase 7d.)
+		boolean coarse = !body.hasGround() || !here && body.halfWidth() * Math.sqrt(3) < COARSE_BELOW * draw.distance();
+		Mesh mesh = meshFor(body, coarse);
+
+		if (mesh == null && !coarse) {
+			mesh = meshFor(body, true);
 		}
 
-		// Shooting stars, high in the air, seen only from under it at night.
-		if (!remote) {
-			ShootingStars.render(target, night * (1 - space), minecraft.getDeltaTracker().getGameTimeDeltaPartialTick(true));
+		if (mesh == null) {
+			return false;
 		}
 
-		for (Draw draw : draws) {
-			if (draw.plot() != null) {
-				long start = CLUSTERS_COST.start();
-				clusters += drawCluster(target, level, universe, frame, draw, spaceToMap, t, exposure) ? 1 : 0;
-				CLUSTERS_COST.stop(start);
-				continue;
-			}
+		// Planets and moons seen from here as less than a pixel across (all of another system's, from inside one):
+		// nothing to see but a pixel coming and going, and their draws (six faces each, a glow round them) cost the
+		// client as much as the rest of the sky (the performance pass, 2026-12-19). Stars are always drawn. (Counted as
+		// drawn, as small as they are.)
+		if (!body.isStar() && !here && mesh.boundingRadius() / Math.max(draw.distance(), 1e-9) * scene.pixelsPerRadian() < 0.5) {
+			return true;
+		}
 
-			BodySpec body = draw.body();
-			// (A star with ground shows it, as a planet does: Phase 7d.)
-			boolean coarse = !body.hasGround() || (body != frame.body() && body.halfWidth() * Math.sqrt(3) < COARSE_BELOW * draw.distance());
-			Mesh mesh = meshFor(body, coarse);
+		Shown shown = shown(scene, draw, mesh);
 
-			if (mesh == null && !coarse) {
-				mesh = meshFor(body, true);
-			}
+		if (!shown.ground()) {
+			drawGlow(scene, shown);
+		}
 
-			if (mesh == null) {
-				continue;
-			}
-
-			// Planets and moons seen from here as less than a pixel across (all of another system's, from inside one):
-			// nothing to see but a pixel coming and going, and their draws (six faces each, a glow round them) cost the
-			// client as much as the rest of the sky (the performance pass, 2026-12-19). Stars are always drawn. (Counted as
-			// drawn, as small as they are.)
-			if (!body.isStar() && body != frame.body() && mesh.boundingRadius() / Math.max(draw.distance(), 1e-9) * pixelsPerRadian < 0.5) {
-				drawn++;
-				continue;
-			}
-
-			// Which way the star is from this body, in space's axes.
-			universe.stateOf(body, t, sun, null);
-			sun.negate();
-			Vector3d lightFrom = body.isStar() || sun.lengthSquared() == 0 ? null : sun.normalize();
-			// Standing on a body, its model is the far-off ground: no glow round it, no haze over it, and in
-			// the same light as where we stand.
-			boolean onFace = body == frame.body() && frame.isFace();
-			// Above it, in its space, its ground is drawn as from the ground (in blocks, coarser the farther they
-			// are), so that going up into space it does not turn into its model, nor the real ground below into a
-			// patch of its own (Phase 6m, asked for on 2026-12-08).
-			boolean ground = onFace || body == frame.body() && frame.isSpace() && body.hasSurface() && !body.isStar();
-			Eclipses.Shadow shadow = body.isStar() ? Eclipses.Shadow.NONE : ground ? new Eclipses.Shadow(hiddenHere, 0) : Eclipses.shadowOn(universe, body, t);
-			// The model is in the body's own axes, turned as the body has turned by now (for the ground
-			// underfoot, that is exactly the map's own turn).
-			Matrix3d bodyToMap = new Matrix3d(spaceToMap).mul(body.spin().toSpace(t, new Matrix3d()));
-			Vector3d lightInBody = lightFrom == null ? null : body.spin().toBody(lightFrom, t, new Vector3d());
-
-			if (!ground) {
-				// Another planet's air, from near enough, in place of the faint glow round it (the air of the one the camera is
-				// at is drawn with the sky, see AtmosphereSky).
-				float dark = Math.max(night, space), air = body == frame.body() || lightInBody == null ? 0 : FarAir.strength(body, draw.distance());
-				drawHalo(target, draw.center(), mesh.boundingRadius(), body.isStar(), lightFrom == null ? null : spaceToMap.transform(new Vector3d(lightFrom)), dark * (1 - air),
-						body.isStar() ? hiddenHere : shadow.hidden());
-
-				if (air > 0) {
-					FarAir.draw(target, level, body, draw.center(), bodyToMap, lightInBody, air, (float) (1 - shadow.hidden()), dark, haze(draw));
-				}
-
-				// Its flares, rising off its edge (Phase 7d).
-				if (body.isStar()) {
-					StarFlares.draw(target, draw.center(), body.halfWidth() * 1.25, body.seed(), t, (float) (1 - 0.8 * hiddenHere) * haloFade,
-							new Vector3f(1.0f, 0.62f, 0.3f).mul(starTint));
-				}
-			}
-
-			// A body in front of the star shows us its night side against the star's glow: black, not the
-			// faint glow night sides usually get.
-			double inFront = star == null || body.isStar() || ground ? 0 : Eclipses.hiddenBy(star.center(), Eclipses.radius(star.body()), draw.center(), Eclipses.radius(body));
-			// The far-off ground, beyond the loaded chunks, is hidden by a hothouse's haze as much as their edge is. (Drawn in patches, by how far off
-			// each part of it is, as they are: see far_ground.fsh.)
-			float hazed = onFace ? Haze.over(level, minecraft.gameRenderer.mainCamera(), loadedChunks(minecraft, level) * 16.0) : 0;
-			// Standing on it, the loaded chunks round the camera are the ground there; its model is left out
-			// of them, where its coarse tiles (a hilltop sampled every so many blocks) could stand above the
-			// real ground behind a crest and show over it.
-			// Only as far as they are all drawn yet, though: while they arrive, the far ground stands in for them.
-			long patchesStart = PATCHES_COST.start();
-
-			if (onFace) {
-				drawnSections(level, camera, minecraft.options.getEffectiveRenderDistance());
-			} else if (ground) {
-				// (Joined in space: the map is bound, though nothing in it is asked.)
-				ensureMap(level);
-			}
-
-			float realGround = onFace ? Math.max(0, Math.min(loadedChunks(minecraft, level), drawnAround) - 2) * 16f : 0;
-			// Standing on it, its ground is drawn in patches finer the nearer they are, once they are ready:
-			// last of all, at their true distances (see drawRings).
-			List<GroundRings.Piece> rings = null;
-
-			if (ground) {
-				Vector3d eye = new Matrix3d(bodyToMap).transpose().transform(new Vector3d(draw.center()).negate());
-				// (Where the game tells which chunks it has built, patches are left out one by one as theirs are.)
-				rings = GroundRings.pieces(body, eye, onFace && DrawnSections.KNOWN ? Math.max(0, loadedChunks(minecraft, level) - 2) * 16f : realGround, GROUND_CHANGES.get(body.number()));
-				groundRings = true;
-			}
-
-			if (rings != null) {
-				// Where in its section the camera is, in its face's map: the game draws the loaded chunks' sections by how far they are from the camera's.
-				Vector3f inSection = new Vector3f((float) (camera.x - Math.floor(camera.x / 16) * 16), (float) (camera.y - Math.floor(camera.y / 16) * 16),
-						(float) (camera.z - Math.floor(camera.z / 16) * 16));
-				// From space, the face under the camera counts as its own, and nothing is drawn by the game (no sections: -1).
-				Vector3d eye = new Matrix3d(bodyToMap).transpose().transform(new Vector3d(draw.center()).negate());
-				CubeFace own = onFace ? frame.face() : CubeFace.owner(eye.x, eye.y, eye.z);
-				double cameraLight = cameraDaylight(body, own, eye, lightInBody);
-				ringsToDraw = new GroundDraw(body, rings, draw.center(), mesh.boundingRadius(), bodyToMap, lightInBody,
-						own, onFace ? minecraft.options.getEffectiveRenderDistance() : -1, inSection, (int) Math.floor(camera.y / 16) - level.getMinSectionY(), cameraLight, FaceBlend.band(body),
-						PlanetTerrain.of(body).solidWithin() - CORE_MARGIN);
-
-				cloudLight = cloudLight(body, own, eye, lightInBody);
-
-				PATCHES_COST.stop(patchesStart);
-
-				// From its space, what is nearer than it is in front of it, and is drawn after it.
-				// (Also while the ground is hidden for a test: else its clouds were drawn over what is nearer.)
-				if (!onFace) {
-					if (PackTargets.throughPack.getAsBoolean()) {
-						covering = SpaceBackdrop.ownPicture();
-					} else {
-						drawOwnGround(target);
-						ownGroundDrawn = true;
-						overGround = true;
-					}
-				}
-			} else if (body.isStar() && !onFace) {
-				// A star seen from off it (asked for on 2026-12-19): from afar its disk is all shine, its ground coming out
-				// from behind it only on the way in (by the ground, its glare takes over: see StarGlare).
-				float shine = shine(draw.distance() / body.halfWidth());
-				// From afar its disk is white-hot, as bright as its glare's middle round it (which adds up past white): tinted
-				// as its surface was, it showed as a dark spot in the middle of its glare, once cut round (2026-12-20: "stars
-				// now have a dark circle in the center of them"); its tint is its glare's. Close in, its surface's color.
-				Vector3f glow = new Vector3f(PHOTOSPHERE).mul(starTint).min(new Vector3f(1)).lerp(new Vector3f(1), shine).mul(shine).max(haze(draw));
-				// And round: past the edge of a ball within its ground, cut away, all of it from afar, less on the way in (its
-				// ground's bounds coming out from behind its shine as it does): its blocky outline, a square or a six-sided
-				// one with mountains along its edges, flat with shine, showed from afar until 2026-12-20 ("still show the
-				// surface of the sun from far away", from other systems' planets, whose stars are nearer than Lantern is).
-				double round = shine < 0.05f ? 0 : ROUND * body.halfWidth() / (shine * shine);
-				drawBody(target, mesh, draw.center(), bodyToMap, null, new Vector3f(1 - shine), 0, glow, 1, null, realGround, true, 0, round);
-
-				if (!remote) {
-					starShine = shine;
-				}
+		if (!shown.ground() || !drawInPatches(scene, shown)) {
+			if (body.isStar() && !shown.onFace()) {
+				drawDisk(scene, shown);
 			} else {
-				// A star's far ground, from its own: its lava sea's glow, as far as it goes (Phase 7d).
-				boolean lavaSea = onFace && body.isStar();
-				drawBody(target, mesh, draw.center(), bodyToMap, lightInBody, lavaSea ? new Vector3f(LAVA_SEA) : sunlight(shadow), (float) (NIGHT_SIDE * (1 - 0.9 * inFront)),
-						ground ? new Vector3f(HORIZON).mul(hazed) : haze(draw), ground ? 1 - hazed : body.isStar() ? 1 : exposure, null, realGround, lavaSea,
-						body.isStar() ? 0 : FaceBlend.band(body), 0);
+				drawModel(scene, shown);
 			}
-
-			// Its clouds over it, lit as it is; standing on it (or above it, in its space), they are drawn at their true size instead.
-			if (ground && !onFace) {
-				CloudShellRenderer.fromSpace(body, draw.center(), bodyToMap);
-
-				if (overGround) {
-					CloudShellRenderer.renderFromSpaceNow(camera);
-				}
-			}
-
-			if (!ground && !body.isStar()) {
-				float shrink = (float) Math.min(1, DRAW_DISTANCE / (draw.center().length() + mesh.boundingRadius()));
-				Vector3d center = draw.center();
-				Matrix4f modelView = RenderSystem.getModelViewMatrixCopy().translate((float) center.x * shrink, (float) center.y * shrink, (float) center.z * shrink)
-						.scale(shrink).mul(new Matrix4f().set(ClientSky.toFloat(bodyToMap)));
-				Vector3d eye = new Matrix3d(bodyToMap).transpose().transform(new Vector3d(center).negate());
-				CloudShellRenderer.renderFar(target, body, modelView, eye, lightInBody, sunlight(shadow), 1 - NIGHT_SIDE, (float) (NIGHT_SIDE * (1 - 0.9 * inFront)), exposure, haze(draw));
-			}
-
-			drawn++;
 		}
 
-		overGround = false;
-		covering = false;
-		bodiesDrawn += drawn;
-		clustersDrawn += clusters;
-
-		if (!remote) {
-			ownBodiesDrawn = drawn;
+		// (Standing on it, they are drawn at their true size instead.)
+		if (!body.isStar() && !shown.onFace()) {
+			drawClouds(scene, shown);
 		}
+
+		return true;
+	}
+
+	private static Shown shown(Scene scene, Draw draw, Mesh mesh) {
+		BodySpec body = draw.body();
+		Frame frame = scene.frame();
+		double t = scene.t();
+		boolean here = body == frame.body(), onFace = here && frame.isFace(), ground = onFace || here && frame.isSpace() && body.hasSurface() && !body.isStar();
+		Vector3d sun = new Vector3d();
+		scene.universe().stateOf(body, t, sun, null);
+		sun.negate();
+		Vector3d lightFrom = body.isStar() || sun.lengthSquared() == 0 ? null : sun.normalize();
+		Eclipses.Shadow shadow = body.isStar() ? Eclipses.Shadow.NONE : ground ? new Eclipses.Shadow(scene.starHidden(), 0) : Eclipses.shadowOn(scene.universe(), body, t);
+		// A body in front of the star shows us its night side against the star's glow: black, not the
+		// faint glow night sides usually get.
+		Draw star = scene.star();
+		double inFront = star == null || body.isStar() || ground ? 0 : Eclipses.hiddenBy(star.center(), Eclipses.radius(star.body()), draw.center(), Eclipses.radius(body));
+		float nightSide = (float) (NIGHT_SIDE * (1 - 0.9 * inFront)) + (ground ? 0 : SHINE_BACK * closeBy(draw) * (1 - scene.dark()));
+		return new Shown(draw, mesh, onFace, ground, shadow, new Matrix3d(scene.spaceToMap()).mul(body.spin().toSpace(t, new Matrix3d())), lightFrom,
+				lightFrom == null ? null : body.spin().toBody(lightFrom, t, new Vector3d()), nightSide);
+	}
+
+	/**
+	 * The glow round a body seen from off it: a star's shine, and its flares rising off its edge (Phase 7d); another planet's air, from near
+	 * enough, in place of the faint glow round it (the air of the one the camera is at is drawn with the sky, see {@link AtmosphereSky}).
+	 */
+	private static void drawGlow(Scene scene, Shown shown) {
+		Draw draw = shown.draw();
+		BodySpec body = draw.body();
+		Vector3d lightFrom = shown.lightFrom();
+		float dark = scene.dark(), air = body == scene.frame().body() || shown.lightInBody() == null ? 0 : FarAir.strength(body, draw.distance());
+		drawHalo(scene.target(), draw.center(), shown.mesh().boundingRadius(), body.isStar(), lightFrom == null ? null : scene.spaceToMap().transform(new Vector3d(lightFrom)),
+				dark * (1 - air), body.isStar() ? scene.starHidden() : shown.shadow().hidden());
+
+		if (air > 0) {
+			FarAir.draw(scene.target(), scene.level(), body, draw.center(), shown.bodyToMap(), shown.lightInBody(), air, (float) (1 - shown.shadow().hidden()), dark, haze(draw));
+		}
+
+		if (body.isStar()) {
+			StarFlares.draw(scene.target(), draw.center(), body.halfWidth() * 1.25, body.seed(), scene.t(), (float) (1 - 0.8 * scene.starHidden()) * haloFade,
+					new Vector3f(1.0f, 0.62f, 0.3f).mul(starTint));
+		}
+	}
+
+	/**
+	 * The ground of the body the camera is at, in patches finer the nearer they are: drawn last of all, at their true distances (see
+	 * {@link FarGroundRenderer#drawRings}); or at once, seen from its space, for what is nearer to be drawn over it.
+	 *
+	 * @return whether they are ready; while they are not, its model stands in for them
+	 */
+	private static boolean drawInPatches(Scene scene, Shown shown) {
+		Minecraft minecraft = Minecraft.getInstance();
+		ClientLevel level = scene.level();
+		Vec3 camera = scene.camera();
+		BodySpec body = shown.draw().body();
+		boolean onFace = shown.onFace();
+		int renderDistance = minecraft.options.getEffectiveRenderDistance();
+		long start = PATCHES_COST.start();
+
+		if (onFace) {
+			drawnSections(level, camera, renderDistance);
+		} else {
+			// (Joined in space: the map is bound, though nothing in it is asked.)
+			ensureMap(level);
+		}
+
+		Vector3d eye = shown.eye();
+		// (Where the game tells which chunks it has built, patches are left out one by one as theirs are.)
+		List<GroundRings.Piece> pieces = GroundRings.pieces(body, eye,
+				onFace && DrawnSections.KNOWN ? Math.max(0, loadedChunks(minecraft, level) - 2) * 16f : realGround(level, shown), GROUND_CHANGES.get(body.number()));
+		groundRings = true;
+
+		if (pieces == null) {
+			PATCHES_COST.stop(start);
+			return false;
+		}
+
+		// Where in its section the camera is, in its face's map: the game draws the loaded chunks' sections by how far they are from the camera's.
+		Vector3f inSection = new Vector3f((float) (camera.x - Math.floor(camera.x / 16) * 16), (float) (camera.y - Math.floor(camera.y / 16) * 16),
+				(float) (camera.z - Math.floor(camera.z / 16) * 16));
+		// From space, the face under the camera counts as its own, and nothing is drawn by the game (no sections: -1).
+		CubeFace own = onFace ? scene.frame().face() : CubeFace.owner(eye.x, eye.y, eye.z);
+		ringsToDraw = new GroundDraw(body, pieces, shown.draw().center(), shown.mesh().boundingRadius(), shown.bodyToMap(), shown.lightInBody(), own,
+				onFace ? renderDistance : -1, inSection, (int) Math.floor(camera.y / 16) - level.getMinSectionY(), cameraDaylight(body, own, eye, shown.lightInBody()),
+				FaceBlend.band(body), PlanetTerrain.of(body).solidWithin() - CORE_MARGIN);
+		cloudLight = cloudLight(body, own, eye, shown.lightInBody());
+		PATCHES_COST.stop(start);
+
+		// From its space, what is nearer than it is in front of it, and is drawn after it.
+		// (Also while the ground is hidden for a test: else its clouds were drawn over what is nearer.)
+		if (!onFace) {
+			if (PackTargets.throughPack.getAsBoolean()) {
+				covering = SpaceBackdrop.ownPicture();
+			} else {
+				drawOwnGround(scene.target());
+				ownGroundDrawn = true;
+				overGround = true;
+			}
+		}
+
+		return true;
+	}
+
+	/**
+	 * How far round the camera the loaded chunks are the ground, standing on it (else 0): its model is left out of them, where its coarse
+	 * tiles (a hilltop sampled every so many blocks) could stand above the real ground behind a crest and show over it. Only as far as
+	 * they are all drawn yet, though: while they arrive, the far ground stands in for them.
+	 */
+	private static float realGround(ClientLevel level, Shown shown) {
+		return shown.onFace() ? Math.max(0, Math.min(loadedChunks(Minecraft.getInstance(), level), drawnAround) - 2) * 16f : 0;
+	}
+
+	/**
+	 * A star seen from off it (asked for on 2026-12-19): from afar its disk is all shine, its ground coming out
+	 * from behind it only on the way in (by the ground, its glare takes over: see {@link StarGlare}).
+	 */
+	private static void drawDisk(Scene scene, Shown shown) {
+		Draw draw = shown.draw();
+		double halfWidth = draw.body().halfWidth();
+		float shine = shine(draw.distance() / halfWidth);
+		// From afar its disk is white-hot, as bright as its glare's middle round it (which adds up past white): tinted
+		// as its surface was, it showed as a dark spot in the middle of its glare, once cut round (2026-12-20: "stars
+		// now have a dark circle in the center of them"); its tint is its glare's. Close in, its surface's color.
+		Vector3f glow = new Vector3f(PHOTOSPHERE).mul(starTint).min(new Vector3f(1)).lerp(new Vector3f(1), shine).mul(shine).max(haze(draw));
+		// And round: past the edge of a ball within its ground, cut away, all of it from afar, less on the way in (its
+		// ground's bounds coming out from behind its shine as it does): its blocky outline, a square or a six-sided
+		// one with mountains along its edges, flat with shine, showed from afar until 2026-12-20 ("still show the
+		// surface of the sun from far away", from other systems' planets, whose stars are nearer than Lantern is).
+		double round = shine < 0.05f ? 0 : ROUND * halfWidth / (shine * shine);
+		drawBody(scene.target(), shown.mesh(), draw.center(), shown.bodyToMap(), null, new Vector3f(1 - shine), 0, glow, 1, null, 0, true, 0, round);
+
+		if (!scene.remote()) {
+			starShine = shine;
+		}
+	}
+
+	/** A body's model, lit as it is; or while the ground's patches are not ready, for the ground (see {@link #drawInPatches}). */
+	private static void drawModel(Scene scene, Shown shown) {
+		Minecraft minecraft = Minecraft.getInstance();
+		Draw draw = shown.draw();
+		BodySpec body = draw.body();
+		boolean ground = shown.ground();
+		// A star's far ground, from its own: its lava sea's glow, as far as it goes (Phase 7d).
+		boolean lavaSea = shown.onFace() && body.isStar();
+		// The far-off ground, beyond the loaded chunks, is hidden by a hothouse's haze as much as their edge is. (Drawn in patches, by how far off
+		// each part of it is, as they are: see far_ground.fsh.)
+		float hazed = shown.onFace() ? Haze.over(scene.level(), minecraft.gameRenderer.mainCamera(), loadedChunks(minecraft, scene.level()) * 16.0) : 0;
+		drawBody(scene.target(), shown.mesh(), draw.center(), shown.bodyToMap(), shown.lightInBody(), lavaSea ? new Vector3f(LAVA_SEA) : sunlight(shown.shadow()), shown.nightSide(),
+				ground ? new Vector3f(HORIZON).mul(hazed) : hazeOver(draw), ground ? 1 - hazed : body.isStar() ? 1 : scene.exposure(), null, realGround(scene.level(), shown), lavaSea,
+				body.isStar() ? 0 : FaceBlend.band(body), 0);
+	}
+
+	/** A body's clouds over it, lit as it is; at their true size over the ground of the one the camera is above. */
+	private static void drawClouds(Scene scene, Shown shown) {
+		Draw draw = shown.draw();
+		BodySpec body = draw.body();
+		Vector3d center = draw.center();
+
+		// (Coming to a planet, its clouds go on being drawn as from afar until they are made as they are seen from near.)
+		if (shown.ground() && CloudShellRenderer.readyFromNear(body)) {
+			CloudShellRenderer.fromSpace(body, center, shown.bodyToMap());
+
+			if (overGround) {
+				CloudShellRenderer.renderFromSpaceNow(scene.camera());
+			}
+
+			return;
+		}
+
+		float shrink = (float) Math.min(1, DRAW_DISTANCE / (center.length() + shown.mesh().boundingRadius()));
+		Matrix4f modelView = RenderSystem.getModelViewMatrixCopy().translate((float) center.x * shrink, (float) center.y * shrink, (float) center.z * shrink)
+				.scale(shrink).mul(new Matrix4f().set(ClientSky.toFloat(shown.bodyToMap())));
+		CloudShellRenderer.renderFar(scene.target(), body, modelView, shown.eye(), shown.lightInBody(), sunlight(shown.shadow()), 1 - NIGHT_SIDE, shown.nightSide(), scene.exposure(),
+				hazeOver(draw));
 	}
 
 	/** How the star lights the clouds of the body underfoot, against the daylight at the camera, which the game gives its clouds' color by (see CloudShellRenderer). */
@@ -1000,9 +1126,9 @@ public final class DistantBodies {
 	 *
 	 * @return whether it was drawn
 	 */
-	private static boolean drawCluster(RenderTarget target, ClientLevel level, Universe universe, Frame frame, Draw draw, Matrix3d spaceToMap, double t, float exposure) {
+	private static boolean drawCluster(Scene scene, Draw draw) {
 		OrbitingPlot plot = draw.plot();
-		boolean inside = plot.equals(frame.plot());
+		boolean inside = plot.equals(scene.frame().plot());
 		boolean coarse = !inside && plot.buildRadius() < COARSE_BELOW * draw.distance();
 		Mesh mesh = clusterMesh(plot, coarse);
 
@@ -1015,11 +1141,10 @@ public final class DistantBodies {
 		}
 
 		Vector3d sun = new Vector3d();
-		universe.stateOf(plot, t, sun, null);
+		scene.universe().stateOf(plot, scene.t(), sun, null);
 		sun.negate().normalize();
-		boolean[] left = inside ? rocksInLoadedChunks(level, plot) : null;
-		boolean ground = frame.isFace();
-		drawBody(target, mesh, draw.center(), spaceToMap, sun, new Vector3f(1), NIGHT_SIDE, haze(draw), ground ? exposure : 1, left, 0, false, 0, 0);
+		boolean[] left = inside ? rocksInLoadedChunks(scene.level(), plot) : null;
+		drawBody(scene.target(), mesh, draw.center(), scene.spaceToMap(), sun, new Vector3f(1), NIGHT_SIDE, haze(draw), scene.frame().isFace() ? scene.exposure() : 1, left, 0, false, 0, 0);
 		return true;
 	}
 
@@ -1140,6 +1265,29 @@ public final class DistantBodies {
 	static Vector3f haze(Draw draw) {
 		float up = (float) Math.clamp(draw.center().y / Math.max(draw.distance(), 1e-6) / HORIZON_HAZE_UP_TO, 0, 1);
 		return new Vector3f(HORIZON).lerp(SKY, up);
+	}
+
+	/**
+	 * How big a body looks (its half-width over its distance) from where on it counts as close by, and where it does so in full: a
+	 * twin planet, or a planet from its near moon; not a moon as far off as Pebble.
+	 */
+	private static final double NEAR_SIZE = 0.03, CLOSE_SIZE = 0.1;
+	/**
+	 * How much less of the daylight lies over a world close by than over a far one, and how brightly this world's day shines back on
+	 * its night side. By day, near the star, such a world shows us that side: as pale as the sky it was, only a ring of
+	 * air round nothing (until 2026-12-24). So it is a shade darker than the sky, its lands to be made out.
+	 */
+	private static final float THINNED = 0.4f, SHINE_BACK = 0.16f;
+
+	/** How close by a body is, 0 (far off, as most are) to 1. */
+	private static float closeBy(Draw draw) {
+		double x = draw.body() == null || draw.body().isStar() ? 0 : Math.clamp((draw.body().halfWidth() / Math.max(draw.distance(), 1e-6) - NEAR_SIZE) / (CLOSE_SIZE - NEAR_SIZE), 0, 1);
+		return (float) (x * x * (3 - 2 * x));
+	}
+
+	/** The daylight in front of a body itself ({@link #haze}): less in front of one close by. */
+	private static Vector3f hazeOver(Draw draw) {
+		return haze(draw).mul(1 - THINNED * closeBy(draw));
 	}
 
 	/** The fog color the game has just worked out for this frame: the haze at the horizon. Render thread only. */

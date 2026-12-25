@@ -5,6 +5,7 @@ import java.util.concurrent.ConcurrentHashMap;
 
 import org.jspecify.annotations.Nullable;
 
+import dev.outercraft.WorldMemory;
 import dev.outercraft.math.Noise3;
 import dev.outercraft.universe.BodySpec;
 
@@ -49,7 +50,7 @@ public final class SulfurCaves {
 		MAGMA
 	}
 
-	private static final Map<BodySpec, SulfurCaves> CACHE = new ConcurrentHashMap<>();
+	private static final Map<BodySpec, SulfurCaves> CACHE = WorldMemory.ofWorld(new ConcurrentHashMap<>());
 
 	private final Noise3 zone, bands, detail, vents;
 	private final double zoneScale;

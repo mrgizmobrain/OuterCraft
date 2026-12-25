@@ -9,13 +9,13 @@ import org.jspecify.annotations.Nullable;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.sounds.SoundEvents;
-import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.phys.Vec3;
 
+import dev.outercraft.WorldMemory;
+import dev.outercraft.pack.Engines;
 import dev.outercraft.physics.SpacePhysics;
 
 /**
@@ -25,10 +25,10 @@ import dev.outercraft.physics.SpacePhysics;
  * attack or break blocks.
  *
  * <p>Players move themselves, so the push is the holder's own client's; it tells the server when it starts and stops
- * ({@link ReverseThrustPayload}), and the server burns the fuel and makes the noise.
+ * ({@link ReverseThrustPayload}), and the server burns the fuel and says that it fires ({@link Engines}).
  */
 public final class ReverseThrust {
-	private static final Set<UUID> REVERSING = ConcurrentHashMap.newKeySet();
+	private static final Set<UUID> REVERSING = WorldMemory.ofPlayers(ConcurrentHashMap.newKeySet());
 
 	private ReverseThrust() {
 	}
@@ -70,12 +70,7 @@ public final class ReverseThrust {
 		}
 	}
 
-	/** A player has left. */
-	public static void forget(ServerPlayer player) {
-		REVERSING.remove(player.getUUID());
-	}
-
-	/** Once per tick of each level: the fuel, the exhaust (ahead of the player) and the noise. */
+	/** Once per tick of each level: the fuel and the exhaust (ahead of the player). */
 	public static void tick(ServerLevel level) {
 		if (REVERSING.isEmpty()) {
 			return;
@@ -95,10 +90,7 @@ public final class ReverseThrust {
 
 			Vec3 look = player.getLookAngle();
 			level.sendParticles(ParticleTypes.FIREWORK, player.getX() + look.x, player.getEyeY() + look.y, player.getZ() + look.z, tier, 0.08, 0.08, 0.08, 0.03);
-
-			if (level.getGameTime() % 6 == 0) {
-				level.playSound(null, player.getX(), player.getY(), player.getZ(), SoundEvents.FIREWORK_ROCKET_LAUNCH, SoundSource.PLAYERS, 0.25F, 0.6F + 0.2F * tier);
-			}
+			Engines.fired(player, Engines.REVERSE);
 		}
 	}
 }

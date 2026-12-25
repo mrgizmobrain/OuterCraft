@@ -131,8 +131,13 @@ public final class SystemGenerator {
 	 * {@link dev.outercraft.worldgen.WorldLook}), and moons in what they are made of.
 	 */
 	public static final int RULES_VARIED = 5;
+	/**
+	 * Since 2026-12-24, with {@link #RULES_VARIED}'s: a frozen world's bare ground lies in patches, and its crags and cliffs show
+	 * layers ({@link dev.outercraft.worldgen.FrostGround}); before, both were speckled.
+	 */
+	public static final int RULES_LAYERED = 6;
 	/** The rules new worlds are made with. */
-	public static final int RULES_CURRENT = RULES_VARIED;
+	public static final int RULES_CURRENT = RULES_LAYERED;
 
 	private SystemGenerator() {
 	}

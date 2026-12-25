@@ -87,7 +87,7 @@ final class WorldsChecks {
 			Galaxy galaxy = Galaxy.of(universe);
 			Map<String, Found> found = server.computeOnServer(s -> find(universe, galaxy, Interstellar.of(universe)));
 			OuterCraft.LOGGER.info("Worlds of Phase 8 to visit: {}", found.entrySet().stream().map(e -> e.getKey() + " " + e.getValue().body().name() + " ("
-					+ PlanetDescription.phrase(universe.systemFor(e.getValue().system()).traits(e.getValue().body())) + ")").toList());
+					+ PlanetDescription.phrase(universe.systemFor(e.getValue().system()).traits(e.getValue().body())).getString() + ")").toList());
 
 			for (String wanted : List.of("locked", "crystals", "hollow", "fungal", "red", "hot")) {
 				check(found.containsKey(wanted), "a " + wanted + " world should be among the " + SEARCHED + " stars nearest home");
@@ -174,7 +174,8 @@ final class WorldsChecks {
 		command(server, "execute as @p at @s run oc planet traits " + name);
 		context.runOnClient(mc -> mc.gui.hud.getChat().clearMessages(false));
 		PlanetTraits world = system.traits(found.body());
-		OuterCraft.LOGGER.info("On {}, {}: {} {}", found.body().name(), galaxy.name(found.system()), PlanetDescription.phrase(world), PlanetDescription.sentence(world));
+		OuterCraft.LOGGER.info("On {}, {}: {} {}", found.body().name(), galaxy.name(found.system()), PlanetDescription.phrase(world).getString(),
+				PlanetDescription.sentences(world).getString());
 		return system;
 	}
 

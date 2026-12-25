@@ -105,6 +105,6 @@ class GroundUnchangedTest {
 	}
 
 	private static BlockState[] column(Universe universe, int x, int z, LevelHeightAccessor heights, boolean steep) {
-		return UniverseChunkGenerator.columnOf(universe, x, z, heights, steep);
+		return GroundColumn.blocks(universe, x, z, heights, steep);
 	}
 }

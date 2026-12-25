@@ -18,6 +18,7 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.level.storage.LevelResource;
 
 import dev.outercraft.OuterCraft;
+import dev.outercraft.WorldMemory;
 import dev.outercraft.lod.GroundPatch;
 import dev.outercraft.lod.GroundRegions;
 import dev.outercraft.lod.RealGroundPayload;
@@ -38,6 +39,12 @@ public final class KnownGround implements GroundPatch.Known {
 	private static final long SAVE_EVERY = 60_000;
 
 	private static final ExecutorService FILES = GroundRegions.thread("OuterCraft far ground cache");
+
+	static {
+		// Left the world: what was heard is written out, and let go of.
+		WorldMemory.ofClient(() -> INSTANCE.close());
+	}
+
 	/** The universe's being played in; null before the server has said which that is. */
 	private volatile @Nullable GroundRegions regions;
 	private long savedAt;
@@ -72,7 +79,7 @@ public final class KnownGround implements GroundPatch.Known {
 
 	/** Joined a world: what was kept of it on disk is read once the server has said which universe it is ({@link #universe}). Render thread. */
 	public static void joined(Minecraft minecraft) {
-		forget();
+		INSTANCE.close();
 		INSTANCE.savedAt = System.currentTimeMillis();
 	}
 
@@ -167,11 +174,6 @@ public final class KnownGround implements GroundPatch.Known {
 			INSTANCE.savedAt = System.currentTimeMillis();
 			regions.save();
 		}
-	}
-
-	/** Left the world: what was heard is written out, and forgotten here. */
-	public static void forget() {
-		INSTANCE.close();
 	}
 
 	/** Writes out what was heard, waiting for it (the world may be opened again at once), and lets go of it. */

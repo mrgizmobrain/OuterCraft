@@ -10,6 +10,7 @@ import java.util.function.IntConsumer;
 import org.joml.Vector3d;
 import org.joml.Vector3dc;
 
+import dev.outercraft.WorldMemory;
 import dev.outercraft.galaxy.Galaxy;
 
 /**
@@ -36,7 +37,7 @@ public final class Interstellar {
 	 */
 	public static final double DRAWN_SPHERES = 4, FADE_SPHERES = 2, TOLD_SPHERES = 5;
 
-	private static final Map<Galaxy, Interstellar> MAPS = new ConcurrentHashMap<>();
+	private static final Map<Galaxy, Interstellar> MAPS = WorldMemory.ofWorld(new ConcurrentHashMap<>());
 
 	private final Galaxy galaxy;
 	/** How many systems can be flown to: numbers 0 up to this, every one of the galaxy's. */

@@ -19,6 +19,7 @@ import net.minecraft.world.level.block.state.BlockState;
 import dev.outercraft.environment.LocalAir;
 import dev.outercraft.math.CubeFace;
 import dev.outercraft.math.FaceTransform;
+import dev.outercraft.text.English;
 import dev.outercraft.universe.BodySpec;
 import dev.outercraft.universe.PlanetDescription;
 import dev.outercraft.universe.PlanetGenerator;
@@ -44,6 +45,7 @@ class WorldFeaturesTest {
 	static void bootstrap() {
 		SharedConstants.tryDetectVersion();
 		Bootstrap.bootStrap();
+		English.load();
 	}
 
 	@Test
@@ -82,7 +84,8 @@ class WorldFeaturesTest {
 					assertTrue(world.has(Feature.FROZEN_CAVERNS) && world.lifeless() && world.livesBelow(), body.name());
 				}
 
-				assertTrue(world.giant() || PlanetDescription.sentence(world).endsWith("."), body.name());
+				String told = PlanetDescription.phrase(world).getString() + ": " + PlanetDescription.sentences(world).getString();
+				assertTrue((world.giant() || told.endsWith(".")) && !told.contains("outercraft."), body.name() + ": " + told);
 			}
 		}
 
@@ -118,7 +121,7 @@ class WorldFeaturesTest {
 			// The ring between is as warm as the world is.
 			Vector3d ring = new Vector3d(toward).cross(new Vector3d(0, 1, 0)).normalize();
 			assertEquals(0, climate.latitudeShift(ring.x, ring.y, ring.z), 1e-9, body.name());
-			System.out.println(body.name() + " (" + PlanetDescription.phrase(system.traits(body)) + ", " + base + "): day " + day + ", night " + night);
+			System.out.println(body.name() + " (" + PlanetDescription.phrase(system.traits(body)).getString() + ", " + base + "): day " + day + ", night " + night);
 			return null;
 		});
 	}
@@ -224,7 +227,7 @@ class WorldFeaturesTest {
 					int held = map.originY() + Math.max(Math.abs(lx), Math.abs(lz)) + 1;
 					double x = map.originX() + lx + 0.5, z = map.originZ() + lz + 0.5;
 					Universe within = system;
-					BlockState[] column = Universe.within(system, () -> UniverseChunkGenerator.columnOf(within, (int) Math.floor(x), (int) Math.floor(z), heights, false));
+					BlockState[] column = Universe.within(system, () -> GroundColumn.blocks(within, (int) Math.floor(x), (int) Math.floor(z), heights, false));
 					columns++;
 					low += ground < -FrozenCaverns.ROOF ? 1 : 0;
 
@@ -244,7 +247,7 @@ class WorldFeaturesTest {
 				}
 			}
 
-			System.out.println(body.name() + " (" + PlanetDescription.phrase(system.traits(body)) + "): " + open + " of " + deep + " cells open under the crust, " + low + " of "
+			System.out.println(body.name() + " (" + PlanetDescription.phrase(system.traits(body)).getString() + "): " + open + " of " + deep + " cells open under the crust, " + low + " of "
 					+ columns + " columns in deep valleys");
 			assertTrue(low > 0, body.name() + " should have deep valleys, for this test");
 			// (Without its caverns, 7 in a hundred: its caves.)

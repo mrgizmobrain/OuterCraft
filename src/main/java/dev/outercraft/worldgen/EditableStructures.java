@@ -12,6 +12,7 @@ import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Vec3i;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.MinecraftServer;
@@ -26,7 +27,9 @@ import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemp
 import net.minecraft.world.level.storage.loot.LootTable;
 
 import dev.outercraft.OuterCraft;
+import dev.outercraft.WorldMemory;
 import dev.outercraft.mixin.StructureTemplateAccessor;
+import dev.outercraft.text.Words;
 import dev.outercraft.universe.BodySpec;
 import dev.outercraft.universe.EndPortalCore;
 import dev.outercraft.universe.OrbitingPlot;
@@ -80,8 +83,8 @@ public final class EditableStructures {
 			return OuterCraft.id(name);
 		}
 
-		public String friendlyName() {
-			return name.replace('_', ' ');
+		public Component displayName() {
+			return Component.translatable("outercraft.structure." + name);
 		}
 
 		/** The structure as coded, by a seed. */
@@ -179,18 +182,17 @@ public final class EditableStructures {
 	 * Each edited structure as last read, with the template's blocks it was read from (a save, even into the same template,
 	 * puts in new ones, and is read again).
 	 */
-	private static final Map<Kind, Map.Entry<Object, Blueprint>> EDITED = new ConcurrentHashMap<>();
+	private static final Map<Kind, Map.Entry<Object, Blueprint>> EDITED = WorldMemory.ofServer(new ConcurrentHashMap<>());
+
+	static {
+		WorldMemory.ofServer(() -> templates = null);
+	}
 
 	private EditableStructures() {
 	}
 
 	public static void starting(MinecraftServer server) {
 		templates = server.getStructureTemplateManager();
-		EDITED.clear();
-	}
-
-	public static void stopped() {
-		templates = null;
 		EDITED.clear();
 	}
 
@@ -213,7 +215,7 @@ public final class EditableStructures {
 		try {
 			found = manager.get(kind.id());
 		} catch (RuntimeException e) {
-			OuterCraft.LOGGER.warn("Could not read the edited {}", kind.friendlyName(), e);
+			OuterCraft.LOGGER.warn("Could not read the edited {}", kind.id(), e);
 			return null;
 		}
 
@@ -231,7 +233,7 @@ public final class EditableStructures {
 
 		Blueprint blueprint = read(kind, template);
 		EDITED.put(kind, Map.entry(palette, blueprint));
-		OuterCraft.LOGGER.info("Building the edited {}: {} blocks", kind.friendlyName(), blueprint.blocks.size());
+		OuterCraft.LOGGER.info("Building the edited {}: {} blocks", kind.id(), blueprint.blocks.size());
 		return blueprint;
 	}
 
@@ -370,9 +372,9 @@ public final class EditableStructures {
 			}
 
 			boolean grounded = kind.ordinal() <= Kind.ALIEN_OUTPOST.ordinal();
-			String where = grounded ? ", its ground at y " + origin.getY() : kind == Kind.ORRERY ? ", Pebble's core (its middle at y " + origin.getY() + ")" : ", in space";
-			lines.add(Component.literal(String.format(java.util.Locale.ROOT, "%s at x %d%s%s", kind.friendlyName(), corner.getX(), where,
-					edited(kind) != null ? " (edited)" : "")).withStyle(ChatFormatting.GRAY));
+			MutableComponent line = Words.command(grounded ? "structures.ground" : kind == Kind.ORRERY ? "structures.core" : "structures.space",
+					kind.displayName(), corner.getX(), origin.getY());
+			lines.add((edited(kind) != null ? Words.command("structures.edited", line) : line).withStyle(ChatFormatting.GRAY));
 			x += size.getX() + GAP;
 		}
 

@@ -11,6 +11,7 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.Vec3;
 
+import dev.outercraft.WorldMemory;
 import dev.outercraft.item.FuelTank;
 import dev.outercraft.item.RocketPackItem;
 import dev.outercraft.physics.SpacePhysics;
@@ -166,7 +167,7 @@ public final class RocketPack {
 	}
 
 	/** Who is hovering (has lifted and not yet landed), on each side; the client's and the server's own record. */
-	private static final Set<UUID> HOVERING_CLIENT = ConcurrentHashMap.newKeySet(), HOVERING_SERVER = ConcurrentHashMap.newKeySet();
+	private static final Set<UUID> HOVERING_CLIENT = WorldMemory.ofClient(ConcurrentHashMap.newKeySet()), HOVERING_SERVER = WorldMemory.ofPlayers(ConcurrentHashMap.newKeySet());
 
 	private static Set<UUID> hoveringSet(LivingEntity entity) {
 		return entity.level().isClientSide() ? HOVERING_CLIENT : HOVERING_SERVER;
@@ -175,11 +176,6 @@ public final class RocketPack {
 	/** Whether this entity's pack has lifted it since it last landed (see {@link #hovers}). */
 	public static boolean isHovering(LivingEntity entity) {
 		return hoveringSet(entity).contains(entity.getUUID());
-	}
-
-	/** Forgets an entity that has left. */
-	public static void forget(LivingEntity entity) {
-		hoveringSet(entity).remove(entity.getUUID());
 	}
 
 	/**
@@ -265,6 +261,7 @@ public final class RocketPack {
 		}
 
 		if (hovers(entity, keys)) {
+			Engines.fired(player, Engines.pack(keys, true));
 			entity.setDeltaMovement(hover(entity.getDeltaMovement(), keys, entity.getYRot(), SpacePhysics.speedLimit(entity)));
 			return false;
 		}
@@ -272,6 +269,8 @@ public final class RocketPack {
 		if (!keys.firing() || !usable(entity)) {
 			return false;
 		}
+
+		Engines.fired(player, Engines.pack(keys, false));
 
 		Vec3 forward = entity.getLookAngle(), up = entity.getUpVector(1);
 		Vec3 left = up.cross(forward);

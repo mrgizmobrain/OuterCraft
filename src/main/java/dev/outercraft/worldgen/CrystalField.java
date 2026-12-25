@@ -5,6 +5,7 @@ import java.util.concurrent.ConcurrentHashMap;
 
 import org.jspecify.annotations.Nullable;
 
+import dev.outercraft.WorldMemory;
 import dev.outercraft.universe.BodySpec;
 import dev.outercraft.universe.PlanetTraits;
 
@@ -38,7 +39,7 @@ public final class CrystalField {
 	/** The share of a field's ground with a glowing cluster on it. */
 	static final double CLUSTERS = 0.06;
 
-	private static final Map<BodySpec, CrystalField> CACHE = new ConcurrentHashMap<>();
+	private static final Map<BodySpec, CrystalField> CACHE = WorldMemory.ofWorld(new ConcurrentHashMap<>());
 
 	private final int r;
 	private final long seed;

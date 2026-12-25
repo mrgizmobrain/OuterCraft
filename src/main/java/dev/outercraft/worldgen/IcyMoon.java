@@ -8,6 +8,7 @@ import java.util.concurrent.ConcurrentHashMap;
 
 import org.jspecify.annotations.Nullable;
 
+import dev.outercraft.WorldMemory;
 import dev.outercraft.math.CubeFace;
 import dev.outercraft.math.Noise3;
 import dev.outercraft.math.Rot90;
@@ -119,7 +120,7 @@ public final class IcyMoon {
 	/** One column's crust: how thick, how near a crack's middle (blocks), and the geyser whose shaft or mound it is in (and how far from its middle), if any. */
 	public record Column(int thickness, double crack, @Nullable Geyser geyser, double fromGeyser) {}
 
-	private static final Map<BodySpec, IcyMoon> CACHE = new ConcurrentHashMap<>();
+	private static final Map<BodySpec, IcyMoon> CACHE = WorldMemory.ofWorld(new ConcurrentHashMap<>());
 
 	private final BodySpec body;
 	private final int r;

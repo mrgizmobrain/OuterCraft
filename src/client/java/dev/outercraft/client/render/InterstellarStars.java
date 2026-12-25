@@ -1,17 +1,17 @@
 package dev.outercraft.client.render;
 
-import java.util.Locale;
-
 import org.joml.Vector3d;
 import org.jspecify.annotations.Nullable;
 
 import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.network.chat.Component;
 import net.minecraft.world.phys.Vec3;
 
 import dev.outercraft.client.ClientSystem;
 import dev.outercraft.galaxy.Galaxy;
+import dev.outercraft.text.Words;
 import dev.outercraft.universe.GalacticCenter;
 import dev.outercraft.universe.Interstellar;
 import dev.outercraft.universe.Universe;
@@ -24,7 +24,6 @@ import dev.outercraft.universe.Universe;
 public final class InterstellarStars {
 	/** How far either side of straight ahead a star is in one's sights. */
 	private static final double SIGHTS = Math.toRadians(15);
-	private static final double LIGHT_YEARS_PER_PARSEC = 3.2616;
 
 	/** For tests: what the readout says (empty when not shown). */
 	public static volatile String readout = "";
@@ -54,13 +53,11 @@ public final class InterstellarStars {
 			double closing = (velocity.x * toHole.x + velocity.y * toHole.y + velocity.z * toHole.z) / rho;
 			// Within its horizon: how far to its singularity.
 			if (rho < GalacticCenter.HORIZON) {
-				return String.format(Locale.ROOT, "Within the galaxy's black hole: %,.0f blocks to its singularity",
-						Math.max(0, rho - GalacticCenter.SINGULARITY));
+				return Component.translatable("outercraft.readout.singularity", Words.blocks(Math.max(0, rho - GalacticCenter.SINGULARITY))).getString();
 			}
 
 			double left = Math.max(0, rho - GalacticCenter.HORIZON);
-			String when = closing > 0.05 && left > 0 ? ", " + duration(left / closing / 20) + " away" : "";
-			return String.format(Locale.ROOT, "The black hole at the galaxy's center: %,.0f blocks to its horizon%s", left, when);
+			return withTime(Component.translatable("outercraft.readout.black_hole", Words.blocks(left)), left, closing).getString();
 		}
 
 		int target = map.inSights(from, new Vector3d(look.x, look.y, look.z), SIGHTS);
@@ -78,20 +75,21 @@ public final class InterstellarStars {
 		Vector3d toward = map.place(target, new Vector3d()).sub(from);
 		double d = toward.length(), left = Math.max(0, d - map.edge());
 		double closing = d > 0 ? (velocity.x * toward.x + velocity.y * toward.y + velocity.z * toward.z) / d : 0;
-		String when = closing > 0.05 && left > 0 ? ", " + duration(left / closing / 20) + " away" : "";
-		return String.format(Locale.ROOT, "%s%s, %s: %,.0f blocks to its system (%,.1f ly)%s", ahead ? "" : "Nearest: ", map.galaxy().name(target),
-				star.kind().withArticle(), left, d / map.blocksPerParsec() * LIGHT_YEARS_PER_PARSEC, when);
+		return withTime(Component.translatable(ahead ? "outercraft.readout.star" : "outercraft.readout.nearest_star", map.galaxy().name(target), Words.star(star.kind()),
+				Words.blocks(left), Words.number("%,.1f", d / map.blocksPerParsec() * Galaxy.LIGHT_YEARS_PER_PARSEC)), left, closing).getString();
 	}
 
-	/** A time in seconds, as hours, minutes and seconds: "1h 05m", "4m 10s", "35s". */
-	static String duration(double seconds) {
-		long s = Math.round(seconds);
-
-		if (s >= 3600) {
-			return String.format(Locale.ROOT, "%dh %02dm", s / 3600, s / 60 % 60);
+	/** A readout, with how long the way left takes when closing in at so many blocks a tick: "1h 05m", "4m 10s", "35s". */
+	private static Component withTime(Component readout, double left, double closing) {
+		if (closing <= 0.05 || left <= 0) {
+			return readout;
 		}
 
-		return s >= 60 ? String.format(Locale.ROOT, "%dm %02ds", s / 60, s % 60) : s + "s";
+		long s = Math.round(left / closing / 20);
+		Component time = s >= 3600 ? Component.translatable("outercraft.time.clock.hours", s / 3600, Words.number("%02d", s / 60 % 60))
+				: s >= 60 ? Component.translatable("outercraft.time.clock.minutes", s / 60, Words.number("%02d", s % 60))
+				: Component.translatable("outercraft.time.clock.seconds", s);
+		return Component.translatable("outercraft.readout.away", readout, time);
 	}
 
 	/** The readout on screen, out between the stars. */

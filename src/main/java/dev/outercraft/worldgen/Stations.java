@@ -20,6 +20,7 @@ import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
 import net.minecraft.world.level.storage.loot.LootTable;
 
 import dev.outercraft.OuterCraft;
+import dev.outercraft.WorldMemory;
 import dev.outercraft.math.FaceTransform;
 import dev.outercraft.universe.OrbitingPlot;
 import dev.outercraft.worldgen.alien.AlienBlueprints.Blueprint;
@@ -52,7 +53,7 @@ public final class Stations {
 	/** Its solar arms reach this far out along z. */
 	static final int ARM = 18;
 
-	private static final Map<Long, Blueprint> BLUEPRINTS = new ConcurrentHashMap<>();
+	private static final Map<Long, Blueprint> BLUEPRINTS = WorldMemory.ofWorld(new ConcurrentHashMap<>());
 
 	private Stations() {
 	}

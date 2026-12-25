@@ -15,12 +15,20 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.TreeMap;
 
+import com.google.gson.JsonElement;
+import com.google.gson.JsonPrimitive;
+import com.mojang.serialization.JsonOps;
 import org.joml.Vector3d;
+import org.jspecify.annotations.Nullable;
 
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestServerContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
+import net.minecraft.client.CameraType;
+import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.OptionInstance;
+import net.minecraft.client.Options;
 import net.minecraft.client.gui.screens.worldselection.WorldCreationUiState;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.server.level.ServerPlayer;
@@ -31,6 +39,7 @@ import net.minecraft.world.level.levelgen.presets.WorldPresets;
 import dev.outercraft.OuterCraft;
 import dev.outercraft.client.debug.FrameProbe;
 import dev.outercraft.client.render.FarGroundRenderer;
+import dev.outercraft.client.settings.ClientSettings;
 import dev.outercraft.math.CubeFace;
 import dev.outercraft.math.FaceTransform;
 import dev.outercraft.universe.BodySpec;
@@ -124,6 +133,20 @@ final class LookLab {
 		return system.bodies().get(Integer.parseInt(parts[parts.length - 1]));
 	}
 
+	private static KeyMapping key(Options options, String name) {
+		return switch (name) {
+			case "back" -> options.keyDown;
+			case "left" -> options.keyLeft;
+			case "right" -> options.keyRight;
+			case "jump" -> options.keyJump;
+			case "sneak" -> options.keyShift;
+			case "sprint" -> options.keySprint;
+			case "use" -> options.keyUse;
+			case "attack" -> options.keyAttack;
+			default -> options.keyUp;
+		};
+	}
+
 	private static String obey(ClientGameTestContext context, TestServerContext server, Path folder, String line) throws ReflectiveOperationException, IOException {
 		String[] words = line.split("\\s+");
 		BodySpec home = PLAIN ? null : Universe.layout().home();
@@ -161,6 +184,11 @@ final class LookLab {
 					mc.player.setXRot((float) number(words[2]));
 				});
 				return "looking";
+			}
+			// camera <first, back or front>
+			case "camera" -> {
+				context.runOnClient(mc -> mc.options.setCameraType(words[1].equals("back") ? CameraType.THIRD_PERSON_BACK : words[1].equals("front") ? CameraType.THIRD_PERSON_FRONT : CameraType.FIRST_PERSON));
+				return "ok";
 			}
 			case "ticks" -> {
 				context.waitTicks(Integer.parseInt(words[1]));
@@ -209,14 +237,16 @@ final class LookLab {
 			}
 			// key <forward, back, left, right, jump, sneak> <ticks>
 			case "key" -> {
-				context.getInput().holdKeyFor(options -> switch (words[1]) {
-					case "back" -> options.keyDown;
-					case "left" -> options.keyLeft;
-					case "right" -> options.keyRight;
-					case "jump" -> options.keyJump;
-					case "sneak" -> options.keyShift;
-					default -> options.keyUp;
-				}, Integer.parseInt(words[2]));
+				context.getInput().holdKeyFor(options -> key(options, words[1]), Integer.parseInt(words[2]));
+				return "ok";
+			}
+			// hold <key>, release <key>: as above, and sprint, use or attack
+			case "hold" -> {
+				context.getInput().holdKey(options -> key(options, words[1]));
+				return "ok";
+			}
+			case "release" -> {
+				context.getInput().releaseKey(options -> key(options, words[1]));
 				return "ok";
 			}
 			case "improved" -> {
@@ -269,6 +299,10 @@ final class LookLab {
 						return e.toString();
 					}
 				});
+			}
+			// setting <name in config/outercraft.json> <value>
+			case "setting" -> {
+				return context.computeOnClient(mc -> change(ClientSettings.all().get(words[1]), words[2]));
 			}
 			// call <class under dev.outercraft> <static method without arguments>, on the render thread
 			case "call" -> {
@@ -382,6 +416,17 @@ final class LookLab {
 
 	private static double number(String word) {
 		return Double.parseDouble(word);
+	}
+
+	/** Gives one of OuterCraft's settings a value as it is written in their file, and says what it is then. */
+	private static <T> String change(@Nullable OptionInstance<T> setting, String value) {
+		if (setting == null) {
+			return "no such setting: " + ClientSettings.all().keySet();
+		}
+
+		JsonElement json = value.matches("[0-9.]+") ? new JsonPrimitive(Double.valueOf(value)) : value.matches("true|false") ? new JsonPrimitive(Boolean.valueOf(value)) : new JsonPrimitive(value);
+		setting.codec().parse(JsonOps.INSTANCE, json).ifSuccess(setting::set);
+		return String.valueOf(setting.get());
 	}
 
 	/** By reflection: the tests run with Iris only when asked to. */

@@ -15,6 +15,7 @@ import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 
 import net.minecraft.world.level.ChunkPos;
 
+import dev.outercraft.WorldMemory;
 import dev.outercraft.galaxy.Galaxy;
 import dev.outercraft.galaxy.StarColor;
 import dev.outercraft.universe.Interstellar;
@@ -163,7 +164,7 @@ public final class NetherGateways {
 	}
 
 	/** By home system (one for each galaxy, Phase 7f: several are played in at once); forgotten with the world's universes. */
-	private static final Map<Universe, NetherGateways> MADE = Collections.synchronizedMap(new WeakHashMap<>());
+	private static final Map<Universe, NetherGateways> MADE = WorldMemory.ofWorld(Collections.synchronizedMap(new WeakHashMap<>()));
 
 	public static NetherGateways of(Universe universe) {
 		// One map for the whole world, whichever of its systems is asked from.

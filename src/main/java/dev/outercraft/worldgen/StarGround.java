@@ -14,6 +14,7 @@ import net.minecraft.world.level.chunk.ChunkAccess;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.levelgen.synth.SimplexNoise;
 
+import dev.outercraft.WorldMemory;
 import dev.outercraft.math.CubeFace;
 import dev.outercraft.math.FaceTransform;
 import dev.outercraft.math.Rot90;
@@ -74,7 +75,7 @@ public final class StarGround {
 		return 1 + (int) Math.round((n - OUTCROP) / (1 - OUTCROP) * RISE * 1.6);
 	}
 
-	private static final Map<Long, SimplexNoise> NOISES = new ConcurrentHashMap<>();
+	private static final Map<Long, SimplexNoise> NOISES = WorldMemory.ofWorld(new ConcurrentHashMap<>());
 
 	private static SimplexNoise noise(long seed) {
 		return NOISES.computeIfAbsent(seed, s -> new SimplexNoise(RandomSource.create(s)));

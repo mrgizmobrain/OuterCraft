@@ -8,6 +8,7 @@ import org.joml.Vector3d;
 import org.joml.Vector3i;
 import org.jspecify.annotations.Nullable;
 
+import dev.outercraft.WorldMemory;
 import dev.outercraft.math.CubeFace;
 import dev.outercraft.math.Noise3;
 import dev.outercraft.math.Rot90;
@@ -154,7 +155,7 @@ public final class PlanetTerrain {
 	private record Key(BodySpec body, @Nullable TerrainRecipe recipe) {
 	}
 
-	private static final Map<Key, PlanetTerrain> CACHE = new ConcurrentHashMap<>();
+	private static final Map<Key, PlanetTerrain> CACHE = WorldMemory.ofWorld(new ConcurrentHashMap<>());
 
 	private final BodySpec body;
 	private final Noise3 noise, continents, ridges, belts, duneCrests, duneFields;

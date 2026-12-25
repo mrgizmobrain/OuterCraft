@@ -6,6 +6,8 @@ import java.util.stream.Stream;
 
 import net.fabricmc.api.DedicatedServerModInitializer;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
+import net.minecraft.commands.CommandSource;
+import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.chunk.LevelChunk;
@@ -27,7 +29,9 @@ import dev.outercraft.worldgen.UniverseChunkGenerator;
  * {@code gradlew runServerCheck}. With {@code -Doutercraft.serverCheck=<size>}, once it has started it
  * checks its new world was made that size (as {@code outercraft-world-size} in its
  * {@code server.properties} says), makes the ground in the middle of every body's top face and checks
- * it is there, logs {@link #PASSED} or {@link #FAILED} and stops. Without it, it does nothing.
+ * it is there, checks that what the commands say comes out in words, logs {@link #PASSED} or {@link #FAILED}
+ * and stops. Without it, it does nothing. With {@code -Pprints} as well, it prints fingerprints of what chunks are made of (see
+ * {@link ChunkPrints}).
  */
 public final class ServerCheck implements DedicatedServerModInitializer {
 	public static final String PASSED = "OUTERCRAFT SERVER CHECK PASSED", FAILED = "OUTERCRAFT SERVER CHECK FAILED";
@@ -42,17 +46,66 @@ public final class ServerCheck implements DedicatedServerModInitializer {
 
 		ServerLifecycleEvents.SERVER_STARTED.register(server -> {
 			List<String> problems = new ArrayList<>();
+			boolean prints = Boolean.getBoolean("outercraft.chunkPrints");
 
 			try {
 				check(server, Double.parseDouble(size), problems);
+				checkTexts(server, problems);
+
+				if (prints) {
+					ChunkPrints.print(server);
+				}
 			} catch (RuntimeException e) {
 				OuterCraft.LOGGER.error("Server check: failed with an exception", e);
 				problems.add(e.toString());
 			}
 
 			OuterCraft.LOGGER.info(problems.isEmpty() ? PASSED : FAILED + ": " + String.join("; ", problems));
+
+			if (prints) {
+				// (At once: saving the many thousands of chunks begun round those printed takes minutes, and the next check's world is a new one.)
+				Runtime.getRuntime().halt(problems.isEmpty() ? 0 : 1);
+			}
+
 			server.halt(false);
 		});
+	}
+
+	/** The server reads OuterCraft's texts itself, with no client code there to do it: else its console would show their keys. */
+	private static void checkTexts(MinecraftServer server, List<String> problems) {
+		List<String> said = new ArrayList<>();
+		CommandSource console = new CommandSource() {
+			@Override
+			public void sendSystemMessage(Component message) {
+				said.add(message.getString());
+			}
+
+			@Override
+			public boolean acceptsSuccess() {
+				return true;
+			}
+
+			@Override
+			public boolean acceptsFailure() {
+				return true;
+			}
+
+			@Override
+			public boolean shouldInformAdmins() {
+				return false;
+			}
+		};
+
+		for (String command : List.of("oc system", "oc stars", "oc time", "oc galaxy", "oc terraform cradle")) {
+			said.clear();
+			server.getCommands().performPrefixedCommand(server.createCommandSourceStack().withSource(console), command);
+			String all = String.join(" | ", said);
+			OuterCraft.LOGGER.info("Server check: /{} says: {}", command, all.substring(0, Math.min(all.length(), 200)));
+
+			if (all.isBlank() || all.contains("outercraft.")) {
+				problems.add("/" + command + " should answer in words: " + all);
+			}
+		}
 	}
 
 	private static void check(MinecraftServer server, double size, List<String> problems) {

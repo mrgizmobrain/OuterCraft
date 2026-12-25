@@ -9,6 +9,7 @@ import org.jspecify.annotations.Nullable;
 
 import net.minecraft.world.level.biome.Climate;
 
+import dev.outercraft.WorldMemory;
 import dev.outercraft.math.CubeFace;
 import dev.outercraft.math.Noise3;
 import dev.outercraft.physics.GravityField;
@@ -87,7 +88,7 @@ public final class PlanetClimate {
 	private record Key(BodySpec body, @Nullable TerrainRecipe recipe, WorldLook look) {
 	}
 
-	private static final Map<Key, PlanetClimate> CACHE = new ConcurrentHashMap<>();
+	private static final Map<Key, PlanetClimate> CACHE = WorldMemory.ofWorld(new ConcurrentHashMap<>());
 
 	private final BodySpec body;
 	private final PlanetTerrain terrain;
@@ -297,7 +298,8 @@ public final class PlanetClimate {
 
 	/** What a frozen world's ground is of; null where it is snow, or not frozen. */
 	public @Nullable FrostGround frost() {
-		return FrostGround.of(body, world);
+		FrostGround ground = FrostGround.of(body, world);
+		return ground == null || ground.kind() == TerrainRecipe.Frost.SNOW ? null : ground;
 	}
 
 	/** How the world looks: what its ground, plants and water are colored by. */

@@ -33,7 +33,7 @@ import dev.outercraft.client.render.FarGroundRenderer;
 import dev.outercraft.client.render.InterstellarStars;
 import dev.outercraft.client.render.seam.FoldedFaces;
 import dev.outercraft.client.render.seam.SeamMeshing;
-import dev.outercraft.command.OuterCraftCommands;
+import dev.outercraft.debug.PerfReport;
 import dev.outercraft.debug.Costs;
 import dev.outercraft.galaxy.Galaxy;
 import dev.outercraft.math.CubeFace;
@@ -45,22 +45,22 @@ import dev.outercraft.universe.Universe;
 
 import static dev.outercraft.test.OuterCraftClientGameTest.*;
 
-/** Frame times, server ticks and traffic in places that stress different parts, and memory after travelling. Sections of {@link OuterCraftClientGameTest}. */
+/** Frame times, server ticks and traffic in places that stress different parts, and memory after traveling. Sections of {@link OuterCraftClientGameTest}. */
 final class PerformanceChecks {
 	private PerformanceChecks() {
 	}
 
 	/**
-	 * Travelling round the whole system and coming home must not leave the chunks of everywhere visited
+	 * Traveling round the whole system and coming home must not leave the chunks of everywhere visited
 	 * loaded: after a while back on Cradle the server holds about what it held before setting out.
 	 */
-	static void checkMemoryAfterTravelling(ClientGameTestContext context, TestServerContext server, TestServerConnection connection, Universe universe) {
+	static void checkMemoryAfterTraveling(ClientGameTestContext context, TestServerContext server, TestServerConnection connection, Universe universe) {
 		server.runOnServer(OuterCraftClientGameTest::letPlayerHover);
 		command(server, "execute as @p run oc tp cradle top");
 		settle(context, connection);
 		context.waitTicks(200);
 		int before = server.computeOnServer(s -> s.overworld().getChunkSource().getLoadedChunksCount());
-		OuterCraft.LOGGER.info("Before travelling: {}", memory(context, server));
+		OuterCraft.LOGGER.info("Before traveling: {}", memory(context, server));
 
 		for (BodySpec body : universe.bodies()) {
 			String where = body.name().toLowerCase(Locale.ROOT) + (body.hasSurface() ? " east" : " space");
@@ -79,7 +79,7 @@ final class PerformanceChecks {
 		context.waitTicks(600);
 		int after = server.computeOnServer(s -> s.overworld().getChunkSource().getLoadedChunksCount());
 		OuterCraft.LOGGER.info("Back on Cradle 30 s later: {}", memory(context, server));
-		check(after < 2 * before + 500, "travelling should not leave chunks loaded: " + before + " before, " + after + " after");
+		check(after < 2 * before + 500, "traveling should not leave chunks loaded: " + before + " before, " + after + " after");
 	}
 
 	/**
@@ -365,7 +365,7 @@ final class PerformanceChecks {
 		// Packed vertices (the far ground without a shader pack, 2026-12-19) all within the reach of their 16-bit places.
 		check(FarGroundRenderer.packedOutOfReach.get() == 0, "Performance, " + where + ": " + FarGroundRenderer.packedOutOfReach + " far ground vertices out of a packed place's reach");
 		OuterCraft.LOGGER.info("  the client's OuterCraft hooks:{}", Costs.report("client"));
-		OuterCraft.LOGGER.info("  {}", server.computeOnServer(OuterCraftCommands::perfReport));
+		OuterCraft.LOGGER.info("  {}", server.computeOnServer(PerfReport::of));
 	}
 
 	/** How many times the garbage collectors have stopped the game, and how long in all (milliseconds; G1's concurrent work left out). */

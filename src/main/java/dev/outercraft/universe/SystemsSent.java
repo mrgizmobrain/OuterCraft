@@ -13,6 +13,7 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 
+import dev.outercraft.WorldMemory;
 import dev.outercraft.galaxy.Galaxies;
 import dev.outercraft.galaxy.GalaxyWorlds;
 import dev.outercraft.lod.FarGround;
@@ -23,9 +24,9 @@ import dev.outercraft.lod.FarGround;
  * {@code /tp}), as soon as they are seen to be in it, each tick. A client keeps what it was told until it leaves.
  */
 public final class SystemsSent {
-	private static final Map<UUID, Set<Integer>> SENT = new ConcurrentHashMap<>();
+	private static final Map<UUID, Set<Integer>> SENT = WorldMemory.ofPlayers(new ConcurrentHashMap<>());
 	/** Which galaxy's systems each player's client has been told of (Phase 7f): changing galaxy, it is told that one's home system afresh. */
-	private static final Map<UUID, Integer> GALAXY = new ConcurrentHashMap<>();
+	private static final Map<UUID, Integer> GALAXY = WorldMemory.ofPlayers(new ConcurrentHashMap<>());
 
 	private SystemsSent() {
 	}
@@ -36,11 +37,6 @@ public final class SystemsSent {
 		sent.add(0);
 		SENT.put(player.getUUID(), sent);
 		GALAXY.put(player.getUUID(), Galaxies.number(player.level()));
-	}
-
-	public static void left(ServerPlayer player) {
-		SENT.remove(player.getUUID());
-		GALAXY.remove(player.getUUID());
 	}
 
 	/** A player has changed level (and each tick, in case): come into another galaxy, their client is told of it. */

@@ -31,7 +31,7 @@ import dev.outercraft.worldgen.PlanetBiome;
 import dev.outercraft.worldgen.PlanetClimate;
 import dev.outercraft.worldgen.PlanetTerrain;
 import dev.outercraft.worldgen.PlanetUnderground;
-import dev.outercraft.worldgen.UniverseChunkGenerator;
+import dev.outercraft.worldgen.TerrainBuilder;
 
 /**
  * Phase 8b: a world made by the rules of Phase 8, whose Cradle's ground is the game's own recipe in 3D. Server and
@@ -55,7 +55,7 @@ final class GroundChecks {
 	}
 
 	static void run(ClientGameTestContext context) {
-		long nanosBefore = UniverseChunkGenerator.TERRAIN_NANOS.sum(), chunksBefore = UniverseChunkGenerator.TERRAIN_CHUNKS.sum();
+		long nanosBefore = TerrainBuilder.NANOS.sum(), chunksBefore = TerrainBuilder.CHUNKS.sum();
 
 		try (TestSingleplayerContext world = context.worldBuilder().adjustSettings(GroundChecks::useTraitsRules).create()) {
 			TestServerContext server = world.getServer();
@@ -63,7 +63,7 @@ final class GroundChecks {
 			command(server, "gamerule advance_time false");
 			command(server, "execute as @p at @s run oc time until noon");
 			connection.waitForChunksRender();
-			long nanosStart = UniverseChunkGenerator.TERRAIN_NANOS.sum(), chunksStart = UniverseChunkGenerator.TERRAIN_CHUNKS.sum();
+			long nanosStart = TerrainBuilder.NANOS.sum(), chunksStart = TerrainBuilder.CHUNKS.sum();
 
 			Universe universe = server.computeOnServer(s -> UniverseDimension.universe(s.overworld()));
 			BodySpec cradle = universe.home();
@@ -110,7 +110,7 @@ final class GroundChecks {
 			stand(context, server, connection, universe, cradle, corner[0], corner[1], "corner");
 			roundCore(context, server, connection, universe, cradle);
 
-			long nanos = UniverseChunkGenerator.TERRAIN_NANOS.sum() - nanosStart, chunks = Math.max(1, UniverseChunkGenerator.TERRAIN_CHUNKS.sum() - chunksStart);
+			long nanos = TerrainBuilder.NANOS.sum() - nanosStart, chunks = Math.max(1, TerrainBuilder.CHUNKS.sum() - chunksStart);
 			long firstNanos = nanosStart - nanosBefore, firstChunks = Math.max(1, chunksStart - chunksBefore);
 			long oldNanos = nanosBefore, oldChunks = Math.max(1, chunksBefore);
 			OuterCraft.LOGGER.info("Cradle in 3D: {} chunks made at {} ms each (the first {} round the spawn at {} ms); before this world, {} chunks at {} ms each",

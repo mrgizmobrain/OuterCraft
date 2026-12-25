@@ -15,6 +15,7 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.chunk.LevelChunkSection;
 
+import dev.outercraft.WorldMemory;
 import dev.outercraft.math.FaceTransform;
 import dev.outercraft.universe.BodySpec;
 import dev.outercraft.universe.OrbitingPlot;
@@ -44,7 +45,7 @@ public final class BlockColumns {
 	}
 
 	/** By level. Only on the server's thread. */
-	private static final Map<Level, Found> FOUND = new IdentityHashMap<>();
+	private static final Map<Level, Found> FOUND = WorldMemory.ofServer(new IdentityHashMap<>());
 	private static int version;
 
 	private BlockColumns() {
@@ -153,9 +154,5 @@ public final class BlockColumns {
 			addWithRing(ChunkPos.getX(chunk), ChunkPos.getZ(chunk), found.withRings);
 			version++;
 		}
-	}
-
-	public static void forget() {
-		FOUND.clear();
 	}
 }

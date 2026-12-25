@@ -30,6 +30,7 @@ import net.minecraft.world.level.saveddata.SavedData;
 import net.minecraft.world.level.saveddata.SavedDataType;
 
 import dev.outercraft.OuterCraft;
+import dev.outercraft.WorldMemory;
 import dev.outercraft.galaxy.Galaxies;
 import dev.outercraft.galaxy.GalaxyWorlds;
 import dev.outercraft.universe.BodySpec;
@@ -72,6 +73,10 @@ public final class FarGround {
 	private static final Map<Integer, State> STATES = new HashMap<>();
 	/** Whether the server is running a world of OuterCraft's (its states can be wanted). */
 	private static boolean running;
+
+	static {
+		WorldMemory.ofServer(FarGround::forget);
+	}
 
 	/** What one galaxy's universe level keeps. */
 	private static final class State {
@@ -429,8 +434,7 @@ public final class FarGround {
 		}
 	}
 
-	/** When the server stops. */
-	public static void forget() {
+	private static void forget() {
 		STATES.clear();
 		running = false;
 	}

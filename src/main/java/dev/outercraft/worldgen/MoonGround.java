@@ -6,6 +6,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import org.joml.Vector3d;
 import org.jspecify.annotations.Nullable;
 
+import dev.outercraft.WorldMemory;
 import dev.outercraft.math.CubeFace;
 import dev.outercraft.math.Noise3;
 import dev.outercraft.math.Rot90;
@@ -91,7 +92,7 @@ public final class MoonGround {
 		VOLCANIC
 	}
 
-	private static final Map<BodySpec, MoonGround> CACHE = new ConcurrentHashMap<>();
+	private static final Map<BodySpec, MoonGround> CACHE = WorldMemory.ofWorld(new ConcurrentHashMap<>());
 
 	private final BodySpec body;
 	private final PlanetTerrain terrain;

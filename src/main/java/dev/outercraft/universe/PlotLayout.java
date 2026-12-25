@@ -9,6 +9,7 @@ import java.util.concurrent.ConcurrentHashMap;
 
 import org.jspecify.annotations.Nullable;
 
+import dev.outercraft.WorldMemory;
 import dev.outercraft.galaxy.Galaxy;
 import dev.outercraft.math.CubeFace;
 import dev.outercraft.math.FaceTransform;
@@ -108,7 +109,7 @@ public final class PlotLayout {
 		private record Key(double scale, double orbits) {
 		}
 
-		private static final Map<Key, Geometry> MADE = new ConcurrentHashMap<>();
+		private static final Map<Key, Geometry> MADE = WorldMemory.ofWorld(new ConcurrentHashMap<>());
 		private static volatile @Nullable Geometry lastMade;
 
 		private final int plotSize, minY, maxY, spaceOriginY, spaceRadius, cube, cubeColumns, cubeRows, cubeLayers, cubeLow, homeCube;

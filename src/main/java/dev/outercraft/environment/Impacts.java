@@ -40,6 +40,7 @@ import net.minecraft.world.phys.Vec3;
 
 import dev.outercraft.OuterCraft;
 import dev.outercraft.OuterCraftSounds;
+import dev.outercraft.WorldMemory;
 import dev.outercraft.math.FaceTransform;
 import dev.outercraft.physics.BodyGravity;
 import dev.outercraft.universe.BodySpec;
@@ -47,8 +48,8 @@ import dev.outercraft.universe.Frame;
 import dev.outercraft.universe.Universe;
 import dev.outercraft.universe.UniverseDimension;
 import dev.outercraft.worldgen.CraterField;
+import dev.outercraft.worldgen.GroundBlocks;
 import dev.outercraft.worldgen.Meteorite;
-import dev.outercraft.worldgen.UniverseChunkGenerator;
 
 /**
  * Meteors coming down during play. Now and then (see {@link ImpactRate}) one comes down somewhere
@@ -89,7 +90,11 @@ public final class Impacts {
 	public static volatile @Nullable BlockPos lastStrike;
 	public static volatile double lastRadius;
 
-	private static final List<Fall> FALLS = new ArrayList<>();
+	private static final List<Fall> FALLS = WorldMemory.ofServer(new ArrayList<>());
+
+	static {
+		WorldMemory.ofServer(() -> lastStrike = null);
+	}
 
 	/** One meteor on its way down. */
 	private static final class Fall {
@@ -440,7 +445,7 @@ public final class Impacts {
 							at.getZ(), false);
 
 					if (m != null) {
-						level.setBlock(at, UniverseChunkGenerator.meteorite(m), Block.UPDATE_ALL);
+						level.setBlock(at, GroundBlocks.meteorite(m), Block.UPDATE_ALL);
 					}
 				}
 			}
@@ -498,11 +503,5 @@ public final class Impacts {
 		if (entity.entityTags().contains(TAG) && FALLS.stream().noneMatch(fall -> fall.display.equals(entity.getUUID()))) {
 			entity.discard();
 		}
-	}
-
-	/** Forgets every fall, when the server stops. */
-	public static void clear() {
-		FALLS.clear();
-		lastStrike = null;
 	}
 }

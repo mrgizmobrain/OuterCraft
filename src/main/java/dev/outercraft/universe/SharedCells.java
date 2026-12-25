@@ -18,6 +18,7 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.Property;
 import net.minecraft.world.level.chunk.LevelChunk;
 
+import dev.outercraft.WorldMemory;
 import dev.outercraft.debug.Costs;
 import dev.outercraft.math.CubeFace;
 import dev.outercraft.math.FaceTransform;
@@ -42,7 +43,7 @@ import dev.outercraft.worldgen.PlanetTerrain;
  */
 public final class SharedCells {
 	/** Chunks whose shared cells are still to be put in step with their other maps, per level. */
-	private static final Map<Level, ArrayDeque<ChunkPos>> LOADED = new IdentityHashMap<>();
+	private static final Map<Level, ArrayDeque<ChunkPos>> LOADED = WorldMemory.ofServer(new IdentityHashMap<>());
 	/**
 	 * Chunks put in step per tick at most, and for no longer than this a tick (at least one is): a chunk takes from
 	 * a twentieth of a millisecond to several where its cells must be set, so 64 of them at once, as chunks round a
@@ -238,10 +239,6 @@ public final class SharedCells {
 		} finally {
 			COPYING.set(false);
 		}
-	}
-
-	public static void forget() {
-		LOADED.clear();
 	}
 
 	/** For tests: how many loaded chunks' shared cells are still to be put in step. */

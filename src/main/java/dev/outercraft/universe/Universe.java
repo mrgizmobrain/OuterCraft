@@ -12,6 +12,7 @@ import java.util.function.Supplier;
 import org.joml.Vector3d;
 import org.jspecify.annotations.Nullable;
 
+import dev.outercraft.WorldMemory;
 import dev.outercraft.galaxy.Galaxies;
 import dev.outercraft.galaxy.Galaxy;
 import dev.outercraft.galaxy.GalaxyShape;
@@ -41,9 +42,7 @@ public final class Universe {
 	private record Key(long seed, double scale, double orbits, int rules, int galaxy) {
 	}
 
-
-
-	private static final Map<Key, Universe> CACHE = new ConcurrentHashMap<>();
+	private static final Map<Key, Universe> CACHE = WorldMemory.ofWorld(new ConcurrentHashMap<>());
 
 	/** The universe this game is playing in: set by the server when the world loads, and on clients when told. */
 	private static volatile @Nullable Universe current;

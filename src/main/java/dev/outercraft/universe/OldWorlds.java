@@ -31,8 +31,7 @@ public final class OldWorlds {
 			return;
 		}
 
-		player.sendSystemMessage(Component.literal("This world was made before OuterCraft's galaxy filled the whole world: everything is laid out "
-				+ "somewhere else now, and what was built before is left where it was. Start a new world to play it as it is meant to be."));
+		player.sendSystemMessage(Component.translatable("outercraft.old_world"));
 		Universe home = UniverseDimension.of(level);
 
 		if (home == null || home.frameAt(player.getX(), player.getY(), player.getZ()) != null) {

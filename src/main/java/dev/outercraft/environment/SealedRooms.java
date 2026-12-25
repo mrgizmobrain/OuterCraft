@@ -4,7 +4,6 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 
@@ -19,6 +18,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.core.registries.Registries;
+import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
@@ -36,7 +36,9 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
 
 import dev.outercraft.OuterCraft;
+import dev.outercraft.WorldMemory;
 import dev.outercraft.block.BurntOut;
+import dev.outercraft.text.Words;
 import dev.outercraft.universe.PlanetType.Air;
 import dev.outercraft.universe.Seams;
 import dev.outercraft.universe.Universe;
@@ -76,8 +78,13 @@ public final class SealedRooms {
 	/** The air round the client's player, as the server says (null: none of a room's). */
 	public static volatile @Nullable Air clientAir;
 
-	private static final Map<Level, Rooms> LEVELS = new IdentityHashMap<>();
-	private static final Map<UUID, Integer> TOLD = new HashMap<>();
+	private static final Map<Level, Rooms> LEVELS = WorldMemory.ofServer(new IdentityHashMap<>());
+	private static final Map<UUID, Integer> TOLD = WorldMemory.ofPlayers(new HashMap<>());
+
+	static {
+		WorldMemory.ofServer(() -> clientAir = null);
+		WorldMemory.ofClient(() -> clientAir = null);
+	}
 
 	/** A sealed room being kept: its cells and walls, its plants, and how much of its air is made (0 to 1, at most {@link #target}). */
 	public static final class Room {
@@ -229,15 +236,15 @@ public final class SealedRooms {
 	}
 
 	/** A description of a room, for {@code /oc room}: its size, plants, and air. */
-	public static String describe(@Nullable Room room) {
+	public static Component describe(@Nullable Room room) {
 		if (room == null) {
-			return "You are not in a sealed room.";
+			return Component.translatable("outercraft.room.none");
 		}
 
 		int volume = room.shape.volume();
 		Air air = room.air();
-		return String.format(Locale.ROOT, "A sealed room of %d blocks of air, with %d plants of the %d it needs to be breathable: %d%% of its air made, %s.", volume,
-				room.shape.plants(), RoomFinder.plantsNeeded(volume), (int) Math.floor(100 * room.made + 1e-9), air == null ? "not enough to breathe" : air.shortName());
+		return Component.translatable("outercraft.room", volume, room.shape.plants(), RoomFinder.plantsNeeded(volume), (int) Math.floor(100 * room.made + 1e-9),
+				air == null ? Component.translatable("outercraft.room.too_little") : Words.air(air));
 	}
 
 	/**
@@ -482,15 +489,5 @@ public final class SealedRooms {
 	/** On the client, what the server said of the air round its player. */
 	public static void heard(int air) {
 		clientAir = air < 0 ? null : Air.values()[air];
-	}
-
-	public static void forget(ServerPlayer player) {
-		TOLD.remove(player.getUUID());
-	}
-
-	public static void forget() {
-		LEVELS.clear();
-		TOLD.clear();
-		clientAir = null;
 	}
 }

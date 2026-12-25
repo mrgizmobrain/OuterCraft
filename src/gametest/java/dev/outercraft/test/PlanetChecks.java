@@ -17,6 +17,7 @@ import org.joml.Vector3i;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestServerConnection;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestServerContext;
+import net.minecraft.client.CloudStatus;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.resources.Identifier;
@@ -67,6 +68,7 @@ import dev.outercraft.universe.SystemGenerator;
 import dev.outercraft.universe.Universe;
 import dev.outercraft.universe.UniverseDimension;
 import dev.outercraft.worldgen.BuriedMonuments;
+import dev.outercraft.worldgen.CavernDecoration;
 import dev.outercraft.worldgen.EditableStructures;
 import dev.outercraft.worldgen.FrozenCaverns;
 import dev.outercraft.worldgen.GiantClouds;
@@ -74,7 +76,6 @@ import dev.outercraft.worldgen.PlanetBiome;
 import dev.outercraft.worldgen.PlanetBiomeSource;
 import dev.outercraft.worldgen.PlanetClimate;
 import dev.outercraft.worldgen.PlanetTerrain;
-import dev.outercraft.worldgen.UniverseChunkGenerator;
 
 import static dev.outercraft.test.OuterCraftClientGameTest.*;
 
@@ -676,7 +677,7 @@ final class PlanetChecks {
 					LevelChunk chunk = level.getChunk(cx, cz);
 					// Treasure is a roll in each chunk: where it came up over a floor of sand, gravel or clay, in warm ocean (the
 					// biome at the floor; deep down it can be the caverns') three or more blocks deep, a chest is due.
-					int[] spot = UniverseChunkGenerator.treasureSpot(body, cx, cz);
+					int[] spot = CavernDecoration.treasureSpot(body, cx, cz);
 
 					if (spot != null) {
 						int floorY = waterY;
@@ -976,6 +977,17 @@ final class PlanetChecks {
 		int flatColor = context.computeOnClient(mc -> ARGB.alpha(CloudShellRenderer.frameColor));
 		context.takeScreenshot("phase6c3-clouds-overhead");
 
+		// Up close they are puffs, unless the game's clouds are set to Fast: then all are plain cells.
+		int puffs = context.computeOnClient(mc -> CloudShellRenderer.puffQuadsDrawn);
+		context.runOnClient(mc -> mc.options.cloudStatus().set(CloudStatus.FAST));
+		context.waitTicks(20);
+		int fast = context.computeOnClient(mc -> CloudShellRenderer.nearQuadsDrawn), fastPuffs = context.computeOnClient(mc -> CloudShellRenderer.puffQuadsDrawn);
+		context.takeScreenshot("clouds-overhead-fast");
+		context.runOnClient(mc -> mc.options.cloudStatus().set(CloudStatus.FANCY));
+		context.waitTicks(20);
+		OuterCraft.LOGGER.info("Clouds set to Fancy: {} quads overhead, {} of them puffs; to Fast: {}, {}", dryQuads, puffs, fast, fastPuffs);
+		check(puffs > 1000 && fast > 1000 && fastPuffs == 0, "clouds overhead should be puffs, and plain when set to Fast: " + puffs + " and " + fastPuffs + " of " + fast);
+
 		// Toward an edge, from high up: the layer turns down over it with the ground.
 		FaceTransform top = cradle.faceTransform(CubeFace.POS_Y);
 		server.runOnServer(OuterCraftClientGameTest::letPlayerHover);
@@ -1017,6 +1029,14 @@ final class PlanetChecks {
 		int farShells = context.computeOnClient(mc -> CloudShellRenderer.farShellsDrawn);
 		context.takeScreenshot("phase6c3-clouds-from-space");
 
+		// With the game's clouds off in its settings, none of these either: overhead (as over Cradle here, in its space) or far off.
+		context.runOnClient(mc -> mc.options.cloudStatus().set(CloudStatus.OFF));
+		context.waitTicks(10);
+		int whenOff = context.computeOnClient(mc -> CloudShellRenderer.nearQuadsDrawn + CloudShellRenderer.farShellsDrawn);
+		context.runOnClient(mc -> mc.options.cloudStatus().set(CloudStatus.FANCY));
+		context.waitTicks(10);
+		int whenOnAgain = context.computeOnClient(mc -> CloudShellRenderer.nearQuadsDrawn);
+
 		OuterCraft.LOGGER.info("Clouds: {} quads overhead on Cradle in clear weather, {} in rain; the game's own cloud color kept (alpha {}); {} over Pebble; {} shells drawn from space",
 				dryQuads, wetQuads, flatColor, onPebble, farShells);
 		check(dryQuads > 1000, "Cradle's cloud shell should be drawn overhead");
@@ -1024,6 +1044,7 @@ final class PlanetChecks {
 		check(wetQuads > dryQuads * 1.2, "rain should thicken the clouds: " + dryQuads + " -> " + wetQuads);
 		check(onPebble == 0, "airless Pebble should have no clouds");
 		check(farShells >= 1, "from space, Cradle's clouds should be drawn over it");
+		check(whenOff == 0 && whenOnAgain > 0, "with the game's clouds off, OuterCraft's should be too: " + whenOff + " drawn, and " + whenOnAgain + " with them on again");
 
 		command(server, "execute as @p run oc tp cradle top");
 		settle(context, connection);

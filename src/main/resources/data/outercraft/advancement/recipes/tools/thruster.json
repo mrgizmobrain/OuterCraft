@@ -28,7 +28,8 @@
     "recipes": [
       "outercraft:thruster_tier_1",
       "outercraft:thruster_tier_2",
-      "outercraft:thruster_tier_3"
+      "outercraft:thruster_tier_3",
+      "outercraft:thruster_tier_4"
     ]
   }
 }

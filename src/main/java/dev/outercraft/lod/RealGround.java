@@ -39,6 +39,7 @@ import net.minecraft.world.level.storage.LevelResource;
 import net.minecraft.world.phys.shapes.VoxelShape;
 
 import dev.outercraft.OuterCraft;
+import dev.outercraft.WorldMemory;
 import dev.outercraft.galaxy.Galaxies;
 import dev.outercraft.math.CubeFace;
 import dev.outercraft.math.FaceTransform;
@@ -161,6 +162,11 @@ public final class RealGround {
 	/** The world's folder, while the server runs a world of OuterCraft's. */
 	private static @Nullable Path root;
 
+	static {
+		WorldMemory.ofServer(RealGround::stopped);
+		WorldMemory.ofPlayers(RealGround::left);
+	}
+
 	/** A column's biome from its summary's last number (as {@link dev.outercraft.worldgen.PlanetBiome#ordinal} + 1; 0 for none). */
 	public static int biomeOf(int value) {
 		return value & 0xFFF;
@@ -206,10 +212,18 @@ public final class RealGround {
 		}
 	}
 
-	public static void forget() {
+	private static void forget() {
 		STORES.clear();
 		root = null;
 		summed = made = 0;
+	}
+
+	/** The server has stopped, its chunks all unloaded (and summed up): what they came to is written out, then forgotten here. */
+	private static void stopped() {
+		save();
+		// (Waited for, before the next world may read it.)
+		STORES.values().forEach(store -> store.regions.finish());
+		forget();
 	}
 
 	/** A universe level's store, or null for a level that is none (or none is running). */
@@ -234,10 +248,10 @@ public final class RealGround {
 	}
 
 	/** A player has left: what they were sent is forgotten. */
-	public static void left(ServerPlayer player) {
+	private static void left(UUID player) {
 		for (Store store : STORES.values()) {
-			store.sent.remove(player.getUUID());
-			store.where.remove(player.getUUID());
+			store.sent.remove(player);
+			store.where.remove(player);
 		}
 	}
 
@@ -735,10 +749,5 @@ public final class RealGround {
 		for (Store store : STORES.values()) {
 			store.regions.save();
 		}
-	}
-
-	/** Waits for what is being written out (as the server stops, before the next world may read it). */
-	public static void finishSaving() {
-		STORES.values().forEach(store -> store.regions.finish());
 	}
 }

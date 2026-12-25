@@ -19,6 +19,7 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 
 import dev.outercraft.OuterCraft;
+import dev.outercraft.WorldMemory;
 import dev.outercraft.universe.Frame;
 import dev.outercraft.universe.PlanetTraits;
 import dev.outercraft.universe.Universe;
@@ -58,9 +59,9 @@ public final class Cold {
 	private static final EquipmentSlot[] ARMOR = {EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET};
 
 	/** Each freezing player's part of a tick of frost carried over, whether heat was near when last looked, and when they were last warned. */
-	private static final Map<UUID, Double> CARRY = new HashMap<>();
-	private static final Map<UUID, Boolean> NEAR_HEAT = new HashMap<>();
-	private static final Map<UUID, Long> WARNED = new HashMap<>();
+	private static final Map<UUID, Double> CARRY = WorldMemory.ofPlayers(new HashMap<>());
+	private static final Map<UUID, Boolean> NEAR_HEAT = WorldMemory.ofPlayers(new HashMap<>());
+	private static final Map<UUID, Long> WARNED = WorldMemory.ofPlayers(new HashMap<>());
 
 	private Cold() {
 	}
@@ -158,12 +159,5 @@ public final class Cold {
 		}
 
 		return false;
-	}
-
-	/** Forgets a player who has left. */
-	public static void forget(ServerPlayer player) {
-		CARRY.remove(player.getUUID());
-		NEAR_HEAT.remove(player.getUUID());
-		WARNED.remove(player.getUUID());
 	}
 }

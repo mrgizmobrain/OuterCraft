@@ -22,6 +22,7 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
 import dev.outercraft.OuterCraft;
+import dev.outercraft.WorldMemory;
 
 /**
  * The rush of air out of a sealed room broken open (asked for on 2026-12-01): while it still has air
@@ -42,7 +43,7 @@ public final class RoomPull {
 	static final int SQUEEZE_TICKS = 20;
 
 	/** Who is being squeezed through a small hole, until what game time; the client's and the server's own record. */
-	private static final Map<UUID, Long> SQUEEZED_CLIENT = new ConcurrentHashMap<>(), SQUEEZED_SERVER = new ConcurrentHashMap<>();
+	private static final Map<UUID, Long> SQUEEZED_CLIENT = WorldMemory.ofClient(new ConcurrentHashMap<>()), SQUEEZED_SERVER = WorldMemory.ofPlayers(new ConcurrentHashMap<>());
 
 	private RoomPull() {
 	}

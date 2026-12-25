@@ -14,6 +14,7 @@ import net.minecraft.SharedConstants;
 import net.minecraft.server.Bootstrap;
 
 import dev.outercraft.math.CubeFace;
+import dev.outercraft.text.English;
 import dev.outercraft.universe.BodySpec;
 import dev.outercraft.universe.PlanetDescription;
 import dev.outercraft.universe.PlanetTraits;
@@ -33,6 +34,7 @@ class TerrainRecipeTest {
 	static void bootstrap() {
 		SharedConstants.tryDetectVersion();
 		Bootstrap.bootStrap();
+		English.load();
 	}
 
 	@Test
@@ -83,7 +85,8 @@ class TerrainRecipeTest {
 				}
 
 				// Every world can be told in words.
-				assertTrue(!PlanetDescription.phrase(world).isBlank() && PlanetDescription.sentence(world).endsWith("."), body.name());
+				String told = PlanetDescription.phrase(world).getString() + ": " + PlanetDescription.sentences(world).getString();
+				assertTrue(told.endsWith(".") && !told.contains("outercraft."), body.name() + ": " + told);
 			}
 		}
 

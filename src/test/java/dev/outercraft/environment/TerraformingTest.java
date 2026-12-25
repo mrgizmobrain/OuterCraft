@@ -17,6 +17,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
 import dev.outercraft.environment.Terraforming.Growth;
+import dev.outercraft.text.English;
 import dev.outercraft.universe.BodySpec;
 import dev.outercraft.universe.PlanetType;
 import dev.outercraft.universe.Universe;
@@ -209,9 +210,10 @@ class TerraformingTest {
 	@Test
 	void everyoneHearsOfEachStage() {
 		assertNull(Terraforming.news("Lumor", PlanetType.ICY_MOON, 0, 0.2));
-		assertEquals("Life on Lumor has given it thin air.", Terraforming.news("Lumor", PlanetType.ICY_MOON, 0.29, 0.3));
-		assertEquals("The air life has made on Lumor is thick enough for rain.", Terraforming.news("Lumor", PlanetType.ICY_MOON, 0.49, 0.5));
-		assertEquals("Life on Lumor has made its air breathable.", Terraforming.news("Lumor", PlanetType.ICY_MOON, 0.99, 1));
+		English.load();
+		assertEquals("Life on Lumor has given it thin air.", Terraforming.news("Lumor", PlanetType.ICY_MOON, 0.29, 0.3).getString());
+		assertEquals("The air life has made on Lumor is thick enough for rain.", Terraforming.news("Lumor", PlanetType.ICY_MOON, 0.49, 0.5).getString());
+		assertEquals("Life on Lumor has made its air breathable.", Terraforming.news("Lumor", PlanetType.ICY_MOON, 0.99, 1).getString());
 		// A desert's air was thin all along; going back tells nothing.
 		assertNull(Terraforming.news("Dune", PlanetType.DESERT, 0.29, 0.31));
 		assertNull(Terraforming.news("Lumor", PlanetType.ICY_MOON, 1, 0.2));

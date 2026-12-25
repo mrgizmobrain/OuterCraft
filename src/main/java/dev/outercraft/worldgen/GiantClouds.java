@@ -5,6 +5,7 @@ import java.util.concurrent.ConcurrentHashMap;
 
 import org.jspecify.annotations.Nullable;
 
+import dev.outercraft.WorldMemory;
 import dev.outercraft.math.Noise3;
 import dev.outercraft.universe.BodySpec;
 
@@ -79,7 +80,7 @@ public final class GiantClouds {
 		DEEP
 	}
 
-	private static final Map<BodySpec, GiantClouds> CACHE = new ConcurrentHashMap<>();
+	private static final Map<BodySpec, GiantClouds> CACHE = WorldMemory.ofWorld(new ConcurrentHashMap<>());
 
 	private final Noise3 clumps, billows, islands, rough;
 	private final int r, rockTop, seaTop, rootTop;

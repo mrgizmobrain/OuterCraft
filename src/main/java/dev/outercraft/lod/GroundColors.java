@@ -90,7 +90,7 @@ final class GroundColors {
 	static int land(PlanetBiome biome, WorldLook look) {
 		boolean usual = look.palette() == WorldLook.Palette.NATURAL;
 
-		// (The shares are the chunk generator's: UniverseChunkGenerator's surface, and what it strews about.)
+		// (The shares are the chunk generator's: see SurfaceBlocks, and what it strews about.)
 		return switch (biome.surface()) {
 			case GRASS, PODZOL -> SNOWY.contains(biome) ? biome.color() : look.plant(biome.color());
 			case SAND -> usual ? biome.color() : tone(look, Blocks.SAND);

@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
+import dev.outercraft.WorldMemory;
 import dev.outercraft.math.CubeFace;
 import dev.outercraft.universe.BodySpec;
 
@@ -52,7 +53,7 @@ public final class FrozenShards {
 	/** No cluster reaches farther than this from its square's corner (used to find those near a chunk). */
 	private static final int MOST_REACH = 36;
 
-	private static final Map<BodySpec, FrozenShards> CACHE = new ConcurrentHashMap<>();
+	private static final Map<BodySpec, FrozenShards> CACHE = WorldMemory.ofWorld(new ConcurrentHashMap<>());
 
 	private final int r;
 	private final long seed;

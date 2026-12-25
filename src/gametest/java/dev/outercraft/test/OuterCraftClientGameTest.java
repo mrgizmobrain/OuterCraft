@@ -4,6 +4,7 @@ import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.lang.management.ManagementFactory;
+import java.lang.reflect.Field;
 import java.math.BigDecimal;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -41,6 +42,8 @@ import net.fabricmc.fabric.mixin.client.gametest.ClientChunkCacheAccessor;
 import net.fabricmc.fabric.mixin.client.gametest.ClientChunkCacheStorageAccessor;
 import net.fabricmc.fabric.mixin.client.gametest.ClientLevelAccessor;
 import net.fabricmc.loader.api.FabricLoader;
+import net.minecraft.client.CloudStatus;
+import net.minecraft.client.InactivityFpsLimit;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.worldselection.WorldCreationUiState;
 import net.minecraft.client.particle.Particle;
@@ -52,6 +55,7 @@ import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.particles.BlockParticleOption;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.core.registries.Registries;
+import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.game.ClientboundPlayerInfoRemovePacket;
 import net.minecraft.network.protocol.game.ClientboundPlayerInfoUpdatePacket;
 import net.minecraft.network.protocol.game.ClientboundSetEntityMotionPacket;
@@ -116,6 +120,7 @@ import dev.outercraft.universe.UniverseClock;
 import dev.outercraft.universe.UniverseDimension;
 import dev.outercraft.universe.WorldScale;
 import dev.outercraft.worldgen.PlanetTerrain;
+import dev.outercraft.worldgen.TerrainBuilder;
 import dev.outercraft.worldgen.UniverseChunkGenerator;
 import dev.outercraft.worldgen.VolcanoField;
 
@@ -132,7 +137,7 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 	 * {@code gradlew runClientGameTest -Ptests=survival,fixes}. With no {@code -Ptests}, all of them.
 	 * Starting the game and making the world (about a minute) happens either way.
 	 */
-	static final String[] SECTIONS = {"faces", "edges", "climb", "terrain", "space", "speed", "system", "belt", "pack", "day", "eclipses", "fixes", "survival", "planets", "performance", "moon", "impacts", "clouds", "types", "frozen", "giants", "moons", "terraform", "structures", "rooms", "aliens", "core", "far", "seaedges", "stations", "reach", "server", "caverns", "hot", "oceans", "sizes", "memory", "bigworld", "mods", "orbit", "lod", "galaxy", "systems", "interstellar", "nether", "galaxies", "ground", "worlds", "twins", "lookpacks", "lookedges", "lookfar", "looklab"};
+	static final String[] SECTIONS = {"faces", "edges", "climb", "terrain", "space", "speed", "system", "belt", "pack", "day", "eclipses", "fixes", "survival", "planets", "performance", "moon", "impacts", "clouds", "settings", "types", "frozen", "giants", "moons", "terraform", "structures", "rooms", "aliens", "core", "far", "seaedges", "stations", "reach", "server", "caverns", "hot", "oceans", "sizes", "memory", "bigworld", "mods", "orbit", "lod", "galaxy", "systems", "interstellar", "nether", "galaxies", "ground", "worlds", "twins", "lookpacks", "lookedges", "lookfar", "looklab"};
 
 	/** Sections too slow for every run, or only for judging by eye ({@link LookChecks}): only when asked for by name. */
 	static final Set<String> ONLY_WHEN_ASKED = Set.of("bigworld", "lookpacks", "lookedges", "lookfar", "looklab");
@@ -161,6 +166,14 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 		check(FabricLoader.getInstance().isModLoaded("outercraft"), "OuterCraft is not loaded in the test client");
 		check(Arrays.asList(SECTIONS).containsAll(CHOSEN), "unknown test section in " + CHOSEN + "; known: " + String.join(", ", SECTIONS));
 		OuterCraft.LOGGER.info("Running test sections: {}", CHOSEN.isEmpty() ? "all" : CHOSEN);
+
+		context.runOnClient(mc -> {
+			// Ten minutes without a key pressed, the game draws only ten frames a second; here it ticks once a frame, and the server
+			// waits for it, so everything ran at half speed until a test next pressed one (found 2026-12-24: a quarter of the whole run did).
+			mc.options.inactivityFpsLimit().set(InactivityFpsLimit.MINIMIZED);
+			// The framework turns the game's clouds off, and OuterCraft's go with them.
+			mc.options.cloudStatus().set(CloudStatus.FANCY);
+		});
 
 		// (Before the universe, so that the pack is loaded anew for both.)
 		if (OtherModsChecks.loaded("iris") && wanted("mods")) {
@@ -264,6 +277,7 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 				SeamChecks.checkNeighboringFaceChunksArrive(context, server, connection, universe.home());
 				SeamChecks.checkDrawnStandingStill(context, server, connection, universe.home());
 				SeamChecks.checkBuildingAcrossAnEdge(context, server, connection, universe.home());
+				SeamChecks.checkPistonsAtAnEdge(context, server, connection, universe.home());
 				SeamChecks.checkStepsOnAnEdge(context, server, connection, universe.home());
 				command(server, "execute as @p run oc tp cradle top");
 				SeamChecks.checkWalkingOverAnEdge(context, server, connection, universe.home());
@@ -344,7 +358,7 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 			}
 
 			if (wanted("memory")) {
-				PerformanceChecks.checkMemoryAfterTravelling(context, server, connection, universe);
+				PerformanceChecks.checkMemoryAfterTraveling(context, server, connection, universe);
 			}
 
 			if (wanted("moon")) {
@@ -372,6 +386,10 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 
 			if (wanted("clouds")) {
 				PlanetChecks.checkClouds(context, server, connection, universe);
+			}
+
+			if (wanted("settings")) {
+				SettingsChecks.run(context, server, connection);
 			}
 
 			if (wanted("types")) {
@@ -912,9 +930,9 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 		return server.computeOnServer(s -> {
 			System.gc();
 			Runtime rt = Runtime.getRuntime();
-			long nanos = UniverseChunkGenerator.TERRAIN_NANOS.sum(), chunks = Math.max(1, UniverseChunkGenerator.TERRAIN_CHUNKS.sum());
+			long nanos = TerrainBuilder.NANOS.sum(), chunks = Math.max(1, TerrainBuilder.CHUNKS.sum());
 			return s.overworld().getChunkSource().getLoadedChunksCount() + " server chunks, " + client + " client chunks, "
-					+ ((rt.totalMemory() - rt.freeMemory()) >> 20) + " MB in use; " + sections(s) + "; terrain " + UniverseChunkGenerator.TERRAIN_CHUNKS.sum()
+					+ ((rt.totalMemory() - rt.freeMemory()) >> 20) + " MB in use; " + sections(s) + "; terrain " + TerrainBuilder.CHUNKS.sum()
 					+ " chunks at " + String.format("%.2f", nanos / 1e6 / chunks) + " ms each";
 		});
 	}
@@ -1042,6 +1060,19 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 				"the sky should darken gradually from the ground to a little above the clouds: " + Arrays.toString(thinning));
 
 		context.takeScreenshot(screenshot);
+	}
+
+	/** What the line over the hotbar says, or said last. */
+	static String overlayMessage(ClientGameTestContext context) {
+		return context.computeOnClient(mc -> {
+			try {
+				Field message = mc.gui.hud.getClass().getDeclaredField("overlayMessageString");
+				message.setAccessible(true);
+				return message.get(mc.gui.hud) instanceof Component text ? text.getString() : "";
+			} catch (ReflectiveOperationException e) {
+				throw new AssertionError(e);
+			}
+		});
 	}
 
 	/** A body cell given by its height along one face's axis, along another's, and z. */
@@ -1552,11 +1583,6 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 	/** What the generator itself put at a place, before biome decoration. */
 	static BlockState generatedAt(ServerLevel level, BlockPos pos) {
 		return level.getChunkSource().getGenerator().getBaseColumn(pos.getX(), pos.getZ(), level, level.getChunkSource().randomState()).getBlock(pos.getY());
-	}
-
-	static void expect(ServerLevel level, int x, int y, int z, Block block, BodySpec body, CubeFace face, String what) {
-		BlockState state = level.getBlockState(new BlockPos(x, y, z));
-		check(state.is(block), body.name() + " " + face + " " + what + " at " + x + " " + y + " " + z + " is " + state);
 	}
 
 	/**

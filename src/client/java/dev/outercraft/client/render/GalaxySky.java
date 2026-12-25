@@ -169,7 +169,7 @@ public final class GalaxySky {
 		double moved = SHIFT.length();
 		mostShift = Math.max(mostShift, moved / shownNearest);
 
-		// Worked out again each little way travelled, before the nearest star has gone far from its cell (one at a time, in
+		// Worked out again each little way traveled, before the nearest star has gone far from its cell (one at a time, in
 		// the background, a few times a second at most).
 		if (galaxy != shown || shownFrom == null || moved > Math.min(RESTARS, SHIFT_MOST * shownNearest) && now - lastBakeNanos >= MIN_BAKE_NANOS) {
 			IntPredicate drawn = drawnAsSystems(galaxy, from);

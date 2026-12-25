@@ -13,6 +13,7 @@ import org.joml.Quaternionf;
 import org.joml.Vector3d;
 import org.joml.Vector3f;
 import org.joml.Vector3i;
+import org.jspecify.annotations.Nullable;
 
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.renderpearl.api.buffers.GpuBuffer;
@@ -37,11 +38,14 @@ import net.minecraft.world.attribute.EnvironmentAttributes;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.Pose;
+import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.DirectionalBlock;
 import net.minecraft.world.level.block.LadderBlock;
 import net.minecraft.world.level.block.RotatedPillarBlock;
 import net.minecraft.world.level.block.VineBlock;
+import net.minecraft.world.level.block.piston.PistonBaseBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
@@ -605,6 +609,110 @@ final class SeamChecks {
 		check(water.equals("false true true"), "water at the edge (reached last owned cell / beyond / below, as 'isEmpty'): " + water);
 		server.runOnServer(s -> s.overworld().removeBlock(source, false));
 		context.waitTicks(40);
+	}
+
+	/**
+	 * Pistons at an edge (2026-12-24). In the top face's map a block can be pushed as far as the cell on the seam, which is
+	 * that face's; there a piston no longer moves it (it used to push it out of the world), and one in that cell itself stays
+	 * put. In the east face's map, which only keeps a copy of that cell, nothing is pushed into it (it was lost), and a sticky
+	 * piston pulls nothing out of it (there were two of it then).
+	 */
+	static void checkPistonsAtAnEdge(ClientGameTestContext context, TestServerContext server, TestServerConnection connection, BodySpec home) {
+		int r = home.halfWidth(), z = 40;
+		FaceTransform top = home.faceTransform(CubeFace.POS_Y), east = home.faceTransform(CubeFace.POS_X);
+		// A row one block over the flattened ground out to the cell on the seam (the last), in the top face's map; and the one up to it in the east face's.
+		BlockPos[] out = new BlockPos[5], up = new BlockPos[5];
+
+		for (int i = 0; i < 5; i++) {
+			Vector3i a = top.bodyCellToPlot(r - 3 + i, r + 1, z, new Vector3i()), b = east.bodyCellToPlot(r + 1, r - 3 + i, z, new Vector3i());
+			out[i] = new BlockPos(a.x, a.y, a.z);
+			up[i] = new BlockPos(b.x, b.y, b.z);
+		}
+
+		check(Seams.ownsCell(out[4].getX(), out[4].getY(), out[4].getZ()) && Seams.isCopy(up[4].getX(), up[4].getY(), up[4].getZ()),
+				"the row should end on the seam, in a cell of the top face's: " + out[4] + ", " + up[4]);
+		teleport(server, top.originX() + r - 6.5, PlotLayout.SURFACE_Y, top.originZ() + z + 0.5, -90, 10);
+		settle(context, connection);
+
+		// What each row holds after, first cell to last: (g)old, (P)iston, extended (E), its (h)ead, (r)edstone, or nothing.
+		String pushedToTheSeam = pistonRow(context, server, out, "rPg..", null);
+		// (And the same cell in the east face's map.)
+		String ontoTheSeam = pistonRow(context, server, out, ".rPg.", null, up[4]);
+		String overTheSeam = pistonRow(context, server, out, "..rPg", null);
+		String fromTheSeam = pistonRow(context, server, out, "...rP", null);
+		String ontoACopy = pistonRow(context, server, up, ".rPg.", null);
+		// Its power gone, the sticky piston comes back in without the block on the seam.
+		String outOfACopy = pistonRow(context, server, up, ".rS..", out[4]);
+		String leftOver = server.computeOnServer(s -> letters(s.overworld(), out) + letters(s.overworld(), up));
+		OuterCraft.LOGGER.info("Pistons at the edge: {} | onto the seam {} | over it {} | from it {} | onto the other face's copy {} | pulling from it {} | cleared {}",
+				pushedToTheSeam, ontoTheSeam, overTheSeam, fromTheSeam, ontoACopy, outOfACopy, leftOver);
+		check(pushedToTheSeam.equals("rEhg."), "a piston a little short of the edge should push as ever: " + pushedToTheSeam);
+		check(ontoTheSeam.equals(".rEhgg"), "a piston should push a block onto the seam, in both faces' maps: " + ontoTheSeam);
+		check(overTheSeam.equals("..rPg"), "a piston should not push a block out over the seam: " + overTheSeam);
+		check(fromTheSeam.equals("...rP"), "a piston on the seam should not reach out over it: " + fromTheSeam);
+		check(ontoACopy.equals(".rPg."), "a piston should not push a block into the other face's cell on the seam: " + ontoACopy);
+		check(outOfACopy.equals("..P.g"), "a sticky piston should not pull a block out of the other face's cell on the seam: " + outOfACopy);
+		check(leftOver.equals(".........."), "nothing should be left over: " + leftOver);
+	}
+
+	/**
+	 * What a row of blocks with a piston in it ("r" redstone, "P" a piston and "S" a sticky one, both pointing on along the row, "g" gold)
+	 * comes to, the cells {@code also} after it, then cleared away. With {@code after}, once the piston is out gold is set there and its power taken away.
+	 */
+	private static String pistonRow(ClientGameTestContext context, TestServerContext server, BlockPos[] row, String blocks, @Nullable BlockPos after, BlockPos... also) {
+		BlockPos step = row[1].subtract(row[0]);
+		Direction along = Direction.getApproximateNearest(step.getX(), step.getY(), step.getZ());
+		server.runOnServer(s -> {
+			// The redstone last, with everything in place.
+			for (String which : List.of("gPS", "r")) {
+				for (int i = 0; i < row.length; i++) {
+					char c = blocks.charAt(i);
+
+					if (which.indexOf(c) >= 0) {
+						s.overworld().setBlockAndUpdate(row[i], switch (c) {
+							case 'g' -> Blocks.GOLD_BLOCK.defaultBlockState();
+							case 'r' -> Blocks.REDSTONE_BLOCK.defaultBlockState();
+							default -> (c == 'S' ? Blocks.STICKY_PISTON : Blocks.PISTON).defaultBlockState().setValue(DirectionalBlock.FACING, along);
+						});
+					}
+				}
+			}
+		});
+		context.waitTicks(10);
+
+		if (after != null) {
+			server.runOnServer(s -> {
+				s.overworld().setBlockAndUpdate(after, Blocks.GOLD_BLOCK.defaultBlockState());
+				s.overworld().removeBlock(row[blocks.indexOf('r')], false);
+			});
+			context.waitTicks(10);
+		}
+
+		String there = server.computeOnServer(s -> letters(s.overworld(), row) + letters(s.overworld(), also));
+		String seen = context.computeOnClient(mc -> letters(mc.level, row) + letters(mc.level, also));
+		check(seen.equals(there), "the player should see what is there: " + seen + ", not " + there);
+		server.runOnServer(s -> {
+			for (BlockPos pos : row) {
+				// (A copy is cleared through its owner's cell.)
+				List<Seams.Copy> copies = Seams.copiesOf(pos.getX(), pos.getY(), pos.getZ());
+				s.overworld().removeBlock(!copies.isEmpty() && copies.getFirst().owner() ? copies.getFirst().pos() : pos, false);
+			}
+		});
+		context.waitTicks(5);
+		return there;
+	}
+
+	/** Blocks as letters, for {@link #pistonRow}. */
+	private static String letters(BlockGetter level, BlockPos... cells) {
+		StringBuilder out = new StringBuilder();
+
+		for (BlockPos pos : cells) {
+			BlockState state = level.getBlockState(pos);
+			out.append(state.isAir() ? '.' : state.is(Blocks.GOLD_BLOCK) ? 'g' : state.is(Blocks.REDSTONE_BLOCK) ? 'r' : state.is(Blocks.PISTON_HEAD) ? 'h'
+					: state.is(Blocks.PISTON) || state.is(Blocks.STICKY_PISTON) ? state.getValue(PistonBaseBlock.EXTENDED) ? 'E' : 'P' : '?');
+		}
+
+		return out.toString();
 	}
 
 	/**

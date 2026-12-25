@@ -8,6 +8,7 @@ import java.util.concurrent.ConcurrentHashMap;
 
 import org.jspecify.annotations.Nullable;
 
+import dev.outercraft.WorldMemory;
 import dev.outercraft.math.Noise3;
 import dev.outercraft.universe.OrbitingPlot;
 
@@ -22,7 +23,7 @@ import dev.outercraft.universe.OrbitingPlot;
  */
 public final class AsteroidField {
 	public enum Type {
-		/** Grey stone with patches of andesite and tuff. */
+		/** Gray stone with patches of andesite and tuff. */
 		STONY,
 		/** Basalt, smooth in patches, deepslate deep inside. */
 		BASALTIC,
@@ -90,7 +91,7 @@ public final class AsteroidField {
 		}
 	}
 
-	private static final Map<OrbitingPlot, AsteroidField> CACHE = new ConcurrentHashMap<>();
+	private static final Map<OrbitingPlot, AsteroidField> CACHE = WorldMemory.ofWorld(new ConcurrentHashMap<>());
 
 	private final List<Rock> rocks;
 	private final Noise3 shape, patches;

@@ -22,11 +22,11 @@ import dev.outercraft.universe.BodySpec;
 import dev.outercraft.universe.Universe;
 import dev.outercraft.worldgen.GiantClouds;
 import dev.outercraft.worldgen.GroundDensity;
+import dev.outercraft.worldgen.GroundTops;
 import dev.outercraft.worldgen.PlanetBiome;
 import dev.outercraft.worldgen.PlanetClimate;
 import dev.outercraft.worldgen.PlanetTerrain;
 import dev.outercraft.worldgen.PlanetUnderground;
-import dev.outercraft.worldgen.UniverseChunkGenerator;
 
 /**
  * What stands in each column of a {@link GroundPatch}, and in the ring of its neighbors' round it (their shapes only): its
@@ -140,7 +140,7 @@ final class PatchColumns implements FarTrees.Land {
 	private GroundPatch.@Nullable Palette palette;
 	private GroundPatch.@Nullable Known known;
 	private GroundPatch.@Nullable Edits edits;
-	private UniverseChunkGenerator.@Nullable Tops tops;
+	private @Nullable GroundTops tops;
 	private @Nullable GiantClouds giant;
 	private CubeFace face;
 	private FaceTransform map;
@@ -170,7 +170,7 @@ final class PatchColumns implements FarTrees.Land {
 		body = terrain.body();
 		// As the world looks: its blocks and tints (Phase 8e).
 		this.palette = palette == null ? null : LookedPalette.of(palette, universe.look(body));
-		tops = palette == null || body.isStar() ? null : new UniverseChunkGenerator.Tops(universe, body, face);
+		tops = palette == null || body.isStar() ? null : new GroundTops(universe, body, face);
 		giant = terrain.isGiant() ? GiantClouds.of(body) : null;
 		map = body.faceTransform(face);
 		c = 1 << level;
@@ -904,7 +904,7 @@ final class PatchColumns implements FarTrees.Land {
 		return 0xFF000000 | BodyLod.mix(BodyLod.mix(0, water & 0xFFFFFF, UNDER_ICE), ice & 0xFFFFFF, ICE_HIDES);
 	}
 
-	/** Whether a column is a crag, as the generator judges it (see {@link UniverseChunkGenerator#STEEP_RISE}): of the patch's own columns. */
+	/** Whether a column is a crag, as the generator judges it (see {@link GroundTops#STEEP_RISE}): of the patch's own columns. */
 	private boolean steep(int at) {
 		return steep(ground[at], ground[at - W], ground[at + W], ground[at - 1], ground[at + 1]);
 	}
@@ -915,7 +915,7 @@ final class PatchColumns implements FarTrees.Land {
 			return false;
 		}
 
-		double rise = UniverseChunkGenerator.STEEP_RISE * c * CRAGS[Math.min(CRAGS.length - 1, Integer.numberOfTrailingZeros(c))];
+		double rise = GroundTops.STEEP_RISE * c * CRAGS[Math.min(CRAGS.length - 1, Integer.numberOfTrailingZeros(c))];
 		return Math.abs(east - west) >= rise || Math.abs(south - north) >= rise;
 	}
 

@@ -1,6 +1,7 @@
 package dev.outercraft.pack;
 
 import java.util.Locale;
+import java.util.function.BooleanSupplier;
 
 import org.jspecify.annotations.Nullable;
 
@@ -24,6 +25,9 @@ import dev.outercraft.universe.UniverseDimension;
  * stop before reaching it.
  */
 public final class FlightReadout {
+	/** Whether the player here wants to be shown it, as they set it (the client says). */
+	public static volatile BooleanSupplier wanted = () -> true;
+
 	private FlightReadout() {
 	}
 
@@ -33,14 +37,14 @@ public final class FlightReadout {
 	}
 
 	/**
-	 * The readout for a player, or null under a body's ceiling (where speed is limited, as before).
+	 * The readout for a player, or null under a body's ceiling (where speed is limited, as before), or if they don't want it.
 	 *
 	 * @param what what is firing, for the start of the line ("Rocket pack")
 	 * @param fuelSeconds fuel left
 	 * @param braking how fast it can slow them, blocks a tick every tick
 	 */
 	public static @Nullable Component line(Player player, Component what, double fuelSeconds, double braking) {
-		if (!UniverseDimension.is(player.level())) {
+		if (!wanted.getAsBoolean() || !UniverseDimension.is(player.level())) {
 			return null;
 		}
 

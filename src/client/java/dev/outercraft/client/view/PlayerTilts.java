@@ -9,6 +9,7 @@ import org.jspecify.annotations.Nullable;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.client.Minecraft;
 
+import dev.outercraft.WorldMemory;
 import dev.outercraft.nether.NetherLayers;
 import dev.outercraft.players.TiltPayload;
 import dev.outercraft.universe.UniverseDimension;
@@ -37,6 +38,11 @@ public final class PlayerTilts {
 	/** The tilt last told, and how many ticks ago. */
 	private static final Quaternionf told = new Quaternionf();
 	private static int sinceTold;
+
+	static {
+		WorldMemory.ofClient(PlayerTilts::reset);
+	}
+
 	/** Told at most this often, in ticks, however fast it changes. */
 	private static final int EVERY = 1;
 
@@ -134,7 +140,7 @@ public final class PlayerTilts {
 	}
 
 	/** Left the world. */
-	public static void reset() {
+	private static void reset() {
 		OTHERS.clear();
 		told.identity();
 		sinceTold = 0;

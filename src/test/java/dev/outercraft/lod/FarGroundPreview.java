@@ -37,17 +37,18 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 
 import dev.outercraft.math.CubeFace;
+import dev.outercraft.text.English;
 import dev.outercraft.universe.BodySpec;
 import dev.outercraft.universe.PlanetDescription;
 import dev.outercraft.universe.PlotLayout;
 import dev.outercraft.universe.SystemGenerator;
 import dev.outercraft.universe.Universe;
+import dev.outercraft.worldgen.GroundTops;
 import dev.outercraft.worldgen.LandformPlaces;
 import dev.outercraft.worldgen.PlanetBiome;
 import dev.outercraft.worldgen.PlanetClimate;
 import dev.outercraft.worldgen.PlanetTerrain;
 import dev.outercraft.worldgen.TerrainRecipe;
-import dev.outercraft.worldgen.UniverseChunkGenerator;
 
 /**
  * Not a check: draws the far ground, as worked out from the seed, to pictures under build/far-preview, with a small renderer of
@@ -68,6 +69,7 @@ class FarGroundPreview {
 	static void bootstrap() {
 		SharedConstants.tryDetectVersion();
 		Bootstrap.bootStrap();
+		English.load();
 	}
 
 	@Test
@@ -249,7 +251,7 @@ class FarGroundPreview {
 							}
 
 							long t3 = System.nanoTime();
-							UniverseChunkGenerator.Tops tops = new UniverseChunkGenerator.Tops(universe, body, face);
+							GroundTops tops = new GroundTops(universe, body, face);
 
 							for (int k = 0; k < n * n; k++) {
 								tops.at(x0 + k / n * c, z0 + k % n * c, ground[k], biomes[k], false, c <= 2);
@@ -275,7 +277,7 @@ class FarGroundPreview {
 
 	/**
 	 * How far the quick heights of coarse columns ({@link PlanetTerrain#roughOffset}) are from the true ones, and how much of the ground
-	 * is a crag at each level, by how steep it is there against {@link UniverseChunkGenerator#STEEP_RISE}.
+	 * is a crag at each level, by how steep it is there against {@link GroundTops#STEEP_RISE}.
 	 */
 	@Test
 	void howRoughHeightsAre() {
@@ -333,7 +335,7 @@ class FarGroundPreview {
 							dry++;
 
 							for (int k = 0; k < steep.length; k++) {
-								steep[k] += rise >= UniverseChunkGenerator.STEEP_RISE * c * (1 - 0.1 * k) ? 1 : 0;
+								steep[k] += rise >= GroundTops.STEEP_RISE * c * (1 - 0.1 * k) ? 1 : 0;
 							}
 						}
 					}

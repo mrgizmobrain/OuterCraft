@@ -10,6 +10,7 @@ import net.minecraft.world.level.saveddata.SavedData;
 import net.minecraft.world.level.saveddata.SavedDataType;
 
 import dev.outercraft.OuterCraft;
+import dev.outercraft.WorldMemory;
 
 /**
  * The universe's own time, which sets where every body is. It runs with the game's tick counter
@@ -25,6 +26,11 @@ public final class UniverseClock extends SavedData {
 
 	/** Ticks the universe is ahead of the game's tick counter, as last loaded (server) or heard (client). */
 	private static volatile long current;
+
+	static {
+		WorldMemory.ofServer(() -> current = 0);
+		WorldMemory.ofClient(() -> current = 0);
+	}
 
 	private long skipped;
 

@@ -1,6 +1,5 @@
 package dev.outercraft.command;
 
-import java.util.Locale;
 import java.util.Set;
 
 import org.joml.Vector3d;
@@ -13,7 +12,6 @@ import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
-import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.levelgen.feature.EndPlatformFeature;
@@ -27,8 +25,8 @@ import dev.outercraft.galaxy.GalaxyGate;
 import dev.outercraft.galaxy.GalaxyPlaces;
 import dev.outercraft.galaxy.GalaxyShape;
 import dev.outercraft.galaxy.GalaxyWorlds;
+import dev.outercraft.text.Words;
 import dev.outercraft.universe.Universe;
-import dev.outercraft.universe.UniverseDimension;
 
 /**
  * {@code /oc galaxy}: which galaxy one is in; and, for testing as {@code /oc go} is for systems,
@@ -54,59 +52,53 @@ final class GalaxyCommands {
 	}
 
 	private static int where(CommandSourceStack source) {
-		ServerLevel overworld = source.getServer().overworld();
-
-		if (!UniverseDimension.is(overworld)) {
-			source.sendFailure(Component.literal("This world was not created with the OuterCraft Universe world type."));
+		if (Here.level(source) == null) {
 			return 0;
 		}
 
 		int galaxy = Galaxies.number(source.getLevel());
-		ServerLevel level = GalaxyWorlds.level(source.getServer(), galaxy, Galaxies.Part.UNIVERSE);
-		Universe universe = UniverseDimension.universe(level != null ? level : overworld);
+		Universe universe = Here.home(source);
 		GalaxyShape shape = universe.shape();
 		int made = GalaxyWorlds.allMade(source.getServer()).size();
-		String name = galaxy == 0 ? "home galaxy" : "galaxy " + galaxy;
-		source.sendSuccess(() -> Component.literal(String.format(Locale.ROOT, "You are in %s: %s, %,.0f parsecs from its middle to its edge, of %,d stars.", name,
-				shape.type().withArticle(), shape.radius(), Galaxy.of(universe).systems().size())), false);
+		source.sendSuccess(() -> Words.command("galaxy", Words.galaxy(galaxy), Words.galaxy(shape.type()), Words.blocks(shape.radius()),
+				Words.number("%,d", Galaxy.of(universe).systems().size())), false);
 
 		if (Galaxies.isEnd(source.getLevel()) && galaxy == 0) {
 			Vec3 at = source.getPosition();
 			int nearest = GalaxyPlaces.nearest(at.x, at.z);
 
 			if (nearest > 0) {
-				var place = GalaxyPlaces.place(Galaxies.shapeSeed(overworld.getSeed()), nearest, new Vector3d());
-				GalaxyShape theirs = GalaxyShape.of(Galaxies.shapeSeed(overworld.getSeed()), nearest);
-				source.sendSuccess(() -> Component.literal(String.format(Locale.ROOT, "The nearest glow is galaxy %d's, %s, %,.0f blocks away, at %.0f, %.0f, %.0f.", nearest,
-						theirs.type().withArticle(), Math.sqrt(place.distanceSquared(at.x, at.y, at.z)), place.x, place.y, place.z)), false);
+				long seed = Galaxies.shapeSeed(source.getServer().overworld().getSeed());
+				Vector3d place = GalaxyPlaces.place(seed, nearest, new Vector3d());
+				source.sendSuccess(() -> Words.command("galaxy.nearest", nearest, Words.galaxy(GalaxyShape.of(seed, nearest).type()),
+						Words.blocks(place.distance(at.x, at.y, at.z)), Math.round(place.x), Math.round(place.y), Math.round(place.z)), false);
 			}
 
-			source.sendSuccess(() -> Component.literal(GalaxyGate.open(source.getServer()) ? "The ways into other galaxies are open."
-					: "The ways into other galaxies stay shut while this End's dragon lives."), false);
+			source.sendSuccess(() -> Words.command(GalaxyGate.open(source.getServer()) ? "galaxy.open" : "galaxy.shut"), false);
 		}
 
-		source.sendSuccess(() -> Component.literal(made == 0 ? "No other galaxy has been reached yet." : made + " other " + (made == 1 ? "galaxy has" : "galaxies have") + " been reached."), false);
+		source.sendSuccess(() -> made > 1 ? Words.command("galaxy.reached", made) : Words.command(made == 1 ? "galaxy.reached.one" : "galaxy.reached.none"), false);
 		return 1;
 	}
 
 	private static int go(CommandSourceStack source, int galaxy, Galaxies.Part part) throws CommandSyntaxException {
 		ServerPlayer player = source.getPlayerOrException();
 
-		if (!UniverseDimension.is(source.getServer().overworld())) {
-			source.sendFailure(Component.literal("This world was not created with the OuterCraft Universe world type."));
+		if (Here.level(source) == null) {
 			return 0;
 		}
 
 		ServerLevel level = GalaxyWorlds.level(source.getServer(), galaxy, part);
 
 		if (level == null) {
-			source.sendFailure(Component.literal("This world has no " + part.name().toLowerCase(Locale.ROOT) + "."));
+			// (Its universe is always there.)
+			source.sendFailure(Words.command(part == Galaxies.Part.NETHER ? "no_nether" : "galaxy.no_end"));
 			return 0;
 		}
 
 		return switch (part) {
-			case UNIVERSE -> OuterCraftCommands.go(source.withLevel(level), "home");
-			case NETHER -> OuterCraftCommands.blackHole(source.withLevel(level), 1500);
+			case UNIVERSE -> TravelCommands.go(source.withLevel(level), TravelCommands.HOME);
+			case NETHER -> TravelCommands.blackHole(source.withLevel(level), 1500);
 			case END -> {
 				// Home's: its platform; another's: its island in home's End.
 				if (galaxy == 0) {
@@ -117,14 +109,14 @@ final class GalaxyCommands {
 					TeleportTransition way = GalaxyArrival.intoEnd(level, galaxy);
 
 					if (way == null) {
-						source.sendFailure(Component.literal("Galaxy " + galaxy + " has no island here."));
+						source.sendFailure(Words.command("galaxy.no_island", galaxy));
 						yield 0;
 					}
 
 					player.teleport(way);
 				}
 
-				source.sendSuccess(() -> Component.literal("To " + (galaxy == 0 ? "home galaxy's End." : "galaxy " + galaxy + "'s island in the End.")), true);
+				source.sendSuccess(() -> galaxy == 0 ? Words.command("galaxy.to_end") : Words.command("galaxy.to_island", galaxy), true);
 				yield 1;
 			}
 		};
@@ -133,7 +125,7 @@ final class GalaxyCommands {
 	/** Opens the ways into other galaxies, as killing home's End's dragon does (for testing). */
 	private static int open(CommandSourceStack source) {
 		GalaxyGate.forceOpen(source.getServer());
-		source.sendSuccess(() -> Component.literal("The ways into other galaxies are open."), true);
+		source.sendSuccess(() -> Words.command("galaxy.open"), true);
 		return 1;
 	}
 }

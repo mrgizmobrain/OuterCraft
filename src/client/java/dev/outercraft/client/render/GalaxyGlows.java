@@ -1,7 +1,5 @@
 package dev.outercraft.client.render;
 
-import java.util.Locale;
-
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import org.joml.Vector3d;
 import org.joml.Vector3f;
@@ -10,12 +8,15 @@ import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.network.chat.Component;
 import net.minecraft.world.phys.Vec3;
 
+import dev.outercraft.WorldMemory;
 import dev.outercraft.galaxy.Galaxies;
 import dev.outercraft.galaxy.GalaxyGatePayload;
 import dev.outercraft.galaxy.GalaxyPlaces;
 import dev.outercraft.galaxy.GalaxyShape;
+import dev.outercraft.text.Words;
 
 /**
  * Other galaxies in home's End, the space between them (Phase 7f): each a slowly turning glow in its place
@@ -34,6 +35,10 @@ public final class GalaxyGlows {
 
 	private static volatile GalaxyGatePayload told;
 
+	static {
+		WorldMemory.ofClient(() -> told = null);
+	}
+
 	private GalaxyGlows() {
 	}
 
@@ -45,11 +50,6 @@ public final class GalaxyGlows {
 	/** What the server last said of the galaxies round home's End, or null. */
 	public static GalaxyGatePayload told() {
 		return told;
-	}
-
-	/** Left the world. */
-	public static void forget() {
-		told = null;
 	}
 
 	private static boolean here(ClientLevel level) {
@@ -208,8 +208,7 @@ public final class GalaxyGlows {
 		}
 
 		GalaxyShape shape = GalaxyShape.of(gate.shapeSeed(), best);
-		String kind = shape.type().withArticle();
-		return String.format(Locale.ROOT, "Galaxy %d: %s%s, %,.0f blocks%s", best, Character.toUpperCase(kind.charAt(0)), kind.substring(1), bestDistance,
-				gate.open() ? "" : " (shut while the dragon lives)");
+		Component name = Component.translatable("outercraft.readout.galaxy", best, Words.galaxy(shape.type()), Words.blocks(bestDistance));
+		return (gate.open() ? name : Component.translatable("outercraft.readout.galaxy.shut", name)).getString();
 	}
 }

@@ -58,5 +58,59 @@
         "pitch": 0.45
       }
     ]
+  },
+  "item.thruster.rush": {
+    "subtitle": "subtitles.outercraft.item.thruster.rush",
+    "sounds": [
+      {
+        "name": "minecraft:item/elytra/elytra_loop",
+        "volume": 0.55
+      }
+    ]
+  },
+  "item.thruster.rumble": {
+    "sounds": [
+      {
+        "name": "minecraft:minecart/inside",
+        "pitch": 0.55,
+        "volume": 0.2
+      }
+    ]
+  },
+  "item.rocket_pack.rush": {
+    "subtitle": "subtitles.outercraft.item.rocket_pack.rush",
+    "sounds": [
+      {
+        "name": "minecraft:item/elytra/elytra_loop",
+        "pitch": 0.85,
+        "volume": 0.55
+      }
+    ]
+  },
+  "item.rocket_pack.rumble": {
+    "sounds": [
+      {
+        "name": "minecraft:minecart/inside",
+        "pitch": 0.6,
+        "volume": 0.25
+      }
+    ]
+  },
+  "item.engine.lights": {
+    "sounds": [
+      {
+        "name": "minecraft:mob/ghast/fireball4"
+      }
+    ]
+  },
+  "ambient.space.loop": {
+    "sounds": [
+      {
+        "name": "minecraft:ambient/nether/warped_forest/ambience",
+        "pitch": 0.6,
+        "volume": 0.8,
+        "stream": true
+      }
+    ]
   }
 }

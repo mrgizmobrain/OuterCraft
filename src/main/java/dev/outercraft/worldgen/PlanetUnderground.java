@@ -6,6 +6,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import it.unimi.dsi.fastutil.longs.Long2DoubleOpenHashMap;
 import org.jspecify.annotations.Nullable;
 
+import dev.outercraft.WorldMemory;
 import dev.outercraft.math.Noise3;
 import dev.outercraft.universe.BodySpec;
 import dev.outercraft.universe.PlanetTraits;
@@ -80,7 +81,7 @@ public final class PlanetUnderground {
 		}
 	}
 
-	private static final Map<BodySpec, PlanetUnderground> CACHE = new ConcurrentHashMap<>();
+	private static final Map<BodySpec, PlanetUnderground> CACHE = WorldMemory.ofWorld(new ConcurrentHashMap<>());
 
 	/** On a scorched world (rich in metal) iron, gold and copper are this many times as common; and this is its chance of ancient debris. */
 	static final double SCORCHED_METALS = 2, SCORCHED_DEBRIS = 0.008;

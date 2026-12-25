@@ -11,6 +11,7 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
+import dev.outercraft.WorldMemory;
 import dev.outercraft.math.FaceTransform;
 import dev.outercraft.physics.BodyGravity;
 import dev.outercraft.physics.GravityField;
@@ -38,7 +39,7 @@ public final class Geysers {
 	/** A player's pull downward in the game's own gravity, blocks a tick each tick, and how much of their speed is left after each tick in the air. */
 	private static final double GRAVITY = 0.08, DRAG = 0.98;
 
-	private static final Map<BodySpec, Double> SPEEDS = new ConcurrentHashMap<>();
+	private static final Map<BodySpec, Double> SPEEDS = WorldMemory.ofWorld(new ConcurrentHashMap<>());
 
 	private Geysers() {
 	}

@@ -53,6 +53,7 @@
 		"LivingEntityDropMixin",
 		"LivingEntityMixin",
 		"PhantomSpawnerMixin",
+		"PistonStructureResolverMixin",
 		"PlayerChunkSenderMixin",
 		"PlayerListMixin",
 		"PlayerLookMixin",

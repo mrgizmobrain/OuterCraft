@@ -20,6 +20,7 @@ import net.minecraft.world.level.biome.Climate;
 import net.minecraft.world.level.biome.MultiNoiseBiomeSourceParameterLists;
 
 import dev.outercraft.OuterCraft;
+import dev.outercraft.WorldMemory;
 import dev.outercraft.compat.terrablender.TerraBlenderRegions;
 
 /**
@@ -64,7 +65,7 @@ public final class ModdedBiomes {
 
 	public static void init() {
 		ServerLifecycleEvents.SERVER_STARTING.register(server -> current = of(server.registryAccess()));
-		ServerLifecycleEvents.SERVER_STOPPED.register(server -> current = null);
+		WorldMemory.ofServer(() -> current = null);
 	}
 
 	static @Nullable ModdedBiomes of(RegistryAccess access) {

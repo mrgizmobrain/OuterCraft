@@ -51,8 +51,9 @@ public record TerrainRecipe(Source source, double strength, double broad, double
 	 * @param warmer  how much warmer than the game's its climate is (or colder): added to its temperature
 	 * @param wetter  how much wetter than the game's its climate is (or drier): added to its vegetation
 	 * @param frost   what a frozen world's ground is
+	 * @param layered whether that lies in patches, and in layers on crags (since {@link SystemGenerator#RULES_LAYERED})
 	 */
-	public record Variety(double relief, double spacing, double rugged, double warmer, double wetter, Frost frost) {
+	public record Variety(double relief, double spacing, double rugged, double warmer, double wetter, Frost frost, boolean layered) {
 	}
 
 	/** What a frozen world's ground is. */
@@ -165,7 +166,7 @@ public record TerrainRecipe(Source source, double strength, double broad, double
 		}
 
 		if (rules >= SystemGenerator.RULES_VARIED) {
-			return varied(body, world);
+			return varied(body, world, rules >= SystemGenerator.RULES_LAYERED);
 		}
 
 		long seed = body.seed();
@@ -235,7 +236,7 @@ public record TerrainRecipe(Source source, double strength, double broad, double
 	private static final double[] LIKELY_CRADLE_LIKE = {0.6, 0.15};
 
 	/** A planet's recipe since {@link SystemGenerator#RULES_VARIED}: its land's numbers by its seed, its climate by its warmth, and a few landforms that suit it. */
-	private static TerrainRecipe varied(BodySpec body, PlanetTraits world) {
+	private static TerrainRecipe varied(BodySpec body, PlanetTraits world, boolean layered) {
 		long seed = body.seed();
 		double low = lowGravity(body);
 		Map<Landform, Double> suits = new EnumMap<>(Landform.class);
@@ -243,7 +244,7 @@ public record TerrainRecipe(Source source, double strength, double broad, double
 		if (cradleLike(world)) {
 			double continents = (PlanetTraits.CRADLE_SHARE - world.oceanShare()) * CONTINENTS_PER_SHARE;
 			double warmer = Math.clamp(1.6 * (world.warmth() - 1), -0.45, 0.45) + 0.2 * (unit(seed, 15) - 0.5), wetter = 0.8 * (unit(seed, 16) - 0.5) - 0.5 * world.dryness();
-			Variety variety = new Variety(1, 1, 0.55 * (unit(seed, 14) - 0.45), warmer, wetter, Frost.SNOW);
+			Variety variety = new Variety(1, 1, 0.55 * (unit(seed, 14) - 0.45), warmer, wetter, Frost.SNOW, layered);
 			suits.put(Landform.KARST, wetter > 0 ? 3.0 : 0.7);
 			suits.put(Landform.RIFT, 1.5);
 			suits.put(Landform.BASIN, 1.5);
@@ -270,7 +271,7 @@ public record TerrainRecipe(Source source, double strength, double broad, double
 
 		boolean keeps = world.cratered() || world.has(PlanetTraits.Feature.VOLCANOES), dry = world.dryness() >= 0.4, frozen = world.ice() >= 0.4;
 		Frost frost = !world.frozen() ? Frost.SNOW : frost(world.warmth(), unit(seed, 20));
-		Variety variety = new Variety(0.6 + 0.65 * unit(seed, 13), 0.65 + 1.2 * unit(seed, 14), 0, 0, 0, frost);
+		Variety variety = new Variety(0.6 + 0.65 * unit(seed, 13), 0.65 + 1.2 * unit(seed, 14), 0, 0, 0, frost, layered);
 		suits.put(Landform.RIFT, 2.0);
 		suits.put(Landform.BASIN, world.cratered() ? 2.5 : 1.5);
 		suits.put(Landform.GREAT_PEAK, keeps ? 0.6 : 1.6);

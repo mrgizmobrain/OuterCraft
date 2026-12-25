@@ -20,6 +20,8 @@ import net.minecraft.world.level.chunk.ChunkAccess;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.levelgen.synth.SimplexNoise;
 
+import dev.outercraft.WorldMemory;
+
 /**
  * The floating islands of the Nether's band ({@link NetherLayers}): lumps of Nether rock scattered through
  * it, none nearer its edges than a few blocks. An island's coat is chosen by the Nether biome there: crimson
@@ -49,7 +51,7 @@ public final class NetherIslands {
 	}
 
 	/** By seed: one for each galaxy's Nether (Phase 7f), as several may be made at once. */
-	private static final Map<Long, NetherIslands> MADE = new ConcurrentHashMap<>();
+	private static final Map<Long, NetherIslands> MADE = WorldMemory.ofWorld(new ConcurrentHashMap<>());
 
 	public static NetherIslands of(long seed) {
 		return MADE.computeIfAbsent(seed, NetherIslands::new);

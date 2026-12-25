@@ -17,6 +17,15 @@ public final class OuterCraftSounds {
 	/** A meteor striking the ground: a deep boom and rumble (heard through the ground where there is no air). */
 	public static final SoundEvent METEOR_IMPACT = register("event.meteor.impact");
 
+	/** A Thruster firing: the rush of its gas, and a rumble under it; both are loops (see {@code EngineSound}). */
+	public static final SoundEvent THRUSTER_RUSH = register("item.thruster.rush"), THRUSTER_RUMBLE = register("item.thruster.rumble");
+	/** A Rocket Pack firing, the same way. */
+	public static final SoundEvent ROCKET_PACK_RUSH = register("item.rocket_pack.rush"), ROCKET_PACK_RUMBLE = register("item.rocket_pack.rumble");
+	/** The thump of either lighting. */
+	public static final SoundEvent ENGINE_LIGHTS = register("item.engine.lights");
+	/** Out in space, where nothing else is heard: a faint, low hum. */
+	public static final SoundEvent SPACE = register("ambient.space.loop");
+
 	private OuterCraftSounds() {
 	}
 

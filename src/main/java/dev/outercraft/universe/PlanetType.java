@@ -19,47 +19,34 @@ import dev.outercraft.physics.GravityField;
  * is always rocky.
  */
 public enum PlanetType {
-	TEMPERATE("temperate world", Air.BREATHABLE),
-	OCEAN("ocean world", Air.BREATHABLE),
-	DESERT("desert world", Air.THIN),
-	SCORCHED("scorched world", Air.NONE),
-	HOTHOUSE("hothouse world", Air.TOXIC),
-	FROZEN("frozen world", Air.THIN),
-	GAS_GIANT("gas giant", Air.GAS),
-	ROCKY_MOON("rocky moon", Air.NONE),
-	ICY_MOON("icy moon", Air.NONE),
-	VOLCANIC_MOON("volcanic moon", Air.NONE);
+	TEMPERATE(Air.BREATHABLE),
+	OCEAN(Air.BREATHABLE),
+	DESERT(Air.THIN),
+	SCORCHED(Air.NONE),
+	HOTHOUSE(Air.TOXIC),
+	FROZEN(Air.THIN),
+	GAS_GIANT(Air.GAS),
+	ROCKY_MOON(Air.NONE),
+	ICY_MOON(Air.NONE),
+	VOLCANIC_MOON(Air.NONE);
 
 	/** What a world's air is like. */
 	public enum Air {
 		/** Air like Cradle's. */
-		BREATHABLE(1, "breathable", "Its air is good to breathe."),
+		BREATHABLE(1),
 		/** Thin: breathable, but a player's air runs down slowly in it (see {@code LocalAir}). */
-		THIN(0.37, "thin air", "Its air is thin: you can breathe it for a while, but your air runs down slowly, the faster the harder you work."),
+		THIN(0.37),
 		/** Thick and poisonous. */
-		TOXIC(3, "toxic air", "Its thick air is poisonous."),
+		TOXIC(3),
 		/** A giant's endless gas, unbreathable. */
-		GAS(6, "gas", "It is gas nearly all the way down, and none of it can be breathed."),
+		GAS(6),
 		/** None at all: a vacuum. */
-		NONE(0, "airless", "It has no air.");
+		NONE(0);
 
 		private final double density;
-		private final String shortName, description;
 
-		Air(double density, String shortName, String description) {
+		Air(double density) {
 			this.density = density;
-			this.shortName = shortName;
-			this.description = description;
-		}
-
-		/** A word or two for it, as in "desert world, thin air". */
-		public String shortName() {
-			return shortName;
-		}
-
-		/** A sentence about it. */
-		public String description() {
-			return description;
 		}
 
 		/** How dense it is: 0 for none, 1 for air like Cradle's. Meteors burn up in it and fall through it by this. */
@@ -92,16 +79,10 @@ public enum PlanetType {
 	/** A moon this many of its planet's ceilings out or closer is kneaded by its pull. */
 	static final double TIDAL = 3.5;
 
-	private final String friendlyName;
 	private final Air air;
 
-	PlanetType(String friendlyName, Air air) {
-		this.friendlyName = friendlyName;
+	PlanetType(Air air) {
 		this.air = air;
-	}
-
-	public String friendlyName() {
-		return friendlyName;
 	}
 
 	public Air air() {

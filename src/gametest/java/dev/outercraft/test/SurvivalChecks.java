@@ -48,6 +48,7 @@ import dev.outercraft.item.ThrusterItem;
 import dev.outercraft.math.CubeFace;
 import dev.outercraft.math.FaceTransform;
 import dev.outercraft.physics.BodyGravity;
+import dev.outercraft.text.Words;
 import dev.outercraft.universe.BodySpec;
 import dev.outercraft.universe.PlanetType;
 import dev.outercraft.universe.PlotLayout;
@@ -628,7 +629,7 @@ final class SurvivalChecks {
 				PlanetType type = universe.type(body);
 
 				if (at < 0 || !facts.contains(" across") || (body.hasSurface() && !facts.contains(" g")) || !facts.contains("from you")
-						|| type != null && !facts.contains(type.friendlyName() + ", " + type.air().shortName())) {
+						|| type != null && !facts.contains(Words.world(type).getString() + ", " + Words.air(type.air()).getString())) {
 					missing.append(" ").append(body.name()).append(" [").append(facts).append("]");
 				}
 			}

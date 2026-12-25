@@ -1,11 +1,13 @@
 package dev.outercraft.environment;
 
+import java.util.BitSet;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
 import org.joml.Vector3d;
 import org.jspecify.annotations.Nullable;
 
+import dev.outercraft.WorldMemory;
 import dev.outercraft.math.CubeFace;
 import dev.outercraft.math.Noise3;
 import dev.outercraft.universe.BodySpec;
@@ -94,10 +96,12 @@ public final class CloudShell {
 		return clearer(type == null ? null : type.traits(), progress);
 	}
 
-	private static final Map<BodySpec, CloudShell> CACHE = new ConcurrentHashMap<>();
+	private static final Map<BodySpec, CloudShell> CACHE = WorldMemory.ofWorld(new ConcurrentHashMap<>());
 
 	private final BodySpec body;
 	private final Noise3 noise;
+	/** The puffs clouds are made of up close (see {@link CloudPuffs}). */
+	private final Noise3 puffs;
 	/** Half the width of the cube the layer's bottom lies on, and the size and number of cells along each side of a face. */
 	private final double half, size;
 	private final int cells;
@@ -112,6 +116,7 @@ public final class CloudShell {
 	CloudShell(BodySpec body) {
 		this.body = body;
 		this.noise = new Noise3(body.seed() ^ 0xC10D_5EEDL);
+		this.puffs = new Noise3(body.seed() ^ 0xC10D_9FFFL);
 		this.world = PlanetTraits.of(body);
 		int r = body.halfWidth();
 		// A gas giant's drawn clouds lie just over the billows of its deck of real cloud.
@@ -184,14 +189,67 @@ public final class CloudShell {
 	 * @param j along its local z
 	 */
 	public float cover(CubeFace face, int i, int j, double t, float rain) {
-		double lx = -half + (i + 0.5) * size, lz = -half + (j + 0.5) * size;
-		// The point of the planet's surface under the cell, turned back by how far the clouds have drifted.
-		Vector3d p = face.localToBody().apply(new Vector3d(lx, half, lz), new Vector3d()).mul(body.halfWidth() / half);
-		Spin.turn(p, -t * DRIFT / half, p);
-		double n = noise.fbm(p.x / CLUMPS, p.y / CLUMPS, p.z / CLUMPS, 3);
-		double clear = clearer(world, Terraforming.progress(body)) + CLEAR + (RAIN_CLEAR - CLEAR) * Math.clamp(rain, 0, 1);
-		double x = Math.clamp((n - clear) / FADE, 0, 1);
+		double x = Math.clamp(inside(under(face, -half + (i + 0.5) * size, -half + (j + 0.5) * size, t, new Vector3d()), clear(rain)) / FADE, 0, 1);
 		return (float) (x * x * (3 - 2 * x));
+	}
+
+	/**
+	 * The point of the planet's surface under a place on the layer, turned back by how far the clouds have drifted.
+	 *
+	 * @param lx along the face's local x from its middle, in blocks on the layer, and {@code lz} along its z
+	 */
+	Vector3d under(CubeFace face, double lx, double lz, double t, Vector3d out) {
+		face.localToBody().apply(out.set(lx, half, lz), out).mul(body.halfWidth() / half);
+		return Spin.turn(out, -t * DRIFT / half, out);
+	}
+
+	/** Cells are cloudy where the noise is above this, with this much rain (0 to 1). */
+	double clear(float rain) {
+		return clearer(world, Terraforming.progress(body)) + CLEAR + (RAIN_CLEAR - CLEAR) * Math.clamp(rain, 0, 1);
+	}
+
+	/** How far into cloud a point is (see {@link #under}): above 0 in cloud, the more the deeper in; whole from {@link #FADE} on. */
+	double inside(Vector3d under, double clear) {
+		return noise.fbm(under.x / CLUMPS, under.y / CLUMPS, under.z / CLUMPS, 3) - clear;
+	}
+
+	/** The noise that puffs are made from, about -1 to 1. */
+	double puffs(double x, double y, double z) {
+		return puffs.sample(x, y, z);
+	}
+
+	/**
+	 * The columns that a stretch of cells is made of up close (see {@link CloudPuffs}): those along x from the cell {@code i0} on, {@code across} cells, and
+	 * along z from {@code j0} on, {@code down} cells; column after column along z, row after row along x.
+	 *
+	 * @param eye where they are seen from, in the face's own axes
+	 * @param wanted which of the cells are asked for; the columns of the others are left as they are
+	 */
+	public void columns(CubeFace face, int i0, int j0, int across, int down, double t, float rain, Vector3d eye, BitSet wanted, CloudPuffs.Columns out) {
+		double clear = clear(rain), step = size / CloudPuffs.ACROSS;
+		int wide = down * CloudPuffs.ACROSS;
+		Vector3d p = new Vector3d();
+
+		for (int i = 0; i < across; i++) {
+			for (int j = 0; j < down; j++) {
+				if (!wanted.get((i0 + i) * cells + j0 + j)) {
+					continue;
+				}
+
+				double cell = inside(under(face, -half + (i0 + i + 0.5) * size, -half + (j0 + j + 0.5) * size, t, p), clear);
+
+				for (int a = 0; a < CloudPuffs.ACROSS; a++) {
+					for (int b = 0; b < CloudPuffs.ACROSS; b++) {
+						double lx = -half + (i0 + i) * size + (a + 0.5) * step, lz = -half + (j0 + j) * size + (b + 0.5) * step;
+						// Plain toward the face's edges, where the next face's clouds meet these (its outermost cells are always plain).
+						double toEdge = (half - Math.max(Math.abs(lx), Math.abs(lz))) / size;
+						double share = CloudPuffs.share(eye.distance(lx, half, lz)) * Math.clamp((toEdge - 1) / 2, 0, 1);
+						under(face, lx, lz, t, p);
+						CloudPuffs.shape(this, p.x, p.y, p.z, share > 0 ? inside(p, clear) : cell, cell, share, out, (i * CloudPuffs.ACROSS + a) * wide + j * CloudPuffs.ACROSS + b);
+					}
+				}
+			}
+		}
 	}
 
 	/** The share of the shell's cells holding any cloud at all at time {@code t}, sampled every {@code step} cells. */

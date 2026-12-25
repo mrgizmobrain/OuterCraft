@@ -20,6 +20,7 @@ import net.minecraft.world.level.saveddata.SavedData;
 import net.minecraft.world.level.saveddata.SavedDataType;
 
 import dev.outercraft.OuterCraft;
+import dev.outercraft.WorldMemory;
 import dev.outercraft.galaxy.Galaxies;
 import dev.outercraft.universe.BodySpec;
 import dev.outercraft.universe.Frame;
@@ -91,6 +92,10 @@ public final class Terraforming {
 	private static final Set<Long> CHANGED = ConcurrentHashMap.newKeySet();
 	/** Clients hear of changes this often at most, in ticks. */
 	private static final int TELL_EVERY = 20;
+
+	static {
+		WorldMemory.ofWorld(Terraforming::forget);
+	}
 
 	private Terraforming() {
 	}
@@ -349,35 +354,24 @@ public final class Terraforming {
 		data.setDirty();
 		GROWN.put(key, trees);
 		CHANGED.add(key);
-		String news = news(body.name(), world, before / need, trees / need);
+		Component news = news(body.name(), world, before / need, trees / need);
 
 		if (news != null) {
 			// Told to those in that galaxy (its universe, Nether and End), whose worlds they are.
-			Component message = Component.literal(news).withStyle(ChatFormatting.GREEN);
 			server.getPlayerList().getPlayers().stream().filter(player -> Galaxies.number(player.level()) == galaxy)
-					.forEach(player -> player.sendSystemMessage(message));
+					.forEach(player -> player.sendSystemMessage(news));
 		}
 	}
 
 	/** What everyone is told when a world's air passes a stage on the way up, or null if it passed none. */
-	static @Nullable String news(String name, PlanetTraits world, double before, double after) {
-		if (before < 1 && after >= 1) {
-			return "Life on " + name + " has made its air breathable.";
-		}
-
-		if (before < WET_AT && after >= WET_AT) {
-			return "The air life has made on " + name + " is thick enough for rain.";
-		}
-
-		if (before < THIN_AT && after >= THIN_AT && air(world, before) != Air.THIN) {
-			return "Life on " + name + " has given it thin air.";
-		}
-
-		return null;
+	static @Nullable Component news(String name, PlanetTraits world, double before, double after) {
+		String stage = before < 1 && after >= 1 ? "breathable" : before < WET_AT && after >= WET_AT ? "rain"
+				: before < THIN_AT && after >= THIN_AT && air(world, before) != Air.THIN ? "thin" : null;
+		return stage == null ? null : Component.translatable("outercraft.terraformed." + stage, name).withStyle(ChatFormatting.GREEN);
 	}
 
 	/** {@link #news(String, PlanetTraits, double, double)} of a kind of world. */
-	static @Nullable String news(String name, PlanetType type, double before, double after) {
+	static @Nullable Component news(String name, PlanetType type, double before, double after) {
 		return news(name, type.traits(), before, after);
 	}
 
@@ -414,7 +408,6 @@ public final class Terraforming {
 		GROWN.putAll(data(server).grown);
 	}
 
-	/** When the server stops, or a client leaves it: forgets everything grown. */
 	public static void forget() {
 		GROWN.clear();
 		CHANGED.clear();

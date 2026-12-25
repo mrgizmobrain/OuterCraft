@@ -25,6 +25,7 @@ import net.minecraft.world.level.saveddata.SavedData;
 import net.minecraft.world.level.saveddata.SavedDataType;
 
 import dev.outercraft.OuterCraft;
+import dev.outercraft.WorldMemory;
 import dev.outercraft.worldgen.UniverseChunkGenerator;
 
 import xyz.nucleoid.fantasy.Fantasy;
@@ -57,8 +58,8 @@ public final class GalaxyWorlds extends SavedData {
 	/** Whether the ways into other galaxies were opened by command (else they open with home's dragon's death). */
 	private boolean opened;
 
-	/** This server's other galaxies' levels, by number and part, once opened. */
-	private static final Map<Integer, Map<Galaxies.Part, ServerLevel>> OPEN = new ConcurrentHashMap<>();
+	/** This server's other galaxies' levels, by number and part, once opened. (Forgotten as it stops: Fantasy closes them.) */
+	private static final Map<Integer, Map<Galaxies.Part, ServerLevel>> OPEN = WorldMemory.ofServer(new ConcurrentHashMap<>());
 
 	private GalaxyWorlds() {
 	}
@@ -118,11 +119,6 @@ public final class GalaxyWorlds extends SavedData {
 		}
 	}
 
-	/** When the server stops: forgets its levels (Fantasy closes them). */
-	public static void forget() {
-		OPEN.clear();
-	}
-
 	private static synchronized @Nullable Map<Galaxies.Part, ServerLevel> open(MinecraftServer server, int galaxy) {
 		Map<Galaxies.Part, ServerLevel> known = OPEN.get(galaxy);
 
@@ -156,7 +152,7 @@ public final class GalaxyWorlds extends SavedData {
 
 		if (data.made.add(galaxy)) {
 			data.setDirty();
-			OuterCraft.LOGGER.info("Galaxy {} made: {}, {} parsecs across its radius", galaxy, GalaxyShape.of(Galaxies.shapeSeed(seed), galaxy).type().withArticle(),
+			OuterCraft.LOGGER.info("Galaxy {} made: {}, {} parsecs across its radius", galaxy, GalaxyShape.of(Galaxies.shapeSeed(seed), galaxy).type(),
 					Math.round(GalaxyShape.of(Galaxies.shapeSeed(seed), galaxy).radius()));
 		}
 

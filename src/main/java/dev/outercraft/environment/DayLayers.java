@@ -1,14 +1,18 @@
 package dev.outercraft.environment;
 
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.function.Supplier;
 import java.util.function.ToLongFunction;
 
 import com.google.common.collect.Sets;
 
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.util.KeyframeTrackSampler;
+import net.minecraft.world.attribute.AmbientSounds;
 import net.minecraft.world.attribute.EnvironmentAttribute;
 import net.minecraft.world.attribute.EnvironmentAttributeMap;
 import net.minecraft.world.attribute.EnvironmentAttributeSystem;
@@ -21,8 +25,11 @@ import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.timeline.AttributeTrack;
 import net.minecraft.world.timeline.Timeline;
 
+import dev.outercraft.OuterCraftSounds;
 import dev.outercraft.physics.Weightless;
 import dev.outercraft.universe.Eclipses;
+import dev.outercraft.universe.Frame;
+import dev.outercraft.universe.Interstellar;
 import dev.outercraft.universe.SolarTime;
 import dev.outercraft.universe.Universe;
 import dev.outercraft.universe.UniverseClock;
@@ -157,6 +164,10 @@ public final class DayLayers {
 		// Weightless places are open space: water there boils away (buckets pour nothing, broken ice leaves nothing).
 		builder.addPositionalLayer(EnvironmentAttributes.WATER_EVAPORATES, (value, pos, biomes) -> value || Weightless.at(level, pos.x, pos.z));
 
+		// Out in space, where nothing else is heard, a faint hum; not in a room with air in it.
+		AmbientSounds space = new AmbientSounds(Optional.of(BuiltInRegistries.SOUND_EVENT.wrapAsHolder(OuterCraftSounds.SPACE)), Optional.empty(), List.of());
+		builder.addPositionalLayer(EnvironmentAttributes.AMBIENT_SOUNDS, (value, pos, biomes) -> isOpenSpace(level, pos) ? space : value);
+
 		if (level.canHaveWeather()) {
 			Set<EnvironmentAttribute<?>> weathered = Sets.union(WeatherAttributes.RAIN.keySet(), WeatherAttributes.THUNDER.keySet());
 
@@ -164,6 +175,12 @@ public final class DayLayers {
 				addWeather(builder, attribute, level);
 			}
 		}
+	}
+
+	/** Whether a place is out in space (round a body, in an asteroid cluster or between the stars) with no air. */
+	private static boolean isOpenSpace(Level level, Vec3 pos) {
+		Frame frame = Universe.layout().groundFrameAt(pos.x, pos.z);
+		return (frame == null ? Interstellar.over(pos.x, pos.z) : !frame.isFace()) && !LocalAir.airAt(level, BlockPos.containing(pos)).any();
 	}
 
 	/**

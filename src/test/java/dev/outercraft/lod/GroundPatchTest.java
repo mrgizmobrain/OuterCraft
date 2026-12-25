@@ -22,10 +22,10 @@ import dev.outercraft.math.FaceTransform;
 import dev.outercraft.universe.BodySpec;
 import dev.outercraft.universe.Universe;
 import dev.outercraft.worldgen.GiantClouds;
+import dev.outercraft.worldgen.GroundTops;
 import dev.outercraft.worldgen.PlanetBiome;
 import dev.outercraft.worldgen.PlanetClimate;
 import dev.outercraft.worldgen.PlanetTerrain;
-import dev.outercraft.worldgen.UniverseChunkGenerator;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -483,7 +483,7 @@ class GroundPatchTest {
 		Universe universe = Universe.forSeed(42);
 		PlanetTerrain terrain = PlanetTerrain.of(HOME);
 		PlanetClimate climate = PlanetClimate.of(universe, HOME);
-		UniverseChunkGenerator.Tops generated = new UniverseChunkGenerator.Tops(universe, HOME, CubeFace.POS_Y);
+		GroundTops generated = new GroundTops(universe, HOME, CubeFace.POS_Y);
 		int patches = 2 * GroundPatch.extent(terrain) / GroundPatch.CELLS, snow = Block.getId(Blocks.SNOW.defaultBlockState());
 		int seas = 0;
 

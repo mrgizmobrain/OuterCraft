@@ -1,25 +1,33 @@
 package dev.outercraft.test;
 
+import java.lang.reflect.Field;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.function.Function;
 import java.util.function.IntFunction;
 
+import com.mojang.authlib.GameProfile;
 import org.joml.Matrix3d;
 import org.joml.Quaternionf;
 import org.joml.Vector3d;
 import org.joml.Vector3f;
 
+import net.fabricmc.fabric.api.attachment.v1.AttachmentType;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestServerConnection;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestServerContext;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.player.RemotePlayer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.protocol.game.ClientboundSetEntityMotionPacket;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.crafting.CraftingInput;
@@ -33,6 +41,7 @@ import net.minecraft.world.phys.Vec3;
 
 import dev.outercraft.OuterCraft;
 import dev.outercraft.client.pack.RocketPackControl;
+import dev.outercraft.client.sound.EngineSound;
 import dev.outercraft.client.view.PlayerOrientation;
 import dev.outercraft.handoff.Handoff;
 import dev.outercraft.item.FuelTank;
@@ -40,6 +49,7 @@ import dev.outercraft.item.OuterCraftItems;
 import dev.outercraft.item.RocketPackItem;
 import dev.outercraft.item.ThrusterItem;
 import dev.outercraft.math.FaceTransform;
+import dev.outercraft.pack.Engines;
 import dev.outercraft.pack.RocketPack;
 import dev.outercraft.physics.Orientation;
 import dev.outercraft.physics.Weightless;
@@ -57,6 +67,55 @@ import static dev.outercraft.test.SpaceChecks.*;
  */
 final class PackChecks {
 	private PackChecks() {
+	}
+
+	/** The pack's noise as it fired, silence once it has stopped, and the hum of open space; then someone else's pack, heard and seen firing. */
+	private static void checkEnginesHeard(ClientGameTestContext context, TestServerContext server, SoundsHeard sounds, int loopsFiring) {
+		context.waitTicks(40);
+		int loopsAfter = context.computeOnClient(mc -> EngineSound.going());
+		float hum = sounds.loudness("outercraft:ambient.space.loop");
+		OuterCraft.LOGGER.info("Sounds in a cluster: {} loops while firing, {} after; the hum at {} of its loudness; all started: {}", loopsFiring, loopsAfter, hum, sounds);
+		check(loopsFiring == 2 && loopsAfter == 0, "the pack's rush and rumble should go on while it fires, and stop: " + loopsFiring + ", then " + loopsAfter);
+		check(sounds.heard("outercraft:item.rocket_pack.rush") && sounds.heard("outercraft:item.rocket_pack.rumble") && sounds.heard("outercraft:item.engine.lights"),
+				"a pack should be heard lighting and firing: " + sounds);
+		check(hum > 0.5f, "open space should hum: " + hum + " of " + sounds);
+		sounds.close();
+
+		// Another player, as the server would tell of them, a few blocks ahead and seen from behind.
+		int other = context.computeOnClient(mc -> {
+			RemotePlayer player = new RemotePlayer(mc.level, new GameProfile(UUID.randomUUID(), "Other"));
+			// The server gives ids counting up from 1: none is near this one.
+			player.setId(1 << 30);
+			Vec3 at = mc.player.position().add(mc.player.getLookAngle().scale(4));
+			player.setPos(at);
+			player.setYRot(mc.player.getYRot());
+			player.yBodyRot = player.yBodyRotO = player.yHeadRot = player.yHeadRotO = player.yRotO = mc.player.getYRot();
+			player.setItemSlot(EquipmentSlot.CHEST, new ItemStack(OuterCraftItems.ROCKET_PACK));
+			mc.level.addEntity(player);
+			player.setAttached(firing(), Engines.PACK | Engines.UP | Engines.FORWARD);
+			mc.gui.hud.getChat().clearMessages(false);
+			return player.getId();
+		});
+		context.waitTicks(15);
+		context.takeScreenshot("rocket-pack-worn-by-another");
+		int theirs = context.computeOnClient(mc -> EngineSound.going());
+		context.runOnClient(mc -> ((Player) mc.level.getEntity(other)).setAttached(firing(), null));
+		context.waitTicks(40);
+		int theirsAfter = context.computeOnClient(mc -> EngineSound.going());
+		context.runOnClient(mc -> mc.level.removeEntity(other, Entity.RemovalReason.DISCARDED));
+		check(theirs == 2 && theirsAfter == 0, "another player's pack should be heard as long as it fires: " + theirs + " loops, then " + theirsAfter);
+	}
+
+	/** What tells of a player's engines. */
+	@SuppressWarnings("unchecked")
+	private static AttachmentType<Integer> firing() {
+		try {
+			Field field = Engines.class.getDeclaredField("FIRING");
+			field.setAccessible(true);
+			return (AttachmentType<Integer>) field.get(null);
+		} catch (ReflectiveOperationException e) {
+			throw new AssertionError(e);
+		}
 	}
 
 	/**
@@ -95,6 +154,7 @@ final class PackChecks {
 		command(server, "effect give @p water_breathing 600 0 true");
 		command(server, "effect give @p resistance 600 4 true");
 		command(server, "item replace entity @p armor.chest with outercraft:rocket_pack[outercraft:fuel=1200]");
+		SoundsHeard sounds = new SoundsHeard(context);
 		command(server, "execute as @p run oc tp " + plot.name());
 		settle(context, connection);
 		context.waitTicks(10);
@@ -105,6 +165,7 @@ final class PackChecks {
 		int fuelBefore = packFuel(server);
 		context.getInput().holdKey(options -> options.keyUp);
 		context.waitTicks(20);
+		int loops = context.computeOnClient(mc -> EngineSound.going());
 		context.getInput().releaseKey(options -> options.keyUp);
 		context.waitTicks(3);
 		double[] moving = context.computeOnClient(mc -> {
@@ -123,6 +184,7 @@ final class PackChecks {
 		context.getInput().releaseKey(RocketPackControl.BRAKE);
 		double stopped = context.computeOnClient(mc -> mc.player.getDeltaMovement().length());
 		check(stopped < 1e-3, "the brake should bring the player to rest: " + stopped);
+		checkEnginesHeard(context, server, sounds, loops);
 
 		// Looking up 120 degrees in one go carries on over the top: looking up and back, upside down by half.
 		float[][] before = context.computeOnClient(PackChecks::clientView);

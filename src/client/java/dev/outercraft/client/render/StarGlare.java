@@ -10,6 +10,7 @@ import net.minecraft.util.ARGB;
 import net.minecraft.world.phys.Vec3;
 
 import dev.outercraft.client.ClientSystem;
+import dev.outercraft.client.settings.ClientSettings;
 import dev.outercraft.galaxy.StarColor;
 import dev.outercraft.math.CubeFace;
 import dev.outercraft.universe.BodySpec;
@@ -62,11 +63,11 @@ public final class StarGlare {
 	public static void hud(GuiGraphicsExtractor graphics, DeltaTracker delta) {
 		Minecraft minecraft = Minecraft.getInstance();
 		Vector3f color = new Vector3f();
-		float amount = amount(minecraft, color);
-		lastShown = amount;
+		float shown = amount(minecraft, color) * ClientSettings.STAR_GLARE.get().floatValue();
+		lastShown = shown;
 
-		if (amount > 0.005f && !hiddenForTests) {
-			graphics.fill(0, 0, graphics.guiWidth(), graphics.guiHeight(), ARGB.colorFromFloat(amount, color.x, color.y, color.z));
+		if (shown > 0.005f && !hiddenForTests) {
+			graphics.fill(0, 0, graphics.guiWidth(), graphics.guiHeight(), ARGB.colorFromFloat(shown, color.x, color.y, color.z));
 		}
 	}
 }

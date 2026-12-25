@@ -34,21 +34,10 @@ public record GalaxyShape(Type type, double radius, double diskScale, double thi
 
 	/** The kinds of galaxy. */
 	public enum Type {
-		BARRED_SPIRAL("a barred spiral galaxy"),
-		SPIRAL("a spiral galaxy"),
-		ELLIPTICAL("an elliptical galaxy"),
-		IRREGULAR("an irregular galaxy");
-
-		private final String withArticle;
-
-		Type(String withArticle) {
-			this.withArticle = withArticle;
-		}
-
-		/** What a galaxy of this kind is called, as in "a spiral galaxy". */
-		public String withArticle() {
-			return withArticle;
-		}
+		BARRED_SPIRAL,
+		SPIRAL,
+		ELLIPTICAL,
+		IRREGULAR;
 
 		/** Whether it has a disk with arms. */
 		public boolean spiral() {

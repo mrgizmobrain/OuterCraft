@@ -7,6 +7,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.phys.Vec3;
 
+import dev.outercraft.WorldMemory;
 import dev.outercraft.galaxy.Galaxy;
 import dev.outercraft.universe.Frame;
 import dev.outercraft.universe.Interstellar;
@@ -29,6 +30,13 @@ import dev.outercraft.universe.UniverseDimension;
 public final class ClientSystem {
 	private static volatile @Nullable Universe here;
 	private static volatile boolean between;
+
+	static {
+		WorldMemory.ofClient(() -> {
+			here = null;
+			between = false;
+		});
+	}
 
 	private ClientSystem() {
 	}
@@ -139,11 +147,5 @@ public final class ClientSystem {
 				here = in;
 			}
 		}
-	}
-
-	/** Left the world. */
-	public static void forget() {
-		here = null;
-		between = false;
 	}
 }

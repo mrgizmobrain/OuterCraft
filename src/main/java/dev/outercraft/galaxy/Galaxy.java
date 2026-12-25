@@ -15,6 +15,7 @@ import org.joml.Vector3d;
 import org.joml.Vector3dc;
 import org.jspecify.annotations.Nullable;
 
+import dev.outercraft.WorldMemory;
 import dev.outercraft.universe.Ecliptic;
 import dev.outercraft.universe.Interstellar;
 import dev.outercraft.universe.PlotLayout;
@@ -29,7 +30,7 @@ import dev.outercraft.universe.Universe;
  * <p>Positions are in parsecs in the galaxy's own axes, from its center: the disk lies in x and z, with y
  * its north. {@link #toSpace()} turns those axes into space's (the world's, which the solar system's orbits are
  * worked out in): the disk lies flat in the world (Phase 7c.4), so it is tilted against the solar system's plane
- * ({@link Ecliptic#NORMAL}) by {@link #INCLINATION}, about as the real Milky Way is against ours.
+ * ({@link Ecliptic#NORMAL}, square to (1, 1, 1)) by 54.7 degrees, about as the real Milky Way is against ours (60).
  *
  * <p>Since Phase 7c.4 the whole galaxy is the whole world ({@link dev.outercraft.universe.Interstellar}), and every
  * star in it is a system that can be flown to, packed as close as their spheres allow ({@link #fill}).
@@ -44,13 +45,9 @@ public final class Galaxy {
 	 * of another size has as many more blocks to a parsec as it is smaller: {@link GalaxyShape}).
 	 */
 	public static final double RADIUS = 15_000;
+	public static final double LIGHT_YEARS_PER_PARSEC = 3.2616;
 	/** How much the dust dims the core seen from home, along the plane (in optical depths: e to the minus this). */
 	static final double CORE_DEPTH = 3.2;
-	/**
-	 * The angle between the galaxy's plane and the solar system's (the real Milky Way's is about 60 degrees): the disk
-	 * lies flat in the world and the solar system's plane is square to (1, 1, 1), so 54.7 degrees.
-	 */
-	static final double INCLINATION = Math.acos(1 / Math.sqrt(3));
 	/** Of the disk's young stars, how many keep to its arms. */
 	static final double ARM_SHARE = 0.6;
 	/**
@@ -98,19 +95,6 @@ public final class Galaxy {
 			this.bulgeShare = bulgeShare;
 		}
 
-		/** What a star of this kind is called, as in "a red dwarf". */
-		public String withArticle() {
-			return switch (this) {
-				case RED_DWARF -> "a red dwarf";
-				case ORANGE_DWARF -> "an orange dwarf";
-				case YELLOW_DWARF -> "a yellow dwarf";
-				case WHITE -> "a white star";
-				case BLUE_WHITE -> "a blue-white star";
-				case BLUE_GIANT -> "a blue giant";
-				case RED_GIANT -> "a red giant";
-			};
-		}
-
 		/** Whether stars of this kind are young: they keep to the arms, where stars form. */
 		public boolean young() {
 			return this == BLUE_GIANT || this == BLUE_WHITE;
@@ -140,7 +124,7 @@ public final class Galaxy {
 	private record Key(long seed, double edge, double perParsec, int target, GalaxyShape shape) {
 	}
 
-	private static final Map<Key, Galaxy> CACHE = new ConcurrentHashMap<>();
+	private static final Map<Key, Galaxy> CACHE = WorldMemory.ofWorld(new ConcurrentHashMap<>());
 
 	private final long seed;
 	/** What it is like: its kind, size, disk, arms and stars (since Phase 7f; home's is {@link GalaxyShape#HOME}). */

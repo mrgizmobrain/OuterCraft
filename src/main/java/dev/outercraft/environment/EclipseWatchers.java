@@ -31,6 +31,7 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.phys.Vec3;
 
+import dev.outercraft.WorldMemory;
 import dev.outercraft.handoff.Handoff;
 import dev.outercraft.mixin.EndermanAccessor;
 import dev.outercraft.universe.BodySpec;
@@ -66,7 +67,7 @@ public final class EclipseWatchers {
 	/** How far a player notices them from, and how far they can be looking at one. */
 	private static final double NOTICE_RANGE = 64;
 
-	private static final List<Ring> RINGS = new ArrayList<>();
+	private static final List<Ring> RINGS = WorldMemory.ofServer(new ArrayList<>());
 
 	/** One gathering, round where a player stood when totality reached them. */
 	private static final class Ring {
@@ -321,11 +322,6 @@ public final class EclipseWatchers {
 		if (entity.entityTags().contains(TAG) && RINGS.stream().noneMatch(ring -> ring.watchers.contains(entity.getUUID()))) {
 			entity.discard();
 		}
-	}
-
-	/** Forgets every ring, when the server stops. */
-	public static void clear() {
-		RINGS.clear();
 	}
 
 	/** For tests: how many rings are gathered now. */

@@ -127,6 +127,14 @@ abstract class ServerLevelMixin {
 		}
 	}
 
+	/** (A piston kept in two maps would push in both, and a note block play twice.) */
+	@Inject(method = "blockEvent", at = @At("HEAD"), cancellable = true)
+	private void outercraft$copiesDoNotAct(BlockPos pos, Block block, int b0, int b1, CallbackInfo ci) {
+		if (copy(pos)) {
+			ci.cancel();
+		}
+	}
+
 	@Inject(method = "tickFluid", at = @At("HEAD"), cancellable = true)
 	private void outercraft$copiesStillWater(BlockPos pos, Fluid type, CallbackInfo ci) {
 		if (copy(pos)) {

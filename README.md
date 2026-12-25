@@ -26,11 +26,30 @@ The mod was inspired by the game Outer Wilds, hence the name OuterCraft.
 3. Optional: [Sodium](https://modrinth.com/mod/sodium) 0.9.3. Iris with shader packs, Distant Horizons, Voxy, minimaps, and biome and structure mods work too, some with limits: see [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md).
 4. Create a new world and choose the **OuterCraft** world type. The world-size screen also sets the planets' size and how far apart their orbits are.
 
+Keep OuterCraft to OuterCraft worlds. With it installed, the game's other world types open and play as before, except that Nether portals don't light in them either, so there is no way to the Nether.
+
 On a dedicated server, set `level-type=outercraft:universe` in `server.properties` (and optionally `outercraft-world-size` and `outercraft-orbit-size`).
 
 ## Getting started
 
-`/oc tp <place>` takes you anywhere in the system, for example `/oc tp cradle top` or `/oc tp Cradle-Station`. `/oc planet traits <planet>` tells what a planet is like, and arriving with `/oc go <star>` says it in a sentence.
+You begin on Cradle, a world much like the one you know. To leave it you need a Thruster: hold use to fire it the way you are looking, or attack to fire it in reverse and slow down.
+
+| Thruster | Made from | Good for |
+|---|---|---|
+| I | 2 firework rockets with 3 gunpowder each, a stone button, 6 copper ingots | getting about where nothing pulls on you |
+| II | a tier I, 2 more of those rockets, 6 iron ingots | leaving moons and small planets from the ground, and Cradle from high up |
+| III | a tier II, 2 blaze rods, 6 blocks of iron | long leaps and soft landings on Cradle |
+| IV | a tier III, 2 TNT, 6 netherite ingots | climbing straight off any world |
+
+A full tank burns for a minute a tier. Craft a Thruster together with gunpowder to refill it, 5 seconds for each. A **Rocket Pack** (two tier III Thrusters, four of the rockets, two levers and a leather chestplate) burns for 5 minutes and leaves your hands free.
+
+Your first way up is a tier II and a tall tower. Cradle pulls least over the corners of its faces, so build there, to about 200 blocks above the ground, and fire straight up. Then:
+
+- **Air.** There is none in space: you hold your breath as you do under water. Respiration makes it last longer, and Water Breathing or Conduit Power keep it from running out. A sealed room with plants in it has air to breathe.
+- **The way home.** Bring gunpowder. Meeting the air at speed sets you on fire, so slow down first.
+- **Blaze rods and netherite** are in the Nether, and [the way there](#the-nether) is through a star.
+
+With cheats on, `/oc tp <place>` takes you anywhere in the system, for example `/oc tp cradle top` or `/oc tp Cradle-Station`. `/oc planet traits <planet>` tells what a planet is like, and arriving with `/oc go <star>` says it in a sentence.
 
 Past your render distance you see simplified far ground out to the horizon, made from the real blocks of every chunk the server has generated (and a guess from the world's seed where none has been yet), with trees in their real shapes and floating rocks really floating. Going up into space, the whole planet stays drawn that way, coarser the farther off it is, and the sky darkens gradually as the air thins, to space's black a little above the clouds. Seen from space a planet's air is a thin blue shell, lit on the side facing its star and dark over its night side, with sunset colors along the line between.
 
@@ -39,6 +58,30 @@ The night sky is the galaxy you live in: every star is a real star, worked out f
 The whole galaxy is the whole world: its disk lies flat across it, with the black hole at its center in the world's middle, and every star in it has a system of its own in the same world, made the first time someone goes there. A system has planets and moons, a belt and stations, by the same rules as home's, but round a star of its kind. A red dwarf is small and dim, its light orange-red, with its planets huddled close; a blue giant is big and bright, and its close planets are scorched. `/oc stars` lists the stars nearest you, and `/oc go <star>` takes you to one (`/oc go home` brings you back). (Up to 3x a galaxy has some 150,000 stars, packed as close as their systems allow; bigger worlds' systems are bigger, so fewer fit: some 36,000 at 5x, and at 10x from about 1,500 to 31,000 depending on how wide the orbits are.)
 
 You can also fly there. Keep going past the edge of a system, beyond its star's space, and you come out between the stars. Out there is full size, and nothing changes as you cross: you keep your place, your heading and your speed, and each system is still drawn as it looks from inside, only smaller the farther you go, until it is one more star in the sky. The stars glide past as you travel. Nothing pulls on you and nothing slows you down out there, and there is no air, so getting anywhere is up to your Thruster or rocket pack and the fuel you bring. Neighboring stars are some 300,000 blocks apart at the default size (more in bigger worlds), minutes of flight even at hundreds of blocks a tick; the black hole at the galaxy's center is some 15 million blocks from home. Hold attack with a Thruster in hand to fire it in reverse: it pushes you back the way you are looking, so you can watch where you are going and slow down at the same time. Come in too fast and you will fly straight through a system. A line at the top of the screen names the star in your sights, its kind, how far it is, and how long it takes to get there at your speed. `/oc go <star> outside` puts you just outside one, and `/oc where` tells you where you are. Only players travel between the stars: anything else, or anyone riding something, is held at a system's edge, and everyone is held at the galaxy's own edges, its rim and some 6 million blocks above and below its middle. Out there the whole height is space, the blocks' heights too, so you can fly through where the ground would be without falling out of the world. The planets' and moons' own blocks are in the corners of the world the round galaxy leaves (home's planet some 21 million blocks out along both x and z), and worlds made before this layout keep working but get it wrong: start a new one.
+
+## Settings
+
+**Options**, then **OuterCraft Settings...** at the bottom:
+
+- **Clouds.** Planets' clouds follow Clouds in Video Settings, so with those off there are none. Here you can have them fancy, fast or off whatever is set there.
+- **Far Ground.** How far off the ground past your render distance is still drawn block by block. High Detail takes more memory.
+- **Star Glare.** How strongly a star's light washes over the view close to it.
+- **Flight Readout.** The line above the hotbar while a Thruster or Rocket Pack fires.
+- **Engines** and **Hum of Space.** How loud they are.
+
+They are kept in `config/outercraft.json`, for all your worlds.
+
+## The Nether
+
+The Nether is reached only through the stars; Nether portals no longer light, and old ones go nowhere.
+
+Every star's ground is a sea of lava with outcrops of netherrack, where magma cubes and striders live, running on round its edges as a planet's ground does; its glare washes out most of the view there, and from space you can see its lava and outcrops under its corona and flares. Swim or dig 8 blocks down into the lava and you come out of that star's gateway in the Nether.
+
+**Dress for it: a star kills in a second or two.** Wear Fire Protection IV on all four pieces of armor. A potion of Fire Resistance alone does not save you; it stands in for six of those sixteen levels, and keeps the lava itself from hurting.
+
+The Nether has three layers: its floor is the Nether as you know it, but with no ceiling; above it is a band 110 blocks thick with no gravity and no up or down, full of floating Nether islands; above that is the roof, another Nether floor turned upside down with its own gravity. The floor and the roof slide slowly in opposite directions, a block a second, with a deep rumble heard all through the Nether, and you can fly from one to the other through the band.
+
+The band has no up of its own: you keep the up of the layer you left, floating the roof's way up after leaving it, with jump and sneak along your own up, and the layer you go into swings you upright as its gravity takes hold, the same whichever way you cross. The band holds the galaxy's map: each star you can visit has a gateway there, a sphere of the portal's swirl in a glow of its star's color, with flares rising off it, on a beam of that color, home's in the middle and its neighbors a few hundred blocks off. Touch one and you come out standing on its star. Blazes and nether wart are still found only in the Nether's fortresses, so the way to the End still goes through it.
 
 ## For mod authors
 
@@ -52,13 +95,11 @@ Requires JDK 25.
 ./gradlew build
 ```
 
-The jar is written to `build/libs/`. In-game tests run with `./gradlew runClientGameTest` (add `-Psodium` to run them with Sodium, `-Ptests=edges,far` to run only some sections, or `-Pwith=iris -Ptests=mods` to check another mod; see [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md)).
-
-The Nether is reached only through the stars; Nether portals no longer light, and old ones go nowhere. Every star's ground is a sea of lava with outcrops of netherrack, where magma cubes and striders live, running on round its edges as a planet's ground does; its glare washes out most of the view there, and from space you can see its lava and outcrops under its corona and flares. Swim or dig 8 blocks down into the lava and you come out of that star's gateway in the Nether; it takes full Fire Protection IV armor (or Fire Resistance) to survive a star at all. The Nether has three layers: its floor is the Nether as you know it, but with no ceiling; above it is a band 110 blocks thick with no gravity and no up or down, full of floating Nether islands; above that is the roof, another Nether floor turned upside down with its own gravity. The floor and the roof slide slowly in opposite directions, a block a second, with a deep rumble heard all through the Nether, and you can fly from one to the other through the band. The band has no up of its own: you keep the up of the layer you left, floating the roof's way up after leaving it, with jump and sneak along your own up, and the layer you go into swings you upright as its gravity takes hold, the same whichever way you cross. The band holds the galaxy's map: each star you can visit has a gateway there, a sphere of the portal's swirl in a glow of its star's color, with flares rising off it, on a beam of that color, home's in the middle and its neighbors a few hundred blocks off. Touch one and you come out standing on its star. Blazes and nether wart are still found only in the Nether's fortresses, so the way to the End still goes through it.
+The jar is written to `build/libs/`. In-game tests run with `./gradlew runClientGameTest` (add `-Psodium` to run them with Sodium, `-Ptests=edges,far` to run only some sections, or `-Pwith=iris -Ptests=mods` to check another mod; see [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md)). How the code is laid out and what else there is to check a change with is in [docs/PLAN.md](docs/PLAN.md).
 
 ## Status
 
-Early and in active development: expect changes between versions, and back up your worlds. See `docs/PLAN.md` for what is done and what is planned.
+Early and in active development: expect changes between versions, and back up your worlds. See [docs/PLAN.md](docs/PLAN.md) for what is done and what is open.
 
 ## License
 

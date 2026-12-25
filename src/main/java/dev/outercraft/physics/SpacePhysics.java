@@ -350,8 +350,8 @@ public final class SpacePhysics {
 
 		if (entity.getFirstPassenger() instanceof ServerPlayer player && player.tickCount % 40 == 0) {
 			Universe there = universe.systemFor(near);
-			player.sendOverlayMessage(Component.literal("The edge of " + (there == null ? "this" : there.star().name() + "'s")
-					+ " system: no farther, for now."));
+			player.sendOverlayMessage(there == null ? Component.translatable("outercraft.edge.this_system")
+					: Component.translatable("outercraft.edge.system", there.star().name()));
 		}
 
 		return new Vec3(v.x, v.y, v.z);
@@ -386,7 +386,7 @@ public final class SpacePhysics {
 				: entity.getFirstPassenger() instanceof ServerPlayer rider ? rider : null;
 
 		if (told != null && told.tickCount % 40 == 0) {
-			told.sendOverlayMessage(Component.literal("The edge of the galaxy: no farther."));
+			told.sendOverlayMessage(Component.translatable("outercraft.edge.galaxy"));
 		}
 
 		return new Vec3(vx, vy, vz);

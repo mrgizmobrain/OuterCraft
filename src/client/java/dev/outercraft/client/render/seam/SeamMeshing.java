@@ -12,7 +12,6 @@ import org.joml.Vector3f;
 import org.joml.Vector3i;
 import org.jspecify.annotations.Nullable;
 
-import com.mojang.blaze3d.vertex.QuadInstance;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 
 import net.minecraft.client.Minecraft;
@@ -559,17 +558,6 @@ public final class SeamMeshing {
 	static Direction turnDirection(Rot90 turn, Direction direction) {
 		Vector3f v = turnPoint(turn, direction.getStepX(), direction.getStepY(), direction.getStepZ());
 		return Direction.getApproximateNearest(v.x, v.y, v.z);
-	}
-
-	/** Puts another face's block quads into this section: turned, and moved to the cell they really occupy here. */
-	private record TurnedQuads(BlockQuadOutput target, Rot90 turn, int cx, int cy, int cz) implements BlockQuadOutput {
-		@Override
-		public void put(float x, float y, float z, BakedQuad quad, QuadInstance instance) {
-			// x, y, z is the block's own small random offset (flowers and the like); it turns with the block.
-			Vector3f offset = turnPoint(turn, x, y, z);
-			foreignQuadsBuilt.increment();
-			target.put(cx + offset.x, cy + offset.y, cz + offset.z, turned(quad, turn, false), instance);
-		}
 	}
 
 	/**

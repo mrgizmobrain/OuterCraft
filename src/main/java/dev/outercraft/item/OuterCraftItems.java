@@ -35,7 +35,7 @@ public final class OuterCraftItems {
 			// No slowing down while it fires, unlike drawing a bow or eating.
 			.component(DataComponents.USE_EFFECTS, new UseEffects(true, true, 1.0F))));
 
-	/** Worn in the chest slot, as an elytra is (and, like one, not worn out by being hit). Not drawn on the body yet. */
+	/** Worn in the chest slot, as an elytra is (and, like one, not worn out by being hit); drawn on the wearer's back by the client's {@code RocketPackLayer}. */
 	public static final Item ROCKET_PACK = register("rocket_pack", new RocketPackItem(properties("rocket_pack").stacksTo(1).component(FUEL, 0)
 			.component(DataComponents.EQUIPPABLE, Equippable.builder(EquipmentSlot.CHEST).setEquipSound(SoundEvents.ARMOR_EQUIP_ELYTRA).setDamageOnHurt(false).build())));
 

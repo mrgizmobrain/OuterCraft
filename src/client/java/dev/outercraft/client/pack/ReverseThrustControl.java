@@ -10,6 +10,7 @@ import net.minecraft.world.item.ItemStack;
 import dev.outercraft.item.ReverseThrust;
 import dev.outercraft.item.ReverseThrustPayload;
 import dev.outercraft.item.ThrusterItem;
+import dev.outercraft.pack.Engines;
 import dev.outercraft.pack.FlightReadout;
 
 /**
@@ -38,6 +39,7 @@ public final class ReverseThrustControl {
 		firing = on;
 
 		if (on) {
+			Engines.fired(player, Engines.REVERSE);
 			player.setDeltaMovement(ReverseThrust.push(player, player.getDeltaMovement()));
 
 			if (readoutIn-- <= 0) {

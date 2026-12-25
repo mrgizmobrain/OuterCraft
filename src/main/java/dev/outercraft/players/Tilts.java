@@ -14,6 +14,8 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.phys.Vec3;
 
+import dev.outercraft.WorldMemory;
+
 /**
  * Players' tilts, passed on to the others who can see them. A player's tilt (in space, or easing back to
  * upright on the way down) is worked out by their own client alone, which turns their view by it; so
@@ -23,7 +25,7 @@ import net.minecraft.world.phys.Vec3;
  */
 public final class Tilts {
 	/** Each player's last tilt, by their id, while it is not upright. */
-	private static final Map<UUID, TiltPayload> TILTS = new HashMap<>();
+	private static final Map<UUID, TiltPayload> TILTS = WorldMemory.ofPlayers(new HashMap<>());
 
 	private Tilts() {
 	}
@@ -88,13 +90,5 @@ public final class Tilts {
 	/** For tests: says a player's tilt as if their client had (for players with no client, such as stand-ins). */
 	public static void set(ServerPlayer player, float x, float y, float z, float w) {
 		heard(player, new TiltPayload(-1, x, y, z, w));
-	}
-
-	public static void forget(ServerPlayer player) {
-		TILTS.remove(player.getUUID());
-	}
-
-	public static void forget() {
-		TILTS.clear();
 	}
 }

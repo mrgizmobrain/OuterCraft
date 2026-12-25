@@ -109,8 +109,8 @@ final class TwinChecks {
 			check(context.computeOnClient(mc -> Universe.layout().bodies()).equals(made), "the client should know the same bodies");
 			Pair pair = Pair.of(universe);
 			OuterCraft.LOGGER.info("Home's twins: {} ({} across) is {}, {} ({} across) is {}; {} blocks apart", pair.first().name(), 2 * pair.first().halfWidth(),
-					PlanetDescription.phrase(universe.traits(pair.first())), pair.second().name(), 2 * pair.second().halfWidth(),
-					PlanetDescription.phrase(universe.traits(pair.second())), Math.round(pair.second().orbit().semiMajorAxis()));
+					PlanetDescription.phrase(universe.traits(pair.first())).getString(), pair.second().name(), 2 * pair.second().halfWidth(),
+					PlanetDescription.phrase(universe.traits(pair.second())).getString(), Math.round(pair.second().orbit().semiMajorAxis()));
 
 			// With a shader pack (-Pwith=iris), only how each is drawn before and beside the other: the rest looks for the game's own colors, or is the same.
 			if (context.computeOnClient(mc -> PackTargets.throughPack.getAsBoolean())) {
@@ -902,8 +902,8 @@ final class TwinChecks {
 		command(server, "execute as @p at @s run oc time until midnight");
 		context.waitTicks(20);
 		double up = inTheSky(context, pair.second())[0];
-		OuterCraft.LOGGER.info("{} ({}) from {} ({}): {} degrees up at midnight", pair.second().name(), PlanetDescription.phrase(system.traits(pair.second())), pair.first().name(),
-				PlanetDescription.phrase(system.traits(pair.first())), Math.round(up));
+		OuterCraft.LOGGER.info("{} ({}) from {} ({}): {} degrees up at midnight", pair.second().name(), PlanetDescription.phrase(system.traits(pair.second())).getString(),
+				pair.first().name(), PlanetDescription.phrase(system.traits(pair.first())).getString(), Math.round(up));
 		check(up > 15, pair.second().name() + " should stand over the place arrived at: " + up);
 		lookAt(context, pair.second());
 		context.takeScreenshot("phase9-twins-of-another-star");

@@ -29,6 +29,8 @@ import net.minecraft.world.level.ChunkPos;
 import dev.outercraft.OuterCraft;
 import dev.outercraft.client.ClientSystem;
 import dev.outercraft.client.render.FarGroundMesh.Kind;
+import dev.outercraft.client.settings.ClientSettings.GroundDetail;
+import dev.outercraft.client.settings.ClientSettings;
 import dev.outercraft.lod.GroundPatch;
 import dev.outercraft.math.CubeFace;
 import dev.outercraft.math.FaceTransform;
@@ -50,7 +52,7 @@ import dev.outercraft.worldgen.PlanetTerrain;
  * <p>Render thread only, but for the workers.
  */
 final class GroundRings {
-	/** A patch is split into four finer ones while the camera is nearer to it than this many times its size. */
+	/** A patch is split into four finer ones while the camera is nearer to it than this many times its size (and as the player sets it, {@link ClientSettings#FAR_GROUND}). */
 	private static final double SPLIT = 3;
 	/** And the four are put together again only this much farther off than that: going to and fro just there had them made over and over (2026-12-23). */
 	private static final double REJOIN = 1.15;
@@ -231,6 +233,7 @@ final class GroundRings {
 	private static GroundPatch.@Nullable Edits edits;
 	private static @Nullable Vector3d chosenAt;
 	private static float chosenCut;
+	private static GroundDetail chosenDetail = GroundDetail.NORMAL;
 	private static int chosenBuilt;
 	private static long chosenNanos;
 	private static boolean failed;
@@ -289,7 +292,7 @@ final class GroundRings {
 
 		long nanos = System.nanoTime();
 
-		if (chosenAt == null || chosenAt.distance(eye) > MOVE || leftOutWithin != chosenCut || chosenBuilt != DrawnSections.version() && nanos - chosenNanos > CHOOSE_EVERY) {
+		if (chosenAt == null || chosenAt.distance(eye) > MOVE || leftOutWithin != chosenCut || chosenDetail != ClientSettings.FAR_GROUND.get() || chosenBuilt != DrawnSections.version() && nanos - chosenNanos > CHOOSE_EVERY) {
 			choose(spec, eye, leftOutWithin);
 			chosenNanos = nanos;
 		}
@@ -460,6 +463,7 @@ final class GroundRings {
 		PIECES.clear();
 		piecesChanged++;
 		drawnList = null;
+		drawnListFor = null;
 		BUILDING.clear();
 		wanted = LongSets.EMPTY_SET;
 		split = LongSets.EMPTY_SET;
@@ -575,6 +579,7 @@ final class GroundRings {
 	private static void choose(BodySpec spec, Vector3d eye, float leftOutWithin) {
 		chosenAt = new Vector3d(eye);
 		chosenCut = leftOutWithin;
+		chosenDetail = ClientSettings.FAR_GROUND.get();
 		chosenBuilt = DrawnSections.version();
 		PlanetTerrain chosen = PlanetTerrain.of(spec);
 		terrain = chosen;
@@ -642,7 +647,7 @@ final class GroundRings {
 
 		long key = key(face, level, i, j);
 
-		if (level > 0 && near < SPLIT * size * (split.contains(key) ? REJOIN : 1)) {
+		if (level > 0 && near < SPLIT * chosenDetail.reach * size * (split.contains(key) ? REJOIN : 1)) {
 			splitNow.add(key);
 
 			for (int k = 0; k < 4; k++) {

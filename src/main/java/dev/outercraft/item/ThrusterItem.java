@@ -8,7 +8,6 @@ import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.sounds.SoundEvents;
-import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.LivingEntity;
@@ -21,6 +20,7 @@ import net.minecraft.world.item.component.TooltipDisplay;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
 
+import dev.outercraft.pack.Engines;
 import dev.outercraft.pack.FlightReadout;
 import dev.outercraft.physics.SpacePhysics;
 import dev.outercraft.physics.ThrusterPush;
@@ -35,7 +35,7 @@ import dev.outercraft.physics.ThrusterPush;
  * in {@link ThrusterPush}. Holding attack instead fires it in reverse ({@link ReverseThrust}).
  *
  * <p>Players move themselves, so the thrust is applied on the player's own client (with the view's
- * tilt in space); the server burns the fuel and makes the noise.
+ * tilt in space); the server burns the fuel and says that it fires ({@link Engines}).
  */
 public final class ThrusterItem extends Item implements FuelTank {
 	public ThrusterItem(Properties properties) {
@@ -81,11 +81,6 @@ public final class ThrusterItem extends Item implements FuelTank {
 		}
 
 		player.startUsingItem(hand);
-
-		if (!level.isClientSide()) {
-			level.playSound(null, player.getX(), player.getY(), player.getZ(), SoundEvents.FIREWORK_ROCKET_LAUNCH, SoundSource.PLAYERS, 0.6F, 1.0F);
-		}
-
 		return InteractionResult.CONSUME;
 	}
 
@@ -115,6 +110,7 @@ public final class ThrusterItem extends Item implements FuelTank {
 
 		int tier = tier(stack);
 		Vec3 look = player.getLookAngle();
+		Engines.fired(player, Engines.THRUSTER);
 
 		if (level.isClientSide()) {
 			// Under a ceiling never faster than a rocket can make you go, unless you were already; in space no limit.
@@ -147,12 +143,6 @@ public final class ThrusterItem extends Item implements FuelTank {
 		// Thrusting upwards breaks a fall, as a rocket landing does.
 		if (look.y > 0.3) {
 			player.resetFallDistance();
-		}
-
-		int burning = getUseDuration(stack, player) - ticksRemaining;
-
-		if (burning % 6 == 5) {
-			level.playSound(null, player.getX(), player.getY(), player.getZ(), SoundEvents.FIREWORK_ROCKET_LAUNCH, SoundSource.PLAYERS, 0.25F, 0.8F + 0.2F * tier);
 		}
 
 		((ServerLevel) level).sendParticles(ParticleTypes.FIREWORK, player.getX() - look.x, player.getY() + 0.8 - look.y, player.getZ() - look.z, tier,

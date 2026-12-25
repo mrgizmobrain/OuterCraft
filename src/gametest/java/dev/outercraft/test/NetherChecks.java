@@ -587,8 +587,11 @@ final class NetherChecks {
 
 			return inside;
 		});
-		OuterCraft.LOGGER.info("  an obsidian frame set alight holds: {}", lit);
+		context.waitTicks(5);
+		String told = overlayMessage(context);
+		OuterCraft.LOGGER.info("  an obsidian frame set alight holds: {}, and the player is told: {}", lit, told);
 		check(!lit.equals("nether_portal"), "an obsidian frame should not light into a Nether portal");
+		check(told.contains("stays dark"), "whoever lights a frame should be told that it stays dark: " + told);
 
 		checkBlackHole(context, server);
 	}
