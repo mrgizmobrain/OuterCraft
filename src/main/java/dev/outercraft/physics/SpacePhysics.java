@@ -20,7 +20,7 @@ import dev.outercraft.mixin.LivingEntityAccessor;
 import dev.outercraft.nether.BandMovement;
 import dev.outercraft.nether.BlackHole;
 import dev.outercraft.nether.NetherLayers;
-import dev.outercraft.pack.RocketPack;
+import dev.outercraft.pack.ThrusterPack;
 import dev.outercraft.universe.BodySpec;
 import dev.outercraft.universe.Frame;
 import dev.outercraft.universe.GalacticCenter;
@@ -250,7 +250,7 @@ public final class SpacePhysics {
 
 	/**
 	 * One tick of movement for a mob or player; {@code vanilla} is the game's own version of it, given
-	 * the movement keys to use. A rocket pack being fired ({@link RocketPack#fire}) pushes first, and
+	 * the movement keys to use. A thruster pack being fired ({@link ThrusterPack#fire}) pushes first, and
 	 * then has the keys to itself.
 	 *
 	 * @param input the movement keys, or a mob's wish to move
@@ -268,7 +268,7 @@ public final class SpacePhysics {
 			BlackHole.pullHere(entity);
 		}
 
-		boolean firing = RocketPack.fire(entity);
+		boolean firing = ThrusterPack.fire(entity);
 		Vec3 before = entity.getDeltaMovement();
 
 		if (!exempt(entity) && Weightless.of(entity)) {

@@ -6,24 +6,26 @@ package dev.outercraft.physics;
  * gravity, the home planet's, is 0.08.
  *
  * <ul>
- * <li><b>Tier I</b> is for getting about where there is next to no weight: in space, and later in space
- * stations. A second of burn gets you up to about walking speed; against a planet's gravity it does
- * little more than stretch a jump.
- * <li><b>Tier II</b> lifts you off moons and small planets, and climbs into space from the build limit,
- * slowly at first.
- * <li><b>Tier III</b> pushes a little less than the home planet's gravity pulls. On its ground that
- * means leaps of about a dozen blocks and slow, safe descents, but never a climb away from it; only near
- * the build limit, where gravity has started fading, does it carry you up into space. Smaller planets
- * and moons pull less, and can be left from the ground.
- * <li><b>Tier IV</b> pushes two and a half times as hard as the home planet pulls, and more than half
- * as hard again as the heaviest planet does: it climbs straight off the ground of any world.
+ * <li><b>Tier I</b> is for getting about where there is next to no weight: in space and in space
+ * stations. A second of burn gets you up to a little more than walking speed; against a planet's gravity it
+ * does little more than stretch a jump.
+ * <li><b>Tier II</b> lifts you off moons and small planets. It pushes a little less than the home planet
+ * pulls: on its ground that means high leaps and slow, safe descents, but never a climb away from it; only
+ * near the build limit, where gravity has started fading, does it carry you up into space.
+ * <li><b>Tier III</b> pushes a quarter harder than the home planet pulls: it climbs off its ground into
+ * space, slowly at first, with fuel to spare. The heaviest worlds hold it.
+ * <li><b>Tier IV</b> pushes more than three times as hard as the home planet pulls, and more than twice
+ * as hard as the heaviest planet does: it climbs straight off the ground of any world.
  * </ul>
+ *
+ * <p>(All a third stronger since 2026-12-25, so that tier III gets off home. Until then it was tier III that
+ * pushed a little less than home pulls.)
  */
 public final class ThrusterPush {
 	/** The strongest tier. */
 	public static final int MAX_TIER = 4;
 
-	private static final double[] PER_TICK = {0, 0.01, 0.05, 0.075, 0.2};
+	private static final double[] PER_TICK = {0, 0.0135, 0.0675, 0.1, 0.27};
 
 	private ThrusterPush() {
 	}

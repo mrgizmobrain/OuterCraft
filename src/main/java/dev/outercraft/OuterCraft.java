@@ -55,14 +55,15 @@ import dev.outercraft.lod.RealGroundPayload;
 import dev.outercraft.nether.NetherCrossPayload;
 import dev.outercraft.nether.NetherService;
 import dev.outercraft.pack.Engines;
-import dev.outercraft.pack.RocketPackPayload;
-import dev.outercraft.pack.RocketPackService;
+import dev.outercraft.pack.ThrusterPackPayload;
+import dev.outercraft.pack.ThrusterPackService;
 import dev.outercraft.physics.CrashPayload;
 import dev.outercraft.players.TiltPayload;
 import dev.outercraft.players.Tilts;
 import dev.outercraft.tracking.BlockColumns;
 import dev.outercraft.universe.BodySpec;
 import dev.outercraft.universe.CenterHorizon;
+import dev.outercraft.universe.HarshStart;
 import dev.outercraft.universe.OldWorlds;
 import dev.outercraft.universe.OrbitingPlot;
 import dev.outercraft.universe.PlotLayout;
@@ -152,13 +153,13 @@ public final class OuterCraft implements ModInitializer {
 		ServerTickEvents.END_LEVEL_TICK.register(Costs.level("NetherService", NetherService::tick));
 	}
 
-	/** Rocket packs and Thrusters: the client pushes its player, the server burns the fuel; and crashes. */
+	/** Thruster packs and Thrusters: the client pushes its player, the server burns the fuel; and crashes. */
 	private static void engines() {
 		// (The pack's server is told about the brake.)
-		PayloadTypeRegistry.serverboundPlay().register(RocketPackPayload.TYPE, RocketPackPayload.CODEC);
-		ServerPlayNetworking.registerGlobalReceiver(RocketPackPayload.TYPE, (payload, context) ->
-				context.server().execute(() -> RocketPackService.onBrake(context.player(), payload)));
-		ServerTickEvents.END_LEVEL_TICK.register(Costs.level("RocketPackService", RocketPackService::tick));
+		PayloadTypeRegistry.serverboundPlay().register(ThrusterPackPayload.TYPE, ThrusterPackPayload.CODEC);
+		ServerPlayNetworking.registerGlobalReceiver(ThrusterPackPayload.TYPE, (payload, context) ->
+				context.server().execute(() -> ThrusterPackService.onBrake(context.player(), payload)));
+		ServerTickEvents.END_LEVEL_TICK.register(Costs.level("ThrusterPackService", ThrusterPackService::tick));
 
 		// Thrusters fired in reverse (attack held).
 		PayloadTypeRegistry.serverboundPlay().register(ReverseThrustPayload.TYPE, ReverseThrustPayload.CODEC);
@@ -252,6 +253,7 @@ public final class OuterCraft implements ModInitializer {
 				Universe joinedIn = SystemsSent.homeOf(handler.player);
 				sender.sendPacket(new UniversePayload(joinedIn != null ? joinedIn : UniverseDimension.universe(server.overworld())));
 				OldWorlds.joined(handler.player);
+				HarshStart.joined(handler.player);
 				SystemsSent.joined(handler.player);
 				sender.sendPacket(new UniverseClockPayload(UniverseClock.skipped()));
 				sender.sendPacket(Terraforming.everything());

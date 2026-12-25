@@ -35,6 +35,12 @@ abstract class LivingEntityMixin {
 		return BandMovement.applies((LivingEntity) (Object) this) ? 0 : least;
 	}
 
+	/** In the Nether's band a jump is a push off what is under one's own feet, whichever way up those are ({@link BandMovement}). */
+	@WrapWithCondition(method = "aiStep", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/LivingEntity;jumpFromGround()V"))
+	private boolean outercraft$ownJumpInTheBand(LivingEntity self) {
+		return !BandMovement.applies(self);
+	}
+
 	/** Gliding wears an elytra out; coasting through space with it open (needed to fire rockets) does not. */
 	@WrapWithCondition(
 			method = "updateFallFlying",

@@ -72,7 +72,7 @@ import dev.outercraft.worldgen.Stations;
 
 import static dev.outercraft.test.OuterCraftClientGameTest.*;
 
-/** Space and the solar system: orbit, flight, the asteroid belt, the rocket pack, stations, day and night, eclipses. Sections of {@link OuterCraftClientGameTest}. */
+/** Space and the solar system: orbit, flight, the asteroid belt, the thruster pack, stations, day and night, eclipses. Sections of {@link OuterCraftClientGameTest}. */
 final class SpaceChecks {
 	private SpaceChecks() {
 	}

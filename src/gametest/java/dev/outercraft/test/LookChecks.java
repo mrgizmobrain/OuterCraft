@@ -498,24 +498,24 @@ final class LookChecks {
 				.filter(key -> mc.level.getChunkSource().getChunk(ChunkPos.getX(key), ChunkPos.getZ(key), ChunkStatus.FULL, false) != null).count()});
 	}
 
-	/** One way over the edge between Cradle's top and east faces, every frame noted; told: the biggest jumps in where the camera is, how it is turned and the light. */
-	/** Watches the render thread: what it is doing in frames that have taken longer than {@link #SLOW_MS}. */
-	private static final class SlowFrames extends Thread {
-		private static final int SLOW_MS = 25;
+	/** Watches the render thread: what it is doing in frames that have taken longer than so many ms. */
+	static final class SlowFrames extends Thread {
+		private final int least;
 		private final Thread watched;
 		private final Map<String, Integer> seen = new LinkedHashMap<>();
 		volatile boolean done;
 
-		SlowFrames(Thread watched) {
+		SlowFrames(Thread watched, int least) {
 			super("Slow frames");
 			this.watched = watched;
+			this.least = least;
 			setDaemon(true);
 		}
 
 		@Override
 		public void run() {
 			while (!done) {
-				if (System.nanoTime() - FrameProbe.lastFrame() > SLOW_MS * 1_000_000L) {
+				if (System.nanoTime() - FrameProbe.lastFrame() > least * 1_000_000L) {
 					StringBuilder stack = new StringBuilder();
 					int shown = 0;
 
@@ -542,6 +542,7 @@ final class LookChecks {
 		}
 	}
 
+	/** One way over the edge between Cradle's top and east faces, every frame noted; told: the biggest jumps in where the camera is, how it is turned and the light. */
 	static String crossing(ClientGameTestContext context, TestServerContext server, String name, FaceTransform top, double lx, double up,
 			double lz, float yaw, float pitch, boolean flying, int ticks) {
 		server.runOnServer(OuterCraftClientGameTest::letPlayerHover);
@@ -565,7 +566,7 @@ final class LookChecks {
 		server.runOnServer(s -> timeServer());
 		long[] builtBefore = built();
 		Thread render = context.computeOnClient(mc -> Thread.currentThread());
-		SlowFrames slow = new SlowFrames(render);
+		SlowFrames slow = new SlowFrames(render, 25);
 		slow.start();
 		context.getInput().holdKey(options -> crossingBackward ? options.keyDown : options.keyUp);
 

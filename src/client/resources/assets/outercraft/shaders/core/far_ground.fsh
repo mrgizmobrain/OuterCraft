@@ -4,6 +4,10 @@
 #include <minecraft:dynamictransforms.glsl>
 #include <minecraft:fog.glsl>
 
+#ifndef ALPHA_CUTOUT
+#define ALPHA_CUTOUT 0.1
+#endif
+
 uniform sampler2D Sampler0;
 uniform sampler2D Sampler1;
 
@@ -19,7 +23,9 @@ layout(location = 0) out vec4 fragColor;
 // from the lightmap). ColorModulator dims a face of the planet turned further from the star than the camera's own
 // (by the vertex, see far_ground.vsh).
 //
-// Leaves and the like are drawn by the same shader, cut out where their texture is see-through.
+// Leaves and the like are drawn by the same shader, cut out where their texture is see-through; so are plants (ALPHA_CUTOUT), at the
+// very alpha the game cuts its own at (0.5). Leaves are cut lower: there is only a tree's outside here, where the game has all the leaves in it,
+// and far off, where the texture's smaller copies blur its holes, one would see through the whole tree.
 //
 // It is left out in the sections the game draws, which are the real ground of the camera's own face (the
 // neighboring faces' are drawn folded, and their patches left out there chunk by chunk as they are drawn,
@@ -82,8 +88,8 @@ void main() {
 
     vec4 texel = texture(Sampler0, texCoord);
 
-    // Leaves' holes (and any other texture's), cut out as the game cuts them: what is under them shows through.
-    if (!water && texel.a < 0.1) {
+    // Leaves' holes (and any other texture's), cut out: what is under them shows through.
+    if (!water && texel.a < ALPHA_CUTOUT) {
         discard;
     }
     // (Each face's light, mixed toward its edges, is in vertexColor: see far_ground.vsh.)

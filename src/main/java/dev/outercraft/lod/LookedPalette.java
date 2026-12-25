@@ -1,5 +1,6 @@
 package dev.outercraft.lod;
 
+import net.minecraft.tags.BlockTags;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 
@@ -41,6 +42,18 @@ record LookedPalette(GroundPatch.Palette base, WorldLook look, int water) implem
 	@Override
 	public int sprite(BlockState state, boolean top) {
 		return base.sprite(state, top);
+	}
+
+	@Override
+	public int plant(BlockState state) {
+		return base.plant(state);
+	}
+
+	/** (As the game's own tints are near by, see PlanetTints: grass and leaves by their biome's, lily pads.) */
+	@Override
+	public int tint(BlockState state, PlanetBiome biome, int realBiome, boolean darker) {
+		int rgb = base.tint(state, biome, realBiome, darker);
+		return state.is(Blocks.REDSTONE_WIRE) || state.is(BlockTags.CROPS) || (rgb & 0xFFFFFF) == 0xFFFFFF ? rgb : look.plant(rgb);
 	}
 
 	@Override

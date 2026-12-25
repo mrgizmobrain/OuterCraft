@@ -1,5 +1,6 @@
 package dev.outercraft.client.mixin;
 
+import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.llamalad7.mixinextras.injector.ModifyReturnValue;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
@@ -22,6 +23,12 @@ abstract class LocalPlayerMixin {
 	private Vec3 outercraft$flyUpTheWayYouFace(Vec3 movement, double x, double y, double z, Operation<Vec3> original) {
 		Vec3 push = TiltedFlight.verticalPush((LocalPlayer) (Object) this, x, y, z);
 		return original.call(movement, push.x, push.y, push.z);
+	}
+
+	/** Flight ends as one's own feet come down on something, whichever way up they are (see {@link TiltedFlight#standing}). */
+	@ModifyExpressionValue(method = "aiStep", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/player/LocalPlayer;onGround()Z"))
+	private boolean outercraft$landOnOwnFeet(boolean onGround) {
+		return TiltedFlight.standing((LocalPlayer) (Object) this, onGround);
 	}
 
 	@ModifyReturnValue(method = "raycastHitResult", at = @At("RETURN"))

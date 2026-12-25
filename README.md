@@ -3,7 +3,7 @@
 > [!WARNING]
 > **This mod was made largely with AI.** Most of its code, tests and documentation were written by an AI coding assistant (Claude), directed and play-tested by a person. Expect rough edges, and review the code before you rely on it.
 
-A Fabric mod for Minecraft 26.3 that turns the world into a solar system of cube planets. Each planet is a cube of six faces you can walk all the way around, with its own gravity, day and night, climate and seas. Moons, asteroid clusters, space stations and satellites orbit them. You fly between them with thrusters or a rocket pack.
+A Fabric mod for Minecraft 26.3 that turns the world into a solar system of cube planets. Each planet is a cube of six faces you can walk all the way around, with its own gravity, day and night, climate and seas. Moons, asteroid clusters, space stations and satellites orbit them. You fly between them with thrusters or a thruster pack.
 
 The mod was inspired by the game Outer Wilds, hence the name OuterCraft.
 
@@ -16,7 +16,7 @@ The mod was inspired by the game Outer Wilds, hence the name OuterCraft.
 - **Space.** No air, weightlessness where nothing pulls, re-entry fire, sealed rooms that hold air and rush it out through a breach.
 - **The Nether, reached through the stars.** Three layers: the floor, a weightless band of floating islands, and the roof turned upside down, the floor and roof sliding slowly past the band. Nether portals no longer work.
 - **Other galaxies, through the End.** Home's End is the space between galaxies: once its dragon is dead, each other galaxy's island and dragon wait among the outer islands under its glow, and its exit portal leads into the galaxy itself, endlessly many of them, spirals, ellipticals and irregulars, each made the first time anyone gets there.
-- **Getting around.** Thrusters and a rocket pack. In zero g, push off rock with jump and hold on to it with sneak.
+- **Getting around.** Thrusters, and a Thruster Pack that leaves your hands free. In zero g, push off rock with jump and hold on to it with sneak.
 - **Multiplayer**, and it works with Sodium, Iris shader packs, and biome mods such as Terralith and Biomes O' Plenty.
 
 ## Installing
@@ -24,11 +24,11 @@ The mod was inspired by the game Outer Wilds, hence the name OuterCraft.
 1. Install [Fabric Loader](https://fabricmc.net/use/) 0.20.1 or newer for Minecraft 26.3.
 2. Put [Fabric API](https://modrinth.com/mod/fabric-api) and `outercraft-<version>.jar` (from the releases) in your `mods` folder.
 3. Optional: [Sodium](https://modrinth.com/mod/sodium) 0.9.3. Iris with shader packs, Distant Horizons, Voxy, minimaps, and biome and structure mods work too, some with limits: see [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md).
-4. Create a new world and choose the **OuterCraft** world type. The world-size screen also sets the planets' size and how far apart their orbits are.
+4. Create a new world and choose the **OuterCraft** world type. Its **Customize** screen sets the planets' size, how far apart their orbits are, and whether you start on Cradle or [on a harsh planet](#a-harsh-start).
 
 Keep OuterCraft to OuterCraft worlds. With it installed, the game's other world types open and play as before, except that Nether portals don't light in them either, so there is no way to the Nether.
 
-On a dedicated server, set `level-type=outercraft:universe` in `server.properties` (and optionally `outercraft-world-size` and `outercraft-orbit-size`).
+On a dedicated server, set `level-type=outercraft:universe` in `server.properties` (and optionally `outercraft-world-size`, `outercraft-orbit-size` and `outercraft-harsh-start=true`).
 
 ## Getting started
 
@@ -38,35 +38,43 @@ You begin on Cradle, a world much like the one you know. To leave it you need a 
 |---|---|---|
 | I | 2 firework rockets with 3 gunpowder each, a stone button, 6 copper ingots | getting about where nothing pulls on you |
 | II | a tier I, 2 more of those rockets, 6 iron ingots | leaving moons and small planets from the ground, and Cradle from high up |
-| III | a tier II, 2 blaze rods, 6 blocks of iron | long leaps and soft landings on Cradle |
-| IV | a tier III, 2 TNT, 6 netherite ingots | climbing straight off any world |
+| III | a tier II, 2 blaze rods, 6 blocks of iron | leaving Cradle from the ground, and any world not much heavier |
+| IV | a tier III, 2 TNT, 6 netherite ingots | climbing fast off any world |
 
-A full tank burns for a minute a tier. Craft a Thruster together with gunpowder to refill it, 5 seconds for each. A **Rocket Pack** (two tier III Thrusters, four of the rockets, two levers and a leather chestplate) burns for 5 minutes and leaves your hands free.
+A full tank burns for a minute a tier. Craft a Thruster together with gunpowder to refill it, 5 seconds for each. A **Thruster Pack** (two tier III Thrusters, four of the rockets, two levers and a leather chestplate) burns for 5 minutes and leaves your hands free. Hold jump in the air to climb as a tier III does.
 
-Your first way up is a tier II and a tall tower. Cradle pulls least over the corners of its faces, so build there, to about 200 blocks above the ground, and fire straight up. Then:
+Your first way up is a tier II and a tall tower. Cradle pulls least over the corners of its faces, so build there, to about 180 blocks above the ground, and fire straight up. Then:
 
 - **Air.** There is none in space: you hold your breath as you do under water. Respiration makes it last longer, and Water Breathing or Conduit Power keep it from running out. A sealed room with plants in it has air to breathe.
 - **The way home.** Bring gunpowder. Meeting the air at speed sets you on fire, so slow down first.
-- **Blaze rods and netherite** are in the Nether, and [the way there](#the-nether) is through a star.
+- **Blaze rods and netherite** are in the Nether, and [the way there](#the-nether) is through a star. With a tier III or a Thruster Pack you need no tower.
 
 With cheats on, `/oc tp <place>` takes you anywhere in the system, for example `/oc tp cradle top` or `/oc tp Cradle-Station`. `/oc planet traits <planet>` tells what a planet is like, and arriving with `/oc go <star>` says it in a sentence.
 
-Past your render distance you see simplified far ground out to the horizon, made from the real blocks of every chunk the server has generated (and a guess from the world's seed where none has been yet), with trees in their real shapes and floating rocks really floating. Going up into space, the whole planet stays drawn that way, coarser the farther off it is, and the sky darkens gradually as the air thins, to space's black a little above the clouds. Seen from space a planet's air is a thin blue shell, lit on the side facing its star and dark over its night side, with sunset colors along the line between.
+### A harsh start
+
+For more of a challenge, set **Start on** to **A harsh planet** on the Customize screen. You then begin on a random desert planet of another star, in the morning and with trees near by, but its air is so thin that it lasts you a minute or two. A small closed room with plants in it (one for every 20 blocks of space) is the first thing to build: you get your breath back there. Dying takes you back to that planet, not to Cradle.
+
+Cradle's good air is a long way off. You are told how far and at which star as you begin, and `/oc stars` tells you again. Flying there takes hundreds of thousands of blocks between the stars; through your own star and [the Nether](#the-nether) it is a few hundred.
+
+### Seeing far
+
+Past your render distance you see simplified far ground out to the horizon, made from the real blocks of every chunk the server has generated (and a guess from the world's seed where none has been yet), with trees in their real shapes, grass and shrubs on what is near, and floating rocks really floating. Going up into space, the whole planet stays drawn that way, coarser the farther off it is, and the sky darkens gradually as the air thins, to space's black a little above the clouds. Seen from space a planet's air is a thin blue shell, lit on the side facing its star and dark over its night side, with sunset colors along the line between.
 
 The night sky is the galaxy you live in: every star is a real star, worked out from your world (some 150,000 of them), colored by how hot it is and as bright as its light reaching you. Your nearest neighbors are scattered all over the sky; the far-off ones crowd along the band. The Milky Way runs across the sky as a band with dark lanes of dust, brightest toward the galaxy's core.
 
 The whole galaxy is the whole world: its disk lies flat across it, with the black hole at its center in the world's middle, and every star in it has a system of its own in the same world, made the first time someone goes there. A system has planets and moons, a belt and stations, by the same rules as home's, but round a star of its kind. A red dwarf is small and dim, its light orange-red, with its planets huddled close; a blue giant is big and bright, and its close planets are scorched. `/oc stars` lists the stars nearest you, and `/oc go <star>` takes you to one (`/oc go home` brings you back). (Up to 3x a galaxy has some 150,000 stars, packed as close as their systems allow; bigger worlds' systems are bigger, so fewer fit: some 36,000 at 5x, and at 10x from about 1,500 to 31,000 depending on how wide the orbits are.)
 
-You can also fly there. Keep going past the edge of a system, beyond its star's space, and you come out between the stars. Out there is full size, and nothing changes as you cross: you keep your place, your heading and your speed, and each system is still drawn as it looks from inside, only smaller the farther you go, until it is one more star in the sky. The stars glide past as you travel. Nothing pulls on you and nothing slows you down out there, and there is no air, so getting anywhere is up to your Thruster or rocket pack and the fuel you bring. Neighboring stars are some 300,000 blocks apart at the default size (more in bigger worlds), minutes of flight even at hundreds of blocks a tick; the black hole at the galaxy's center is some 15 million blocks from home. Hold attack with a Thruster in hand to fire it in reverse: it pushes you back the way you are looking, so you can watch where you are going and slow down at the same time. Come in too fast and you will fly straight through a system. A line at the top of the screen names the star in your sights, its kind, how far it is, and how long it takes to get there at your speed. `/oc go <star> outside` puts you just outside one, and `/oc where` tells you where you are. Only players travel between the stars: anything else, or anyone riding something, is held at a system's edge, and everyone is held at the galaxy's own edges, its rim and some 6 million blocks above and below its middle. Out there the whole height is space, the blocks' heights too, so you can fly through where the ground would be without falling out of the world. The planets' and moons' own blocks are in the corners of the world the round galaxy leaves (home's planet some 21 million blocks out along both x and z), and worlds made before this layout keep working but get it wrong: start a new one.
+You can also fly there. Keep going past the edge of a system, beyond its star's space, and you come out between the stars. Out there is full size, and nothing changes as you cross: you keep your place, your heading and your speed, and each system is still drawn as it looks from inside, only smaller the farther you go, until it is one more star in the sky. The stars glide past as you travel. Nothing pulls on you and nothing slows you down out there, and there is no air, so getting anywhere is up to your Thruster or thruster pack and the fuel you bring. Neighboring stars are some 300,000 blocks apart at the default size (more in bigger worlds), minutes of flight even at hundreds of blocks a tick; the black hole at the galaxy's center is some 15 million blocks from home. Hold attack with a Thruster in hand to fire it in reverse: it pushes you back the way you are looking, so you can watch where you are going and slow down at the same time. Come in too fast and you will fly straight through a system. A line at the top of the screen names the star in your sights, its kind, how far it is, and how long it takes to get there at your speed. `/oc go <star> outside` puts you just outside one, and `/oc where` tells you where you are. Only players travel between the stars: anything else, or anyone riding something, is held at a system's edge, and everyone is held at the galaxy's own edges, its rim and some 6 million blocks above and below its middle. Out there the whole height is space, the blocks' heights too, so you can fly through where the ground would be without falling out of the world. The planets' and moons' own blocks are in the corners of the world the round galaxy leaves (home's planet some 21 million blocks out along both x and z), and worlds made before this layout keep working but get it wrong: start a new one.
 
 ## Settings
 
 **Options**, then **OuterCraft Settings...** at the bottom:
 
 - **Clouds.** Planets' clouds follow Clouds in Video Settings, so with those off there are none. Here you can have them fancy, fast or off whatever is set there.
-- **Far Ground.** How far off the ground past your render distance is still drawn block by block. High Detail takes more memory.
+- **Far Ground.** How far off the ground past your render distance is still drawn block by block, with its grass and shrubs. High Detail takes more memory; Low Detail has no shrubs.
 - **Star Glare.** How strongly a star's light washes over the view close to it.
-- **Flight Readout.** The line above the hotbar while a Thruster or Rocket Pack fires.
+- **Flight Readout.** The line above the hotbar while a Thruster or Thruster Pack fires.
 - **Engines** and **Hum of Space.** How loud they are.
 
 They are kept in `config/outercraft.json`, for all your worlds.

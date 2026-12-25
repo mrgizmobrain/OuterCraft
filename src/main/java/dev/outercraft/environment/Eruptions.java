@@ -18,6 +18,7 @@ import dev.outercraft.math.CubeFace;
 import dev.outercraft.math.FaceTransform;
 import dev.outercraft.physics.BodyGravity;
 import dev.outercraft.universe.Frame;
+import dev.outercraft.universe.ThereNow;
 import dev.outercraft.universe.Universe;
 import dev.outercraft.universe.UniverseDimension;
 import dev.outercraft.worldgen.PlanetTerrain;
@@ -80,7 +81,7 @@ public final class Eruptions {
 				double[] mouth = mouth(terrain, v);
 				BlockPos vent = BlockPos.containing(t.originX() + mouth[0], t.originY() + frame.body().halfWidth() + mouth[1], t.originZ() + mouth[2]);
 
-				if (level.isLoaded(vent)) {
+				if (ThereNow.is(level, vent)) {
 					erupt(level, v, vent, Math.floorMod(time + v.phase(), v.period()), BodyGravity.factor(frame.body()));
 				}
 			}

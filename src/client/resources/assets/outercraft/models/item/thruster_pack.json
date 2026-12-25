@@ -1,6 +1,6 @@
 {
   "parent": "minecraft:item/generated",
   "textures": {
-    "layer0": "outercraft:item/rocket_pack"
+    "layer0": "outercraft:item/thruster_pack"
   }
 }

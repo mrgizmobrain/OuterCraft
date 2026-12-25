@@ -18,6 +18,7 @@ What OuterCraft is, is in the [README](../README.md). This page is for working o
 | 9 | Twin planets | 2026-12-23 |
 | | Edges, shader packs, far ground and generators refined | 2026-12-24 |
 | | Fixes, looks, sounds and settings; the big classes split up; this page | 2026-12-24 |
+| | Shrubs on far ground, no more freezes in flight, stronger thrusters, a harsh start | 2026-12-25 |
 
 ## How it works, in short
 
@@ -46,7 +47,7 @@ GitHub runs the unit tests and the dedicated server on every push (`.github/work
 ## Open
 
 **Ideas, none begun:**
-- **The way into space.** Advancements that lead there. A way off Cradle without the tall tower, such as a launch booster. An air tank, for trips longer than a breath.
+- **The way into space.** Advancements that lead there. A first way off Cradle without the tall tower, such as a launch booster (a tier III and the Thruster Pack need no tower, but their blaze rods are in the Nether). An air tank, for trips longer than a breath.
 - **Monsters that notice you over an edge.** They don't see past their own face.
 - **Structures that tell something:** notes that point from one to the next.
 - **Water and redstone over an edge.**

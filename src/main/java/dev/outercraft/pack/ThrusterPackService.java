@@ -14,23 +14,23 @@ import net.minecraft.world.phys.Vec3;
 import dev.outercraft.WorldMemory;
 import dev.outercraft.item.FuelTank;
 import dev.outercraft.item.OuterCraftItems;
-import dev.outercraft.item.RocketPackItem;
+import dev.outercraft.item.ThrusterPackItem;
 import dev.outercraft.physics.BodyGravity;
 import dev.outercraft.universe.UniverseDimension;
 
 /**
- * Server side of rocket packs: burns the fuel of every pack being fired (by the movement keys each
- * client reports, and the brake, see {@link RocketPackPayload}), makes the exhaust, and says that it
- * fires ({@link Engines}). The push itself is the wearer's own client's (see {@link RocketPack#fire}).
+ * Server side of thruster packs: burns the fuel of every pack being fired (by the movement keys each
+ * client reports, and the brake, see {@link ThrusterPackPayload}), makes the exhaust, and says that it
+ * fires ({@link Engines}). The push itself is the wearer's own client's (see {@link ThrusterPack#fire}).
  */
-public final class RocketPackService {
+public final class ThrusterPackService {
 	private static final Set<UUID> BRAKING = WorldMemory.ofPlayers(ConcurrentHashMap.newKeySet());
 
-	private RocketPackService() {
+	private ThrusterPackService() {
 	}
 
 	/** A client says its player has pressed or let go of the brake. */
-	public static void onBrake(ServerPlayer player, RocketPackPayload payload) {
+	public static void onBrake(ServerPlayer player, ThrusterPackPayload payload) {
 		if (payload.brake()) {
 			BRAKING.add(player.getUUID());
 		} else {
@@ -39,26 +39,26 @@ public final class RocketPackService {
 	}
 
 	/** What a player is asking of their pack, as far as the server knows. */
-	public static RocketPack.Keys keysOf(ServerPlayer player) {
+	public static ThrusterPack.Keys keysOf(ServerPlayer player) {
 		Input input = player.getLastClientInput();
-		return new RocketPack.Keys(axis(input.forward(), input.backward()), axis(input.left(), input.right()), axis(input.jump(), input.shift()), input.sprint(),
+		return new ThrusterPack.Keys(axis(input.forward(), input.backward()), axis(input.left(), input.right()), axis(input.jump(), input.shift()), input.sprint(),
 				BRAKING.contains(player.getUUID()));
 	}
 
 	/**
-	 * One tick of a player's pack hovering them (see {@link RocketPack#hovers}): its fuel, while lifting
+	 * One tick of a player's pack hovering them (see {@link ThrusterPack#hovers}): its fuel, while lifting
 	 * a fall counted only as far as the speed it has been slowed to, and the exhaust below them.
 	 */
-	private static void hover(ServerLevel level, ServerPlayer player, RocketPack.Keys keys) {
-		ItemStack pack = RocketPackItem.worn(player);
+	private static void hover(ServerLevel level, ServerPlayer player, ThrusterPack.Keys keys) {
+		ItemStack pack = ThrusterPackItem.worn(player);
 
 		if (!player.getAbilities().instabuild) {
-			pack.set(OuterCraftItems.FUEL, Math.max(0, FuelTank.fuel(pack) - RocketPack.hoverBurn(keys)));
+			pack.set(OuterCraftItems.FUEL, Math.max(0, FuelTank.fuel(pack) - ThrusterPack.hoverBurn(keys)));
 		}
 
 		if (keys.up() > 0) {
 			double downward = -player.getKnownMovement().y;
-			player.fallDistance = Math.min(player.fallDistance, RocketPack.fallFor(downward, BodyGravity.factorAt(level, player.getX(), player.getY(), player.getZ())));
+			player.fallDistance = Math.min(player.fallDistance, ThrusterPack.fallFor(downward, BodyGravity.factorAt(level, player.getX(), player.getY(), player.getZ())));
 		}
 
 		level.sendParticles(ParticleTypes.FIREWORK, player.getX(), player.getY() + 0.5, player.getZ(), 1, 0.1, 0.05, 0.1, 0.02);
@@ -76,18 +76,18 @@ public final class RocketPackService {
 		}
 
 		for (ServerPlayer player : level.players()) {
-			RocketPack.Keys keys = keysOf(player);
+			ThrusterPack.Keys keys = keysOf(player);
 
-			if (RocketPack.hovers(player, keys)) {
+			if (ThrusterPack.hovers(player, keys)) {
 				hover(level, player, keys);
 				continue;
 			}
 
-			if (!keys.firing() || !RocketPack.usable(player)) {
+			if (!keys.firing() || !ThrusterPack.usable(player)) {
 				continue;
 			}
 
-			ItemStack pack = RocketPackItem.worn(player);
+			ItemStack pack = ThrusterPackItem.worn(player);
 
 			if (!player.getAbilities().instabuild) {
 				pack.set(OuterCraftItems.FUEL, Math.max(0, FuelTank.fuel(pack) - keys.burn()));

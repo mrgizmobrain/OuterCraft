@@ -182,7 +182,7 @@ final class SettingsChecks {
 		server.runOnServer(OuterCraftClientGameTest::letPlayerHover);
 		command(server, "execute as @p at @s run tp @s ~ ~60 ~ 0 25");
 		settle(context, connection);
-		int[] patches = new int[GroundDetail.values().length];
+		int[] patches = new int[GroundDetail.values().length], shrubs = new int[GroundDetail.values().length];
 
 		for (GroundDetail detail : GroundDetail.values()) {
 			context.runOnClient(mc -> ClientSettings.FAR_GROUND.set(detail));
@@ -190,13 +190,17 @@ final class SettingsChecks {
 			context.waitFor(mc -> FarGroundRenderer.groundWaiting() == 0, 1200);
 			context.waitTicks(5);
 			patches[detail.ordinal()] = context.computeOnClient(mc -> FarGroundRenderer.groundPiecesDrawn());
+			shrubs[detail.ordinal()] = context.computeOnClient(mc -> FarGroundRenderer.plantPlanes());
 			context.takeScreenshot("settings-far-ground-" + detail.getSerializedName());
 		}
 
 		context.runOnClient(mc -> ClientSettings.FAR_GROUND.set(GroundDetail.NORMAL));
-		OuterCraft.LOGGER.info("Far ground from over Cradle: {} patches at low detail, {} at normal, {} at high", patches[0], patches[1], patches[2]);
+		OuterCraft.LOGGER.info("Far ground from over Cradle: {} patches at low detail, {} at normal, {} at high; {}, {} and {} planes of grass and shrubs", patches[0], patches[1], patches[2],
+				shrubs[0], shrubs[1], shrubs[2]);
 		check(patches[0] > 0 && patches[0] < patches[1] && patches[1] < patches[2],
 				"far ground should be in more patches the finer it is set: " + patches[0] + ", " + patches[1] + ", " + patches[2]);
+		check(shrubs[0] == 0 && shrubs[1] > 1000 && shrubs[2] > 1.5 * shrubs[1],
+				"grass and shrubs should stand on the far ground, farther off the finer it is set, and none at low detail: " + shrubs[0] + ", " + shrubs[1] + ", " + shrubs[2]);
 	}
 
 	/** Out in the star's space: the flight readout, and how loud the hum and the engines are; and close over its ground, its glare. */

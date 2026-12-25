@@ -298,7 +298,7 @@ final class SurvivalChecks {
 
 	/**
 	 * Phase 6b: the thruster (a recipe per tier, refueled with gunpowder, firing the way you look while
-	 * use is held; tier III leaps but cannot leave the ground, and climbs into space from the build limit); air that runs
+	 * use is held; tier II leaps but cannot leave the ground, tier III climbs from it into space); air that runs
 	 * out in space and on moons as it does underwater; moons with their own
 	 * weaker gravity and a black sky; the star's heat against Fire Resistance and Fire Protection.
 	 */
@@ -380,16 +380,16 @@ final class SurvivalChecks {
 		check(burned >= 8 && burned <= 14, "half a second of thrust should burn about 10 ticks of fuel, burned " + burned);
 		context.takeScreenshot("phase6b-thruster-in-space");
 
-		// On the ground, tier III gives a big leap and a slow way down, but cannot lift you away:
+		// On the ground, tier II gives a big leap and a slow way down, but cannot lift you away:
 		// it pushes a little less than the home planet's gravity pulls.
 		FaceTransform top = cradle.faceTransform(CubeFace.POS_Y);
 		command(server, "execute as @p run oc tp cradle top");
 		settle(context, connection);
-		command(server, "item replace entity @p weapon.mainhand with outercraft:thruster[outercraft:thrust=3,outercraft:fuel=600]");
+		command(server, "item replace entity @p weapon.mainhand with outercraft:thruster[outercraft:thrust=2,outercraft:fuel=600]");
 		double[] here = context.computeOnClient(mc -> new double[] {mc.player.getX(), mc.player.getY(), mc.player.getZ()});
-		// Open sky overhead (a tree there would stop the leap).
+		// Open sky overhead (a tree there, or a rock floating far up, would stop the leap, and the climb after it).
 		int hx = (int) Math.floor(here[0]), hy = (int) Math.floor(here[1]), hz = (int) Math.floor(here[2]);
-		command(server, "fill " + (hx - 2) + " " + hy + " " + (hz - 2) + " " + (hx + 2) + " " + (hy + 30) + " " + (hz + 2) + " minecraft:air");
+		command(server, "fill " + (hx - 2) + " " + hy + " " + (hz - 2) + " " + (hx + 2) + " " + (hy + 200) + " " + (hz + 2) + " minecraft:air");
 		context.waitTicks(3);
 
 		// Here chips off a block still hop and fall, as hard as the planet pulls.
@@ -421,20 +421,14 @@ final class SurvivalChecks {
 
 		context.runOnClient(mc -> mc.options.keyUse.setDown(false));
 		boolean backDown = context.computeOnClient(mc -> mc.player.onGround() && isIn(mc.player.getX(), mc.player.getY(), mc.player.getZ(), cradle.frame(CubeFace.POS_Y)));
-		OuterCraft.LOGGER.info("Tier III from the ground: rose {} blocks, then came back down: {}", Math.round((highest - groundY) * 10) / 10.0, backDown);
-		check(backDown && highest - groundY > 6 && highest - groundY < 20, "tier III on the ground should leap and come back down, rose " + (highest - groundY));
+		OuterCraft.LOGGER.info("Tier II from the ground: rose {} blocks, then came back down: {}", Math.round((highest - groundY) * 10) / 10.0, backDown);
+		check(backDown && highest - groundY > 3 && highest - groundY < 20, "tier II on the ground should leap and come back down, rose " + (highest - groundY));
 
-		// From the build limit, where gravity has started fading, it climbs out into space.
-		int pillarY = top.originY() + (int) Math.floor(cradle.buildRadius()) - 2;
-		command(server, "setblock " + top.originX() + " " + pillarY + " " + top.originZ() + " minecraft:stone");
-		check(server.computeOnServer(s -> s.overworld().getBlockState(new BlockPos(top.originX(), pillarY, top.originZ())).is(Blocks.STONE)), "the pillar was not placed");
-		command(server, "item replace entity @p weapon.mainhand with outercraft:thruster[outercraft:thrust=3,outercraft:fuel=600]");
-		launch(server, top.originX() + 0.5, pillarY + 1, top.originZ() + 0.5, 0, 0, 0);
-		context.waitFor(mc -> mc.player.onGround() && isIn(mc.player.getX(), mc.player.getY(), mc.player.getZ(), cradle.frame(CubeFace.POS_Y)), 100);
+		// Tier III climbs from there out into space (2026-12-25), within a minute of its three.
+		command(server, "item replace entity @p weapon.mainhand with outercraft:thruster[outercraft:thrust=3,outercraft:fuel=1200]");
 		// Face straight up (set by the server, which has the last word on where the player looks).
 		command(server, "execute as @p at @s run tp @s ~ ~ ~ 0 -90");
 		context.waitTicks(10);
-		OuterCraft.LOGGER.info("Standing on the pillar at the build limit, y {}", pillarY + 1);
 		double climbStart = clientTime(context);
 		// Standing, the ground holds you with full gravity; jump, then fire straight up.
 		context.runOnClient(mc -> mc.player.setXRot(-90));
@@ -445,7 +439,7 @@ final class SurvivalChecks {
 		});
 		boolean inSpace = false;
 
-		for (int waited = 0; waited < 500 && !inSpace; waited += 20) {
+		for (int waited = 0; waited < 900 && !inSpace; waited += 20) {
 			context.waitTicks(20);
 			double[] state = context.computeOnClient(mc -> new double[] {mc.player.getY(), mc.player.getDeltaMovement().y, mc.player.isUsingItem() ? 1 : 0,
 					isIn(mc.player.getX(), mc.player.getY(), mc.player.getZ(), cradle.spaceFrame()) ? 1 : 0});
@@ -454,10 +448,8 @@ final class SurvivalChecks {
 		}
 
 		context.runOnClient(mc -> mc.options.keyUse.setDown(false));
-		OuterCraft.LOGGER.info("A tier-3 thruster climbed from the build limit (y {}) into space in {} ticks", pillarY + 1, clientTime(context) - climbStart);
-		check(inSpace, "a tier-3 thruster should climb from the build limit into space");
-		// Out in space, that chunk is no longer loaded, so the command would do nothing; setting it directly loads it.
-		server.runOnServer(s -> s.overworld().setBlock(new BlockPos(top.originX(), pillarY, top.originZ()), Blocks.AIR.defaultBlockState(), 3));
+		OuterCraft.LOGGER.info("A tier-3 thruster climbed from Cradle's ground (y {}) into space in {} ticks", groundY, clientTime(context) - climbStart);
+		check(inSpace, "a tier-3 thruster should climb from Cradle's ground into space");
 
 		// On the moon: no air (it runs out unless something stops it), weaker gravity, a black sky by day.
 		command(server, "effect clear @p minecraft:water_breathing");

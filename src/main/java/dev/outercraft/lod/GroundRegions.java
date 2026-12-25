@@ -40,7 +40,7 @@ public final class GroundRegions {
 	/**
 	 * What a file starts with: this, then how many numbers a summary has, for summaries packed as they are sent (each number as it
 	 * differs from the last column's, mostly a byte). Files from before 2026-12-23 start with how many numbers a summary has, and have
-	 * them plain: some four times as much to read and write.
+	 * them plain: some four times as much to read and write. (A summary had fewer numbers until 2026-12-25: {@link RealGround#widened}.)
 	 */
 	private static final int PACKED = 0x0C6F_0002;
 	/** The most bytes a number takes packed. */
@@ -229,23 +229,24 @@ public final class GroundRegions {
 		ByteBuffer in = ByteBuffer.wrap(bytes);
 		int first = in.getInt();
 		boolean packed = first == PACKED;
+		int numbers = packed ? in.getInt() : first, perColumn = numbers / 256;
 
-		if ((packed ? in.getInt() : first) != RealGround.SIZE) {
+		if (numbers != RealGround.SIZE && numbers != 256 * RealGround.PER_COLUMN_BEFORE) {
 			return;
 		}
 
 		for (int k = in.getInt(); k > 0; k--) {
 			long chunk = in.getLong();
-			int[] summary = new int[RealGround.SIZE];
+			int[] summary = new int[numbers];
 
 			if (packed) {
-				in.position(unpack(bytes, in.position(), summary));
+				in.position(unpack(bytes, in.position(), summary, perColumn));
 			} else {
 				in.asIntBuffer().get(summary);
 				in.position(in.position() + 4 * summary.length);
 			}
 
-			region.chunks.compareAndSet(place(chunk), null, summary);
+			region.chunks.compareAndSet(place(chunk), null, numbers == RealGround.SIZE ? summary : RealGround.widened(summary));
 		}
 	}
 
@@ -328,8 +329,8 @@ public final class GroundRegions {
 		return at;
 	}
 
-	/** What {@link #pack} packed, from a place in some bytes on; the place after it. */
-	static int unpack(byte[] in, int from, int[] summary) {
+	/** What {@link #pack} packed, from a place in some bytes on, at so many numbers a column; the place after it. */
+	static int unpack(byte[] in, int from, int[] summary, int perColumn) {
 		int at = from;
 
 		for (int v = 0; v < summary.length; v++) {
@@ -340,7 +341,7 @@ public final class GroundRegions {
 				value |= (next & 0x7F) << shift;
 			}
 
-			summary[v] = (value >>> 1 ^ -(value & 1)) + (v >= RealGround.PER_COLUMN ? summary[v - RealGround.PER_COLUMN] : 0);
+			summary[v] = (value >>> 1 ^ -(value & 1)) + (v >= perColumn ? summary[v - perColumn] : 0);
 		}
 
 		return at;

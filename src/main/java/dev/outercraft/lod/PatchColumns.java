@@ -14,6 +14,7 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
 
 import dev.outercraft.math.CubeFace;
 import dev.outercraft.math.FaceTransform;
@@ -113,6 +114,15 @@ final class PatchColumns implements FarTrees.Land {
 	/** And of what hovers over it. */
 	final int[] hungGlow = new int[ALL];
 
+	/** Plants are drawn on columns up to so many blocks wide; and so many can stand on one. */
+	static final int PLANTED = 2, PLANTS = PLANTED * PLANTED;
+	/** Whether the patch's are. */
+	boolean planted;
+	/** For each of a column's blocks (by rows along z), how many blocks high a plant (or the like) stands on it; 0 for none. */
+	final byte[] plantHigh = new byte[ALL * PLANTS];
+	/** Its model as the palette numbers them, for its lowest block and then for those over it; and what its texture is tinted with. */
+	final int[] plantModel = new int[2 * ALL * PLANTS], plantTint = new int[ALL * PLANTS];
+
 	/** The ground's height, as the generator measures it (a sea's floor's). */
 	private final int[] ground = new int[ALL];
 	private final boolean[] told = new boolean[ALL];
@@ -161,7 +171,7 @@ final class PatchColumns implements FarTrees.Land {
 
 	/** Works out a patch's columns (see {@link GroundPatch#build}). */
 	void fill(Universe universe, PlanetTerrain terrain, @Nullable PlanetClimate climate, GroundPatch.@Nullable Palette palette, GroundPatch.@Nullable Known known,
-			CubeFace face, int level, int i, int j, GroundPatch.@Nullable Edits edits) {
+			CubeFace face, int level, int i, int j, GroundPatch.@Nullable Edits edits, boolean planted) {
 		this.terrain = terrain;
 		this.climate = climate;
 		this.known = known;
@@ -175,6 +185,7 @@ final class PatchColumns implements FarTrees.Land {
 		map = body.faceTransform(face);
 		c = 1 << level;
 		r = body.halfWidth();
+		this.planted = planted && palette != null && c <= PLANTED;
 		int e = GroundPatch.extent(terrain);
 		x0 = -e + i * GroundPatch.size(level);
 		z0 = -e + j * GroundPatch.size(level);
@@ -260,6 +271,11 @@ final class PatchColumns implements FarTrees.Land {
 		Arrays.fill(glow, 0);
 		Arrays.fill(hungGlow, 0);
 		Arrays.fill(cap, 1);
+
+		if (planted) {
+			Arrays.fill(plantHigh, (byte) 0);
+		}
+
 		tones.clear();
 		sprites.clear();
 		chunkGlow.clear();
@@ -432,6 +448,10 @@ final class PatchColumns implements FarTrees.Land {
 
 		showOver(at, real, n);
 
+		if (planted && log == null && (!wet || open && real[n + 9] != RealGround.NOT_SEEN)) {
+			plant(at, 0, real[n + 9], state, lx, lz);
+		}
+
 		if (log != null) {
 			show(at, log, log, log);
 		} else if (wet) {
@@ -461,6 +481,9 @@ final class PatchColumns implements FarTrees.Land {
 
 	/** Snow and trees on a wide column of chunks told of, summed over some of its columns. */
 	private final int[] sums = new int[3], leafSums = new int[3];
+	/** What stands on each of its blocks, as their summaries have it, and on what. */
+	private final int[] standing = new int[PLANTS];
+	private final @Nullable BlockState[] standingOn = new BlockState[PLANTS];
 
 	/**
 	 * A column several blocks wide as the server has told of the chunk its middle is in: what most of it is (land or sea), as high as
@@ -484,6 +507,7 @@ final class PatchColumns implements FarTrees.Land {
 		BlockState rock = null;
 		Arrays.fill(sums, 0);
 		Arrays.fill(leafSums, 0);
+		Arrays.fill(standingOn, null);
 
 		for (int k = 0; k < side * side; k++) {
 			int x = lx - c / 2 + (k / side) * step + step / 2, z = lz - c / 2 + (k % side) * step + step / 2;
@@ -545,6 +569,12 @@ final class PatchColumns implements FarTrees.Land {
 
 				if (inner) {
 					add(sums, toneIn(state, here[n + 7], true, x, z));
+				}
+
+				// (A trunk stands where a plant would.)
+				if (planted && inner && (hung || here[n + 8] == 0)) {
+					standing[k] = here[n + 9];
+					standingOn[k] = state;
 				}
 			}
 
@@ -617,6 +647,12 @@ final class PatchColumns implements FarTrees.Land {
 		if (inner) {
 			show(at, land, landSide, landUnder);
 			topTone[at] = average(sums, lands);
+
+			for (int k = 0; planted && k < side * side; k++) {
+				if (standingOn[k] != null) {
+					plant(at, k, standing[k], standingOn[k], lx - c / 2 + k / side, lz - c / 2 + k % side);
+				}
+			}
 		}
 
 		if (crowns > 0) {
@@ -804,17 +840,17 @@ final class PatchColumns implements FarTrees.Land {
 			return;
 		}
 
-		// A star's: its lava sea, and its outcrops' netherrack (Phase 7d); all lit by its lava.
+		// A star's: its lava sea, and its outcrops' netherrack (Phase 7d); all lit by its lava. (The sea was in the far model's
+		// gold, with no texture, until 2026-12-25: beside the real one's red it stood out.)
 		if (body.isStar()) {
 			boolean sea = ground[at] <= PlanetTerrain.SEA_LEVEL_OFFSET;
 			glow[at] = 15;
 
-			if (sea || palette == null) {
+			if (palette == null) {
 				paint(at, sea ? BodyLod.STAR_LAVA : BodyLod.STAR_ROCK);
 			} else {
-				BlockState rock = Blocks.NETHERRACK.defaultBlockState();
-				tints[at] = PlanetBiome.byOrdinal(0);
-				show(at, rock, rock, rock);
+				BlockState state = (sea ? Blocks.LAVA : Blocks.NETHERRACK).defaultBlockState();
+				show(at, state, state, state);
 			}
 
 			return;
@@ -845,12 +881,46 @@ final class PatchColumns implements FarTrees.Land {
 
 		under = under == null ? state : under;
 		glow[at] = state.getLightEmission();
+		boolean plants = false;
 
-		if (sea[at] == 0 && crownTop[at] == 0 && holdsSnow(state) && snowsAt(tints[at], lx, top[at], lz)) {
+		for (int k = 0; planted && sea[at] == 0 && crownTop[at] == 0 && k < c * c; k++) {
+			plants |= plant(at, k, RealGround.NOT_SEEN, state, lx - c / 2 + k / c, lz - c / 2 + k % c);
+		}
+
+		// (Where a plant stands no snow comes to lie.)
+		if (sea[at] == 0 && crownTop[at] == 0 && !(plants && c == 1) && holdsSnow(state) && snowsAt(tints[at], lx, top[at], lz)) {
 			show(at, Blocks.SNOW.defaultBlockState(), snowy(state), under);
 		} else {
 			show(at, state, state, under);
 		}
+	}
+
+	/**
+	 * What stands on one of a column's blocks, at (lx, lz) in the face's map: as a summary has it, or where nobody has looked, what may grow there by the seed.
+	 *
+	 * @param ground the block it is on
+	 * @return whether anything drawn does
+	 */
+	private boolean plant(int at, int k, int standing, BlockState ground, int lx, int lz) {
+		int what = standing != RealGround.NOT_SEEN ? standing : tints[at] == null ? 0 : FarPlants.at(body.seed(), face, lx, lz, tints[at], ground), high = RealGround.standingHigh(what);
+
+		if (high == 0) {
+			return false;
+		}
+
+		BlockState state = Block.stateById(RealGround.standing(what));
+		int model = model(state), plant = at * PLANTS + k;
+
+		if (model < 0) {
+			return false;
+		}
+
+		plantHigh[plant] = (byte) high;
+		plantModel[2 * plant] = model;
+		plantModel[2 * plant + 1] = high > 1 && state.hasProperty(BlockStateProperties.DOUBLE_BLOCK_HALF)
+				? model(state.setValue(BlockStateProperties.DOUBLE_BLOCK_HALF, DoubleBlockHalf.UPPER)) : model;
+		plantTint[plant] = tint(state, at, lx, lz);
+		return true;
 	}
 
 	/** What a floating rock by the seed looks like: on top as the ground under it (a sea's floor's sand), with the snow that lies there, and rock at its sides. */
@@ -864,11 +934,12 @@ final class PatchColumns implements FarTrees.Land {
 		hovering(at, holdsSnow(above) && snowsAt(tints[at], lx, crownTop[at], lz) ? Blocks.SNOW.defaultBlockState() : above, side, cap);
 	}
 
-	/** What something hovering over a column looks like: its top and its upper sides, and its sides below those and its underside. */
-	private void hovering(int at, BlockState above, BlockState side, int cap) {
+	/** What something hovering over a column looks like: its top and its upper sides, and its sides below those and its underside (as its top, where a summary from before 2026-12-25 has air for them). */
+	private void hovering(int at, BlockState above, BlockState below, int cap) {
+		BlockState side = below.isAir() ? above : below;
 		hoverCap[at] = cap;
 
-		if (palette == null || tints[at] == null) {
+		if (palette == null) {
 			crownTone[at] = leafTone[at] = hoverTone[at] = 0xFF808080;
 			crownSprite[at] = leafSprite[at] = hoverSprite[at] = -1;
 			return;
@@ -1176,7 +1247,7 @@ final class PatchColumns implements FarTrees.Land {
 
 	/** A column's look: the block its top shows, the one its sides show down to its {@link #cap}, and the one below. */
 	private void show(int at, BlockState above, BlockState side, BlockState below) {
-		if (palette == null || tints[at] == null) {
+		if (palette == null) {
 			paint(at, 0xFF808080);
 			return;
 		}
@@ -1230,7 +1301,7 @@ final class PatchColumns implements FarTrees.Land {
 	private void pour() {
 		for (int at = 0; at < ALL; at++) {
 			if (sea[at] != 0) {
-				seaTone[at] = palette != null && tints[at] != null ? tone(Blocks.WATER.defaultBlockState(), at, true) : PLAIN_WATER;
+				seaTone[at] = palette != null ? tone(Blocks.WATER.defaultBlockState(), at, true) : PLAIN_WATER;
 			}
 		}
 
@@ -1242,7 +1313,7 @@ final class PatchColumns implements FarTrees.Land {
 					waterTone[at] = c > WATER_BLEND ? seaTone[at] : blended(at);
 
 					if (frozen[at]) {
-						waterTone[at] = iced(palette == null || tints[at] == null ? PLAIN_ICE : tone(Blocks.ICE.defaultBlockState(), at, true), waterTone[at]);
+						waterTone[at] = iced(palette == null ? PLAIN_ICE : tone(Blocks.ICE.defaultBlockState(), at, true), waterTone[at]);
 					}
 				}
 			}
@@ -1267,7 +1338,7 @@ final class PatchColumns implements FarTrees.Land {
 		return seaTone[at] & 0xFF000000 | red / count << 16 | green / count << 8 | blue / count;
 	}
 
-	/** A block's color in a column's biome. */
+	/** A block's color in a column's biome, or in any where it has none (on a star, where nothing is tinted, or under another mod's). */
 	private int tone(BlockState state, int at, boolean above) {
 		return toneIn(state, (tints[at] == null ? 0 : tints[at].ordinal() + 1) | realTints[at] << 20, above, x0 + (at / W - 1) * c + c / 2, z0 + (at % W - 1) * c + c / 2);
 	}
@@ -1288,10 +1359,38 @@ final class PatchColumns implements FarTrees.Land {
 		return tone;
 	}
 
+	/** What a plant on one of a column's blocks is tinted with. */
+	private int tint(BlockState state, int at, int lx, int lz) {
+		PlanetBiome of = tints[at] == null ? PlanetBiome.byOrdinal(0) : tints[at];
+		boolean darker = (of == PlanetBiome.SWAMP || of == PlanetBiome.MANGROVE_SWAMP) && darkerGrass(lx, lz);
+		long key = 1L << 61 | (long) Block.getId(state) << 32 | (long) realTints[at] << 16 | (long) of.ordinal() << 1 | (darker ? 1L << 62 : 0);
+		int tint = tones.get(key);
+
+		if (tint == 0) {
+			tint = 0xFF000000 | palette.tint(state, of, realTints[at], darker);
+			tones.put(key, tint);
+		}
+
+		return tint;
+	}
+
 	/** Which of its two greens a swamp's grass has at a place, as the game has it: by a noise at its place on the map ({@code BiomeSpecialEffects.GrassColorModifier.SWAMP}). */
 	@SuppressWarnings("deprecation")
 	private boolean darkerGrass(int lx, int lz) {
 		return Biome.BIOME_INFO_NOISE.get((map.originX() + lx) * 0.0225, (map.originZ() + lz) * 0.0225) < -0.1;
+	}
+
+	/** A plant's model, as the palette numbers them (kept with the textures, under numbers no texture has). */
+	private int model(BlockState state) {
+		long key = -1L - Block.getId(state);
+		int model = sprites.getOrDefault(key, Integer.MIN_VALUE);
+
+		if (model == Integer.MIN_VALUE) {
+			model = palette.plant(state);
+			sprites.put(key, model);
+		}
+
+		return model;
 	}
 
 	private int sprite(BlockState state, boolean above) {

@@ -220,7 +220,9 @@ public final class PlayerOrientation {
 		free = false;
 		held = false;
 
-		if (!isTilted()) {
+		// (Floating in the band, one keeps one's own up whatever one touches: its blocks' tops count as ground, and head down over
+		// them the view swung a bit further upright with each touch, until 2026-12-25.)
+		if (!isTilted() || NetherLayers.layerAt(player.getZ()) == NetherLayers.Layer.BAND) {
 			return;
 		}
 

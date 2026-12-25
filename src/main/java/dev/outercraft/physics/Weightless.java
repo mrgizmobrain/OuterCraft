@@ -21,7 +21,7 @@ import dev.outercraft.universe.UniverseDimension;
  * {@link dev.outercraft.universe.OrbitingPlot}). Things there keep moving as they are until they hit
  * something; dropped items drift; sand stays put; water boils away.
  *
- * <p>Without a rocket pack, a player or mob gets about only by touching rock: holding still they cling
+ * <p>Without a thruster pack, a player or mob gets about only by touching rock: holding still they cling
  * to it, the movement keys clamber along it, jumping pushes off it the way they are looking, and
  * sneaking presses them to it, square to it. Away from any rock they drift.
  */
@@ -62,7 +62,7 @@ public final class Weightless {
 	 * One tick of a player's or mob's own movement while weightless, in place of the game's.
 	 *
 	 * @param input the movement keys (or a mob's wish to move): strafe left, up, forward
-	 * @param firing a rocket pack is pushing this tick (see {@link dev.outercraft.pack.RocketPack}): no holding on, just the move
+	 * @param firing a thruster pack is pushing this tick (see {@link dev.outercraft.pack.ThrusterPack}): no holding on, just the move
 	 */
 	public static void move(LivingEntity entity, Vec3 input, boolean jumping, boolean firing) {
 		Vec3 v = entity.getDeltaMovement();

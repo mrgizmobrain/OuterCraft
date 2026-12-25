@@ -12,6 +12,7 @@ import net.minecraft.world.level.gamerules.GameRules;
 
 import dev.outercraft.universe.Frame;
 import dev.outercraft.universe.PlanetTraits;
+import dev.outercraft.universe.ThereNow;
 import dev.outercraft.universe.Universe;
 import dev.outercraft.universe.UniverseDimension;
 import dev.outercraft.worldgen.IcyMoon;
@@ -72,7 +73,7 @@ public final class HiddenOcean {
 		double y = player.getY() + (random.nextDouble() * 2 - 1) * UP_OR_DOWN;
 		BlockPos at = BlockPos.containing(x, y, z);
 
-		if (!level.isLoaded(at) || !isIn(level, x, y, z) || !level.getFluidState(at.above()).is(FluidTags.WATER)) {
+		if (!ThereNow.is(level, at) || !isIn(level, x, y, z) || !level.getFluidState(at.above()).is(FluidTags.WATER)) {
 			return;
 		}
 

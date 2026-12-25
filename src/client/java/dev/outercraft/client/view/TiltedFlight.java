@@ -9,6 +9,8 @@ import net.minecraft.world.entity.MoverType;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.Vec3;
 
+import dev.outercraft.nether.NetherLayers;
+
 /**
  * Creative and spectator flight for a tilted player ({@link PlayerOrientation}), high above a body
  * or in space. The game works flight out in the map's own axes: the movement keys push along its
@@ -41,6 +43,16 @@ public final class TiltedFlight {
 
 		Vector3f push = PlayerOrientation.tilt(new Quaternionf()).transform(new Vector3f((float) x, (float) y, (float) z));
 		return new Vec3(push.x, push.y, push.z);
+	}
+
+	/**
+	 * Whether a player stands on something, which ends flight: {@code onGround} as the game has it goes by the map's down, but someone
+	 * floating head down in the Nether's band stands by their own, on a block's underside. (Their head against a block's top was a
+	 * landing to the game, and switched their flight off; until 2026-12-25.)
+	 */
+	public static boolean standing(LocalPlayer player, boolean onGround) {
+		return PlayerOrientation.isTilted() && NetherLayers.is(player.level()) && PlayerOrientation.up(new Vector3f()).y < -0.9f
+				? player.verticalCollision && !player.verticalCollisionBelow : onGround;
 	}
 
 	/**

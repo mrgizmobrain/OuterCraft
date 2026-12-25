@@ -11,41 +11,54 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
 import java.util.Arrays;
+import java.util.Comparator;
 import java.util.Locale;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.stream.Stream;
 
 import com.google.gson.JsonElement;
 import com.google.gson.JsonPrimitive;
 import com.mojang.serialization.JsonOps;
+import it.unimi.dsi.fastutil.longs.LongSet;
 import org.joml.Vector3d;
 import org.jspecify.annotations.Nullable;
 
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestServerContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
+import net.fabricmc.fabric.api.client.gametest.v1.world.TestWorldSave;
 import net.minecraft.client.CameraType;
+import net.minecraft.client.InactivityFpsLimit;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.OptionInstance;
 import net.minecraft.client.Options;
 import net.minecraft.client.gui.screens.worldselection.WorldCreationUiState;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.chunk.status.ChunkStatus;
 import net.minecraft.world.level.levelgen.presets.WorldPresets;
 
 import dev.outercraft.OuterCraft;
 import dev.outercraft.client.debug.FrameProbe;
 import dev.outercraft.client.render.FarGroundRenderer;
+import dev.outercraft.client.render.KnownGround;
 import dev.outercraft.client.settings.ClientSettings;
+import dev.outercraft.lod.RealGround;
 import dev.outercraft.math.CubeFace;
 import dev.outercraft.math.FaceTransform;
+import dev.outercraft.tracking.CompositeTrackingView;
 import dev.outercraft.universe.BodySpec;
 import dev.outercraft.universe.Frame;
 import dev.outercraft.universe.PlotLayout;
 import dev.outercraft.universe.Universe;
+import dev.outercraft.worldgen.PlanetBiome;
 
 /**
  * Not a check but a game to look round in, told what to do from outside (made 2026-12-23; run only when asked for by name,
@@ -53,7 +66,8 @@ import dev.outercraft.universe.Universe;
  * order and writes what came of it to {@code look/done.txt}, so that many looks (at other places, times, render distances
  * or shader packs) take one start of the game. {@code quit} ends it, as does being told nothing for ten minutes. With
  * {@code -Pworld=plain} it is one of the game's own worlds instead, to see how a shader pack looks there (go places by {@code cmd tp}),
- * and with {@code -Pworld=first} the tests' first one, by the oldest rules.
+ * with {@code -Pworld=first} the tests' first one, by the oldest rules, with {@code -Pworld=harsh} one with a harsh start, and with
+ * {@code -Pworld=<a saved world's folder>} a copy of that one, to see how what is there already fares with a change.
  */
 final class LookLab {
 	/** How long it waits to be told something (ticks). */
@@ -62,15 +76,47 @@ final class LookLab {
 	private static final boolean PLAIN = WORLD.equals("plain");
 
 	private static ServerWatch watch;
+	private static LookChecks.SlowFrames slow;
 
 	private LookLab() {
+	}
+
+	private static TestSingleplayerContext open(ClientGameTestContext context) throws IOException {
+		Path saved = WORLD.isEmpty() ? null : Path.of(WORLD);
+
+		if (saved == null || !Files.exists(saved.resolve("level.dat"))) {
+			return context.worldBuilder().adjustSettings(PLAIN ? LookLab::pickPlainWorldType : WORLD.equals("first") ? OuterCraftClientGameTest::useUniverseWorldType
+					: WORLD.equals("harsh") ? HarshStartChecks::useHarshStart : OuterCraftClientGameTest::pickUniverseWorldType).create();
+		}
+
+		// (The framework only opens worlds it has made: one of those, with the other's files in place of its own.)
+		TestWorldSave save;
+
+		try (TestSingleplayerContext world = context.worldBuilder().adjustSettings(LookLab::pickPlainWorldType).create()) {
+			save = world.getWorldSave();
+		}
+
+		Path into = save.getSaveDirectory();
+
+		try (Stream<Path> own = Files.walk(into)) {
+			for (Path file : own.sorted(Comparator.reverseOrder()).toList()) {
+				Files.delete(file);
+			}
+		}
+
+		try (Stream<Path> files = Files.walk(saved)) {
+			for (Path file : files.filter(f -> !f.endsWith("session.lock")).toList()) {
+				Files.copy(file, into.resolve(saved.relativize(file).toString()));
+			}
+		}
+
+		return save.open();
 	}
 
 	static void run(ClientGameTestContext context) {
 		Path folder = Path.of("look");
 
-		try (TestSingleplayerContext world = context.worldBuilder().adjustSettings(PLAIN ? LookLab::pickPlainWorldType
-				: WORLD.equals("first") ? OuterCraftClientGameTest::useUniverseWorldType : OuterCraftClientGameTest::pickUniverseWorldType).create()) {
+		try (TestSingleplayerContext world = open(context)) {
 			TestServerContext server = world.getServer();
 			OuterCraftClientGameTest.command(server, "gamerule advance_time false");
 			OuterCraftClientGameTest.command(server, "gamerule spawn_mobs false");
@@ -102,6 +148,7 @@ final class LookLab {
 					}
 
 					String said;
+					long start = System.nanoTime();
 
 					try {
 						said = obey(context, server, folder, line.trim());
@@ -111,7 +158,7 @@ final class LookLab {
 						said = trace.toString().lines().limit(12).reduce("", (a, b) -> a + b + "\n");
 					}
 
-					Files.writeString(done, line.trim() + " -> " + said + "\n", StandardOpenOption.APPEND);
+					Files.writeString(done, String.format(Locale.ROOT, "%s -> %s (%.0f ms)%n", line.trim(), said, (System.nanoTime() - start) / 1e6), StandardOpenOption.APPEND);
 				}
 
 				Files.writeString(done, "all done\n", StandardOpenOption.APPEND);
@@ -272,9 +319,92 @@ final class LookLab {
 			}
 			// frames <ticks>: the frame times over so many ticks
 			case "frames" -> {
+				// (As fast as they come: the game holds itself to 30 a second a minute after the last key.)
+				context.runOnClient(mc -> {
+					mc.options.inactivityFpsLimit().set(InactivityFpsLimit.MINIMIZED);
+					mc.options.enableVsync().set(false);
+					mc.options.framerateLimit().set(Options.UNLIMITED_FRAMERATE_CUTOFF);
+				});
+				context.waitTicks(5);
 				context.runOnClient(mc -> FrameProbe.reset());
 				context.waitTicks(Integer.parseInt(words[1]));
 				return context.computeOnClient(mc -> FrameProbe.stats().toString());
+			}
+			// slow on [least ms], slow off: what the render thread did meanwhile in frames that took longer
+			case "slow" -> {
+				if (words[1].equals("on")) {
+					slow = new LookChecks.SlowFrames(context.computeOnClient(mc -> Thread.currentThread()), words.length > 2 ? Integer.parseInt(words[2]) : 50);
+					context.runOnClient(mc -> FrameProbe.reset());
+					slow.start();
+					return "watching";
+				}
+
+				slow.done = true;
+				return FrameProbe.stats() + "; slowest " + FrameProbe.worst(6) + slow.told();
+			}
+			// loop <ticks> <pitch>: flying on forward for so long, looking this far down each tick: round the body, over its edges
+			case "loop" -> {
+				float pitch = (float) number(words[2]);
+				context.getInput().holdKey(options -> options.keyUp);
+
+				for (int tick = Integer.parseInt(words[1]); tick > 0; tick--) {
+					context.runOnClient(mc -> mc.player.setXRot(pitch));
+					context.waitTick();
+				}
+
+				context.getInput().releaseKey(options -> options.keyUp);
+				return "flown";
+			}
+			// held: of the chunks the server has sent the player, how many the client has, and of which of those with blocks the ground is not all built
+			case "held" -> {
+				LongSet sent = server.computeOnServer(s -> CompositeTrackingView.chunksOf(s.getPlayerList().getPlayers().get(0).getChunkTrackingView()));
+				Method built = Class.forName("dev.outercraft.client.render.DrawnSections").getDeclaredMethod("groundBuilt", int.class, int.class, boolean.class);
+				built.setAccessible(true);
+				return context.computeOnClient(mc -> {
+					int held = 0, unbuilt = 0;
+					StringBuilder which = new StringBuilder();
+
+					for (long key : sent.toLongArray()) {
+						int x = ChunkPos.getX(key), z = ChunkPos.getZ(key);
+						LevelChunk chunk = mc.level.getChunkSource().getChunk(x, z, ChunkStatus.FULL, false);
+
+						if (chunk == null) {
+							continue;
+						}
+
+						held++;
+
+						try {
+							if (chunk.getHighestFilledSectionIndex() >= 0 && !(boolean) built.invoke(null, x, z, false) && unbuilt++ < 12) {
+								Frame frame = Universe.layout().groundFrameAt(x * 16 + 8, z * 16 + 8);
+								which.append(' ').append(frame == null ? "?" : frame.face()).append(' ').append(x).append(',').append(z);
+							}
+						} catch (ReflectiveOperationException e) {
+							return e.toString();
+						}
+					}
+
+					return held + " of " + sent.size() + " chunks held; the ground of " + unbuilt + " not all built:" + which;
+				});
+			}
+			// summary <friendly name> <lx> <lz>: what the server has, and the client knows, of a column of home's for the far ground
+			case "summary" -> {
+				CubeFace face = Arrays.stream(CubeFace.values()).filter(f -> f.friendlyName().equals(words[1])).findFirst().orElseThrow();
+				FaceTransform map = home.faceTransform(face);
+				int x = map.originX() + (int) number(words[2]), z = map.originZ() + (int) number(words[3]), at = ((x & 15) + 16 * (z & 15)) * RealGround.PER_COLUMN;
+				long chunk = ChunkPos.pack(x >> 4, z >> 4);
+				return "server " + told(server.computeOnServer(s -> RealGround.summary(chunk)), at) + "\n  client " + told(context.computeOnClient(mc -> KnownGround.summary(chunk)), at);
+			}
+			// planted <LOW|NORMAL|HIGH> <coarsest patches with plants, -1 for none>: for measuring what they cost (another detail and back has the patches made again)
+			case "planted" -> {
+				Field field = ClientSettings.GroundDetail.class.getDeclaredField("planted");
+				field.setAccessible(true);
+				field.set(ClientSettings.GroundDetail.valueOf(words[1]), Integer.parseInt(words[2]));
+				return "ok";
+			}
+			// plants: how much of the ground of the chunks heard of has plants on it, and which, biome by biome
+			case "plants" -> {
+				return context.computeOnClient(mc -> plants());
 			}
 			// set <class under dev.outercraft> <static field> <value>, get <class> <field>
 			case "set", "get" -> {
@@ -412,6 +542,66 @@ final class LookLab {
 				return "unknown";
 			}
 		}
+	}
+
+	/** A column of a chunk's summary, in words. */
+	private static String plants() {
+		// For each biome: its columns of land, those with something on them, those of these with something on the next one too; the blocks on top, and what stands there.
+		Map<String, int[]> counts = new TreeMap<>();
+		Map<String, Map<String, Integer>> tops = new TreeMap<>(), on = new TreeMap<>();
+
+		for (long chunk : KnownGround.heardChunks()) {
+			int[] summary = KnownGround.summary(chunk);
+
+			for (int column = 0; summary != null && column < 256; column++) {
+				int at = column * RealGround.PER_COLUMN, biome = RealGround.biomeOf(summary[at + 7]), what = summary[at + 9];
+				BlockState top = Block.stateById(summary[at + 1]);
+
+				if (summary[at + 1] == 0 || biome == 0 || !top.getFluidState().isEmpty() || summary[at + 8] != 0 || what == -1) {
+					continue;
+				}
+
+				String name = PlanetBiome.byOrdinal(biome - 1).name();
+				int[] count = counts.computeIfAbsent(name, n -> new int[3]);
+				count[0]++;
+				tops.computeIfAbsent(name, n -> new TreeMap<>()).merge(BuiltInRegistries.BLOCK.getKey(top.getBlock()).getPath(), 1, Integer::sum);
+
+				if (what != 0) {
+					count[1]++;
+					count[2] += column % 16 < 15 && RealGround.standing(summary[at + RealGround.PER_COLUMN + 9]) != 0 ? 1 : 0;
+					String kind = BuiltInRegistries.BLOCK.getKey(Block.stateById(RealGround.standing(what)).getBlock()).getPath();
+					on.computeIfAbsent(name, n -> new TreeMap<>()).merge(kind + (RealGround.standingHigh(what) > 2 ? " (tall)" : ""), 1, Integer::sum);
+				}
+			}
+		}
+
+		StringBuilder out = new StringBuilder();
+		counts.forEach((name, count) -> out.append(String.format(Locale.ROOT, "%n  %s %d: %.1f%% (beside one %.1f%%):%s | on%s", name, count[0], 100.0 * count[1] / count[0], 100.0 * count[2] / Math.max(1, count[1]),
+				shares(on.getOrDefault(name, Map.of()), count[1], 9), shares(tops.get(name), count[0], 5))));
+		return out.toString();
+	}
+
+	private static String shares(Map<String, Integer> of, int all, int most) {
+		StringBuilder out = new StringBuilder();
+		of.entrySet().stream().sorted((a, b) -> b.getValue() - a.getValue()).limit(most).forEach(e -> out.append(String.format(Locale.ROOT, " %s %.1f", e.getKey(), 100.0 * e.getValue() / all)));
+		return out.toString();
+	}
+
+	private static String told(int @Nullable [] summary, int at) {
+		if (summary == null) {
+			return "nothing";
+		}
+
+		int over = summary[at + 4], stands = summary[at + 8];
+		boolean hovers = (over & RealGround.HOVERING) != 0;
+		return String.format(Locale.ROOT, "%d %s, under it %s and %s (%d); over it %d to %d %s%s, %s; biome %x; %d high of %s stands there", summary[at], name(summary[at + 1]), name(summary[at + 6]), name(summary[at + 5]), summary[at + 5],
+				summary[at + 2], summary[at + 3], name(over & 0x1FFF_FFFF), hovers ? " hovering" : over < 0 || (over & 1 << 30) != 0 ? " with snow" : "",
+				hovers ? "its sides " + name(stands & 0xFF_FFFF) + " from " + ((stands >>> 24) + 1) + " down" : "on " + name(stands), summary[at + 7],
+				RealGround.standingHigh(summary[at + 9]), name(RealGround.standing(summary[at + 9])));
+	}
+
+	private static String name(int block) {
+		return BuiltInRegistries.BLOCK.getKey(Block.stateById(block).getBlock()).getPath();
 	}
 
 	private static double number(String word) {

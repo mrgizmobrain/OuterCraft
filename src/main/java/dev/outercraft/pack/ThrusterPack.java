@@ -13,7 +13,7 @@ import net.minecraft.world.phys.Vec3;
 
 import dev.outercraft.WorldMemory;
 import dev.outercraft.item.FuelTank;
-import dev.outercraft.item.RocketPackItem;
+import dev.outercraft.item.ThrusterPackItem;
 import dev.outercraft.physics.SpacePhysics;
 import dev.outercraft.physics.ThrusterPush;
 import dev.outercraft.universe.Frame;
@@ -22,7 +22,7 @@ import dev.outercraft.universe.Universe;
 import dev.outercraft.universe.UniverseDimension;
 
 /**
- * How a rocket pack pushes. Where nothing holds its wearer up (weightless in a cluster of the belt,
+ * How a thruster pack pushes. Where nothing holds its wearer up (weightless in a cluster of the belt,
  * out in space, or high enough above a planet that flying is mostly orbiting), the movement keys
  * push along the wearer's own forward and sideways, jump and sneak along their own up and down,
  * sprinting doubles both the push and the burn, and the brake slows them toward resting beside
@@ -31,9 +31,9 @@ import dev.outercraft.universe.UniverseDimension;
  * fuel limits it.
  *
  * <p>Nearer a planet or moon, where the game's own movement holds, the pack hovers: holding jump in
- * the air lifts as hard as a tier III Thruster ({@link #LIFT}), straight up from the ground, for high
- * jumps and falls slowed until they land softly. That is a little less than Cradle's pull, so it never
- * climbs away from Cradle's ground, only from smaller, lighter worlds; once high enough that flying
+ * the air lifts as hard as a tier III Thruster ({@link #LIFT}), straight up from the ground. That is a
+ * quarter more than Cradle pulls, so it climbs away from Cradle's ground and from every world not much
+ * heavier, and jump held in time slows a fall until it lands softly; once high enough that flying
  * is mostly orbiting, the pack's full controls take over. Once it has lifted, until its wearer lands,
  * the movement keys also push along the ground the way they face ({@link #STEER}, twice that
  * sprinting) and sneak pushes down as hard as jump lifts. On the ground it does nothing, and in the air
@@ -41,10 +41,10 @@ import dev.outercraft.universe.UniverseDimension;
  *
  * <p>Players move themselves, so the push is worked out on the wearer's own client, from its keys;
  * the server burns the fuel, from the movement keys every client already tells it about and the
- * brake, which it is told separately ({@link RocketPackService}).
+ * brake, which it is told separately ({@link ThrusterPackService}).
  */
-public final class RocketPack {
-	/** Push per tick of burn, blocks per tick². Five times a tier I Thruster's. */
+public final class ThrusterPack {
+	/** Push per tick of burn, blocks per tick²: half as hard again as a tier I Thruster, for finding one's way about. */
 	public static final double THRUST = 0.02;
 	/** Most speed the brake takes off per tick, blocks per tick. */
 	public static final double BRAKE = 0.04;
@@ -87,7 +87,7 @@ public final class RocketPack {
 	/** Works out the local player's keys on the client; set by the client, null on a dedicated server. */
 	public static @Nullable Function<Player, @Nullable Keys> clientKeys;
 
-	private RocketPack() {
+	private ThrusterPack() {
 	}
 
 	/**
@@ -125,7 +125,7 @@ public final class RocketPack {
 	 * way, and somewhere nothing holds it up.
 	 */
 	public static boolean usable(LivingEntity entity) {
-		return FuelTank.fuel(RocketPackItem.worn(entity)) > 0 && placeAllows(entity);
+		return FuelTank.fuel(ThrusterPackItem.worn(entity)) > 0 && placeAllows(entity);
 	}
 
 	/**
@@ -191,7 +191,7 @@ public final class RocketPack {
 			return false;
 		}
 
-		if (FuelTank.fuel(RocketPackItem.worn(entity)) <= 0) {
+		if (FuelTank.fuel(ThrusterPackItem.worn(entity)) <= 0) {
 			return false;
 		}
 

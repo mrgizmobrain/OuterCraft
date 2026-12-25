@@ -645,6 +645,31 @@ Pebble's tilt (0.05 radians) would then need doubling or so to keep eclipses to 
 - **The in-game suite ran at half speed for up to 10 of its 56 minutes.** The game itself drops to 10 frames a second when nobody has touched a key for ten minutes, and the tests tick at most once a frame. They now switch that off, and the full run takes 46 minutes instead of 56.
 - **GitHub** builds, runs the unit tests and starts a dedicated server on every push (`.github/workflows/tests.yml`).
 
+### Play-test fixes, round 4: shrubs from afar, stronger thrusters, a harsh start (2026-12-25)
+
+Ten points from a play-test. From here on the Rocket Pack is the **Thruster Pack** (`thruster_pack`; packs in saved worlds come over by an alias of the old name).
+
+**Far ground**
+- **Pink and black patches** (`RealGround`, `BlockTones`). Of something that hovers over the ground, a chunk's summary keeps the block in the middle to color its sides by. In a watchtower's middle that is air, and air's texture is the missing one. Now it is a block one can see, and a missing texture is never drawn.
+- **Shrubs** (`FarPlants`, `PatchColumns`). Grass, flowers, ferns, petals and the like stand on the far ground, as their own models have them: what really grows there where the server has looked, and from the seed as much as each biome really has (counted in real chunks) where it hasn't. Shader packs wave them like the real ones, and light them so: for a pack each plane is there once from each side, as in the game (there once and facing away, grass toward the sun was burnt out white with Complementary). They reach as far as the ground is drawn block by block, twice as far at High Detail, and Low Detail has none. No cost could be measured at 2560 × 1440 (493 frames a second against 492, and 4 MB of graphics memory).
+- **Ground that stayed far ground** (`ClientChunkCacheMixin`, `ChunkMapMixin`). After crossing an edge the server counts what was left behind as sent for 15 seconds, in case the player turns back. Turning the render distance down in that time made the client drop those chunks, and turned up again, it was sent none of them until it joined the world anew. The client keeps them now. (Of 1,853 chunks 540 never came; now all are there within a second.)
+- **Far blocks over the real ones** (`FarGroundMesh`, `FarGroundRenderer.inReach`). A shader pack's programs cannot tell where the real ground is, so what is drawn with one is left out here, until now by whole chunks, and only if the game draws all of a chunk's height. Within some 40 blocks of a face's edge the columns' undersides are deep down, out of its reach at render distance 2, and all of such a chunk was drawn twice: seen only where the real blocks fill less than from afar, as an outpost's stairs and fences. Now it goes by sections of 16 blocks, as OuterCraft's own shader has it.
+- **Gray stars** (`DistantBodies.shineColor`). Going away from a star, its ground was dimmed as its shine came up over it, and halfway neither was bright. Now the shine is only added, yellow first and then white. A star's sea has lava's own texture from afar too, where it was plain gold.
+
+**Freezes** (`ServerChunkCacheMixin`, `ThereNow`). They were the server's, not the shader pack's: the logs had it stand still for 4 to 23 seconds.
+- Whatever it waited for, the chunk under someone teleported, say, had its turn after up to 56 others: those of the neighboring faces and those looked at for the far ground. A chunk the server waits for is made first now.
+- Much of what it waited for it need not have: looking for a closed room, a geyser or a herd near a player asked for chunks not made yet. The game's own `isLoaded` says yes from when a chunk is asked for. `ThereNow` says whether it is there.
+- What is left is a pause of half a second to two when teleporting to a world nobody has been to. Three minutes of fast flight over new ground with Complementary Unbound: no pause of a tenth of a second on the server, 116 frames a second, the longest frame 57 ms.
+
+**Thrusters** (`ThrusterPush`). Every tier pushes a third harder, so that a tier III climbs from Cradle's ground into space, on less than a tenth of its fuel at the default size. The pack lifts as hard as a tier III, so it does too. Of the test system's worlds two are too heavy for that. Both sound lower as well, the pack the most.
+
+**The Nether's band** (`PlayerOrientation`, `BandMovement`, `TiltedFlight`). Floating head down, one jumped up against a block's top, and the game's own jump, which knows only the map's up, threw one back off it; and since a block's top is ground, each touch turned the view a bit further upright. In the band the view now stays as it is whatever one touches, and a jump pushes off what is under one's own feet, a block's underside included. Creative flight ends as those feet come down on something, where a block against one's head had ended it.
+
+**A harsh start** (`HarshStart`, `WorldSizeScreen`; `outercraft-harsh-start` in `server.properties`). A choice on the Customize screen, off by default: the world begins on a desert planet with thin air, of one of the forty stars nearest home's, picked by the seed.
+- It needs days and nights, and never is frozen, hollow or lifeless. On it, the place with the most savanna round it where it is morning as the world begins: there is wood, and plants to make a closed room's air from.
+- Who dies without a bed comes back there. A newcomer is told where they are, that plants in a closed room make air, and where Cradle is.
+- A bare start on such a planet lasts a minute or two in the open. The way home is long: some 300,000 blocks or more between the stars, or through one's star and the Nether, where home's gateway is a few hundred blocks off.
+
 ## Main risks
 
 | Risk | Mitigation |

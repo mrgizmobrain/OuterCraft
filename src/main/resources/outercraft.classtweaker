@@ -1,10 +1,12 @@
 classTweaker	v1	official
 
-# The client chunk store is a private inner class; ClientChunkCacheMixin moves chunks in and out of it when the player changes face.
+# The client chunk store is a private inner class; ClientChunkCacheMixin moves chunks in and out of it when the player changes face, or how far they see.
 accessible	class	net/minecraft/client/multiplayer/ClientChunkCache$Storage
 accessible	field	net/minecraft/client/multiplayer/ClientChunkCache$Storage	chunks	Ljava/util/concurrent/atomic/AtomicReferenceArray;
 accessible	field	net/minecraft/client/multiplayer/ClientChunkCache$Storage	chunkRadius	I
 accessible	field	net/minecraft/client/multiplayer/ClientChunkCache$Storage	chunkCount	I
+accessible	field	net/minecraft/client/multiplayer/ClientChunkCache$Storage	viewCenterX	I
+accessible	field	net/minecraft/client/multiplayer/ClientChunkCache$Storage	viewCenterZ	I
 accessible	method	net/minecraft/client/multiplayer/ClientChunkCache$Storage	onChunkRemoved	(Lnet/minecraft/world/level/chunk/LevelChunk;)V
 accessible	method	net/minecraft/client/multiplayer/ClientChunkCache$Storage	replace	(ILnet/minecraft/world/level/chunk/LevelChunk;)V
 accessible	method	net/minecraft/client/multiplayer/ClientChunkCache$Storage	getIndex	(II)I
@@ -23,6 +25,10 @@ accessible	field	net/minecraft/client/particle/Particle	zd	D
 # A neighboring face's chunk arriving makes sections of the player's own map non-empty (blocks get built into them).
 accessible	method	net/minecraft/client/multiplayer/ClientChunkCache$Storage	markSectionNotEmpty	(J)V
 accessible	method	net/minecraft/client/multiplayer/ClientChunkCache$Storage	inRange	(II)Z
+
+# ServerChunkCacheMixin has the chunk the server waits for made before the others.
+accessible	method	net/minecraft/server/level/ChunkMap	onLevelChange	(Lnet/minecraft/world/level/ChunkPos;Ljava/util/function/IntSupplier;ILjava/util/function/IntConsumer;)V
+accessible	method	net/minecraft/server/level/ChunkHolder	setQueueLevel	(I)V
 
 # DayLayers reads the game's daily timelines at each place's own time of day.
 accessible	field	net/minecraft/world/timeline/Timeline	tracks	Ljava/util/Map;

@@ -1,6 +1,6 @@
 {
   "model": {
     "type": "minecraft:model",
-    "model": "outercraft:item/rocket_pack"
+    "model": "outercraft:item/thruster_pack"
   }
 }

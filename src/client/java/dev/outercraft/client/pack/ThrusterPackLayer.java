@@ -33,21 +33,21 @@ import dev.outercraft.OuterCraft;
 import dev.outercraft.pack.Engines;
 
 /**
- * A worn Rocket Pack, on its wearer's back: two tanks on a leather satchel, strapped over the shoulders, and while it fires
+ * A worn Thruster Pack, on its wearer's back: two tanks on a leather satchel, strapped over the shoulders, and while it fires
  * a flame from each nozzle, blown the opposite way to the push. Drawn on whatever is shaped like a person (players, armor
  * stands, monsters that have picked one up); no cape is drawn under it.
  */
-public final class RocketPackLayer<S extends HumanoidRenderState, M extends HumanoidModel<S>> extends RenderLayer<S, M> {
+public final class ThrusterPackLayer<S extends HumanoidRenderState, M extends HumanoidModel<S>> extends RenderLayer<S, M> {
 	/** Set for whatever wears one: the engines it fires (see {@link Engines#firing}). */
-	public static final RenderStateDataKey<Integer> WORN = RenderStateDataKey.create(() -> "outercraft:rocket_pack");
+	public static final RenderStateDataKey<Integer> WORN = RenderStateDataKey.create(() -> "outercraft:thruster_pack");
 
-	private static final ModelLayerLocation PACK = new ModelLayerLocation(OuterCraft.id("rocket_pack"), "main"), FLAMES = new ModelLayerLocation(OuterCraft.id("rocket_pack"), "flames");
-	private static final Identifier TEXTURE = OuterCraft.id("textures/entity/rocket_pack.png");
+	private static final ModelLayerLocation PACK = new ModelLayerLocation(OuterCraft.id("thruster_pack"), "main"), FLAMES = new ModelLayerLocation(OuterCraft.id("thruster_pack"), "flames");
+	private static final Identifier TEXTURE = OuterCraft.id("textures/entity/thruster_pack.png");
 
 	private final Model.Simple pack;
 	private final Flames flames;
 
-	private RocketPackLayer(RenderLayerParent<S, M> renderer, EntityModelSet models) {
+	private ThrusterPackLayer(RenderLayerParent<S, M> renderer, EntityModelSet models) {
 		super(renderer);
 		this.pack = new Model.Simple(models.bakeLayer(PACK), RenderTypes::entityCutout);
 		this.flames = new Flames(models.bakeLayer(FLAMES));
@@ -56,11 +56,11 @@ public final class RocketPackLayer<S extends HumanoidRenderState, M extends Huma
 	/** Called once when the client starts. */
 	@SuppressWarnings({"unchecked", "rawtypes"})
 	public static void init() {
-		ModelLayerRegistry.registerModelLayer(PACK, RocketPackLayer::packShape);
+		ModelLayerRegistry.registerModelLayer(PACK, ThrusterPackLayer::packShape);
 		ModelLayerRegistry.registerModelLayer(FLAMES, Flames::shape);
 		LivingEntityRenderLayerRegistrationCallback.EVENT.register((type, renderer, helper, context) -> {
 			if (renderer.getModel() instanceof HumanoidModel<?>) {
-				helper.register(new RocketPackLayer((RenderLayerParent) renderer, context.getModelSet()));
+				helper.register(new ThrusterPackLayer((RenderLayerParent) renderer, context.getModelSet()));
 			}
 		});
 		LivingEntityFeatureRenderEvents.ALLOW_CAPE_RENDER.register(state -> state.getData(WORN) == null);

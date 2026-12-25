@@ -47,8 +47,8 @@ public record BodyLod(BodySpec body, float[] positions, int[] colors, double bou
 	static final int SHALLOW_WATER = 0x4071D8;
 	/** How much darker the deep is than the shallows, as a gray: a world's own tint is darkened there as the plain blue is. */
 	private static final int DEEP_SHADE = 0xAAAAAA;
-	/** A star's lava sea and its outcrops' rock, seen from afar (Phase 7d). */
-	public static final int STAR_LAVA = 0xFFF8861E, STAR_ROCK = 0xFF5E2420;
+	/** A star's lava sea and its outcrops' rock, seen from afar (Phase 7d): as the blocks look on average, so that they are the same from its ground (since 2026-12-25). */
+	public static final int STAR_LAVA = 0xFFD75F14, STAR_ROCK = 0xFF5B2A1E;
 	/** A hothouse's lava seas, and the sulfur along their shores. */
 	private static final int LAVA = 0xF57A1E, DEEP_LAVA = 0xC9481A, SULFUR = 0xD8C443;
 
@@ -129,8 +129,8 @@ public record BodyLod(BodySpec body, float[] positions, int[] colors, double bou
 	}
 
 	/**
-	 * A star's tile seen from afar: its lava sea, or an outcrop where one stands there, a little of its own light's
-	 * color in both; a star too big for its ground, its plain light.
+	 * A star's tile seen from afar: its lava sea, or an outcrop where one stands there; a star too big for its ground, its
+	 * plain light.
 	 */
 	private static int starColor(BodySpec star, PlanetTerrain terrain, double sx, double sy, double sz, int starlight) {
 		if (!star.hasGround()) {
@@ -138,7 +138,7 @@ public record BodyLod(BodySpec body, float[] positions, int[] colors, double bou
 		}
 
 		int ground = terrain.heightAt(sx, sy, sz);
-		return 0xFF000000 | mix(ground > PlanetTerrain.SEA_LEVEL_OFFSET ? STAR_ROCK & 0xFFFFFF : STAR_LAVA & 0xFFFFFF, starlight, 0.25);
+		return ground > PlanetTerrain.SEA_LEVEL_OFFSET ? STAR_ROCK : STAR_LAVA;
 	}
 
 	/**

@@ -39,6 +39,7 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.status.ChunkStatus;
+import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.levelgen.structure.BuiltinStructures;
 import net.minecraft.world.level.levelgen.structure.Structure;
 import net.minecraft.world.phys.Vec3;
@@ -121,7 +122,11 @@ final class NetherChecks {
 	 * (up) from the roof.
 	 */
 	static void checkNetherLayers(ClientGameTestContext context, TestServerContext server) {
-		Vec3 home = server.computeOnServer(s -> s.getPlayerList().getPlayers().get(0).position());
+		// (On the ground in the middle of Cradle's top face, wherever the sections before this one have left the player.)
+		Vec3 home = server.computeOnServer(s -> {
+			FaceTransform top = Universe.layout().home().faceTransform(CubeFace.POS_Y);
+			return new Vec3(top.originX() + 0.5, s.overworld().getChunk(top.originX() >> 4, top.originZ() >> 4).getHeight(Heightmap.Types.MOTION_BLOCKING, 0, 0) + 1, top.originZ() + 0.5);
+		});
 		int renderDistance = context.computeOnClient(mc -> mc.options.renderDistance().get());
 		context.runOnClient(mc -> mc.options.renderDistance().set(12));
 		// A column of the band clear of islands, all the way up, to fly through.
@@ -281,6 +286,7 @@ final class NetherChecks {
 		double jumped = context.computeOnClient(mc -> mc.player.getY()) - jumpFrom;
 		OuterCraft.LOGGER.info("  the roof's way up in the band, jump moved {} blocks along the band's y", jumped);
 		check(jumped < -0.5, "the roof's way up in the band, jump should go toward the floor: " + jumped);
+		jumpUpsideDown(context, server, clear);
 		// Looking as steeply up as on the way up (their own up, the roof's: toward the floor).
 		netherLaunch(server, clear[0], NetherLayers.FLOOR_TOP + 2, clear[1], 0, -1, 0, -70);
 		context.waitFor(mc -> Math.abs(mc.player.getY() - (NetherLayers.FLOOR_TOP + 2)) < 0.5, 100);
@@ -777,6 +783,70 @@ final class NetherChecks {
 		context.runOnClient(mc -> mc.player.respawn());
 		context.waitTicks(40);
 		command(server, "gamemode creative @p");
+	}
+
+	/**
+	 * Floating the roof's way up in the band, between a block's top "overhead" and a block's underside at one's feet: held against the
+	 * one, jump neither throws one back off it nor turns the view (it did, a bit further upright with every jump, found by the
+	 * user on 2026-12-25); off the other, it is a push as hard as a jump.
+	 */
+	private static void jumpUpsideDown(ClientGameTestContext context, TestServerContext server, double[] clear) {
+		int below = NetherLayers.FLOOR_TOP + 30, above = below + 9, x = (int) Math.floor(clear[0]), z = (int) Math.floor(clear[1]);
+		String at = "execute in minecraft:the_nether run fill " + (x - 2) + " %1$d " + (z - 2) + " " + (x + 2) + " %1$d " + (z + 2) + " minecraft:%2$s";
+		command(server, String.format(at, below, "stone"));
+		command(server, String.format(at, above, "stone"));
+		netherLaunch(server, clear[0], below + 4, clear[1], 0, 0, 0, 0);
+		context.waitFor(mc -> Math.abs(mc.player.getY() - (below + 4)) < 0.5, 100);
+		context.runOnClient(mc -> mc.options.keyJump.setDown(true));
+		double top = below + 1, turned = 0, back = 0;
+		int touched = 0;
+
+		for (int tick = 0; tick < 120; tick++) {
+			context.waitTicks(1);
+			double[] now = context.computeOnClient(mc -> new double[] {mc.player.getY(), PlayerOrientation.up(new Vector3f()).y});
+			turned = Math.max(turned, Math.toDegrees(Math.acos(Math.clamp(-now[1], -1, 1))));
+			touched += now[0] < top + 0.01 ? 1 : 0;
+			back = touched > 0 ? Math.max(back, now[0] - top) : 0;
+		}
+
+		context.runOnClient(mc -> mc.options.keyJump.setDown(false));
+		OuterCraft.LOGGER.info("  the roof's way up under a block's top, jump held: against it for {} ticks, thrown back {} blocks at most; the view turned {} degrees", touched, back, turned);
+		check(touched > 60 && back < 0.1, "jump held should keep one up against the block overhead: against it for " + touched + " ticks, " + back + " blocks off it");
+		check(turned < 0.5, "a block's top should not turn upright one who floats head down: " + turned + " degrees");
+
+		context.runOnClient(mc -> mc.options.keyShift.setDown(true));
+		context.waitFor(mc -> mc.player.getBoundingBox().maxY > above - 0.01, 200);
+		context.waitTicks(5);
+		context.runOnClient(mc -> mc.options.keyShift.setDown(false));
+		context.waitTicks(10);
+		double from = context.computeOnClient(mc -> mc.player.getY());
+		context.runOnClient(mc -> mc.options.keyJump.setDown(true));
+		context.waitTicks(10);
+		double[] off = context.computeOnClient(mc -> new double[] {from - mc.player.getY(), PlayerOrientation.up(new Vector3f()).y});
+		context.runOnClient(mc -> mc.options.keyJump.setDown(false));
+		OuterCraft.LOGGER.info("  its feet on a block's underside, a jump takes one {} blocks off it in 10 ticks", off[0]);
+		// (Paddling alone comes to about one.)
+		check(off[0] > 2.5 && off[1] < -0.9995, "with one's feet on a block's underside, jump should push one off it: " + off[0] + " blocks, up " + off[1]);
+
+		// Flying so: one's head against a block is no landing, one's feet are.
+		server.runOnServer(OuterCraftClientGameTest::letPlayerHover);
+		context.waitFor(mc -> mc.player.getAbilities().flying, 100);
+		context.runOnClient(mc -> mc.options.keyJump.setDown(true));
+		context.waitFor(mc -> mc.player.getY() < top + 0.01, 200);
+		context.waitTicks(20);
+		boolean flies = context.computeOnClient(mc -> mc.player.getAbilities().flying);
+		context.runOnClient(mc -> {
+			mc.options.keyJump.setDown(false);
+			mc.options.keyShift.setDown(true);
+		});
+		context.waitFor(mc -> mc.player.getBoundingBox().maxY > above - 0.01, 200);
+		context.waitTicks(5);
+		boolean landed = context.computeOnClient(mc -> !mc.player.getAbilities().flying);
+		context.runOnClient(mc -> mc.options.keyShift.setDown(false));
+		OuterCraft.LOGGER.info("  flying the roof's way up: still flying with its head against a block {}, landed with its feet on one {}", flies, landed);
+		check(flies && landed, "flying head down, a block overhead should not end one's flight (" + flies + "), and one underfoot should (" + landed + ")");
+		command(server, String.format(at, below, "air"));
+		command(server, String.format(at, above, "air"));
 	}
 
 	/**

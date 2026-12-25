@@ -17,6 +17,7 @@ import net.minecraft.world.level.levelgen.Heightmap;
 import dev.outercraft.universe.Frame;
 import dev.outercraft.universe.PlanetTraits;
 import dev.outercraft.universe.SystemGenerator;
+import dev.outercraft.universe.ThereNow;
 import dev.outercraft.universe.Universe;
 import dev.outercraft.universe.UniverseDimension;
 
@@ -132,7 +133,7 @@ public final class Herds {
 		for (int dy = RISE_BELOW; dy >= -RISE_BELOW; dy--) {
 			at.set(x, y + dy, z);
 
-			if (!level.isLoaded(at)) {
+			if (!ThereNow.is(level, at)) {
 				return null;
 			}
 
@@ -154,7 +155,7 @@ public final class Herds {
 		BlockPos column = BlockPos.containing(x, 0, z);
 		Frame there = Universe.layout().groundFrameAt(x, z);
 
-		if (!level.isLoaded(column) || there == null || !there.body().equals(frame.body()) || there.face() != frame.face()) {
+		if (!ThereNow.is(level, column) || there == null || !there.body().equals(frame.body()) || there.face() != frame.face()) {
 			return null;
 		}
 

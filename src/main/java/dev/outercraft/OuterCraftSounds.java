@@ -19,8 +19,8 @@ public final class OuterCraftSounds {
 
 	/** A Thruster firing: the rush of its gas, and a rumble under it; both are loops (see {@code EngineSound}). */
 	public static final SoundEvent THRUSTER_RUSH = register("item.thruster.rush"), THRUSTER_RUMBLE = register("item.thruster.rumble");
-	/** A Rocket Pack firing, the same way. */
-	public static final SoundEvent ROCKET_PACK_RUSH = register("item.rocket_pack.rush"), ROCKET_PACK_RUMBLE = register("item.rocket_pack.rumble");
+	/** A Thruster Pack firing, the same way. */
+	public static final SoundEvent THRUSTER_PACK_RUSH = register("item.thruster_pack.rush"), THRUSTER_PACK_RUMBLE = register("item.thruster_pack.rumble");
 	/** The thump of either lighting. */
 	public static final SoundEvent ENGINE_LIGHTS = register("item.engine.lights");
 	/** Out in space, where nothing else is heard: a faint, low hum. */

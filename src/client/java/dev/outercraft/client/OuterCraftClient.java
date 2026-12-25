@@ -36,8 +36,8 @@ import dev.outercraft.client.nether.NetherLayerThings;
 import dev.outercraft.client.nether.NetherRumble;
 import dev.outercraft.client.pack.ReentryGlow;
 import dev.outercraft.client.pack.ReverseThrustControl;
-import dev.outercraft.client.pack.RocketPackControl;
-import dev.outercraft.client.pack.RocketPackLayer;
+import dev.outercraft.client.pack.ThrusterPackControl;
+import dev.outercraft.client.pack.ThrusterPackLayer;
 import dev.outercraft.client.render.CloudShellRenderer;
 import dev.outercraft.client.render.DeckTint;
 import dev.outercraft.client.render.DistantBodies;
@@ -104,7 +104,7 @@ public final class OuterCraftClient implements ClientModInitializer {
 			}
 		};
 		ClientTickEvents.END_CLIENT_TICK.register(ClientCosts.tick("ReentryGlow", ReentryGlow::tick));
-		RocketPackControl.init();
+		ThrusterPackControl.init();
 		ClientTickEvents.END_CLIENT_TICK.register(ClientCosts.tick("ReverseThrustControl", ReverseThrustControl::tick));
 		ClientTickEvents.END_CLIENT_TICK.register(ClientCosts.tick("EngineSound", EngineSound::tick));
 		ClientTickEvents.END_CLIENT_TICK.register(ClientCosts.tick("PlayerOrientation", PlayerOrientation::tick));
@@ -129,7 +129,7 @@ public final class OuterCraftClient implements ClientModInitializer {
 		LevelRenderEvents.COLLECT_SUBMITS.register(context -> FrameProbe.frame(System.nanoTime()));
 		ClientTickEvents.START_CLIENT_TICK.register(minecraft -> FrameProbe.ticked());
 
-		RocketPackLayer.init();
+		ThrusterPackLayer.init();
 		// A burnt-out lantern's glass is dark, with no flame behind it.
 		BlockColorRegistry.register(List.of(BlockTintSources.constant(BURNT_OUT_GLASS)), BurntOut.LANTERN);
 		DeckTint.init();

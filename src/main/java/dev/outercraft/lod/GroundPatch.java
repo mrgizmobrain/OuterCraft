@@ -46,16 +46,20 @@ import dev.outercraft.worldgen.PlanetTerrain;
  *
  * @param ground its opaque quads: the ground, what stands on it, the undersides of seas' surfaces ({@link #UNDERSIDE}), and walls in the ground ({@link #WALL})
  * @param water the water's surfaces (and its sides where a sea ends)
+ * @param plants grass, flowers and the like (since 2026-12-25), one of these ({@link #PLANT}) for each block of one: the block it is in, its tint, and in the
+ *     place of a texture its model ({@link Palette#plant})
  */
-public record GroundPatch(CubeFace face, int level, int i, int j, Quads ground, Quads water) {
+public record GroundPatch(CubeFace face, int level, int i, int j, Quads ground, Quads water, Quads plants) {
 	/** Columns along a side of a patch. */
 	public static final int CELLS = 32;
 
 	/** The ways a quad can face, in the face's own coordinates: up, down, and toward +x, -x, +z and -z. */
 	public static final int UP = 0, DOWN = 1, EAST = 2, WEST = 3, SOUTH = 4, NORTH = 5;
+	/** Or a plant, whose planes are its model's. */
+	public static final int PLANT = 6;
 
 	/** How much darker sides and undersides are than tops, as the game shades blocks (its east and west sides darker than north and south), by the way they face. */
-	private static final float[] SHADES = {1, 0.5f, 0.6f, 0.6f, 0.8f, 0.8f};
+	private static final float[] SHADES = {1, 0.5f, 0.6f, 0.6f, 0.8f, 0.8f, 1};
 
 	/** How far below the top of its block water's surface is, and lava's. */
 	private static final float WATER_DIP = 1 / 9f;
@@ -111,6 +115,19 @@ public record GroundPatch(CubeFace face, int level, int i, int j, Quads ground, 
 			return -1;
 		}
 
+		/**
+		 * What stands on the ground without being part of it (grass, a flower, a torch): a number for its model, as {@link #sprite} gives one
+		 * for a texture; -1 for one that is not drawn from afar.
+		 */
+		default int plant(BlockState state) {
+			return -1;
+		}
+
+		/** What the game tints such a thing's texture with in a biome (given as {@link #tone} takes it), RGB; white for nothing. */
+		default int tint(BlockState state, PlanetBiome biome, int realBiome, boolean darker) {
+			return 0xFFFFFF;
+		}
+
 		/** Whether open water at a cell of the map freezes over in a biome (given as {@link #tone} takes it), as the game has it. */
 		default boolean freezes(PlanetBiome biome, int realBiome, int x, int y, int z) {
 			return false;
@@ -123,7 +140,7 @@ public record GroundPatch(CubeFace face, int level, int i, int j, Quads ground, 
 	}
 
 	/**
-	 * Quads, each level or upright and along the axes of the face's own coordinates (its middle is at (0, half width, 0), and up is y).
+	 * Quads, each level or upright and along the axes of the face's own coordinates (its middle is at (0, half width, 0), and up is y); or plants.
 	 *
 	 * @param places for each quad, its corner with the least x, y and z, and how far it reaches: along x and z if level, else along
 	 *     the ground and up
@@ -152,13 +169,13 @@ public record GroundPatch(CubeFace face, int level, int i, int j, Quads ground, 
 			return way == DOWN || way == WEST || way == SOUTH;
 		}
 
-		/** A quad's corner, in the face's own coordinates. */
+		/** A quad's corner, in the face's own coordinates (a plant's: of an upright plane across its block). */
 		public void corner(int quad, int corner, float[] out) {
 			int p = quad * PLACE, way = ways[quad];
 			float first = alongFirst(way, corner) * places[p + 3], second = alongSecond(way, corner) * places[p + 4];
 			out[0] = places[p] + (way == EAST || way == WEST ? 0 : first);
 			out[1] = places[p + 1] + (way >= EAST ? second : 0);
-			out[2] = places[p + 2] + (way == EAST || way == WEST ? first : way < EAST ? second : 0);
+			out[2] = places[p + 2] + (way == EAST || way == WEST || way == PLANT ? first : way < EAST ? second : 0);
 		}
 	}
 
@@ -190,10 +207,16 @@ public record GroundPatch(CubeFace face, int level, int i, int j, Quads ground, 
 	/** What each thread makes its patches with. */
 	private static final class Bench {
 		final PatchColumns columns = new PatchColumns();
-		final Builder ground = new Builder(4096), water = new Builder(1024);
+		final Builder ground = new Builder(4096), water = new Builder(1024), plants = new Builder(256);
 	}
 
 	private static final ThreadLocal<Bench> BENCH = ThreadLocal.withInitial(Bench::new);
+
+	/** A patch without plants. */
+	public static GroundPatch build(Universe universe, PlanetTerrain terrain, @Nullable PlanetClimate climate, @Nullable Palette palette, @Nullable Known known,
+			CubeFace face, int level, int i, int j, @Nullable Edits edits) {
+		return build(universe, terrain, climate, palette, known, face, level, i, j, edits, false);
+	}
 
 	/**
 	 * @param climate null for a body without a climate (its ground is drawn plain gray, without trees)
@@ -202,15 +225,17 @@ public record GroundPatch(CubeFace face, int level, int i, int j, Quads ground, 
 	 * @param i which patch along the face's local x, counting from {@code -extent}
 	 * @param j which patch along the face's local z
 	 * @param edits what players have changed on the ground, or null for nothing
+	 * @param planted whether to draw the plants on it (on the finest levels only, see {@link PatchColumns#PLANTED})
 	 */
 	public static GroundPatch build(Universe universe, PlanetTerrain terrain, @Nullable PlanetClimate climate, @Nullable Palette palette, @Nullable Known known,
-			CubeFace face, int level, int i, int j, @Nullable Edits edits) {
+			CubeFace face, int level, int i, int j, @Nullable Edits edits, boolean planted) {
 		Bench bench = BENCH.get();
 		PatchColumns columns = bench.columns;
-		Builder quads = bench.ground, water = bench.water;
-		columns.fill(universe, terrain, climate, palette, known, face, level, i, j, edits);
+		Builder quads = bench.ground, water = bench.water, plants = bench.plants;
+		columns.fill(universe, terrain, climate, palette, known, face, level, i, j, edits, planted);
 		quads.clear();
 		water.clear();
+		plants.clear();
 
 		int c = 1 << level, e = extent(terrain), r = terrain.body().halfWidth();
 		int x0 = -e + i * size(level), z0 = -e + j * size(level);
@@ -267,6 +292,12 @@ public record GroundPatch(CubeFace face, int level, int i, int j, Quads ground, 
 					water.alpha = columns.waterTone[at] >>> 24;
 					water.look(columns.waterTone[at], water.sprite, 15);
 					water.add(UP, x, sea - WATER_DIP, z, c, c);
+				}
+
+				if (columns.planted) {
+					plants.cell = quads.cell;
+					plants.glow = columns.glow[at];
+					plants.plants(columns, at, x, sea != 0 ? sea : y, z, c);
 				}
 
 				if (crown) {
@@ -379,7 +410,7 @@ public record GroundPatch(CubeFace face, int level, int i, int j, Quads ground, 
 			walls(quads, columns, c, x0, z0, originX, originZ, deep);
 		}
 
-		return new GroundPatch(face, level, i, j, quads.done(), water.done());
+		return new GroundPatch(face, level, i, j, quads.done(), water.done(), plants.done());
 	}
 
 	/**
@@ -707,6 +738,22 @@ public record GroundPatch(CubeFace face, int level, int i, int j, Quads ground, 
 		void upright(int side, float x, float from, float z, int c, float height) {
 			if (height > 0) {
 				add(EAST + side, side == 0 ? x + c : x, from, side == 2 ? z + c : z, c, height);
+			}
+		}
+
+		/** The plants on a column {@code c} blocks wide from (x, z), which stand at {@code foot}. */
+		void plants(PatchColumns columns, int at, float x, int foot, float z, int c) {
+			for (int k = 0; k < c * c; k++) {
+				int plant = at * PatchColumns.PLANTS + k;
+
+				for (int up = 0; up < columns.plantHigh[plant]; up++) {
+					int model = columns.plantModel[2 * plant + (up == 0 ? 0 : 1)];
+
+					if (model >= 0) {
+						look(columns.plantTint[plant], model, 15);
+						add(PLANT, x + k / c, foot + up, z + k % c, 1, 1);
+					}
+				}
 			}
 		}
 

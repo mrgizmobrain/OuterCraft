@@ -13,7 +13,7 @@
     },
     "has_the_recipe": {
       "conditions": {
-        "recipes": "outercraft:rocket_pack"
+        "recipes": "outercraft:thruster_pack"
       },
       "trigger": "minecraft:recipe_unlocked"
     }
@@ -26,7 +26,7 @@
   ],
   "rewards": {
     "recipes": [
-      "outercraft:rocket_pack"
+      "outercraft:thruster_pack"
     ]
   }
 }

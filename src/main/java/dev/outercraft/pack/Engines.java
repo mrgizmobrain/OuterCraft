@@ -19,13 +19,13 @@ import dev.outercraft.OuterCraft;
 import dev.outercraft.WorldMemory;
 
 /**
- * Which of a player's engines are firing: their Thruster, forward or in reverse, and their Rocket Pack. The server knows
+ * Which of a player's engines are firing: their Thruster, forward or in reverse, and their Thruster Pack. The server knows
  * it, as it burns their fuel, and tells every client that sees the player, which gives the engines their noise and the pack
- * its flames ({@code EngineSound}, {@code RocketPackLayer}); a player's own client knows its own at once. Until 2026-12-24
+ * its flames ({@code EngineSound}, {@code ThrusterPackLayer}); a player's own client knows its own at once. Until 2026-12-24
  * the server played the firework rocket's launch three times a second instead.
  */
 public final class Engines {
-	/** A Thruster fired forward; one fired in reverse; a pack pushing; a pack pushing hard (sprinting); a pack lifting its wearer near the ground (see {@link RocketPack#hovers}). */
+	/** A Thruster fired forward; one fired in reverse; a pack pushing; a pack pushing hard (sprinting); a pack lifting its wearer near the ground (see {@link ThrusterPack#hovers}). */
 	public static final int THRUSTER = 1, REVERSE = 2, PACK = 4, BOOST = 8, HOVER = 16;
 	/** Which way a pack pushes its wearer. */
 	public static final int FORWARD = 32, BACK = 64, LEFT = 128, RIGHT = 256, UP = 512, DOWN = 1024;
@@ -63,7 +63,7 @@ public final class Engines {
 	}
 
 	/** What a pack fires with these keys held. */
-	static int pack(RocketPack.Keys keys, boolean hovers) {
+	static int pack(ThrusterPack.Keys keys, boolean hovers) {
 		return (hovers ? HOVER : PACK) | (keys.sprint() && keys.pushing() ? BOOST : 0) | way(keys.forward(), FORWARD, BACK) | way(keys.left(), LEFT, RIGHT) | way(keys.up(), UP, DOWN);
 	}
 

@@ -35,6 +35,7 @@ import net.minecraft.world.phys.Vec3;
 import dev.outercraft.OuterCraft;
 import dev.outercraft.debug.Costs;
 import dev.outercraft.universe.Interstellar;
+import dev.outercraft.universe.ThereNow;
 import dev.outercraft.universe.Universe;
 
 /**
@@ -467,7 +468,7 @@ public final class BlackHole {
 			double angle = random.nextDouble() * 2 * Math.PI, r = TEAR_RADIUS * Math.sqrt(random.nextDouble());
 			pos.set(over.x + Math.cos(angle) * r, 0, over.z + Math.sin(angle) * r);
 
-			if (!level.isLoaded(pos)) {
+			if (!ThereNow.is(level, pos)) {
 				continue;
 			}
 
@@ -533,7 +534,7 @@ public final class BlackHole {
 
 			pos.set(map.x, map.y, map.z);
 
-			if (!level.isLoaded(pos) || System.nanoTime() > until) {
+			if (!ThereNow.is(level, pos) || System.nanoTime() > until) {
 				return;
 			}
 

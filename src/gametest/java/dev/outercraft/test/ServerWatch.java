@@ -53,8 +53,14 @@ final class ServerWatch {
 		}
 	}
 
-	/** Whether the server waits for its next tick, or for the test's client. */
+	/** Whether the server waits for its next tick, or for the test's client; not for a chunk, which is the slowest work there is. */
 	private static boolean rests(StackTraceElement[] stack) {
+		for (int i = 0; i < Math.min(stack.length, 16); i++) {
+			if (stack[i].getMethodName().equals("getChunk")) {
+				return false;
+			}
+		}
+
 		for (int i = 0; i < Math.min(stack.length, 16); i++) {
 			String method = stack[i].getMethodName();
 

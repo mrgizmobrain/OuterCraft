@@ -5,7 +5,7 @@ import net.minecraft.world.item.ItemStack;
 import dev.outercraft.physics.ThrusterPush;
 
 /**
- * Something that burns gunpowder: a Thruster or a rocket pack. Its fuel is kept as ticks of burn in
+ * Something that burns gunpowder: a Thruster or a thruster pack. Its fuel is kept as ticks of burn in
  * {@link OuterCraftItems#FUEL}, and crafting it with gunpowder tops it up (see {@link ThrusterRecipes}):
  * each gunpowder adds the same {@link #PER_GUNPOWDER} whatever it goes into, so up to eight at a time
  * add up to 40 seconds. How much a tank holds differs: a Thruster a minute for each tier, a rocket
@@ -14,8 +14,8 @@ import dev.outercraft.physics.ThrusterPush;
 public interface FuelTank {
 	/** Ticks of burn one piece of gunpowder adds to any tank: 5 seconds. */
 	int PER_GUNPOWDER = 100;
-	/** The most fuel any tank holds (a rocket pack's). */
-	int MOST = RocketPackItem.CAPACITY;
+	/** The most fuel any tank holds (a thruster pack's). */
+	int MOST = ThrusterPackItem.CAPACITY;
 	/** Ticks of burn a Thruster holds for each tier: a minute. */
 	int THRUSTER_PER_TIER = 1200;
 

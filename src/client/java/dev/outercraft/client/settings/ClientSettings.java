@@ -54,15 +54,18 @@ public final class ClientSettings {
 
 	/** How fine the ground past the loaded chunks is drawn. */
 	public enum GroundDetail implements StringRepresentable {
-		LOW("low", 0.6), NORMAL("normal", 1), HIGH("high", 1.6);
+		LOW("low", 0.6, -1), NORMAL("normal", 1, 0), HIGH("high", 1.6, 1);
 
 		private final String name;
 		/** From how much farther off than usual it is drawn as finely. */
 		public final double reach;
+		/** The coarsest of its patches with plants on them; -1 for none. */
+		public final int planted;
 
-		GroundDetail(String name, double reach) {
+		GroundDetail(String name, double reach, int planted) {
 			this.name = name;
 			this.reach = reach;
+			this.planted = planted;
 		}
 
 		@Override
@@ -84,7 +87,7 @@ public final class ClientSettings {
 	/** The line above the hotbar while a pack or a Thruster fires. */
 	public static final OptionInstance<Boolean> FLIGHT_READOUT = add("flight_readout",
 			OptionInstance.createBoolean("outercraft.settings.flight_readout", OptionInstance.cachedConstantTooltip(about("flight_readout")), true));
-	/** How loud Rocket Packs and Thrusters are. */
+	/** How loud Thrusters and Thruster Packs are. */
 	public static final OptionInstance<Double> ENGINES = share("engines");
 	/** How loud the hum out in space is. */
 	public static final OptionInstance<Double> SPACE_HUM = share("space_hum");

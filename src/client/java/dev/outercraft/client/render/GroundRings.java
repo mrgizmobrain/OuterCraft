@@ -25,6 +25,7 @@ import it.unimi.dsi.fastutil.longs.LongSet;
 import it.unimi.dsi.fastutil.longs.LongSets;
 import net.minecraft.client.Minecraft;
 import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.phys.Vec3;
 
 import dev.outercraft.OuterCraft;
 import dev.outercraft.client.ClientSystem;
@@ -83,11 +84,13 @@ final class GroundRings {
 		/** By kind, null for one it has none of. */
 		private final @Nullable FarGroundMesh[] meshes;
 		final int[] chunks;
-		/** How many quads the biggest of its meshes has (asked of every patch a few times a frame). */
+		/** How many quads at most are drawn of any of its meshes (asked of every patch a few times a frame). */
 		private final int mostQuads;
 		/** Where each of its meshes is in {@link #ARENA} (since the performance pass, 2026-12-19: each had a buffer of its own). */
 		private final VertexArena.@Nullable Range[] ranges = new VertexArena.Range[Kind.ALL.length];
 		boolean extended;
+		/** Its ground is otherwise by now: it is made again as soon as it is wanted. */
+		boolean outdated;
 
 		Piece(CubeFace face, @Nullable FarGroundMesh[] meshes, int[] chunks) {
 			this.face = face;
@@ -95,8 +98,9 @@ final class GroundRings {
 			this.chunks = chunks;
 			int most = 0;
 
-			for (FarGroundMesh mesh : meshes) {
-				most = mesh == null ? most : Math.max(most, mesh.quads());
+			for (Kind kind : Kind.ALL) {
+				FarGroundMesh mesh = meshes[kind.ordinal()];
+				most = mesh == null ? most : Math.max(most, mesh.quads() * kind.sides(true));
 			}
 
 			mostQuads = most;
@@ -167,7 +171,7 @@ final class GroundRings {
 
 			for (Kind kind : Kind.ALL) {
 				FarGroundMesh mesh = mesh(kind);
-				ranges[kind.ordinal()] = mesh == null ? null : FarGroundRenderer.uploadTextured(mesh, extendedNow, kind != Kind.WATER, ARENA);
+				ranges[kind.ordinal()] = mesh == null ? null : FarGroundRenderer.uploadTextured(mesh, kind, extendedNow, ARENA);
 			}
 		}
 	}
@@ -262,6 +266,40 @@ final class GroundRings {
 	static volatile int piecesDrawn, finestLevel;
 
 	private GroundRings() {
+	}
+
+	/** For tests: how many planes the plants on the patches now drawn come to. */
+	static int plantPlanes() {
+		int planes = 0;
+
+		for (Piece piece : drawnList == null ? List.<Piece>of() : drawnList) {
+			FarGroundMesh plants = piece.mesh(Kind.PLANT);
+			planes += plants == null ? 0 : plants.quads();
+		}
+
+		return planes;
+	}
+
+	/** For tests: see {@link FarGroundRenderer#highestWithPack}. */
+	static float highestWithPack(CubeFace own, int chunkX, int chunkZ, Vec3 camera, int sections) {
+		float highest = -Float.MAX_VALUE;
+
+		for (Piece piece : drawnList == null ? List.<Piece>of() : drawnList) {
+			for (Kind kind : new Kind[] {Kind.SOLID, Kind.CUT_OUT}) {
+				FarGroundMesh mesh = piece.face() == own ? piece.mesh(kind) : null;
+
+				for (int g = 0; mesh != null && g < mesh.groups(); g++) {
+					float low = mesh.groupHeights()[g * 2], high = mesh.groupHeights()[g * 2 + 1];
+
+					if (mesh.groupChunk()[g * 2] == chunkX && mesh.groupChunk()[g * 2 + 1] == chunkZ
+							&& !(FarGroundRenderer.drawnByTheGame(chunkX, chunkZ) && FarGroundRenderer.inReach(chunkX, chunkZ, low, high, camera, sections))) {
+						highest = Math.max(highest, high);
+					}
+				}
+			}
+		}
+
+		return highest;
 	}
 
 	/** For tests: how many patches now wanted are not drawn yet (being made, or made again), and one more until any are. */
@@ -486,7 +524,7 @@ final class GroundRings {
 		HEARD.addElements(HEARD.size(), chunks);
 	}
 
-	/** Notes which patches are over what has been heard of, to be made again soon. */
+	/** Notes which patches are over what has been heard of: those wanted, to be made again soon, and those there are for want of others, for when they are. */
 	private static void heard(BodySpec spec, long nanos) {
 		Universe universe = ClientSystem.current();
 
@@ -511,18 +549,33 @@ final class GroundRings {
 
 		for (LongIterator it = wanted.iterator(); it.hasNext();) {
 			long key = it.nextLong();
-			int size = GroundPatch.size(level(key)), x0 = -e + i(key) * size, z0 = -e + j(key) * size;
 
-			// (One beside it too: a patch's outer columns have sides down to their neighbors'.)
-			for (int[] area : OTHERWISE) {
-				if (area[0] == face(key) && area[1] <= x0 + size && area[1] + area[3] >= x0 && area[2] <= z0 + size && area[2] + area[3] >= z0) {
-					DUE.putIfAbsent(key, nanos + (level(key) < COARSE ? REMAKE_AFTER : REMAKE_COARSE_AFTER));
-					break;
-				}
+			if (isOtherwise(key, e)) {
+				DUE.putIfAbsent(key, nanos + (level(key) < COARSE ? REMAKE_AFTER : REMAKE_COARSE_AFTER));
+			}
+		}
+
+		// (Until 2026-12-25 these were not looked at: wanted again, they went on showing the ground as it had been.)
+		for (Long2ObjectMap.Entry<Piece> entry : PIECES.long2ObjectEntrySet()) {
+			if (!wanted.contains(entry.getLongKey()) && isOtherwise(entry.getLongKey(), e)) {
+				entry.getValue().outdated = true;
 			}
 		}
 
 		OTHERWISE.clear();
+	}
+
+	/** Whether any of what was heard of is in a patch's part of the ground, or beside it: its outer columns have sides down to their neighbors'. */
+	private static boolean isOtherwise(long key, int extent) {
+		int size = GroundPatch.size(level(key)), x0 = -extent + i(key) * size, z0 = -extent + j(key) * size;
+
+		for (int[] area : OTHERWISE) {
+			if (area[0] == face(key) && area[1] <= x0 + size && area[1] + area[3] >= x0 && area[2] <= z0 + size && area[2] + area[3] >= z0) {
+				return true;
+			}
+		}
+
+		return false;
 	}
 
 	/** Makes again the patches due to be; the old ones are drawn until the new are ready. */
@@ -537,8 +590,16 @@ final class GroundRings {
 			Long2LongMap.Entry entry = due.next();
 
 			if (nanos - entry.getLongValue() >= 0) {
-				if (wanted.contains(entry.getLongKey())) {
-					submit(entry.getLongKey());
+				long key = entry.getLongKey();
+				Piece old = PIECES.get(key);
+
+				// (Until another is in its place, whatever comes of making it: it may be wanted no more by the time it is made.)
+				if (old != null) {
+					old.outdated = true;
+				}
+
+				if (wanted.contains(key)) {
+					submit(key);
 				}
 
 				due.remove();
@@ -555,12 +616,13 @@ final class GroundRings {
 		Universe universe = ClientSystem.current();
 		CubeFace face = CubeFace.ALL[face(key)];
 		int level = level(key), i = i(key), j = j(key);
+		boolean planted = level <= chosenDetail.planted;
 		BUILDING.put(key, CompletableFuture.supplyAsync(() -> {
 			if (!wanted.contains(key) || palette == null || terrainNow == null) {
 				return null;
 			}
 
-			GroundPatch patch = GroundPatch.build(universe, terrainNow, climateNow, palette, KnownGround.INSTANCE, face, level, i, j, editsNow);
+			GroundPatch patch = GroundPatch.build(universe, terrainNow, climateNow, palette, KnownGround.INSTANCE, face, level, i, j, editsNow, planted);
 			FaceTransform map = terrainNow.body().faceTransform(face);
 			int extent = GroundPatch.extent(terrainNow);
 			int[] chunks = FarGroundMesh.chunkBounds(patch, extent, map.originX(), map.originZ());
@@ -579,6 +641,7 @@ final class GroundRings {
 	private static void choose(BodySpec spec, Vector3d eye, float leftOutWithin) {
 		chosenAt = new Vector3d(eye);
 		chosenCut = leftOutWithin;
+		plantedAnew(ClientSettings.FAR_GROUND.get());
 		chosenDetail = ClientSettings.FAR_GROUND.get();
 		chosenBuilt = DrawnSections.version();
 		PlanetTerrain chosen = PlanetTerrain.of(spec);
@@ -612,9 +675,26 @@ final class GroundRings {
 
 		for (long[] entry : found) {
 			long key = entry[0];
+			Piece there = PIECES.get(key);
 
-			if (!PIECES.containsKey(key) && !BUILDING.containsKey(key)) {
+			if ((there == null || there.outdated && !DUE.containsKey(key)) && !BUILDING.containsKey(key)) {
 				submit(key);
+			}
+		}
+	}
+
+	/** Has the patches that plants come to, or go from, made again, once the player has chosen another detail. */
+	private static void plantedAnew(GroundDetail detail) {
+		if (detail.planted == chosenDetail.planted) {
+			return;
+		}
+
+		int least = Math.min(detail.planted, chosenDetail.planted), most = Math.max(detail.planted, chosenDetail.planted);
+		BUILDING.keySet().removeIf(key -> level(key) > least && level(key) <= most);
+
+		for (Long2ObjectMap.Entry<Piece> entry : PIECES.long2ObjectEntrySet()) {
+			if (level(entry.getLongKey()) > least && level(entry.getLongKey()) <= most) {
+				entry.getValue().outdated = true;
 			}
 		}
 	}

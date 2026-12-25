@@ -191,6 +191,9 @@ abstract class ChunkMapMixin {
 	 * Just gone over to another map of the body they were on (over an edge, or up into its space): what they were sent and no
 	 * longer see is kept a while all the same. Someone at an edge goes back and forth over it, and letting go of the thousand
 	 * chunks behind them, to make and send them again a few seconds later, held up the server and the client both ways.
+	 *
+	 * <p>What was only being kept already goes when it was to. (Until 2026-12-25 it was kept on at every edge crossed: flying round a
+	 * planet, all of it was held.)
 	 */
 	@Unique
 	private void outercraft$keepBehind(ServerPlayer player, Universe universe, ChunkTrackingView.Positioned circle, BodySpec body, LongSet chunks, Long2LongOpenHashMap kept, long now) {
@@ -199,6 +202,7 @@ abstract class ChunkMapMixin {
 		}
 
 		ChunkPos from = before.primary().center(), to = circle.center();
+		outercraft$Seen last = outercraft$seen.get(player.getUUID());
 
 		if (Math.max(Math.abs(from.x() - to.x()), Math.abs(from.z() - to.z())) <= CompositeTrackingView.SAME_MAP) {
 			return;
@@ -211,7 +215,8 @@ abstract class ChunkMapMixin {
 			long chunk = it.nextLong();
 			int x = ChunkPos.getX(chunk), z = ChunkPos.getZ(chunk);
 
-			if (around != null && !chunks.contains(chunk) && universe.bodyAt(x * 16 + 8, z * 16 + 8) == around) {
+			if (around != null && !chunks.contains(chunk) && universe.bodyAt(x * 16 + 8, z * 16 + 8) == around
+					&& (!kept.containsKey(chunk) || last != null && last.chunks.contains(chunk) || before.primary().contains(x, z, true))) {
 				// (Let go of a few at a time, not all in one tick.)
 				kept.merge(chunk, now + KEEP_BEHIND + i++ / LET_GO_PER_TICK, Math::max);
 			}

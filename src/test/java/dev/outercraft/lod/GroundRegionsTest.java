@@ -142,6 +142,50 @@ class GroundRegionsTest {
 		assertArrayEquals(second, again.ask(other));
 	}
 
+	/** Files from before 2026-12-25, whose columns had a number fewer, are read as if nobody had looked at what stands on the ground. */
+	@Test
+	void filesWithShorterColumnsAreRead() throws IOException {
+		Random random = new Random(11);
+		long one = ChunkPos.pack(5, 6);
+		int before = RealGround.PER_COLUMN_BEFORE;
+		int[] numbers = new int[256 * before];
+
+		for (int v = 0; v < numbers.length; v++) {
+			numbers[v] = random.nextInt(4) == 0 ? random.nextInt() : random.nextInt(200) - 100;
+		}
+
+		try (DataOutputStream out = new DataOutputStream(new GZIPOutputStream(Files.newOutputStream(folder.resolve("0.0.bin"))))) {
+			// (Packed, as they are since 2026-12-23: each as it differs from the column before.)
+			out.writeInt(0x0C6F_0002);
+			out.writeInt(numbers.length);
+			out.writeInt(1);
+			out.writeLong(one);
+
+			for (int v = 0; v < numbers.length; v++) {
+				int value = numbers[v] - (v >= before ? numbers[v - before] : 0);
+				value = value << 1 ^ value >> 31;
+
+				for (; (value & ~0x7F) != 0; value >>>= 7) {
+					out.writeByte(value | 0x80);
+				}
+
+				out.writeByte(value);
+			}
+		}
+
+		int[] read = new GroundRegions(folder, FILES).ask(one);
+
+		for (int v = 0; v < numbers.length; v++) {
+			assertEquals(numbers[v], read[v / before * RealGround.PER_COLUMN + v % before]);
+		}
+
+		for (int column = 0; column < 256; column++) {
+			assertEquals(RealGround.NOT_SEEN, read[column * RealGround.PER_COLUMN + before]);
+		}
+
+		assertTrue(RealGround.isOld(read, false), "so that it is looked at again");
+	}
+
 	/** What nobody asks for goes from memory after some saves, and is there again when asked for; what is asked for stays, and so does what could not be written. */
 	@Test
 	void whatNobodyAsksForIsLetGoOf() throws IOException {

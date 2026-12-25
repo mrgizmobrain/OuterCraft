@@ -107,7 +107,7 @@ public final class SharedCells {
 			if (copies.getFirst().owner()) {
 				BlockPos owner = copies.getFirst().pos();
 
-				if (isLoaded(server, owner.getX(), owner.getZ())) {
+				if (ThereNow.is(server, owner)) {
 					mirror(server, owner, pos);
 				}
 
@@ -119,7 +119,7 @@ public final class SharedCells {
 			for (Seams.Copy copy : copies) {
 				// (A chunk not loaded has it put in step when it is, see inStep. Loaded for it, as it was until 2026-12-23,
 				// kelp growing at the rim of what is loaded held up a tick by 60 milliseconds.)
-				if (isLoaded(server, copy.pos().getX(), copy.pos().getZ())) {
+				if (ThereNow.is(server, copy.pos())) {
 					put(server, copy.pos(), turned(state, copy.rotation()), false, isLoadedAround(server, copy.pos()) ? Block.UPDATE_ALL : Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE);
 				}
 			}
@@ -137,14 +137,10 @@ public final class SharedCells {
 		}
 	}
 
-	private static boolean isLoaded(ServerLevel level, int x, int z) {
-		return level.getChunkSource().getChunkNow(x >> 4, z >> 4) != null;
-	}
-
 	/** Whether the blocks beside a cell are all in loaded chunks: telling one that is not of a change makes the server load it there and then. */
 	private static boolean isLoadedAround(ServerLevel level, BlockPos pos) {
-		return isLoaded(level, pos.getX() - 1, pos.getZ()) && isLoaded(level, pos.getX() + 1, pos.getZ())
-				&& isLoaded(level, pos.getX(), pos.getZ() - 1) && isLoaded(level, pos.getX(), pos.getZ() + 1);
+		return ThereNow.is(level, pos.getX() - 1, pos.getZ()) && ThereNow.is(level, pos.getX() + 1, pos.getZ())
+				&& ThereNow.is(level, pos.getX(), pos.getZ() - 1) && ThereNow.is(level, pos.getX(), pos.getZ() + 1);
 	}
 
 	private static void put(ServerLevel level, BlockPos pos, BlockState state, boolean owner, int flags) {
@@ -219,14 +215,14 @@ public final class SharedCells {
 					// From the owner's map: this one, or the first copy's.
 					BlockPos owner = copies.getFirst().owner() ? copies.getFirst().pos() : new BlockPos(x, y, z);
 
-					if (!isLoaded(level, owner.getX(), owner.getZ())) {
+					if (!ThereNow.is(level, owner)) {
 						continue;
 					}
 
 					BlockState state = level.getBlockState(owner);
 
 					for (Seams.Copy copy : Seams.copiesOf(owner.getX(), owner.getY(), owner.getZ())) {
-						if (isLoaded(level, copy.pos().getX(), copy.pos().getZ())) {
+						if (ThereNow.is(level, copy.pos())) {
 							// Its shape already known (a copy of its owner's): the game would otherwise update its
 							// neighbors' shapes, and the one past the seam is in a chunk not loaded, which the server
 							// then loads (or makes) there and then, holding up its tick by up to tens of

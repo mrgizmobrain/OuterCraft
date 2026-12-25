@@ -412,8 +412,9 @@ final class InterstellarChecks {
 		int burned = ThrusterItem.capacity(4) - fuelLeft;
 		command(server, "gamemode creative @p");
 		OuterCraft.LOGGER.info("  a tier IV Thruster: {} blocks a tick after 2 seconds ahead, {} after 1 second in reverse; {} ticks of fuel burned", pushed, slowed, burned);
-		check(Math.abs(pushed - 0.2 * 40) < 0.8, "two seconds of a tier IV Thruster should make 8 blocks a tick: " + pushed);
-		check(reversed && Math.abs(pushed - slowed - 0.2 * 20) < 0.6, "a second in reverse should take 4 blocks a tick off: " + pushed + " then " + slowed);
+		double push = ThrusterItem.thrust(4);
+		check(Math.abs(pushed - push * 40) < 4 * push, "two seconds of a tier IV Thruster should make " + push * 40 + " blocks a tick: " + pushed);
+		check(reversed && Math.abs(pushed - slowed - push * 20) < 3 * push, "a second in reverse should take " + push * 20 + " blocks a tick off: " + pushed + " then " + slowed);
 		check(burned >= 55 && burned <= 66, "both ways should burn fuel, a tick a tick: " + burned);
 
 		// The galaxy's core from between the stars.

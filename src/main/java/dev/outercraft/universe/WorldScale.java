@@ -113,6 +113,9 @@ public final class WorldScale {
 		return best;
 	}
 
+	/** A dedicated server's setting for a new world whose players begin on a harsh world ({@link HarshStart}): true or false. */
+	public static final String SERVER_HARSH_PROPERTY = "outercraft-harsh-start";
+
 	/** A dedicated server's setting for the size of the new world it makes (see {@code DedicatedServerPropertiesMixin}). */
 	public static final String SERVER_PROPERTY = "outercraft-world-size";
 

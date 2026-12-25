@@ -6,6 +6,7 @@ import java.util.Optional;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.gui.components.AbstractSliderButton;
 import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.components.CycleButton;
 import net.minecraft.client.gui.components.StringWidget;
 import net.minecraft.client.gui.layouts.HeaderAndFooterLayout;
 import net.minecraft.client.gui.layouts.LinearLayout;
@@ -21,15 +22,16 @@ import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.level.levelgen.presets.WorldPreset;
 
 import dev.outercraft.OuterCraft;
+import dev.outercraft.universe.HarshStart;
 import dev.outercraft.universe.SystemGenerator;
 import dev.outercraft.universe.UniverseDimension;
 import dev.outercraft.universe.WorldScale;
 import dev.outercraft.worldgen.UniverseChunkGenerator;
 
 /**
- * The OuterCraft world type's "Customize" screen: a slider for the world's size ({@link WorldScale}) and
- * one for how far apart its bodies are ({@link WorldScale#ORBITS_DEFAULT}),
- * with what they mean underneath. Done gives the world a generator of that size and a dimension
+ * The OuterCraft world type's "Customize" screen: a slider for the world's size ({@link WorldScale}),
+ * one for how far apart its bodies are ({@link WorldScale#ORBITS_DEFAULT}), and a button for where its players begin
+ * ({@link HarshStart}), with what they mean underneath. Done gives the world a generator like that and a dimension
  * type tall enough for it.
  */
 public final class WorldSizeScreen extends Screen {
@@ -42,7 +44,8 @@ public final class WorldSizeScreen extends Screen {
 	private final CreateWorldScreen parent;
 	private final HeaderAndFooterLayout layout = new HeaderAndFooterLayout(this);
 	private double scale, orbits;
-	private StringWidget bodies, times, note, sky;
+	private boolean harshStart;
+	private StringWidget bodies, times, note, sky, start;
 
 	private WorldSizeScreen(CreateWorldScreen parent, WorldCreationContext settings) {
 		super(Component.translatable("outercraft.world_size.title"));
@@ -50,12 +53,13 @@ public final class WorldSizeScreen extends Screen {
 		UniverseChunkGenerator generator = settings.selectedDimensions().overworld() instanceof UniverseChunkGenerator g ? g : null;
 		this.scale = generator != null ? generator.scale() : WorldScale.DEFAULT;
 		this.orbits = generator != null ? generator.orbits() : WorldScale.ORBITS_DEFAULT;
+		this.harshStart = generator != null && generator.harshStart();
 	}
 
 	@Override
 	protected void init() {
 		this.layout.addTitleHeader(this.getTitle(), this.font);
-		LinearLayout contents = this.layout.addToContents(LinearLayout.vertical().spacing(8));
+		LinearLayout contents = this.layout.addToContents(LinearLayout.vertical().spacing(6));
 		contents.defaultCellSetting().alignHorizontallyCenter();
 		contents.addChild(new SizeSlider());
 		this.bodies = contents.addChild(new StringWidget(310, 9, Component.empty(), this.font));
@@ -63,6 +67,12 @@ public final class WorldSizeScreen extends Screen {
 		this.note = contents.addChild(new StringWidget(310, 9, Component.empty(), this.font));
 		contents.addChild(new OrbitSlider());
 		this.sky = contents.addChild(new StringWidget(310, 9, Component.empty(), this.font));
+		contents.addChild(CycleButton.booleanBuilder(Component.translatable("outercraft.world_size.start.harsh"), Component.translatable("outercraft.world_size.start.home"),
+				harshStart).create(0, 0, 310, 20, Component.translatable("outercraft.world_size.start"), (button, harsh) -> {
+					harshStart = harsh;
+					describe();
+				}));
+		this.start = contents.addChild(new StringWidget(310, 9, Component.empty(), this.font));
 		LinearLayout footer = this.layout.addToFooter(LinearLayout.horizontal().spacing(8));
 		footer.addChild(Button.builder(CommonComponents.GUI_DONE, button -> {
 			apply();
@@ -84,7 +94,7 @@ public final class WorldSizeScreen extends Screen {
 		this.minecraft.gui.setScreen(this.parent);
 	}
 
-	/** The lines under the sliders: how big the bodies come out, how much longer things take, and how big the star and moon look. */
+	/** The lines under the sliders and the button: how big the bodies come out, how much longer things take, how big the star and moon look, and where one begins. */
 	private void describe() {
 		this.bodies.setMessage(Component.translatable("outercraft.world_size.bodies", across(SystemGenerator.HOME_HALF_WIDTH),
 				across(SystemGenerator.HOME_MOON_HALF_WIDTH), across(SystemGenerator.STAR_HALF_WIDTH)));
@@ -93,6 +103,8 @@ public final class WorldSizeScreen extends Screen {
 				? Component.translatable("outercraft.world_size.slow").withStyle(ChatFormatting.GOLD)
 				: Component.translatable("outercraft.world_size.same").withStyle(ChatFormatting.GRAY));
 		this.sky.setMessage(Component.translatable("outercraft.world_size.sky", format(1 / orbits)).withStyle(ChatFormatting.GRAY));
+		this.start.setMessage(Component.translatable(harshStart ? "outercraft.world_size.start.harsh.about" : "outercraft.world_size.start.home.about")
+				.withStyle(harshStart ? ChatFormatting.GOLD : ChatFormatting.GRAY));
 	}
 
 	private String across(int baseHalfWidth) {
@@ -100,7 +112,7 @@ public final class WorldSizeScreen extends Screen {
 	}
 
 	private void apply() {
-		useSize(this.parent.getUiState(), scale, orbits);
+		useSize(this.parent.getUiState(), scale, orbits, harshStart);
 	}
 
 	/** Makes the world being created this size: a generator of that size, in a dimension type tall enough for it. */
@@ -110,7 +122,12 @@ public final class WorldSizeScreen extends Screen {
 
 	/** Makes the world being created this size, with its bodies this much nearer or farther apart than usual. */
 	public static void useSize(WorldCreationUiState state, double scale, double orbits) {
-		state.updateDimensions((registries, dimensions) -> UniverseDimension.sized(registries, dimensions, scale, orbits));
+		useSize(state, scale, orbits, false);
+	}
+
+	/** And with its players beginning on a harsh world, or on Cradle as usual ({@link HarshStart}). */
+	public static void useSize(WorldCreationUiState state, double scale, double orbits, boolean harshStart) {
+		state.updateDimensions((registries, dimensions) -> UniverseDimension.sized(registries, dimensions, scale, orbits, SystemGenerator.RULES_CURRENT, harshStart));
 	}
 
 	/** Steps through {@link WorldScale#STEPS}. */

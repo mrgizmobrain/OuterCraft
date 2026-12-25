@@ -27,7 +27,7 @@
     "TRT"
   ],
   "result": {
-    "id": "outercraft:rocket_pack",
+    "id": "outercraft:thruster_pack",
     "components": {
       "outercraft:fuel": 6000
     }

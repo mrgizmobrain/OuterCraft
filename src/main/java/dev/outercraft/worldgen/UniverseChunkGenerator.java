@@ -59,6 +59,7 @@ import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemp
 import dev.outercraft.math.CubeFace;
 import dev.outercraft.math.FaceTransform;
 import dev.outercraft.universe.BodySpec;
+import dev.outercraft.universe.HarshStart;
 import dev.outercraft.universe.OrbitingPlot;
 import dev.outercraft.universe.PlanetTraits;
 import dev.outercraft.universe.PlotLayout;
@@ -87,8 +88,8 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 	 * chosen do not have and read as 1, and its orbit size ({@link WorldScale#ORBITS_DEFAULT}), 1 for worlds made
 	 * before it could be chosen; and the rules its solar system was made by ({@link SystemGenerator#RULES_CURRENT}), the
 	 * original ones for worlds made before rules were saved, so they keep the planets they have; and the layout it was
-	 * made with ({@link #LAYOUT_CURRENT}), 0 for worlds made before the whole galaxy was the whole world. Worlds made before
-	 * biomes also saved a "biome" field; it is ignored.
+	 * made with ({@link #LAYOUT_CURRENT}), 0 for worlds made before the whole galaxy was the whole world; and whether its players
+	 * begin on a harsh world ({@link HarshStart}). Worlds made before biomes also saved a "biome" field; it is ignored.
 	 */
 	public static final MapCodec<UniverseChunkGenerator> CODEC = RecordCodecBuilder.mapCodec(
 			i -> i.group(RegistryOps.retrieveGetter(Registries.BIOME),
@@ -96,7 +97,8 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 					Codec.doubleRange(WorldScale.ORBITS_MIN, WorldScale.ORBITS_MAX).optionalFieldOf("orbits", WorldScale.ORBITS_DEFAULT).forGetter(UniverseChunkGenerator::orbits),
 					Codec.INT.optionalFieldOf("rules", SystemGenerator.RULES_ORIGINAL).forGetter(UniverseChunkGenerator::rules),
 					Codec.INT.optionalFieldOf("layout", 0).forGetter(UniverseChunkGenerator::layout),
-					Codec.INT.optionalFieldOf("galaxy", 0).forGetter(UniverseChunkGenerator::galaxy))
+					Codec.INT.optionalFieldOf("galaxy", 0).forGetter(UniverseChunkGenerator::galaxy),
+					Codec.BOOL.optionalFieldOf("harsh_start", false).forGetter(UniverseChunkGenerator::harshStart))
 					.apply(i, i.stable(UniverseChunkGenerator::new)));
 
 	/** The layout of worlds made before Phase 7c.4: four quarters round (0, 0), between the stars in one of them. */
@@ -126,6 +128,9 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 	/** Which galaxy of the world it makes (Phase 7f): 0 for home's, the world's own overworld; another's in a dimension of its own. */
 	private final int galaxy;
 
+	/** Whether its players begin on a harsh world of another star ({@link HarshStart}), not on Cradle. */
+	private final boolean harshStart;
+
 	public UniverseChunkGenerator(HolderGetter<Biome> biomes, double scale) {
 		this(biomes, scale, WorldScale.ORBITS_DEFAULT);
 	}
@@ -146,12 +151,23 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 
 	/** Galaxy {@code galaxy}'s (Phase 7f): laid out as now, in a dimension of its own. */
 	public UniverseChunkGenerator(HolderGetter<Biome> biomes, double scale, double orbits, int rules, int layout, int galaxy) {
+		this(biomes, scale, orbits, rules, layout, galaxy, false);
+	}
+
+	/** With a harsh start or not ({@link HarshStart}). */
+	public UniverseChunkGenerator(HolderGetter<Biome> biomes, double scale, double orbits, int rules, int layout, int galaxy, boolean harshStart) {
 		super(new PlanetBiomeSource(biomes));
 		this.scale = scale;
 		this.orbits = orbits;
 		this.rules = rules;
 		this.layout = layout;
 		this.galaxy = galaxy;
+		this.harshStart = harshStart;
+	}
+
+	/** Whether its players begin on a harsh world of another star ({@link HarshStart}), not on Cradle. */
+	public boolean harshStart() {
+		return harshStart;
 	}
 
 	/** Which galaxy of the world it makes: 0 for home's. */
@@ -261,11 +277,17 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 	}
 
 	/**
-	 * Where the game looks for the world spawn: the middle of the home planet's top face. Vanilla then
-	 * searches the chunks around this one for a safe grass block to stand on.
+	 * Where the game looks for the world spawn: the middle of the home planet's top face, or with a harsh start a place on
+	 * another star's planet. Vanilla then searches the chunks around this one for a safe block to stand on.
 	 */
 	@Override
 	public ChunkPos getOrigin(RandomState randomState) {
+		HarshStart.Place harsh = harshStart && galaxy == 0 ? HarshStart.of(universe()) : null;
+		return harsh != null ? harsh.chunk() : middle();
+	}
+
+	/** The middle of the home planet's top face. */
+	private ChunkPos middle() {
 		return new ChunkPos(universe().geometry().originX(0, CubeFace.POS_Y) >> 4, universe().geometry().originZ(0) >> 4);
 	}
 
@@ -290,7 +312,7 @@ public final class UniverseChunkGenerator extends ChunkGenerator {
 		}
 
 		((PlanetBiomeSource) biomeSource).setUniverse(this.universe);
-		return ChunkGeneratorStructureState.createForFlat(randomState, levelSeed, getOrigin(randomState), biomeSource, FacedStructures.sets(structureSets));
+		return ChunkGeneratorStructureState.createForFlat(randomState, levelSeed, middle(), biomeSource, FacedStructures.sets(structureSets));
 	}
 
 	/**

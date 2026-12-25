@@ -23,13 +23,14 @@ import dev.outercraft.pack.Engines;
 import dev.outercraft.universe.Seams;
 
 /**
- * The noise of a player's engines for as long as they fire (see {@link Engines}): of a Thruster and of a Rocket Pack, a rush
+ * The noise of a player's engines for as long as they fire (see {@link Engines}): of a Thruster and of a Thruster Pack, a rush
  * of gas and a rumble under it. Each is a loop that goes with the player, swelling as the engine lights, with a thump, and
  * dying away as it stops. Everyone near hears it, over a cube's edge too; in a vacuum only whoever fires it does, low and
  * dull (see {@link VacuumSound}).
  *
  * <p>The loops are the game's own rush of air past an elytra and rumble inside a minecart, played lower
- * ({@code assets/outercraft/sounds.json}). They were picked by measuring, and set about as loud as gliding fast is.
+ * ({@code assets/outercraft/sounds.json}). They were picked by measuring, and set about as loud as gliding fast is. (The rush
+ * and the thump some four halftones lower since 2026-12-25, as asked for.)
  */
 public final class EngineSound extends AbstractTickableSoundInstance {
 	/** How much of its loudness it gains a tick as the engine lights, and loses as it stops. */
@@ -40,8 +41,8 @@ public final class EngineSound extends AbstractTickableSoundInstance {
 	private enum Part {
 		THRUSTER_RUSH(THRUSTER, OuterCraftSounds.THRUSTER_RUSH, true),
 		THRUSTER_RUMBLE(THRUSTER, OuterCraftSounds.THRUSTER_RUMBLE, false),
-		PACK_RUSH(PACK, OuterCraftSounds.ROCKET_PACK_RUSH, true),
-		PACK_RUMBLE(PACK, OuterCraftSounds.ROCKET_PACK_RUMBLE, false);
+		PACK_RUSH(PACK, OuterCraftSounds.THRUSTER_PACK_RUSH, true),
+		PACK_RUMBLE(PACK, OuterCraftSounds.THRUSTER_PACK_RUMBLE, false);
 
 		private static final Part[] ALL = values();
 
@@ -118,7 +119,7 @@ public final class EngineSound extends AbstractTickableSoundInstance {
 					going.stop();
 				} else if (part.lights) {
 					minecraft.getSoundManager().play(new SimpleSoundInstance(OuterCraftSounds.ENGINE_LIGHTS, SoundSource.PLAYERS, part.engines == PACK ? 0.25F : 0.2F,
-							part.engines == PACK ? 0.9F : 1.3F, SoundInstance.createUnseededRandom(), sound.x, sound.y, sound.z));
+							part.engines == PACK ? 0.75F : 1.05F, SoundInstance.createUnseededRandom(), sound.x, sound.y, sound.z));
 				}
 			}
 		}

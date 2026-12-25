@@ -60,6 +60,11 @@ public final class KnownGround implements GroundPatch.Known {
 		return regions == null ? Set.of() : regions.chunks();
 	}
 
+	/** For tests: a chunk's summary as it was heard; null for none. */
+	public static int @Nullable [] summary(long chunk) {
+		return INSTANCE.chunk(chunk);
+	}
+
 	/** For tests: writes out what has been heard now, and says where it went. */
 	public static @Nullable Path saveNow() {
 		GroundRegions regions = INSTANCE.regions;

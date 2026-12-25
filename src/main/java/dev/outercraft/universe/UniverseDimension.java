@@ -40,8 +40,8 @@ public final class UniverseDimension {
 	/**
 	 * A new world's dimensions with its universe made this size (see {@link WorldScale}): a generator of
 	 * that size, in a dimension type tall enough for it. As the world-size slider does on the
-	 * world-creation screen, and a dedicated server with {@code outercraft-world-size} (and {@code outercraft-orbit-size}) in its
-	 * {@code server.properties}.
+	 * world-creation screen, and a dedicated server with {@code outercraft-world-size} (and {@code outercraft-orbit-size}, and
+	 * {@code outercraft-harsh-start}) in its {@code server.properties}.
 	 */
 	public static WorldDimensions sized(HolderLookup.Provider registries, WorldDimensions dimensions, double scale) {
 		return sized(registries, dimensions, scale, WorldScale.ORBITS_DEFAULT);
@@ -54,8 +54,14 @@ public final class UniverseDimension {
 
 	/** {@link #sized(HolderLookup.Provider, WorldDimensions, double, double)} with the system's rules too ({@link SystemGenerator#RULES_CURRENT}). */
 	public static WorldDimensions sized(HolderLookup.Provider registries, WorldDimensions dimensions, double scale, double orbits, int rules) {
+		return sized(registries, dimensions, scale, orbits, rules, false);
+	}
+
+	/** {@link #sized(HolderLookup.Provider, WorldDimensions, double, double, int)} whose players begin on a harsh world, if {@code harshStart} ({@link HarshStart}). */
+	public static WorldDimensions sized(HolderLookup.Provider registries, WorldDimensions dimensions, double scale, double orbits, int rules, boolean harshStart) {
 		Holder<DimensionType> type = registries.lookupOrThrow(Registries.DIMENSION_TYPE).getOrThrow(type(WorldScale.band(scale)));
-		UniverseChunkGenerator generator = new UniverseChunkGenerator(registries.lookupOrThrow(Registries.BIOME), scale, orbits, rules);
+		UniverseChunkGenerator generator = new UniverseChunkGenerator(registries.lookupOrThrow(Registries.BIOME), scale, orbits, rules,
+				UniverseChunkGenerator.LAYOUT_CURRENT, 0, harshStart);
 		return new WorldDimensions(WorldDimensions.withOverworld(dimensions.dimensions(), type, generator));
 	}
 

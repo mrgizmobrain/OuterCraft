@@ -39,6 +39,7 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.Pose;
 import net.minecraft.world.level.BlockGetter;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.DirectionalBlock;
@@ -47,6 +48,7 @@ import net.minecraft.world.level.block.RotatedPillarBlock;
 import net.minecraft.world.level.block.VineBlock;
 import net.minecraft.world.level.block.piston.PistonBaseBlock;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.chunk.status.ChunkStatus;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
@@ -323,6 +325,63 @@ final class SeamChecks {
 		int i = Arrays.asList(FaceLightmaps.NEIGHBORS[face.ordinal()]).indexOf(other);
 		float[] edge = FaceLightmaps.edges[face.ordinal()];
 		return edge[4 * i] * vertex.x + edge[4 * i + 1] * vertex.y + edge[4 * i + 2] * vertex.z + edge[4 * i + 3];
+	}
+
+	/**
+	 * Over an edge and back, the render distance turned down and up again meanwhile: the client holds all the ground the server sends it
+	 * again, at once. (Until 2026-12-25 it had dropped what it saw before the edge as the render distance went down, and the server,
+	 * which keeps that as sent for a while after an edge, sent none of it again: far ground stayed drawn there until the world was
+	 * joined anew. Found by the user, by chance.)
+	 */
+	static void checkFartherAgainPastAnEdge(ClientGameTestContext context, TestServerContext server, BodySpec home) {
+		int r = home.halfWidth(), distance = context.computeOnClient(mc -> mc.options.renderDistance().get());
+		FaceTransform top = home.faceTransform(CubeFace.POS_Y), east = home.faceTransform(CubeFace.POS_X);
+		command(server, "gamemode creative @p");
+		server.runOnServer(OuterCraftClientGameTest::letPlayerHover);
+		context.runOnClient(mc -> mc.options.renderDistance().set(8));
+		teleport(server, top.originX() + r - 24, PlotLayout.SURFACE_Y + 40, top.originZ() + 0.5, -90, 30);
+		int[] before = waitForAllSent(context, server, 1200);
+		Vector3d over = east.bodyToPlot(new Vector3d(r + 40, r - 24, 0.5), new Vector3d());
+		teleport(server, over.x, over.y, over.z, 0, 30);
+		context.waitTicks(20);
+		context.runOnClient(mc -> mc.options.renderDistance().set(2));
+		context.waitTicks(40);
+		context.runOnClient(mc -> mc.options.renderDistance().set(8));
+		context.waitTicks(10);
+		teleport(server, top.originX() + r - 24, PlotLayout.SURFACE_Y + 40, top.originZ() + 0.5, -90, 30);
+		int[] now = waitForAllSent(context, server, 400);
+		OuterCraft.LOGGER.info("Back over an edge with the render distance down and up again: {} chunks sent before ({} not held after {} ticks), {} now ({} not held after {} ticks)", before[0],
+				before[1], before[2], now[0], now[1], now[2]);
+		check(before[1] == 0 && before[0] > 150, "at a render distance of 8 the client should hold all it is sent: of " + before[0] + " chunks " + before[1] + " never came");
+		check(now[1] == 0 && now[0] >= before[0], "back over an edge at the same render distance, the client should hold all it is sent: of " + now[0] + " chunks " + now[1] + " never came");
+		context.runOnClient(mc -> mc.options.renderDistance().set(distance));
+	}
+
+	/**
+	 * Waits, so many ticks at most, until the client holds all the server counts as sent to the player: {@link #sentAndNotHeld}, and how
+	 * many ticks it took. (The test framework's own wait is for a whole circle, but what has nothing in it past an edge is never sent.)
+	 */
+	private static int[] waitForAllSent(ClientGameTestContext context, TestServerContext server, int most) {
+		int ticks = 20;
+		context.waitTicks(ticks);
+		int[] now = sentAndNotHeld(context, server);
+
+		for (; ticks < most && now[1] > 0; ticks += 5) {
+			context.waitTicks(5);
+			now = sentAndNotHeld(context, server);
+		}
+
+		return new int[] {now[0], now[1], ticks};
+	}
+
+	/** How many chunks the server counts as sent to the player, and how many of them the client does not hold. */
+	private static int[] sentAndNotHeld(ClientGameTestContext context, TestServerContext server) {
+		List<ChunkPos> sent = server.computeOnServer(s -> {
+			List<ChunkPos> of = new ArrayList<>();
+			s.getPlayerList().getPlayers().get(0).getChunkTrackingView().forEach(of::add);
+			return of;
+		});
+		return new int[] {sent.size(), context.computeOnClient(mc -> (int) sent.stream().filter(at -> mc.level.getChunkSource().getChunk(at.x(), at.z(), ChunkStatus.FULL, false) == null).count())};
 	}
 
 	/**

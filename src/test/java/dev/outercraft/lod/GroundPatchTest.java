@@ -3,6 +3,7 @@ package dev.outercraft.lod;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeSet;
 
 import org.joml.Vector3f;
@@ -16,6 +17,7 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
 
 import dev.outercraft.math.CubeFace;
 import dev.outercraft.math.FaceTransform;
@@ -59,6 +61,12 @@ class GroundPatchTest {
 		@Override
 		public int sprite(BlockState state, boolean top) {
 			return Block.getId(state);
+		}
+
+		/** (No model for torches.) */
+		@Override
+		public int plant(BlockState state) {
+			return state.is(Blocks.TORCH) ? -1 : Block.getId(state);
 		}
 
 		@Override
@@ -268,7 +276,7 @@ class GroundPatchTest {
 			boolean over = (column & 15) >= 4 && (column & 15) < 12 && column >> 4 >= 4 && column >> 4 < 12;
 			// (Over a sea, one block deep.)
 			int[] numbers = {4, water, over ? 20 : 0, over ? 25 : 0, over ? sand | RealGround.HOVERING : 0, 3, sand, PlanetBiome.OCEAN.ordinal() + 1 | (over ? 9 << 12 : 0), over ? RealGround.hung(stone, 2) : 0};
-			System.arraycopy(numbers, 0, summary, column * RealGround.PER_COLUMN, RealGround.PER_COLUMN);
+			System.arraycopy(numbers, 0, summary, column * RealGround.PER_COLUMN, numbers.length);
 		}
 
 		Universe universe = Universe.forSeed(42);
@@ -305,6 +313,111 @@ class GroundPatchTest {
 			assertTrue(ups.get(25) >= rock && ups.get(25) <= (level == 0 ? rock : 2 * rock), "the rock's tops, level " + level + ": " + ups.get(25) + " for " + rock);
 			assertEquals(all, ups.get(3), "the sea's floor under it and all round");
 			assertTrue(sides >= around && sides <= (level == 0 ? around : 2 * around), "and its sides: " + sides + " for " + around);
+		}
+	}
+
+	/**
+	 * What hovers shows blocks at its sides, never air: one told of before the server looked for a block there (a tower whose roof reaches out over
+	 * nothing) shows its top's, until it is told of anew. (Air has no texture: until 2026-12-25 such sides were drawn in black and magenta.)
+	 */
+	@Test
+	void whatHoversNeverShowsAirAtItsSides() {
+		int planks = Block.getId(Blocks.SPRUCE_PLANKS.defaultBlockState()), stone = Block.getId(Blocks.STONE.defaultBlockState()), plains = PlanetBiome.PLAINS.ordinal() + 1;
+		int[] summary = new int[RealGround.SIZE], told = new int[RealGround.SIZE];
+
+		for (int column = 0; column < 256; column++) {
+			int x = column & 15, z = column >> 4;
+			boolean over = x >= 4 && x < 12 && z >= 4 && z < 12;
+			put(summary, x, z, 6, stone, over ? 20 : 0, over ? 24 : 0, over ? planks | RealGround.HOVERING : 0, stone, stone, plains, over ? RealGround.hung(0, 1) : 0, 0);
+			put(told, x, z, 6, stone, over ? 20 : 0, over ? 24 : 0, over ? planks | RealGround.HOVERING : 0, stone, stone, plains, over ? RealGround.hung(planks, 1) : 0, 0);
+		}
+
+		assertTrue(RealGround.isOld(summary, false), "it is summed up anew when it can be");
+		assertTrue(!RealGround.isOld(told, false));
+		Universe universe = Universe.forSeed(42);
+		PlanetTerrain terrain = PlanetTerrain.of(HOME);
+
+		for (int level = 0; level <= 2; level++) {
+			int middle = GroundPatch.extent(terrain) / GroundPatch.size(level), sides = 0;
+			GroundPatch patch = GroundPatch.build(universe, terrain, PlanetClimate.of(universe, HOME), new Numbers(false), pos -> summary, CubeFace.POS_Y, level, middle, middle, null);
+
+			for (int quad = 0; quad < patch.ground().count(); quad++) {
+				int sprite = patch.ground().sprites()[quad];
+				assertTrue(sprite < 0 || !Block.stateById(sprite).isAir(), "a quad showing air, level " + level);
+				sides += patch.ground().ways()[quad] >= GroundPatch.EAST && sprite == planks ? 1 : 0;
+			}
+
+			assertTrue(sides > 0, "its sides show its planks, level " + level);
+		}
+	}
+
+	/** A star's ground as guessed is what it is made of: a sea of lava with outcrops of netherrack. (Until 2026-12-25 it was in plain colors, gray beside the real ground.) */
+	@Test
+	void aStarsGroundIsLavaAndNetherrack() {
+		Universe universe = Universe.forSeed(42);
+		BodySpec star = universe.bodies().stream().filter(BodySpec::isStar).findFirst().orElseThrow();
+		PlanetTerrain terrain = PlanetTerrain.of(star);
+		int lava = Block.getId(Blocks.LAVA.defaultBlockState()), netherrack = Block.getId(Blocks.NETHERRACK.defaultBlockState());
+		Map<Integer, Integer> shown = new HashMap<>();
+
+		for (int level = 0; level <= 2; level++) {
+			for (int i = 1; i < 2 * GroundPatch.extent(terrain) / GroundPatch.size(level) - 1; i += 2) {
+				GroundPatch patch = GroundPatch.build(universe, terrain, null, new Numbers(false), null, CubeFace.POS_Y, level, i, i, null);
+
+				for (int quad = 0; quad < patch.ground().count(); quad++) {
+					if (patch.ground().ways()[quad] == GroundPatch.UP) {
+						shown.merge(patch.ground().sprites()[quad], 1, Integer::sum);
+					}
+				}
+			}
+		}
+
+		assertEquals(Set.of(lava, netherrack), shown.keySet());
+		assertTrue(shown.get(lava) > shown.get(netherrack), "mostly sea: " + shown);
+	}
+
+	/**
+	 * What stands on the ground is drawn there block by block, each block of a wider column with its own, as high as it is: grass, a fern of two halves,
+	 * sugar cane; not what the palette has no model of, nothing in patches too coarse for it, and nothing where it is not asked for.
+	 */
+	@Test
+	void plantsStandOnTheGround() {
+		int grass = Block.getId(Blocks.GRASS_BLOCK.defaultBlockState()), dirt = Block.getId(Blocks.DIRT.defaultBlockState()), plains = PlanetBiome.PLAINS.ordinal() + 1;
+		BlockState fern = Blocks.LARGE_FERN.defaultBlockState(), upper = fern.setValue(BlockStateProperties.DOUBLE_BLOCK_HALF, DoubleBlockHalf.UPPER);
+		int blade = Block.getId(Blocks.SHORT_GRASS.defaultBlockState()), cane = Block.getId(Blocks.SUGAR_CANE.defaultBlockState());
+		int[] summary = new int[RealGround.SIZE];
+
+		for (int column = 0; column < 256; column++) {
+			int x = column & 15, z = column >> 4;
+			int stands = z % 4 != 0 ? 0 : switch (x % 4) {
+				case 0 -> RealGround.standing(Blocks.SHORT_GRASS.defaultBlockState(), 1);
+				case 1 -> RealGround.standing(fern, 2);
+				case 2 -> RealGround.standing(Blocks.SUGAR_CANE.defaultBlockState(), 3);
+				default -> RealGround.standing(Blocks.TORCH.defaultBlockState(), 1);
+			};
+			put(summary, x, z, 10, grass, 0, 0, 0, dirt, grass, plains, 0, stands);
+		}
+
+		Universe universe = Universe.forSeed(42);
+		PlanetTerrain terrain = PlanetTerrain.of(HOME);
+		PlanetClimate climate = PlanetClimate.of(universe, HOME);
+		int r = HOME.halfWidth();
+
+		for (int level = 0; level <= 2; level++) {
+			int c = 1 << level, middle = GroundPatch.extent(terrain) / GroundPatch.size(level), fours = GroundPatch.size(level) * GroundPatch.size(level) / 16;
+			GroundPatch.Quads bare = GroundPatch.build(universe, terrain, climate, new Numbers(false), pos -> summary, CubeFace.POS_Y, level, middle, middle, null).plants();
+			GroundPatch.Quads plants = GroundPatch.build(universe, terrain, climate, new Numbers(false), pos -> summary, CubeFace.POS_Y, level, middle, middle, null, true).plants();
+			assertEquals(0, bare.count(), "none unless asked for, level " + level);
+			assertEquals(c <= 2 ? 6 * fours : 0, plants.count(), "one for each block of each, level " + level);
+
+			for (int quad = 0; quad < plants.count(); quad++) {
+				float[] p = Arrays.copyOfRange(plants.places(), quad * GroundPatch.Quads.PLACE, (quad + 1) * GroundPatch.Quads.PLACE);
+				int x = Math.floorMod((int) p[0], 4), up = Math.round(p[1]) - r - 10;
+				assertEquals(GroundPatch.PLANT, plants.ways()[quad]);
+				assertEquals(0, Math.floorMod((int) p[2], 4), "in its own row");
+				assertTrue(up >= 0 && up <= x, "as high as it is: " + up + " up at " + x);
+				assertEquals(x == 0 ? blade : x == 1 ? Block.getId(up == 0 ? fern : upper) : cane, plants.sprites()[quad], "what stands at " + x + ", " + up + " up");
+			}
 		}
 	}
 
@@ -450,7 +563,7 @@ class GroundPatchTest {
 			boolean high = (column & 15) < 8;
 			// (Snow lying on the ground counts as a block of it.)
 			int[] numbers = high ? new int[] {12, snow, 0, 0, 0, dirt, grass, PlanetBiome.TAIGA.ordinal() + 1, 0} : new int[] {6, stone, 0, 0, 0, stone, stone, PlanetBiome.TAIGA.ordinal() + 1, 0};
-			System.arraycopy(numbers, 0, summary, column * RealGround.PER_COLUMN, RealGround.PER_COLUMN);
+			System.arraycopy(numbers, 0, summary, column * RealGround.PER_COLUMN, numbers.length);
 		}
 
 		Universe universe = Universe.forSeed(42);
@@ -541,7 +654,7 @@ class GroundPatchTest {
 
 		for (int column = 0; column < 256; column++) {
 			int[] numbers = {PlanetTerrain.SEA_LEVEL_OFFSET, ice, 0, 0, 0, ice, ice, PlanetBiome.FROZEN_OCEAN.ordinal() + 1, 0};
-			System.arraycopy(numbers, 0, summary, column * RealGround.PER_COLUMN, RealGround.PER_COLUMN);
+			System.arraycopy(numbers, 0, summary, column * RealGround.PER_COLUMN, numbers.length);
 		}
 
 		for (int i = 3; i < patches - 3; i += 2) {

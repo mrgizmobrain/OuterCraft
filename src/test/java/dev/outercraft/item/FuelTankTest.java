@@ -11,7 +11,7 @@ import dev.outercraft.physics.ThrusterPush;
 class FuelTankTest {
 	private static final int MINUTE = 20 * 60, SECOND = 20;
 
-	/** A Thruster holds a minute of fuel for each tier; a rocket pack five minutes; everything fits the saved component. */
+	/** A Thruster holds a minute of fuel for each tier; a thruster pack five minutes; everything fits the saved component. */
 	@Test
 	void tanksHoldAMinuteATierAndThePackFive() {
 		for (int tier = 1; tier <= ThrusterPush.MAX_TIER; tier++) {
@@ -20,8 +20,8 @@ class FuelTankTest {
 		}
 
 		assertEquals(4 * MINUTE, FuelTank.thrusterCapacity(ThrusterPush.MAX_TIER + 1), "past the top tier, the top tier's");
-		assertEquals(5 * MINUTE, RocketPackItem.CAPACITY, "the rocket pack");
-		assertEquals(RocketPackItem.CAPACITY, FuelTank.MOST);
+		assertEquals(5 * MINUTE, ThrusterPackItem.CAPACITY, "the thruster pack");
+		assertEquals(ThrusterPackItem.CAPACITY, FuelTank.MOST);
 	}
 
 	/** Each gunpowder adds 5 seconds whatever it goes into, so the eight a crafting grid has room for beside a tank add 40. */

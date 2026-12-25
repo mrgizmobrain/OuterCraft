@@ -8,16 +8,16 @@ import com.mojang.serialization.codecs.RecordCodecBuilder;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.world.item.Item;
-import net.minecraft.world.item.ItemStackTemplate;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.ItemStackTemplate;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.crafting.CraftingInput;
 import net.minecraft.world.item.crafting.CraftingRecipe;
+import net.minecraft.world.item.crafting.CustomRecipe;
 import net.minecraft.world.item.crafting.Ingredient;
 import net.minecraft.world.item.crafting.NormalCraftingRecipe;
 import net.minecraft.world.item.crafting.PlacementInfo;
 import net.minecraft.world.item.crafting.Recipe;
-import net.minecraft.world.item.crafting.CustomRecipe;
 import net.minecraft.world.item.crafting.RecipeSerializer;
 import net.minecraft.world.item.crafting.display.RecipeDisplay;
 import net.minecraft.world.item.crafting.display.ShapelessCraftingRecipeDisplay;
@@ -25,7 +25,7 @@ import net.minecraft.world.item.crafting.display.SlotDisplay;
 import net.minecraft.world.level.Level;
 
 /**
- * Refueling a thruster or a rocket pack, which works out its result from what goes in. (Making either
+ * Refueling a thruster or a thruster pack, which works out its result from what goes in. (Making either
  * is an ordinary shaped recipe, in the data files.)
  */
 public final class ThrusterRecipes {
@@ -33,7 +33,7 @@ public final class ThrusterRecipes {
 	}
 
 	/**
-	 * One fuel tank (a thruster or a rocket pack) and one to eight gunpowder: each gunpowder adds
+	 * One fuel tank (a thruster or a thruster pack) and one to eight gunpowder: each gunpowder adds
 	 * {@link FuelTank#PER_GUNPOWDER} (5 seconds), so up to 40 seconds at a time, never past full.
 	 */
 	public static final class Refuel extends CustomRecipe {

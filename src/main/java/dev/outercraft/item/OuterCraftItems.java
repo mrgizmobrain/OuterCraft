@@ -23,7 +23,7 @@ import dev.outercraft.physics.ThrusterPush;
 
 /** OuterCraft's items, the data they carry, and their recipes. */
 public final class OuterCraftItems {
-	/** Ticks of burn left in a fuel tank (see {@link FuelTank}): a thruster's or a rocket pack's. */
+	/** Ticks of burn left in a fuel tank (see {@link FuelTank}): a thruster's or a thruster pack's. */
 	public static final DataComponentType<Integer> FUEL = Registry.register(BuiltInRegistries.DATA_COMPONENT_TYPE, OuterCraft.id("fuel"),
 			DataComponentType.<Integer>builder().persistent(Codec.intRange(0, FuelTank.MOST)).networkSynchronized(ByteBufCodecs.VAR_INT).build());
 
@@ -35,8 +35,8 @@ public final class OuterCraftItems {
 			// No slowing down while it fires, unlike drawing a bow or eating.
 			.component(DataComponents.USE_EFFECTS, new UseEffects(true, true, 1.0F))));
 
-	/** Worn in the chest slot, as an elytra is (and, like one, not worn out by being hit); drawn on the wearer's back by the client's {@code RocketPackLayer}. */
-	public static final Item ROCKET_PACK = register("rocket_pack", new RocketPackItem(properties("rocket_pack").stacksTo(1).component(FUEL, 0)
+	/** Worn in the chest slot, as an elytra is (and, like one, not worn out by being hit); drawn on the wearer's back by the client's {@code ThrusterPackLayer}. */
+	public static final Item THRUSTER_PACK = register("thruster_pack", new ThrusterPackItem(properties("thruster_pack").stacksTo(1).component(FUEL, 0)
 			.component(DataComponents.EQUIPPABLE, Equippable.builder(EquipmentSlot.CHEST).setEquipSound(SoundEvents.ARMOR_EQUIP_ELYTRA).setDamageOnHurt(false).build())));
 
 	private OuterCraftItems() {
@@ -52,9 +52,11 @@ public final class OuterCraftItems {
 
 	/** Called once when the mod starts: makes sure everything above is registered, and adds the recipes and creative-menu entries. */
 	public static void init() {
+		// (It was the Rocket Pack until 2026-12-25: those in worlds from before are this.)
+		BuiltInRegistries.ITEM.addAlias(OuterCraft.id("rocket_pack"), OuterCraft.id("thruster_pack"));
 		Registry.register(BuiltInRegistries.RECIPE_SERIALIZER, OuterCraft.id("thruster_refuel"), ThrusterRecipes.Refuel.SERIALIZER);
 		Registry.register(BuiltInRegistries.RECIPE_SERIALIZER, OuterCraft.id("refuel_in_book"), ThrusterRecipes.InBook.SERIALIZER);
 		CreativeModeTabEvents.modifyOutputEvent(CreativeModeTabs.TOOLS_AND_UTILITIES)
-				.register(output -> output.insertAfter(Items.FIREWORK_ROCKET, ThrusterItem.full(1), ThrusterItem.full(2), ThrusterItem.full(3), ThrusterItem.full(4), RocketPackItem.full()));
+				.register(output -> output.insertAfter(Items.FIREWORK_ROCKET, ThrusterItem.full(1), ThrusterItem.full(2), ThrusterItem.full(3), ThrusterItem.full(4), ThrusterPackItem.full()));
 	}
 }

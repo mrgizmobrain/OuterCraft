@@ -167,6 +167,11 @@ abstract class ClientChunkCacheMixin implements FarChunks {
 	@Shadow
 	private volatile ClientChunkCache.Storage storage;
 
+	@Shadow
+	private static int calculateStorageRange(int viewRange) {
+		throw new AssertionError();
+	}
+
 	/**
 	 * The view center is about to jump (the player changed face). Vanilla would silently lose every
 	 * chunk that falls outside the new square; move those to the side map instead, since the server
@@ -174,6 +179,22 @@ abstract class ClientChunkCacheMixin implements FarChunks {
 	 */
 	@Inject(method = "updateViewCenter", at = @At("HEAD"))
 	private void outercraft$keepChunksLeavingTheSquare(int x, int z, CallbackInfo ci) {
+		outercraft$keepOutside(x, z, storage.chunkRadius);
+	}
+
+	/**
+	 * Likewise when the square is about to shrink with the render distance. (Until 2026-12-25 those outside were lost, though of what
+	 * was seen just before crossing an edge the server drops nothing for a while: farther again within that while, it sent none of them,
+	 * and the ground there stayed far ground until the world was joined anew.)
+	 */
+	@Inject(method = "updateViewRadius", at = @At("HEAD"))
+	private void outercraft$keepChunksOfALongerView(int viewRange, CallbackInfo ci) {
+		outercraft$keepOutside(storage.viewCenterX, storage.viewCenterZ, calculateStorageRange(viewRange));
+	}
+
+	/** Moves the chunks outside a square to the side map. */
+	@Unique
+	private void outercraft$keepOutside(int x, int z, int radius) {
 		if (!UniverseDimension.is(level) && !NetherLayers.is(level)) {
 			return;
 		}
@@ -183,7 +204,7 @@ abstract class ClientChunkCacheMixin implements FarChunks {
 		for (int i = 0; i < s.chunks.length(); i++) {
 			LevelChunk chunk = s.chunks.get(i);
 
-			if (chunk != null && (Math.abs(chunk.getPos().x() - x) > s.chunkRadius || Math.abs(chunk.getPos().z() - z) > s.chunkRadius)) {
+			if (chunk != null && (Math.abs(chunk.getPos().x() - x) > radius || Math.abs(chunk.getPos().z() - z) > radius)) {
 				s.chunks.set(i, null);
 				s.chunkCount--;
 
@@ -202,6 +223,16 @@ abstract class ClientChunkCacheMixin implements FarChunks {
 	/** ...and chunks that were in the side map but are inside the new square go back to vanilla's store. */
 	@Inject(method = "updateViewCenter", at = @At("TAIL"))
 	private void outercraft$adoptChunksEnteringTheSquare(int x, int z, CallbackInfo ci) {
+		outercraft$adoptInside();
+	}
+
+	@Inject(method = "updateViewRadius", at = @At("TAIL"))
+	private void outercraft$adoptChunksOfALongerView(int viewRange, CallbackInfo ci) {
+		outercraft$adoptInside();
+	}
+
+	@Unique
+	private void outercraft$adoptInside() {
 		if (outercraft$farChunks.isEmpty()) {
 			return;
 		}
@@ -211,7 +242,7 @@ abstract class ClientChunkCacheMixin implements FarChunks {
 		for (long key : outercraft$farChunkKeys()) {
 			ChunkPos pos = ChunkPos.unpack(key);
 
-			if (Math.abs(pos.x() - x) <= s.chunkRadius && Math.abs(pos.z() - z) <= s.chunkRadius) {
+			if (s.inRange(pos.x(), pos.z())) {
 				LevelChunk chunk = outercraft$farChunks.remove(key);
 
 				if (chunk != null) {

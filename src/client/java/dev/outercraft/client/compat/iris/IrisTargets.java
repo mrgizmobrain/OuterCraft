@@ -71,6 +71,8 @@ public final class IrisTargets {
 				ShaderKey.TERRAIN_SOLID);
 		IrisPipelines.assignPipeline(FarGroundRenderer.cutOutPipeline(),
 				ShaderKey.TERRAIN_CUTOUT);
+		IrisPipelines.assignPipeline(FarGroundRenderer.plantsPipeline(),
+				ShaderKey.TERRAIN_CUTOUT);
 		IrisPipelines.assignPipeline(FarGroundRenderer.waterPipeline(),
 				ShaderKey.TERRAIN_TRANSLUCENT);
 		// And into the pack's shadow map, by its shadow program for terrain, as its own terrain is (Phase 6l).

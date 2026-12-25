@@ -41,6 +41,7 @@ import dev.outercraft.block.BurntOut;
 import dev.outercraft.text.Words;
 import dev.outercraft.universe.PlanetType.Air;
 import dev.outercraft.universe.Seams;
+import dev.outercraft.universe.ThereNow;
 import dev.outercraft.universe.Universe;
 import dev.outercraft.universe.UniverseDimension;
 
@@ -207,7 +208,7 @@ public final class SealedRooms {
 		return (x, y, z) -> {
 			at.set(x, y, z);
 
-			if (y < level.getMinY() || y >= level.getMaxY() || !level.isLoaded(at) || !Seams.holdsCell(x, y, z)) {
+			if (y < level.getMinY() || y >= level.getMaxY() || !ThereNow.is(level, x, z) || !Seams.holdsCell(x, y, z)) {
 				return RoomFinder.Cell.LEAK;
 			}
 

@@ -19,7 +19,7 @@ import dev.outercraft.universe.UniverseClock;
 import dev.outercraft.universe.UniverseDimension;
 
 /**
- * What a pilot is shown above the hotbar while firing a rocket pack or thruster out in space, where
+ * What a pilot is shown above the hotbar while firing a thruster pack or thruster out in space, where
  * nothing limits speed and slowing down in time is up to them: fuel, speed, how far it would take to
  * stop at full braking, and what lies ahead on their course and how far, in red when they could not
  * stop before reaching it.
@@ -39,7 +39,7 @@ public final class FlightReadout {
 	/**
 	 * The readout for a player, or null under a body's ceiling (where speed is limited, as before), or if they don't want it.
 	 *
-	 * @param what what is firing, for the start of the line ("Rocket pack")
+	 * @param what what is firing, for the start of the line ("Thruster pack")
 	 * @param fuelSeconds fuel left
 	 * @param braking how fast it can slow them, blocks a tick every tick
 	 */

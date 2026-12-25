@@ -13,17 +13,17 @@ import net.minecraft.world.item.TooltipFlag;
 import net.minecraft.world.item.component.TooltipDisplay;
 
 /**
- * A rocket pack, worn in the chest slot like an elytra. Where nothing holds you (weightless, or out in
+ * A thruster pack, worn in the chest slot like an elytra. Where nothing holds you (weightless, or out in
  * space) the movement keys, jump and sneak fire it along your own forward, sideways and up, and the
- * brake key slows you to a stop beside whatever you are near. On the ground of a planet it does
- * nothing. How it pushes is in {@link dev.outercraft.pack.RocketPack}; it holds five minutes of fuel
- * and is refueled as a Thruster is, with one to eight gunpowder, 5 seconds each.
+ * brake key slows you to a stop beside whatever you are near. Over a planet's ground, jump held in the
+ * air lifts you as a tier III Thruster does. How it pushes is in {@link dev.outercraft.pack.ThrusterPack};
+ * it holds five minutes of fuel and is refueled as a Thruster is, with one to eight gunpowder, 5 seconds each.
  */
-public final class RocketPackItem extends Item implements FuelTank {
+public final class ThrusterPackItem extends Item implements FuelTank {
 	/** Ticks of burn in a full tank: five minutes. */
 	public static final int CAPACITY = 6000;
 
-	public RocketPackItem(Properties properties) {
+	public ThrusterPackItem(Properties properties) {
 		super(properties);
 	}
 
@@ -32,15 +32,15 @@ public final class RocketPackItem extends Item implements FuelTank {
 		return CAPACITY;
 	}
 
-	/** The rocket pack someone is wearing, or an empty stack. */
+	/** The thruster pack someone is wearing, or an empty stack. */
 	public static ItemStack worn(LivingEntity entity) {
 		ItemStack chest = entity.getItemBySlot(EquipmentSlot.CHEST);
-		return chest.getItem() instanceof RocketPackItem ? chest : ItemStack.EMPTY;
+		return chest.getItem() instanceof ThrusterPackItem ? chest : ItemStack.EMPTY;
 	}
 
-	/** A rocket pack with a full tank. */
+	/** A thruster pack with a full tank. */
 	public static ItemStack full() {
-		ItemStack stack = new ItemStack(OuterCraftItems.ROCKET_PACK);
+		ItemStack stack = new ItemStack(OuterCraftItems.THRUSTER_PACK);
 		stack.set(OuterCraftItems.FUEL, CAPACITY);
 		return stack;
 	}

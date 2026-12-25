@@ -14,6 +14,8 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.network.protocol.game.ClientboundSetEntityMotionPacket;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.level.TicketType;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.phys.Vec3;
 
@@ -140,6 +142,9 @@ final class TravelCommands {
 		int ground = PlanetTerrain.of(body).groundOffset(face, x, z);
 		int y = PlotLayout.SURFACE_Y + (PlanetTerrain.of(body).hasSeas() ? Math.max(ground, PlanetTerrain.SEA_LEVEL_OFFSET) : ground);
 		int px = transform.originX() + x, pz = transform.originZ() + z;
+
+		// (All the chunks there at once: a face's middle is a corner of four, and the server would stand still for one after the other.)
+		level.getChunkSource().addTicketWithRadius(TicketType.PLAYER_SPAWN, new ChunkPos(px >> 4, pz >> 4), 2);
 
 		// A tree (or anything else) standing there: land on top of it instead of inside it.
 		if (!level.getBlockState(new BlockPos(px, y, pz)).canBeReplaced() || !level.getBlockState(new BlockPos(px, y + 1, pz)).canBeReplaced()) {

@@ -22,6 +22,8 @@ import net.fabricmc.fabric.api.client.gametest.v1.context.TestServerContext;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.RemotePlayer;
 import net.minecraft.core.BlockPos;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.NbtOps;
 import net.minecraft.network.protocol.game.ClientboundSetEntityMotionPacket;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -40,17 +42,17 @@ import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 
 import dev.outercraft.OuterCraft;
-import dev.outercraft.client.pack.RocketPackControl;
+import dev.outercraft.client.pack.ThrusterPackControl;
 import dev.outercraft.client.sound.EngineSound;
 import dev.outercraft.client.view.PlayerOrientation;
 import dev.outercraft.handoff.Handoff;
 import dev.outercraft.item.FuelTank;
 import dev.outercraft.item.OuterCraftItems;
-import dev.outercraft.item.RocketPackItem;
 import dev.outercraft.item.ThrusterItem;
+import dev.outercraft.item.ThrusterPackItem;
 import dev.outercraft.math.FaceTransform;
 import dev.outercraft.pack.Engines;
-import dev.outercraft.pack.RocketPack;
+import dev.outercraft.pack.ThrusterPack;
 import dev.outercraft.physics.Orientation;
 import dev.outercraft.physics.Weightless;
 import dev.outercraft.universe.Frame;
@@ -63,7 +65,7 @@ import static dev.outercraft.test.OuterCraftClientGameTest.*;
 import static dev.outercraft.test.SpaceChecks.*;
 
 /**
- * The rocket pack: flying with it, clinging to rock, lift and fuel. Sections of {@link OuterCraftClientGameTest}.
+ * The thruster pack: flying with it, clinging to rock, lift and fuel. Sections of {@link OuterCraftClientGameTest}.
  */
 final class PackChecks {
 	private PackChecks() {
@@ -76,7 +78,7 @@ final class PackChecks {
 		float hum = sounds.loudness("outercraft:ambient.space.loop");
 		OuterCraft.LOGGER.info("Sounds in a cluster: {} loops while firing, {} after; the hum at {} of its loudness; all started: {}", loopsFiring, loopsAfter, hum, sounds);
 		check(loopsFiring == 2 && loopsAfter == 0, "the pack's rush and rumble should go on while it fires, and stop: " + loopsFiring + ", then " + loopsAfter);
-		check(sounds.heard("outercraft:item.rocket_pack.rush") && sounds.heard("outercraft:item.rocket_pack.rumble") && sounds.heard("outercraft:item.engine.lights"),
+		check(sounds.heard("outercraft:item.thruster_pack.rush") && sounds.heard("outercraft:item.thruster_pack.rumble") && sounds.heard("outercraft:item.engine.lights"),
 				"a pack should be heard lighting and firing: " + sounds);
 		check(hum > 0.5f, "open space should hum: " + hum + " of " + sounds);
 		sounds.close();
@@ -90,14 +92,14 @@ final class PackChecks {
 			player.setPos(at);
 			player.setYRot(mc.player.getYRot());
 			player.yBodyRot = player.yBodyRotO = player.yHeadRot = player.yHeadRotO = player.yRotO = mc.player.getYRot();
-			player.setItemSlot(EquipmentSlot.CHEST, new ItemStack(OuterCraftItems.ROCKET_PACK));
+			player.setItemSlot(EquipmentSlot.CHEST, new ItemStack(OuterCraftItems.THRUSTER_PACK));
 			mc.level.addEntity(player);
 			player.setAttached(firing(), Engines.PACK | Engines.UP | Engines.FORWARD);
 			mc.gui.hud.getChat().clearMessages(false);
 			return player.getId();
 		});
 		context.waitTicks(15);
-		context.takeScreenshot("rocket-pack-worn-by-another");
+		context.takeScreenshot("thruster-pack-worn-by-another");
 		int theirs = context.computeOnClient(mc -> EngineSound.going());
 		context.runOnClient(mc -> ((Player) mc.level.getEntity(other)).setAttached(firing(), null));
 		context.waitTicks(40);
@@ -118,13 +120,28 @@ final class PackChecks {
 		}
 	}
 
+	/** A Rocket Pack, as the Thruster Pack was called until 2026-12-25, comes out of a saved world as a Thruster Pack, with its fuel. */
+	private static void checkOldName(TestServerContext server) {
+		ItemStack kept = server.computeOnServer(s -> {
+			CompoundTag saved = new CompoundTag(), written = new CompoundTag();
+			written.putInt("outercraft:fuel", 1234);
+			saved.putString("id", "outercraft:rocket_pack");
+			saved.putInt("count", 1);
+			saved.put("components", written);
+			return ItemStack.CODEC.parse(s.registryAccess().createSerializationContext(NbtOps.INSTANCE), saved).result().orElse(ItemStack.EMPTY);
+		});
+		OuterCraft.LOGGER.info("A Rocket Pack out of a saved world: {} with {} ticks of fuel", kept, FuelTank.fuel(kept));
+		check(kept.is(OuterCraftItems.THRUSTER_PACK) && FuelTank.fuel(kept) == 1234, "a saved Rocket Pack should be a Thruster Pack now, its fuel kept: " + kept);
+	}
+
 	/**
-	 * The rocket pack, weightless in a cluster: a second of forward thrust gives the speed it should and
+	 * The thruster pack, weightless in a cluster: a second of forward thrust gives the speed it should and
 	 * the server burns that much fuel; the brake stops it; the mouse turns the view on over the top, and
 	 * the server sees the same look; the roll key rolls it; upside down the crosshair still finds the
 	 * rock in front, and breaking it works; drifting out, the view stays free with no jump.
 	 */
-	static void checkRocketPack(ClientGameTestContext context, TestServerContext server, TestServerConnection connection, Universe universe) {
+	static void checkThrusterPack(ClientGameTestContext context, TestServerContext server, TestServerConnection connection, Universe universe) {
+		checkOldName(server);
 		// Crafting: two tier III thrusters, four flight-3 rockets, two levers and a leather chestplate make a full pack (tier II thrusters
 		// make nothing); gunpowder refuels it as it does a thruster.
 		int[] made = server.computeOnServer(s -> {
@@ -136,24 +153,24 @@ final class PackChecks {
 			ItemStack pack = craft(s, level, "LRL" + "RCR" + "TRT", keys.apply(3));
 			boolean weakerMakesNothing = craft(s, level, "LRL" + "RCR" + "TRT", keys.apply(2)).isEmpty();
 			ItemStack gunpowder = new ItemStack(Items.GUNPOWDER);
-			var refuel = CraftingInput.of(2, 2, List.of(new ItemStack(OuterCraftItems.ROCKET_PACK),
+			var refuel = CraftingInput.of(2, 2, List.of(new ItemStack(OuterCraftItems.THRUSTER_PACK),
 					gunpowder, gunpowder.copy(), none));
 			ItemStack refueled = s.getRecipeManager().getRecipeFor(RecipeType.CRAFTING, refuel, level)
 					.map(recipe -> recipe.value().assemble(refuel)).orElse(none);
-			return new int[] {pack.is(OuterCraftItems.ROCKET_PACK) ? 1 : 0, FuelTank.fuel(pack), FuelTank.fuel(refueled),
+			return new int[] {pack.is(OuterCraftItems.THRUSTER_PACK) ? 1 : 0, FuelTank.fuel(pack), FuelTank.fuel(refueled),
 					weakerMakesNothing ? 1 : 0};
 		});
-		OuterCraft.LOGGER.info("Crafted a rocket pack: {} with {} ticks of fuel; an empty one with 2 gunpowder has {}; tier II thrusters make nothing: {}", made[0] == 1, made[1],
+		OuterCraft.LOGGER.info("Crafted a thruster pack: {} with {} ticks of fuel; an empty one with 2 gunpowder has {}; tier II thrusters make nothing: {}", made[0] == 1, made[1],
 				made[2], made[3] == 1);
-		check(made[0] == 1 && made[1] == RocketPackItem.CAPACITY && made[2] == 2 * FuelTank.PER_GUNPOWDER && made[3] == 1,
-				"rocket pack crafting is wrong: " + Arrays.toString(made));
+		check(made[0] == 1 && made[1] == ThrusterPackItem.CAPACITY && made[2] == 2 * FuelTank.PER_GUNPOWDER && made[3] == 1,
+				"thruster pack crafting is wrong: " + Arrays.toString(made));
 
 		OrbitingPlot plot = universe.plots().get(2);
 		Frame inside = Frame.of(universe.star(), plot);
 		command(server, "gamemode survival @p");
 		command(server, "effect give @p water_breathing 600 0 true");
 		command(server, "effect give @p resistance 600 4 true");
-		command(server, "item replace entity @p armor.chest with outercraft:rocket_pack[outercraft:fuel=1200]");
+		command(server, "item replace entity @p armor.chest with outercraft:thruster_pack[outercraft:fuel=1200]");
 		SoundsHeard sounds = new SoundsHeard(context);
 		command(server, "execute as @p run oc tp " + plot.name());
 		settle(context, connection);
@@ -173,15 +190,15 @@ final class PackChecks {
 			return new double[] {v.length(), v.normalize().dot(mc.player.getLookAngle())};
 		});
 		int burned = fuelBefore - packFuel(server);
-		OuterCraft.LOGGER.info("A second of the rocket pack: {} blocks a tick along the look ({}), {} ticks of fuel burned", moving[0], moving[1], burned);
-		check(Math.abs(moving[0] - 20 * RocketPack.THRUST) < 3 * RocketPack.THRUST && moving[1] > 0.99,
+		OuterCraft.LOGGER.info("A second of the thruster pack: {} blocks a tick along the look ({}), {} ticks of fuel burned", moving[0], moving[1], burned);
+		check(Math.abs(moving[0] - 20 * ThrusterPack.THRUST) < 3 * ThrusterPack.THRUST && moving[1] > 0.99,
 				"a second of thrust should give about 0.4 blocks a tick forward: " + moving[0]);
 		check(burned >= 17 && burned <= 24, "the server should burn about a tick of fuel per tick of thrust: " + burned);
 
 		// The brake stops it.
-		context.getInput().holdKey(RocketPackControl.BRAKE);
+		context.getInput().holdKey(ThrusterPackControl.BRAKE);
 		context.waitTicks(15);
-		context.getInput().releaseKey(RocketPackControl.BRAKE);
+		context.getInput().releaseKey(ThrusterPackControl.BRAKE);
 		double stopped = context.computeOnClient(mc -> mc.player.getDeltaMovement().length());
 		check(stopped < 1e-3, "the brake should bring the player to rest: " + stopped);
 		checkEnginesHeard(context, server, sounds, loops);
@@ -203,9 +220,9 @@ final class PackChecks {
 		check(agree > 0.99, "the server should see the same look: " + agree);
 
 		// The roll key: a second of it is 80 degrees about the look.
-		context.getInput().holdKey(RocketPackControl.ROLL_RIGHT);
+		context.getInput().holdKey(ThrusterPackControl.ROLL_RIGHT);
 		context.waitTicks(20);
-		context.getInput().releaseKey(RocketPackControl.ROLL_RIGHT);
+		context.getInput().releaseKey(ThrusterPackControl.ROLL_RIGHT);
 		context.waitTicks(2);
 		float[][] rolled = context.computeOnClient(PackChecks::clientView);
 		double rollAngle = Math.toDegrees(Math.acos(Math.clamp(dot(over[1], rolled[1]), -1, 1)));
@@ -463,9 +480,9 @@ final class PackChecks {
 	}
 
 	/**
-	 * On a planet, holding jump in the air with a rocket pack lifts as hard as a tier III Thruster: on
-	 * Cradle, in survival, a jump goes several blocks high and comes back down (it never climbs away),
-	 * burning fuel; a long fall held up the whole way lands without harm; and once hovering, forward
+	 * On a planet, holding jump in the air with a thruster pack lifts as hard as a tier III Thruster: on
+	 * Cradle, in survival, it climbs away from the ground (since 2026-12-25), burning fuel; a fall of 40
+	 * blocks with jump held on the way down lands without harm; and once hovering, forward
 	 * pushes the way the player faces and sneak pushes down.
 	 */
 	static void checkPackLift(ClientGameTestContext context, TestServerContext server, TestServerConnection connection) {
@@ -494,46 +511,51 @@ final class PackChecks {
 			return y + 1;
 		});
 		teleport(server, Math.floor(spot[0]) + 0.5, padY, Math.floor(spot[1]) + 0.5, 0, 0);
-		command(server, "item replace entity @p armor.chest with outercraft:rocket_pack[outercraft:fuel=1200]");
+		command(server, "item replace entity @p armor.chest with outercraft:thruster_pack[outercraft:fuel=1200]");
 		command(server, "gamemode survival @p");
 		context.waitTicks(40);
 		double start = context.computeOnClient(mc -> mc.player.getY());
 		int fuelBefore = packFuel(server);
-		double peak = start;
-		context.getInput().holdKey(options -> options.keyJump);
-
-		for (int tick = 0; tick < 90; tick++) {
-			context.waitTicks(1);
-			peak = Math.max(peak, context.computeOnClient(mc -> mc.player.getY()));
-		}
-
-		context.getInput().releaseKey(options -> options.keyJump);
-		context.waitTicks(60);
-		double landed = context.computeOnClient(mc -> mc.player.getY());
-		int burned = fuelBefore - packFuel(server);
-		OuterCraft.LOGGER.info("Holding jump with a pack on Cradle: up {} blocks, back down to {} from {}; {} ticks of fuel burned", peak - start, landed, start, burned);
-		check(peak - start > 6 && peak - start < 13, "holding jump should lift a jump several blocks high, not away: " + (peak - start));
-		check(Math.abs(landed - start) < 1.5, "a lifted jump should come back down on Cradle: " + landed + " from " + start);
-		check(burned > 30, "lifting should burn fuel: " + burned);
-
-		// A 40-block fall, holding jump all the way down.
-		float healthBefore = context.computeOnClient(mc -> mc.player.getHealth());
 		double[] at = context.computeOnClient(mc -> new double[] {mc.player.getX(), mc.player.getY(), mc.player.getZ()});
 		context.getInput().holdKey(options -> options.keyJump);
+		context.waitTicks(60);
+		double[] rising = context.computeOnClient(mc -> new double[] {mc.player.getY(), mc.player.getDeltaMovement().y});
+		context.getInput().releaseKey(options -> options.keyJump);
+		int burned = fuelBefore - packFuel(server);
+		OuterCraft.LOGGER.info("Holding jump with a pack on Cradle for 60 ticks: up {} blocks, rising {} a tick; {} ticks of fuel burned", rising[0] - start, rising[1], burned);
+		check(rising[0] - start > 25 && rising[1] > 0.6, "holding jump should lift the wearer away from Cradle's ground: up " + (rising[0] - start) + ", rising " + rising[1]);
+		check(burned > 30, "lifting should burn fuel: " + burned);
+
+		// A 40-block fall, holding jump whenever it is too fast to land.
+		float healthBefore = context.computeOnClient(mc -> mc.player.getHealth());
 		teleport(server, at[0], at[1] + 40, at[2], 0, 0);
-		double fastest = 0;
+		double fastest = 0, last = 0;
+		boolean held = false;
 
 		for (int tick = 0; tick < 400 && (tick < 5 || !context.computeOnClient(mc -> mc.player.onGround())); tick++) {
 			context.waitTicks(1);
-			fastest = Math.max(fastest, -context.computeOnClient(mc -> mc.player.getDeltaMovement().y));
+			double[] now = context.computeOnClient(mc -> new double[] {-mc.player.getDeltaMovement().y, mc.player.getY()});
+			boolean hold = now[0] > Math.max(0.25, (now[1] - at[1]) / 30);
+			fastest = Math.max(fastest, now[0]);
+			last = now[0] > 0 ? now[0] : last;
+
+			if (hold != held) {
+				held = hold;
+
+				if (hold) {
+					context.getInput().holdKey(options -> options.keyJump);
+				} else {
+					context.getInput().releaseKey(options -> options.keyJump);
+				}
+			}
 		}
 
 		context.getInput().releaseKey(options -> options.keyJump);
 		context.waitTicks(10);
 		float healthAfter = context.computeOnClient(mc -> mc.player.getHealth());
-		OuterCraft.LOGGER.info("A 40-block fall holding jump: down at most {} blocks a tick, health {} -> {}", fastest, healthBefore, healthAfter);
-		check(fastest < 0.4, "the lift should hold a fall to a slow descent: " + fastest);
-		check(healthAfter >= healthBefore, "a fall held up by the pack should land softly: " + healthBefore + " -> " + healthAfter);
+		OuterCraft.LOGGER.info("A 40-block fall caught with the pack: down at most {} blocks a tick, {} at the last, health {} -> {}", fastest, last, healthBefore, healthAfter);
+		check(fastest > 0.5 && last < 0.5, "the lift should catch a fall: " + fastest + " a tick at most, " + last + " at the last");
+		check(healthAfter >= healthBefore, "a fall caught by the pack should land softly: " + healthBefore + " -> " + healthAfter);
 
 		// Hovering, forward pushes along the ground the way the player faces (south here), well past walking speed in the air;
 		// then, letting go of jump and holding sneak, the pack pushes down too.
@@ -562,8 +584,8 @@ final class PackChecks {
 		command(server, "gamemode creative @p");
 	}
 
-	/** Ticks of fuel left in the rocket pack the player wears, on the server. */
+	/** Ticks of fuel left in the thruster pack the player wears, on the server. */
 	static int packFuel(TestServerContext server) {
-		return server.computeOnServer(s -> FuelTank.fuel(RocketPackItem.worn(s.getPlayerList().getPlayers().get(0))));
+		return server.computeOnServer(s -> FuelTank.fuel(ThrusterPackItem.worn(s.getPlayerList().getPlayers().get(0))));
 	}
 }

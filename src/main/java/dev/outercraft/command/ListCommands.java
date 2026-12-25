@@ -317,7 +317,7 @@ final class ListCommands {
 
 	// --- The stars -----------------------------------------------------------------------------------
 
-	/** Lists the stars nearest the system the player is in: their kind, how far, and whether they can be gone to. */
+	/** Lists the stars nearest the system the player is in, and home's if it isn't one of them: their kind, how far, and whether they can be gone to. */
 	static int stars(CommandSourceStack source) {
 		if (Here.level(source) == null) {
 			return 0;
@@ -330,8 +330,14 @@ final class ListCommands {
 		boolean between = Interstellar.isIn(position.x, position.y, position.z) && map.within(position.x, position.y, position.z) < 0;
 		Vector3d at = Here.inGalaxy(source);
 		int own = between ? -1 : here.starSystem().index();
-		List<Galaxy.StarSystem> nearest = galaxy.systems().stream().filter(s -> s.index() != own)
-				.sorted(Comparator.comparingDouble(s -> s.position(new Vector3d()).distance(at))).limit(STARS).toList();
+		List<Galaxy.StarSystem> nearest = new ArrayList<>(galaxy.systems().stream().filter(s -> s.index() != own)
+				.sorted(Comparator.comparingDouble(s -> s.position(new Vector3d()).distance(at))).limit(STARS).toList());
+
+		// (The way home, wherever one is.)
+		if (own != 0 && nearest.stream().noneMatch(s -> s.index() == 0)) {
+			nearest.add(galaxy.home());
+		}
+
 		String all = Words.number("%,d", galaxy.systems().size());
 		source.sendSuccess(() -> (between ? Words.command("stars.nearest_you", all) : Words.command("stars.nearest", here.star().name(), all))
 				.withStyle(ChatFormatting.GRAY), false);

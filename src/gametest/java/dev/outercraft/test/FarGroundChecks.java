@@ -28,6 +28,7 @@ import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.HorizontalDirectionalBlock;
+import net.minecraft.world.level.block.VegetationBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.chunk.status.ChunkStatus;
@@ -87,7 +88,7 @@ final class FarGroundChecks {
 			LevelChunk chunk = level.getChunkAt(player.blockPosition());
 			int[] summary = RealGround.summary(chunk.getPos().pack());
 			Frame frame = UniverseDimension.universe(level).frameAt(player.getX(), player.getY(), player.getZ());
-			int surface = frame.transform().originY() + frame.body().halfWidth(), same = 0, tinted = 0, sides = 0;
+			int surface = frame.transform().originY() + frame.body().halfWidth(), same = 0, tinted = 0, sides = 0, grown = 0, told = 0;
 			Map<String, Integer> others = new TreeMap<>();
 
 			for (int column = 0; summary != null && column < 256; column++) {
@@ -113,17 +114,27 @@ final class FarGroundChecks {
 				tinted += tint > 0 && PlanetBiome.values()[tint - 1].key().equals(biome) ? 1 : 0;
 				// What shows in a slope's side: the block under the top (its floor's, for a sea).
 				BlockState state = Block.stateById(summary[at + 1]), under = level.getBlockState(new BlockPos(chunk.getPos().getMinBlockX() + (column & 15), top - 1, chunk.getPos().getMinBlockZ() + (column >> 4)));
+				// Grass, flowers and the like stand on it (since 2026-12-25), but not in water or where a tree's crown is over it.
+				BlockState over = level.getBlockState(new BlockPos(chunk.getPos().getMinBlockX() + (column & 15), top + 1, chunk.getPos().getMinBlockZ() + (column >> 4)));
+
+				if (over.getBlock() instanceof VegetationBlock && over.getFluidState().isEmpty()) {
+					grown++;
+					told += Block.stateById(RealGround.standing(summary[at + 9])).is(over.getBlock()) ? 1 : 0;
+				}
+
 				sides += !state.getFluidState().isEmpty() || summary[at + 6] == Block.getId(under.isAir() ? state : under) ? 1 : 0;
 			}
 
 			OuterCraft.LOGGER.info("Real far ground: where the ground in the player's chunk is not the world's: {}", others);
-			return new int[] {summary == null ? 0 : 1, same, tinted, sides};
+			OuterCraft.LOGGER.info("Real far ground: grass, flowers and the like in {} columns of the player's chunk, told in {}", grown, told);
+			return new int[] {summary == null ? 0 : 1, same, tinted, sides, grown, told};
 		});
 		check(matching[0] == 1, "the chunk the player is in should be summed up");
 		OuterCraft.LOGGER.info("Real far ground: the biome at the top of {} of 256 columns of the player's chunk as the world has it", matching[2]);
 		check(matching[2] >= 200, "the summary's biomes should be the world's own: " + matching[2]);
 		check(matching[1] >= 240, "the summary's ground should be the world's own in nearly all columns: " + matching[1]);
 		check(matching[3] >= 250, "the summary should have what is under the ground's top: in " + matching[3] + " of 256 columns");
+		check(matching[5] >= 0.9 * matching[4], "the summary should have what grows on the ground: in " + matching[5] + " of " + matching[4] + " columns");
 		context.waitFor(mc -> KnownGround.heard() >= 200, 1200);
 		context.waitTicks(600);
 		int[] counts = server.computeOnServer(s -> new int[] {RealGround.summed, RealGround.made});
@@ -601,6 +612,56 @@ final class FarGroundChecks {
 				terracotta[0], terracotta[1], grass[0], grass[1]);
 		check(terracotta[0] < 45, "the far ground's terracotta should look as the real blocks do, its arrows the same way round: " + terracotta[0] + " apart");
 		check(grass[1] < 20, "the far ground's grass should be the color of the real grass: " + grass[1] + " apart");
+	}
+
+	/**
+	 * At render distance 2 near a face's edge, where its columns' undersides are out of the game's reach but their tops are not: a shader
+	 * pack is given none of the far ground where the real blocks stand, and all of it past them. (Until 2026-12-25 it had all of such
+	 * a chunk: an outpost's stairs and fences were buried in the full blocks they are from afar.)
+	 */
+	static void checkLeftOutNearAnEdge(ClientGameTestContext context, TestServerContext server, TestServerConnection connection) {
+		BodySpec cradle = Universe.layout().home();
+		FaceTransform top = cradle.faceTransform(CubeFace.POS_Y);
+		PlanetTerrain terrain = PlanetTerrain.of(cradle);
+		int half = cradle.halfWidth(), lx = half - 37, lz = -100;
+
+		// (On dry land, all round.)
+		while (lz < 100 && Math.min(terrain.groundOffset(CubeFace.POS_Y, lx, lz), Math.min(terrain.groundOffset(CubeFace.POS_Y, lx - 12, lz), terrain.groundOffset(CubeFace.POS_Y, lx, lz + 12))) < 1) {
+			lz += 5;
+		}
+
+		int x = top.originX() + lx, z = top.originZ() + lz, chunkX = x >> 4, chunkZ = z >> 4;
+		int distance = context.computeOnClient(mc -> mc.options.renderDistance().get());
+		command(server, "gamemode creative @p");
+		server.runOnServer(OuterCraftClientGameTest::letPlayerHover);
+		context.runOnClient(mc -> {
+			mc.options.renderDistance().set(2);
+			mc.options.broadcastOptions();
+		});
+		teleport(server, x + 0.5, top.originY() + half + terrain.groundOffset(CubeFace.POS_Y, lx, lz) + 14, z + 0.5, 90, 30);
+		settle(context, connection);
+		context.waitTicks(100);
+		// Here, and far in from the edge, past the loaded chunks: how high the pack's far ground reaches, and the lowest of the real ground's tops.
+		float[] heights = context.computeOnClient(mc -> {
+			int lowest = Integer.MAX_VALUE;
+
+			for (int k = 0; k < 256; k++) {
+				lowest = Math.min(lowest, mc.level.getHeight(Heightmap.Types.WORLD_SURFACE, chunkX * 16 + k % 16, chunkZ * 16 + k / 16));
+			}
+
+			return new float[] {FarGroundRenderer.highestWithPack(CubeFace.POS_Y, chunkX, chunkZ), lowest, FarGroundRenderer.highestWithPack(CubeFace.POS_Y, chunkX - 6, chunkZ),
+					(float) mc.player.getY()};
+		});
+		int past = top.originY() + half + terrain.groundOffset(CubeFace.POS_Y, lx - 96, lz);
+		OuterCraft.LOGGER.info("Near an edge at render distance 2, from {} up: a shader pack's far ground reaches up to {} where the real ground is no lower than {}, and to {} past the loaded chunks, where it is at {}",
+				heights[3], heights[0], heights[1], heights[2], past);
+		context.runOnClient(mc -> {
+			mc.options.renderDistance().set(distance);
+			mc.options.broadcastOptions();
+		});
+		check(heights[0] > -Float.MAX_VALUE, "deep down, out of the game's reach, there should be far ground (or this checks nothing)");
+		check(heights[0] < heights[1] - 8, "where the real ground is drawn a shader pack should not be given the far ground too: up to " + heights[0] + ", and the real at " + heights[1]);
+		check(heights[2] > past - 8, "past the loaded chunks a shader pack should have the far ground: up to " + heights[2] + " of " + past);
 	}
 
 	/**

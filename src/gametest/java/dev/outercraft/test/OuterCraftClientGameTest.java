@@ -137,13 +137,13 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 	 * {@code gradlew runClientGameTest -Ptests=survival,fixes}. With no {@code -Ptests}, all of them.
 	 * Starting the game and making the world (about a minute) happens either way.
 	 */
-	static final String[] SECTIONS = {"faces", "edges", "climb", "terrain", "space", "speed", "system", "belt", "pack", "day", "eclipses", "fixes", "survival", "planets", "performance", "moon", "impacts", "clouds", "settings", "types", "frozen", "giants", "moons", "terraform", "structures", "rooms", "aliens", "core", "far", "seaedges", "stations", "reach", "server", "caverns", "hot", "oceans", "sizes", "memory", "bigworld", "mods", "orbit", "lod", "galaxy", "systems", "interstellar", "nether", "galaxies", "ground", "worlds", "twins", "lookpacks", "lookedges", "lookfar", "looklab"};
+	static final String[] SECTIONS = {"faces", "edges", "climb", "terrain", "space", "speed", "system", "belt", "pack", "day", "eclipses", "fixes", "survival", "planets", "performance", "moon", "impacts", "clouds", "settings", "types", "frozen", "giants", "moons", "terraform", "structures", "rooms", "aliens", "core", "far", "seaedges", "stations", "reach", "server", "caverns", "hot", "oceans", "sizes", "memory", "bigworld", "mods", "orbit", "lod", "galaxy", "systems", "interstellar", "nether", "galaxies", "ground", "worlds", "twins", "harsh", "lookpacks", "lookedges", "lookfar", "looklab"};
 
 	/** Sections too slow for every run, or only for judging by eye ({@link LookChecks}): only when asked for by name. */
 	static final Set<String> ONLY_WHEN_ASKED = Set.of("bigworld", "lookpacks", "lookedges", "lookfar", "looklab");
 
 	/** Sections that make worlds of their own: with only these chosen, the first world is not made. */
-	static final Set<String> OWN_WORLDS = Set.of("sizes", "bigworld", "ground", "worlds", "twins", "lookpacks", "lookedges", "lookfar", "looklab");
+	static final Set<String> OWN_WORLDS = Set.of("sizes", "bigworld", "ground", "worlds", "twins", "harsh", "lookpacks", "lookedges", "lookfar", "looklab");
 
 	static final Set<String> CHOSEN = Arrays.stream(System.getProperty("outercraft.tests", "").split(","))
 			.map(String::trim).filter(s -> !s.isEmpty()).collect(Collectors.toSet());
@@ -212,6 +212,11 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 			TwinChecks.run(context);
 		}
 
+		// A world whose players begin on a harsh planet (2026-12-25).
+		if (wanted("harsh")) {
+			HarshStartChecks.run(context);
+		}
+
 		if (wanted("galaxies")) {
 			GalaxiesChecks.checkReopened(context);
 		}
@@ -276,6 +281,7 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 				SeamChecks.checkSharedCells(context, server, universe.home());
 				SeamChecks.checkNeighboringFaceChunksArrive(context, server, connection, universe.home());
 				SeamChecks.checkDrawnStandingStill(context, server, connection, universe.home());
+				SeamChecks.checkFartherAgainPastAnEdge(context, server, universe.home());
 				SeamChecks.checkBuildingAcrossAnEdge(context, server, connection, universe.home());
 				SeamChecks.checkPistonsAtAnEdge(context, server, connection, universe.home());
 				SeamChecks.checkStepsOnAnEdge(context, server, connection, universe.home());
@@ -325,7 +331,7 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 			}
 
 			if (wanted("pack")) {
-				PackChecks.checkRocketPack(context, server, connection, universe);
+				PackChecks.checkThrusterPack(context, server, connection, universe);
 				PackChecks.checkClingingToRock(context, server, connection, universe);
 				PackChecks.checkPackLift(context, server, connection);
 			}
@@ -439,6 +445,7 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 
 			if (wanted("lod")) {
 				FarGroundChecks.checkLodBorder(context, server, connection);
+				FarGroundChecks.checkLeftOutNearAnEdge(context, server, connection);
 			}
 
 			if (wanted("seaedges")) {

@@ -971,13 +971,13 @@ public final class DistantBodies {
 		// From afar its disk is white-hot, as bright as its glare's middle round it (which adds up past white): tinted
 		// as its surface was, it showed as a dark spot in the middle of its glare, once cut round (2026-12-20: "stars
 		// now have a dark circle in the center of them"); its tint is its glare's. Close in, its surface's color.
-		Vector3f glow = new Vector3f(PHOTOSPHERE).mul(starTint).min(new Vector3f(1)).lerp(new Vector3f(1), shine).mul(shine).max(haze(draw));
+		Vector3f glow = shineColor(shine, starTint).max(haze(draw));
 		// And round: past the edge of a ball within its ground, cut away, all of it from afar, less on the way in (its
 		// ground's bounds coming out from behind its shine as it does): its blocky outline, a square or a six-sided
 		// one with mountains along its edges, flat with shine, showed from afar until 2026-12-20 ("still show the
 		// surface of the sun from far away", from other systems' planets, whose stars are nearer than Lantern is).
 		double round = shine < 0.05f ? 0 : ROUND * halfWidth / (shine * shine);
-		drawBody(scene.target(), shown.mesh(), draw.center(), shown.bodyToMap(), null, new Vector3f(1 - shine), 0, glow, 1, null, 0, true, 0, round);
+		drawBody(scene.target(), shown.mesh(), draw.center(), shown.bodyToMap(), null, new Vector3f(1), 0, glow, 1, null, 0, true, 0, round);
 
 		if (!scene.remote()) {
 			starShine = shine;
@@ -1229,8 +1229,8 @@ public final class DistantBodies {
 
 	/** A star's far ground from its own: in its own colors (its model has its lava's and outcrops'), at full light. */
 	private static final Vector3f LAVA_SEA = new Vector3f(1, 1, 1);
-	/** A star's shine, before its tint: what its disk shows from afar over its ground, white-hot. */
-	private static final Vector3f PHOTOSPHERE = new Vector3f(1.0f, 0.96f, 0.88f);
+	/** The color a star's ground glows in first as its shine comes up over it, before its tint. */
+	private static final Vector3f FIRST_SHINE = new Vector3f(1.0f, 0.78f, 0.42f);
 	/**
 	 * Within this many of its half-widths of its middle a star's ground shows all through its shine, past this none of
 	 * it; between, by how far on a log scale (as it grows in view), half of it at 4.
@@ -1245,6 +1245,21 @@ public final class DistantBodies {
 	static float shine(double halfWidths) {
 		double t = Math.clamp(Math.log(Math.max(halfWidths, 1e-9) / SHINE_CLEARS) / Math.log(SHINE_COVERS / SHINE_CLEARS), 0, 1);
 		return (float) (t * t * (3 - 2 * t));
+	}
+
+	/**
+	 * What that much of its shine adds over a star's ground: the colors its first glow has most of first, the others after, all of
+	 * them in the end, so that going away from it, its lava brightens through yellow to white. (Until 2026-12-25 the ground was
+	 * dimmed as its shine came up: halfway, neither was bright, and the star was gray.)
+	 */
+	static Vector3f shineColor(float shine, Vector3f tint) {
+		Vector3f first = new Vector3f(FIRST_SHINE).mul(tint);
+		float most = Math.max(first.x, Math.max(first.y, first.z));
+		return new Vector3f(comingUp(shine, first.x / most), comingUp(shine, first.y / most), comingUp(shine, first.z / most));
+	}
+
+	private static float comingUp(float shine, float first) {
+		return (float) Math.pow(shine, 0.6 + 2.2 * (1 - first));
 	}
 
 	/**

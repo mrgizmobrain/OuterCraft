@@ -3,7 +3,7 @@
   "category": "equipment",
   "group": "outercraft:refuel",
   "tank": {
-    "id": "outercraft:rocket_pack",
+    "id": "outercraft:thruster_pack",
     "components": {
       "outercraft:fuel": 6000
     }

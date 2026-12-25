@@ -75,7 +75,8 @@ import dev.outercraft.worldgen.PlanetTerrain;
  * {@link #SNOWY_CROWN} with it where snow lies on them. Something hovering over the ground (a floating rock, a bridge, an
  * arch) is kept as a crown is, with {@link #HOVERING}: its top block, and for a trunk's log the block its sides show, with how
  * many blocks deep its top one goes ({@link #hungCap}; since 2026-12-23; taken for the ground, floating rocks were pillars standing in the sea). A gas giant's
- * ground is its deck of cloud, with nothing under it (since 2026-12-24; its islands were taken for it, and its deck was full of holes from afar). Heights are above the face's nominal surface, as
+ * ground is its deck of cloud, with nothing under it (since 2026-12-24; its islands were taken for it, and its deck was full of holes from afar). The last number
+ * is what stands on the ground without being part of it: grass, flowers, a torch, a carpet ({@link #standing}; since 2026-12-25). Heights are above the face's nominal surface, as
  * {@link PlanetTerrain#groundOffset} gives them, and blocks are by {@link Block#getId} (0: none).
  *
  * <p>Each galaxy's universe keeps its own ({@link Store}, Phase 7f): home's in the world's folder's
@@ -84,8 +85,12 @@ import dev.outercraft.worldgen.PlanetTerrain;
  * <p>Server thread only.
  */
 public final class RealGround {
-	public static final int PER_COLUMN = 9;
+	public static final int PER_COLUMN = 10;
 	public static final int SIZE = 256 * PER_COLUMN;
+	/** How many numbers a column had before 2026-12-25: the same but the last. */
+	static final int PER_COLUMN_BEFORE = PER_COLUMN - 1;
+	/** What such a summary has for the last once it is as long as the others: nobody has looked. */
+	static final int NOT_SEEN = -1;
 
 	/** What a summary's number for a crown's leaves is their block's, and whether snow lies on them. */
 	static final int CROWN_BLOCK = 0x1FFF_FFFF, SNOWY_CROWN = 1 << 30;
@@ -107,6 +112,35 @@ public final class RealGround {
 
 	static int hung(int side, int cap) {
 		return side & SIDE_BLOCK | Math.clamp(cap - 1, 0, CAP_MOST - 1) << CAP_SHIFT;
+	}
+
+	/** A summary's number for what stands on a column's ground is its lowest block's, and above that how many blocks of the like stand there on one another. */
+	private static final int HIGH_SHIFT = 24, HIGH_MOST = 127, STANDING_BLOCK = (1 << HIGH_SHIFT) - 1;
+
+	/** The block that stands on a column's ground without being part of it (see {@link #isOnTheGround}); 0 for none, or none known. */
+	public static int standing(int value) {
+		return value == NOT_SEEN ? 0 : value & STANDING_BLOCK;
+	}
+
+	/** How many blocks high it, and more of the like on it, stand there. */
+	public static int standingHigh(int value) {
+		return value == NOT_SEEN ? 0 : value >>> HIGH_SHIFT;
+	}
+
+	static int standing(BlockState state, int high) {
+		return Block.getId(state) & STANDING_BLOCK | Math.min(high, HIGH_MOST) << HIGH_SHIFT;
+	}
+
+	/** A summary from when a column had fewer numbers, as long as they are now. */
+	static int[] widened(int[] before) {
+		int[] summary = new int[SIZE];
+
+		for (int column = 0; column < 256; column++) {
+			System.arraycopy(before, column * PER_COLUMN_BEFORE, summary, column * PER_COLUMN, PER_COLUMN_BEFORE);
+			summary[column * PER_COLUMN + PER_COLUMN_BEFORE] = NOT_SEEN;
+		}
+
+		return summary;
 	}
 
 	/** How many chunks round a player, along their face, are sent, and made where never made. */
@@ -298,14 +332,19 @@ public final class RealGround {
 
 	/**
 	 * Whether a summary is from before what is under a column's top was noted, or plants on and in water were left out (2026-12-23): it has
-	 * land without, or such plants. Or a gas giant's from before its deck was (2026-12-24), or with none in it.
+	 * land without, or such plants. Or a gas giant's from before its deck was (2026-12-24), or with none in it. Or something hovers there with
+	 * air for its sides, or nobody has looked for what stands on the ground (2026-12-25).
 	 */
-	private static boolean isOld(int[] summary, boolean giant) {
+	static boolean isOld(int[] summary, boolean giant) {
 		if (giant && !hasDeck(summary)) {
 			return true;
 		}
 
 		for (int at = 0; at < SIZE; at += PER_COLUMN) {
+			if (summary[at + 9] == NOT_SEEN || (summary[at + 4] & HOVERING) != 0 && hungSide(summary[at + 8]) == 0) {
+				return true;
+			}
+
 			if (summary[at + 1] == 0) {
 				continue;
 			}
@@ -403,6 +442,9 @@ public final class RealGround {
 				BlockState leaves = null, log = null, hovering = null, hoveringSide = null;
 				// Under a crown's leaves: still in it, or below it (the crown has ended). And whether any tree has been seen here.
 				boolean crownEnded = false, snowy = false, tree = false;
+				// What was last passed that is no ground: the lowest block of it, and how many of the like are on one another.
+				BlockState stands = null;
+				int standsAt = Integer.MAX_VALUE, high = 0;
 
 				for (int y = top; y >= Math.max(top - SCAN, lowest); y--) {
 					BlockState state = chunk.getBlockState(pos.set(x0 + x, y, z0 + z));
@@ -461,6 +503,9 @@ public final class RealGround {
 					}
 
 					if (isOnTheGround(state, chunk, pos)) {
+						high = standsAt == y + 1 ? high + 1 : 1;
+						stands = state;
+						standsAt = y;
 						continue;
 					}
 
@@ -470,7 +515,7 @@ public final class RealGround {
 
 						if (bottom <= y) {
 							hovering = leaves == null ? state : snowy ? Blocks.SNOW_BLOCK.defaultBlockState() : leaves;
-							hoveringSide = chunk.getBlockState(pos.set(x0 + x, (bottom + y) / 2, z0 + z));
+							hoveringSide = sideOf(chunk, pos, x0 + x, bottom, y, z0 + z);
 
 							if (leaves == null) {
 								crownTop = y + 1;
@@ -494,6 +539,7 @@ public final class RealGround {
 
 					summary[at] = y + 1 - surface;
 					summary[at + 1] = Block.getId(state);
+					summary[at + 9] = standsAt == y + 1 ? standing(stands, high) : 0;
 					// A trunk stands on the ground (a branch higher up is no trunk).
 					BlockState onIt = chunk.getBlockState(pos.set(x0 + x, y + 1, z0 + z));
 
@@ -588,6 +634,30 @@ public final class RealGround {
 		}
 
 		return y + 1;
+	}
+
+	/**
+	 * The block the sides of something hovering show: of its column from its bottom up to its top, the one nearest the middle that is neither
+	 * the air of a room nor a plant or the like. (Until 2026-12-25 the middle one, whatever it was: a watchtower's was air, drawn pink and black.)
+	 */
+	private static BlockState sideOf(LevelChunk chunk, BlockPos.MutableBlockPos pos, int x, int bottom, int top, int z) {
+		int middle = (bottom + top) / 2;
+
+		for (int away = 0; away <= top - bottom; away++) {
+			for (int way = -1; way <= 1; way += 2) {
+				int y = middle + way * away;
+
+				if (y >= bottom && y < top) {
+					BlockState state = chunk.getBlockState(pos.set(x, y, z));
+
+					if (!state.isAir() && state.getFluidState().isEmpty() && !isOnTheGround(state, chunk, pos)) {
+						return state;
+					}
+				}
+			}
+		}
+
+		return chunk.getBlockState(pos.set(x, top, z));
 	}
 
 	/** The block under a column's top, for its sides; the top's own where there is none to see. */

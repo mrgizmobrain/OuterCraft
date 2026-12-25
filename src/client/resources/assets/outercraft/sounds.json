@@ -64,7 +64,8 @@
     "sounds": [
       {
         "name": "minecraft:item/elytra/elytra_loop",
-        "volume": 0.55
+        "pitch": 0.78,
+        "volume": 0.6
       }
     ]
   },
@@ -77,17 +78,17 @@
       }
     ]
   },
-  "item.rocket_pack.rush": {
-    "subtitle": "subtitles.outercraft.item.rocket_pack.rush",
+  "item.thruster_pack.rush": {
+    "subtitle": "subtitles.outercraft.item.thruster_pack.rush",
     "sounds": [
       {
         "name": "minecraft:item/elytra/elytra_loop",
-        "pitch": 0.85,
-        "volume": 0.55
+        "pitch": 0.66,
+        "volume": 0.6
       }
     ]
   },
-  "item.rocket_pack.rumble": {
+  "item.thruster_pack.rumble": {
     "sounds": [
       {
         "name": "minecraft:minecart/inside",

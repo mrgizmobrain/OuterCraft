@@ -8,6 +8,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 
+import org.joml.Vector3f;
 import org.joml.Vector3fc;
 import org.jspecify.annotations.Nullable;
 
@@ -21,6 +22,7 @@ import net.minecraft.client.renderer.block.BlockAndTintGetter;
 import net.minecraft.client.renderer.block.FluidModel;
 import net.minecraft.client.renderer.block.dispatch.BlockStateModel;
 import net.minecraft.client.renderer.block.dispatch.BlockStateModelPart;
+import net.minecraft.client.renderer.texture.MissingTextureAtlasSprite;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.client.resources.model.ModelManager;
 import net.minecraft.client.resources.model.geometry.BakedQuad;
@@ -45,6 +47,7 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.lighting.LevelLightEngine;
 import net.minecraft.world.level.material.FluidState;
 import net.minecraft.world.level.material.Fluids;
+import net.minecraft.world.phys.Vec3;
 
 import dev.outercraft.OuterCraft;
 import dev.outercraft.client.mixin.SpriteContentsAccessor;
@@ -232,12 +235,125 @@ final class BlockTones implements GroundPatch.Palette {
 
 		if (found == null) {
 			TextureAtlasSprite sprite = any != null ? any.materialInfo().sprite() : model.particleMaterial().sprite();
-			return new Look(sprite, average(sprite), plainUv(sprite, way));
+			return isMissing(sprite) ? plainLook() : new Look(sprite, average(sprite), plainUv(sprite, way));
 		}
 
 		TextureAtlasSprite sprite = found.materialInfo().sprite();
 		float[] uv = modelUv(found, way);
 		return new Look(sprite, average(sprite), uv != null ? uv : plainUv(sprite, way));
+	}
+
+	// ---- Plants ----
+
+	/** One plane of a plant, seen from both its sides: its corners' x, y and z in its block (0 to 1), their places in the block atlas (packed as {@link FarGroundMesh} has them), and whether the game tints it. */
+	record Plane(float[] places, int[] uv, boolean tinted) {
+	}
+
+	/** What stands on the ground as the game's own model has it. */
+	static final class Plant {
+		final Plane[] planes;
+		/** The block as a shader pack is told of it. */
+		final int mark;
+		private final BlockState state;
+
+		Plant(BlockState state, List<Plane> planes) {
+			this.state = state;
+			this.planes = planes.toArray(Plane[]::new);
+			mark = Block.getId(state);
+		}
+
+		/** How far it stands from the middle of its block, as the game moves it there; null for not at all. */
+		@Nullable Vec3 offset(int blockX, int blockZ) {
+			return state.hasOffsetFunction() ? state.getOffset(new BlockPos(blockX, 0, blockZ)) : null;
+		}
+	}
+
+	/** Drawn of so many planes at most: what has more is something else than a plant. And those smaller than this (of a block's face) are left out, as petals' stems. */
+	private static final int MOST_PLANES = 4;
+	private static final float SMALLEST_PLANE = 0.1f;
+	private static final int NO_PLANT = -1;
+	private final Map<BlockState, Integer> plantNumbers = new ConcurrentHashMap<>();
+	/** By number; another array each time one is added. */
+	private volatile Plant[] plants = {};
+
+	/** What stands on the ground, by the planes its model has in the midst of its block: grass, flowers, crops, petals and leaves lying about, torches, rails. */
+	@Override
+	public int plant(BlockState state) {
+		return plantNumbers.computeIfAbsent(state, s -> {
+			List<Plane> planes = planesOf(s);
+			return planes.isEmpty() || planes.size() > MOST_PLANES ? NO_PLANT : add(new Plant(s, planes));
+		});
+	}
+
+	private synchronized int add(Plant plant) {
+		Plant[] more = Arrays.copyOf(plants, plants.length + 1);
+		more[more.length - 1] = plant;
+		plants = more;
+		return more.length - 1;
+	}
+
+	/** The plant a number stands for ({@link #plant(BlockState)}). */
+	Plant plant(int number) {
+		return plants[number];
+	}
+
+	private List<Plane> planesOf(BlockState state) {
+		List<BlockStateModelPart> parts = new ArrayList<>();
+		models.getBlockStateModelSet().get(state).collectParts(RandomSource.create(42), parts);
+		List<Plane> planes = new ArrayList<>();
+		List<BakedQuad> kept = new ArrayList<>();
+
+		for (BlockStateModelPart part : parts) {
+			for (BakedQuad quad : part.getQuads(null)) {
+				// (Its other side is a quad of its own, at the same corners.)
+				if (area(quad) < SMALLEST_PLANE || isMissing(quad.materialInfo().sprite()) || kept.stream().anyMatch(other -> sameCorners(quad, other))) {
+					continue;
+				}
+
+				float[] places = new float[12];
+				int[] uv = new int[4];
+
+				for (int k = 0; k < 4; k++) {
+					Vector3fc corner = quad.position(k);
+					places[3 * k] = corner.x();
+					places[3 * k + 1] = corner.y();
+					places[3 * k + 2] = corner.z();
+					uv[k] = FarGroundMesh.inAtlas(UVPair.unpackU(quad.packedUV(k)), UVPair.unpackV(quad.packedUV(k)));
+				}
+
+				kept.add(quad);
+				planes.add(new Plane(places, uv, quad.materialInfo().isTinted()));
+			}
+		}
+
+		return planes;
+	}
+
+	private static float area(BakedQuad quad) {
+		return quad.position(1).sub(quad.position(0), new Vector3f()).cross(quad.position(3).sub(quad.position(0), new Vector3f())).length();
+	}
+
+	private static boolean sameCorners(BakedQuad one, BakedQuad other) {
+		for (int k = 0; k < 4; k++) {
+			boolean found = false;
+
+			for (int j = 0; j < 4 && !found; j++) {
+				found = one.position(k).distanceSquared(other.position(j)) < 1e-4f;
+			}
+
+			if (!found) {
+				return false;
+			}
+		}
+
+		return true;
+	}
+
+	@Override
+	public int tint(BlockState state, PlanetBiome biome, int realBiome, boolean darker) {
+		Biome real = realBiome > 0 ? realBiomes.byId(realBiome - 1) : null;
+		BlockTintSource tint = colors.getTintSource(state, 0);
+		return tint == null ? 0xFFFFFF : tint.colorInWorld(state, new Tinted(real != null ? real : biomes.get(biome)), GREENS[darker ? 1 : 0]);
 	}
 
 	/** A face's corner's place along its axes (see {@link Look}), from a model's position in its block (0 to 1). */
@@ -278,6 +394,11 @@ final class BlockTones implements GroundPatch.Palette {
 	static float[] plainUv(TextureAtlasSprite sprite, Direction way) {
 		float u0 = sprite.getU0(), u1 = sprite.getU1(), v0 = sprite.getV0(), v1 = sprite.getV1();
 		return way.getAxis().isVertical() ? new float[] {u0, v0, u1 - u0, 0, 0, v1 - v0} : new float[] {u0, v1, u1 - u0, 0, 0, v0 - v1};
+	}
+
+	/** Whether a texture is the game's pink and black one: what a block with nothing to see, as air, gives for what its particles look like. */
+	private static boolean isMissing(TextureAtlasSprite sprite) {
+		return sprite.contents().name().equals(MissingTextureAtlasSprite.getLocation());
 	}
 
 	private Look plainLook() {
@@ -454,7 +575,8 @@ final class BlockTones implements GroundPatch.Palette {
 		}
 
 		if (count == 0) {
-			return 0xFF000000 | average(model.particleMaterial().sprite()) & 0xFFFFFF;
+			TextureAtlasSprite particles = model.particleMaterial().sprite();
+			return isMissing(particles) ? 0xFF808080 : 0xFF000000 | average(particles) & 0xFFFFFF;
 		}
 
 		return ARGB.color(255, (int) (red / count), (int) (green / count), (int) (blue / count));
