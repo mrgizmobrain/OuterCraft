@@ -1,12 +1,18 @@
 package dev.outercraft.environment;
 
+import java.util.ArrayList;
+import java.util.List;
+import java.util.function.ToDoubleFunction;
+
 import org.jspecify.annotations.Nullable;
 
 import it.unimi.dsi.fastutil.longs.LongArrayFIFOQueue;
 import it.unimi.dsi.fastutil.longs.LongArrayList;
+import it.unimi.dsi.fastutil.longs.LongIterator;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 
 import dev.outercraft.universe.PlanetType.Air;
 
@@ -129,6 +135,97 @@ public final class RoomFinder {
 		}
 
 		return new Room(open, walls, plants);
+	}
+
+	/** A sealed room with how much of its air is made (0 to 1), the same all through it. */
+	public record Filled(Room room, double made) {
+		boolean holds(long cell) {
+			return room.open.contains(cell);
+		}
+	}
+
+	/**
+	 * What becomes of sealed rooms as the block at a place in one of them or beside one changes: the rooms sealed there now, each
+	 * with the air of all it is made of spread through it. So one opened onto another shares its air with it, and one parted in two
+	 * leaves each part its own. (What was in one of {@code before} and is in none of these is open to the outside now.)
+	 *
+	 * @param before the rooms known of with a cell at the place or beside it
+	 * @param airIn how much of its air is made in a room nobody knew of, which the block had kept apart from them: the one behind
+	 * the inner door of an airlock, say, as the door is opened
+	 */
+	public static List<Filled> changed(Cells cells, int x, int y, int z, List<Filled> before, ToDoubleFunction<Room> airIn) {
+		long place = BlockPos.asLong(x, y, z);
+		List<Filled> parts = new ArrayList<>(before), now = new ArrayList<>();
+
+		if (!cells.at(x, y, z).open()) {
+			// A wall now, which may have parted a room.
+			for (Direction side : Direction.values()) {
+				long beside = BlockPos.offset(place, side);
+
+				if (holds(before, beside) && !holds(now, beside)) {
+					addIfSealed(now, find(cells, beside), parts);
+				}
+			}
+
+			return now;
+		}
+
+		Room whole = find(cells, place);
+
+		if (whole != null && !holds(before, place)) {
+			// A wall until now: whatever it kept apart from the rooms known is found as it was then. (Of a door's two halves one is told of
+			// first, with the other open already, so it is not enough to take this place for a wall again.)
+			Cells unknown = (cx, cy, cz) -> {
+				long cell = BlockPos.asLong(cx, cy, cz);
+				return cell == place || holds(before, cell) ? Cell.WALL : cells.at(cx, cy, cz);
+			};
+
+			for (Direction side : Direction.values()) {
+				long beside = BlockPos.offset(place, side);
+				Room found = holds(parts, beside) ? null : find(unknown, beside);
+
+				if (found != null) {
+					parts.add(new Filled(found, airIn.applyAsDouble(found)));
+				}
+			}
+		}
+
+		addIfSealed(now, whole, parts);
+		return now;
+	}
+
+	private static boolean holds(List<Filled> rooms, long cell) {
+		for (Filled room : rooms) {
+			if (room.holds(cell)) {
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	private static @Nullable Room find(Cells cells, long cell) {
+		return find(cells, BlockPos.getX(cell), BlockPos.getY(cell), BlockPos.getZ(cell));
+	}
+
+	private static void addIfSealed(List<Filled> now, @Nullable Room room, List<Filled> parts) {
+		if (room == null) {
+			return;
+		}
+
+		double air = 0;
+
+		for (Filled part : parts) {
+			int shared = 0;
+
+			for (LongIterator it = part.room.open.iterator(); it.hasNext();) {
+				shared += room.open.contains(it.nextLong()) ? 1 : 0;
+			}
+
+			air += part.made * shared;
+		}
+
+		now.add(new Filled(room, air / room.volume()));
 	}
 
 	/** How much of a room's air its plants can make, up to 1 (breathable). */

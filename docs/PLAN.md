@@ -19,6 +19,7 @@ What OuterCraft is, is in the [README](../README.md). This page is for working o
 | | Edges, shader packs, far ground and generators refined | 2026-12-24 |
 | | Fixes, looks, sounds and settings; the big classes split up; this page | 2026-12-24 |
 | | Shrubs on far ground, no more freezes in flight, stronger thrusters, a harsh start | 2026-12-25 |
+| | Advancements that lead the way, every recipe in the recipe book | 2026-12-26 |
 
 ## How it works, in short
 
@@ -32,6 +33,7 @@ What OuterCraft is, is in the [README](../README.md). This page is for working o
 - **Far ground** is made from the seed, and from summaries of the server's real chunks where there are any (`lod/`, `client/render/GroundRings`, `FarGroundRenderer`). Planets farther off are simple models (`client/render/DistantBodies`).
 - **What is kept of a world** in memory is registered with `WorldMemory`, which has it forgotten as the world closes. A test goes through the sources for anything that isn't.
 - **What players read** is in the language file (`text/Words`), and what they can set in `client/settings/`.
+- **What leads players on** are advancements (`data/outercraft/advancement/`). Whatever they ask for that the game has no trigger of its own for is a `Milestone` (`advancement/`).
 
 ## Checking a change
 
@@ -47,7 +49,7 @@ GitHub runs the unit tests and the dedicated server on every push (`.github/work
 ## Open
 
 **Ideas, none begun:**
-- **The way into space.** Advancements that lead there. A first way off Cradle without the tall tower, such as a launch booster (a tier III and the Thruster Pack need no tower, but their blaze rods are in the Nether). An air tank, for trips longer than a breath.
+- **The way into space.** A first way off Cradle without the tall tower, such as a launch booster (a tier III and the Thruster Pack need no tower, but their blaze rods are in the Nether). An air tank, for trips longer than a breath.
 - **Monsters that notice you over an edge.** They don't see past their own face.
 - **Structures that tell something:** notes that point from one to the next.
 - **Water and redstone over an edge.**

@@ -1,5 +1,6 @@
 package dev.outercraft.test;
 
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
@@ -25,6 +26,7 @@ import net.minecraft.network.protocol.game.ClientboundPlayerInfoUpdatePacket;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.Difficulty;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.boss.enderdragon.EndCrystal;
 import net.minecraft.world.entity.boss.enderdragon.EnderDragon;
@@ -97,6 +99,7 @@ final class GalaxiesChecks {
 		Frame frame = context.computeOnClient(mc -> Universe.layout().frameAt(mc.player.getX(), mc.player.getY(), mc.player.getZ()));
 		check(frame != null && frame.isFace() && frame.body().index() == SystemGenerator.HOME, "the player should be on galaxy 1's living world, not " + frame);
 		check(server.computeOnServer(s -> GalaxyWorlds.allMade(s).contains(1)), "galaxy 1 should be listed as made");
+		checkSameRules(server, 1);
 		String name = frame.body().name();
 		OuterCraft.LOGGER.info("In galaxy 1 ({}, {} pc): on {}, its star {}, {} bodies", there.shape().type(), Math.round(there.shape().radius()), name, there.star().name(),
 				there.bodies().size());
@@ -148,6 +151,31 @@ final class GalaxiesChecks {
 		waitToLand(context, server, 600);
 		check(context.computeOnClient(mc -> Universe.layout().bodies().equals(home.bodies())), "home again, the client should be in home's universe");
 		check(server.computeOnServer(s -> s.getPlayerList().getPlayers().get(0).level() == s.overworld()), "home again, the player should be in the overworld");
+	}
+
+	/**
+	 * Another galaxy's dimensions go by the world's game rules, difficulty and clock, as the game's own do. (Until 2026-12-26 they had
+	 * the game's defaults: whoever died there lost their things, "keep inventory" or not.)
+	 */
+	private static void checkSameRules(TestServerContext server, int galaxy) {
+		List<String> apart = server.computeOnServer(s -> {
+			List<String> found = new ArrayList<>();
+			Difficulty before = s.overworld().getDifficulty();
+			s.setDifficulty(before == Difficulty.HARD ? Difficulty.EASY : Difficulty.HARD, true);
+
+			for (Galaxies.Part part : List.of(Galaxies.Part.UNIVERSE, Galaxies.Part.NETHER)) {
+				ServerLevel level = GalaxyWorlds.level(s, galaxy, part);
+
+				if (level.getGameRules() != s.getGameRules() || level.getDifficulty() != s.overworld().getDifficulty() || level.clockManager() != s.clockManager()) {
+					found.add(part + ": " + level.getDifficulty() + " and not " + s.overworld().getDifficulty() + ", rules the same " + (level.getGameRules() == s.getGameRules())
+							+ ", clock the same " + (level.clockManager() == s.clockManager()));
+				}
+			}
+
+			s.setDifficulty(before, true);
+			return found;
+		});
+		check(apart.isEmpty(), "galaxy " + galaxy + " should have the world's rules, difficulty and clock: " + apart);
 	}
 
 	/**
@@ -347,6 +375,7 @@ final class GalaxiesChecks {
 			context.waitFor(mc -> mc.level != null && Galaxies.number(mc.level) == 2 && Universe.layout().galaxy() == 2, 1200);
 			check(world.getServer().computeOnServer(s -> GalaxyWorlds.allMade(s).contains(2) && s.getPlayerList().getPlayers().get(0).level().dimension()
 					== Galaxies.key(2, Galaxies.Part.UNIVERSE)), "galaxy 2 should be opened again with the world, the player still in it");
+			checkSameRules(world.getServer(), 2);
 			OuterCraft.LOGGER.info("Reopened: the player is still in galaxy 2");
 		}
 	}

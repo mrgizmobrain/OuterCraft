@@ -69,6 +69,13 @@ public final class Stations {
 		return BLUEPRINTS.computeIfAbsent(seed * 4 + kind.ordinal(), k -> kind == OrbitingPlot.Kind.STATION ? station(seed) : satellite(seed));
 	}
 
+	/** Whether a place in an orbiting plot's map is inside a space station's hub (as coded: an edited one's may be elsewhere). */
+	public static boolean aboard(OrbitingPlot plot, double x, double y, double z) {
+		FaceTransform middle = plot.transform();
+		return plot.kind() == OrbitingPlot.Kind.STATION && Math.abs(Math.floor(x) - middle.originX()) <= HUB && Math.abs(Math.floor(y) - middle.originY()) <= HUB_HIGH
+				&& Math.abs(Math.floor(z) - middle.originZ()) <= HUB;
+	}
+
 	/** Puts the blocks of a station or satellite that are in a chunk into it, with its chests' loot. */
 	public static void place(WorldGenLevel level, OrbitingPlot plot, int x0, int z0, RandomSource random) {
 		Blueprint blueprint = blueprint(plot);

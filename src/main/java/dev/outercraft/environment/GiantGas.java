@@ -62,6 +62,13 @@ public final class GiantGas {
 		return giant(level, x, y, z, new int[1]) != null;
 	}
 
+	/** Whether a point is in a gas giant's gas under its deck of cloud, where the islands are. */
+	public static boolean isUnderClouds(Level level, double x, double y, double z) {
+		int[] ly = new int[1];
+		GiantClouds clouds = giant(level, x, y, z, ly);
+		return clouds != null && ly[0] < clouds.deckBase();
+	}
+
 	/** How much faster than in the game's own powder snow anything sinks through a gas giant's deck of cloud. */
 	public static final double DECK_SINKING = 3;
 

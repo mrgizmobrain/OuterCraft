@@ -137,7 +137,7 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 	 * {@code gradlew runClientGameTest -Ptests=survival,fixes}. With no {@code -Ptests}, all of them.
 	 * Starting the game and making the world (about a minute) happens either way.
 	 */
-	static final String[] SECTIONS = {"faces", "edges", "climb", "terrain", "space", "speed", "system", "belt", "pack", "day", "eclipses", "fixes", "survival", "planets", "performance", "moon", "impacts", "clouds", "settings", "types", "frozen", "giants", "moons", "terraform", "structures", "rooms", "aliens", "core", "far", "seaedges", "stations", "reach", "server", "caverns", "hot", "oceans", "sizes", "memory", "bigworld", "mods", "orbit", "lod", "galaxy", "systems", "interstellar", "nether", "galaxies", "ground", "worlds", "twins", "harsh", "lookpacks", "lookedges", "lookfar", "looklab"};
+	static final String[] SECTIONS = {"advancements", "faces", "edges", "climb", "terrain", "space", "speed", "system", "belt", "pack", "day", "eclipses", "fixes", "survival", "planets", "performance", "moon", "impacts", "clouds", "settings", "types", "frozen", "giants", "moons", "terraform", "structures", "rooms", "aliens", "core", "far", "seaedges", "stations", "reach", "server", "caverns", "hot", "oceans", "sizes", "memory", "bigworld", "mods", "orbit", "lod", "galaxy", "systems", "interstellar", "nether", "galaxies", "ground", "worlds", "twins", "harsh", "lookpacks", "lookedges", "lookfar", "looklab"};
 
 	/** Sections too slow for every run, or only for judging by eye ({@link LookChecks}): only when asked for by name. */
 	static final Set<String> ONLY_WHEN_ASKED = Set.of("bigworld", "lookpacks", "lookedges", "lookfar", "looklab");
@@ -167,6 +167,7 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 		check(Arrays.asList(SECTIONS).containsAll(CHOSEN), "unknown test section in " + CHOSEN + "; known: " + String.join(", ", SECTIONS));
 		OuterCraft.LOGGER.info("Running test sections: {}", CHOSEN.isEmpty() ? "all" : CHOSEN);
 
+		AdvancementChecks.withoutPopUps();
 		context.runOnClient(mc -> {
 			// Ten minutes without a key pressed, the game draws only ten frames a second; here it ticks once a frame, and the server
 			// waits for it, so everything ran at half speed until a test next pressed one (found 2026-12-24: a quarter of the whole run did).
@@ -182,6 +183,10 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 
 		if (CHOSEN.isEmpty() || !OWN_WORLDS.containsAll(CHOSEN)) {
 			inTheFirstWorld(context);
+		}
+
+		if (wanted("advancements")) {
+			AdvancementChecks.checkPlainWorld(context);
 		}
 
 		// A second world, with a hothouse and an ocean world.
@@ -262,6 +267,10 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 			Universe universe = server.computeOnServer(s -> UniverseDimension.universe(s.overworld()));
 			OuterCraft.LOGGER.info("World size {}x: Cradle {} blocks across", universe.scale(), 2 * universe.home().halfWidth());
 			check(universe.scale() == WorldScale.DEFAULT, "a new world should be " + WorldScale.DEFAULT + "x unless customized, is " + universe.scale());
+
+			if (wanted("advancements")) {
+				AdvancementChecks.run(context, server, connection);
+			}
 
 			if (wanted("faces")) {
 				context.takeScreenshot("phase1-spawn");
@@ -484,6 +493,8 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 			if (wanted("galaxies")) {
 				GalaxiesChecks.run(context, server, connection, universe);
 			}
+
+			AdvancementChecks.checkGiven(server, STARTED);
 		}
 	}
 
@@ -625,6 +636,7 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 				checkPlayersApart(context, server, connection, universe);
 				// Other galaxies on a dedicated server, with players in two of them at once (Phase 7f).
 				GalaxiesChecks.checkTwoAtOnce(context, server, connection, universe);
+				AdvancementChecks.checkGiven(server, Set.of("edges", "space", "rooms"));
 			}
 		}
 	}

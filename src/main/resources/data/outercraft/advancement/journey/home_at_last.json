@@ -1,0 +1,24 @@
+{
+  "parent": "outercraft:journey/another_sun",
+  "criteria": {
+    "cradle_from_afar": {
+      "conditions": {
+        "milestone": "cradle_from_afar"
+      },
+      "trigger": "outercraft:milestone"
+    }
+  },
+  "display": {
+    "description": {
+      "translate": "advancements.outercraft.journey.home_at_last.description"
+    },
+    "frame": "goal",
+    "hidden": true,
+    "icon": {
+      "id": "minecraft:red_bed"
+    },
+    "title": {
+      "translate": "advancements.outercraft.journey.home_at_last.title"
+    }
+  }
+}

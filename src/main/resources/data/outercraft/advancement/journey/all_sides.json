@@ -1,0 +1,53 @@
+{
+  "parent": "outercraft:journey/over_the_edge",
+  "criteria": {
+    "top_side": {
+      "conditions": {
+        "milestone": "top_side"
+      },
+      "trigger": "outercraft:milestone"
+    },
+    "bottom_side": {
+      "conditions": {
+        "milestone": "bottom_side"
+      },
+      "trigger": "outercraft:milestone"
+    },
+    "east_side": {
+      "conditions": {
+        "milestone": "east_side"
+      },
+      "trigger": "outercraft:milestone"
+    },
+    "west_side": {
+      "conditions": {
+        "milestone": "west_side"
+      },
+      "trigger": "outercraft:milestone"
+    },
+    "south_side": {
+      "conditions": {
+        "milestone": "south_side"
+      },
+      "trigger": "outercraft:milestone"
+    },
+    "north_side": {
+      "conditions": {
+        "milestone": "north_side"
+      },
+      "trigger": "outercraft:milestone"
+    }
+  },
+  "display": {
+    "description": {
+      "translate": "advancements.outercraft.journey.all_sides.description"
+    },
+    "frame": "goal",
+    "icon": {
+      "id": "minecraft:filled_map"
+    },
+    "title": {
+      "translate": "advancements.outercraft.journey.all_sides.title"
+    }
+  }
+}

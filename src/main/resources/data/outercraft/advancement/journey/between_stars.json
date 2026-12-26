@@ -1,0 +1,22 @@
+{
+  "parent": "outercraft:journey/space",
+  "criteria": {
+    "between_the_stars": {
+      "conditions": {
+        "milestone": "between_the_stars"
+      },
+      "trigger": "outercraft:milestone"
+    }
+  },
+  "display": {
+    "description": {
+      "translate": "advancements.outercraft.journey.between_stars.description"
+    },
+    "icon": {
+      "id": "minecraft:glowstone_dust"
+    },
+    "title": {
+      "translate": "advancements.outercraft.journey.between_stars.title"
+    }
+  }
+}

@@ -1,0 +1,22 @@
+{
+  "parent": "outercraft:journey/core_of_pebble",
+  "criteria": {
+    "galaxys_island": {
+      "conditions": {
+        "milestone": "galaxys_island"
+      },
+      "trigger": "outercraft:milestone"
+    }
+  },
+  "display": {
+    "description": {
+      "translate": "advancements.outercraft.journey.galaxy_island.description"
+    },
+    "icon": {
+      "id": "minecraft:end_stone"
+    },
+    "title": {
+      "translate": "advancements.outercraft.journey.galaxy_island.title"
+    }
+  }
+}

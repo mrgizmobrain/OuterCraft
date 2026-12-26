@@ -1,0 +1,34 @@
+{
+  "parent": "outercraft:journey/root",
+  "criteria": {
+    "has_firework_rocket": {
+      "conditions": {
+        "items": [
+          {
+            "items": "minecraft:firework_rocket",
+            "components": {
+              "minecraft:fireworks": {
+                "flight_duration": 3
+              }
+            }
+          }
+        ],
+        "player": {
+          "type": "outercraft:in_outercraft_world"
+        }
+      },
+      "trigger": "minecraft:inventory_changed"
+    }
+  },
+  "display": {
+    "description": {
+      "translate": "advancements.outercraft.journey.firework_rocket.description"
+    },
+    "icon": {
+      "id": "minecraft:firework_rocket"
+    },
+    "title": {
+      "translate": "advancements.outercraft.journey.firework_rocket.title"
+    }
+  }
+}

@@ -15,6 +15,7 @@ import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.damagesource.DamageType;
@@ -33,6 +34,8 @@ import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.phys.Vec3;
 
 import dev.outercraft.OuterCraft;
+import dev.outercraft.advancement.Milestone;
+import dev.outercraft.advancement.Milestones;
 import dev.outercraft.debug.Costs;
 import dev.outercraft.universe.Interstellar;
 import dev.outercraft.universe.ThereNow;
@@ -592,6 +595,10 @@ public final class BlackHole {
 
 		if (entity instanceof LivingEntity living) {
 			if (living.isAlive()) {
+				if (living instanceof ServerPlayer player) {
+					Milestones.reach(player, Milestone.BLACK_HOLE);
+				}
+
 				living.hurtServer(level, new DamageSource(level.registryAccess().lookupOrThrow(Registries.DAMAGE_TYPE).getOrThrow(DAMAGE)), Float.MAX_VALUE);
 
 				if (living.isAlive()) {

@@ -58,6 +58,11 @@ public final class Weightless {
 		return at(entity.level(), entity.getX(), entity.getY() + entity.getBbHeight() / 2, entity.getZ());
 	}
 
+	/** Whether an entity is close enough to rock (or anything else solid) to hold on to it. */
+	public static boolean touching(Entity entity) {
+		return !entity.level().noBlockCollision(entity, entity.getBoundingBox().inflate(TOUCH));
+	}
+
 	/**
 	 * One tick of a player's or mob's own movement while weightless, in place of the game's.
 	 *
@@ -66,7 +71,7 @@ public final class Weightless {
 	 */
 	public static void move(LivingEntity entity, Vec3 input, boolean jumping, boolean firing) {
 		Vec3 v = entity.getDeltaMovement();
-		boolean touching = !firing && !entity.level().noBlockCollision(entity, entity.getBoundingBox().inflate(TOUCH));
+		boolean touching = !firing && touching(entity);
 		// Sneaking, they press themselves to the rock they are on, square to it, whichever way they look, and
 		// clamber only along it, never away (asked for on 2026-12-02); onto another face of it too, still
 		// sneaking (at first they were held to the face they were on, see clingTo).

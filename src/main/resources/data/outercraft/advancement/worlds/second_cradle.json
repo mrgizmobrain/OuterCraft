@@ -1,0 +1,26 @@
+{
+  "parent": "outercraft:worlds/rain",
+  "criteria": {
+    "good_air_made": {
+      "conditions": {
+        "milestone": "good_air_made"
+      },
+      "trigger": "outercraft:milestone"
+    }
+  },
+  "display": {
+    "description": {
+      "translate": "advancements.outercraft.worlds.second_cradle.description"
+    },
+    "frame": "challenge",
+    "icon": {
+      "id": "minecraft:egg"
+    },
+    "title": {
+      "translate": "advancements.outercraft.worlds.second_cradle.title"
+    }
+  },
+  "rewards": {
+    "experience": 100
+  }
+}

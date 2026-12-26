@@ -1,0 +1,22 @@
+{
+  "parent": "outercraft:worlds/own_air",
+  "criteria": {
+    "tree_grown": {
+      "conditions": {
+        "milestone": "tree_grown"
+      },
+      "trigger": "outercraft:milestone"
+    }
+  },
+  "display": {
+    "description": {
+      "translate": "advancements.outercraft.worlds.first_tree.description"
+    },
+    "icon": {
+      "id": "minecraft:oak_sapling"
+    },
+    "title": {
+      "translate": "advancements.outercraft.worlds.first_tree.title"
+    }
+  }
+}

@@ -32,7 +32,9 @@ On a dedicated server, set `level-type=outercraft:universe` in `server.propertie
 
 ## Getting started
 
-You begin on Cradle, a world much like the one you know. To leave it you need a Thruster: hold use to fire it the way you are looking, or attack to fire it in reverse and slow down.
+You begin on Cradle, a world much like the one you know. Two tabs of the Advancements screen (**L**) lead on from there; point at a step to read how it is done. **OuterCraft** is the way, from your first walk over the edge into space, down through a star and on to other galaxies. **Worlds Apart** is what there is to see and do out there. The recipe book shows each of the mod's recipes as soon as you have something it is made from.
+
+To leave Cradle you need a Thruster: hold use to fire it the way you are looking, or attack to fire it in reverse and slow down.
 
 | Thruster | Made from | Good for |
 |---|---|---|
@@ -41,7 +43,7 @@ You begin on Cradle, a world much like the one you know. To leave it you need a 
 | III | a tier II, 2 blaze rods, 6 blocks of iron | leaving Cradle from the ground, and any world not much heavier |
 | IV | a tier III, 2 TNT, 6 netherite ingots | climbing fast off any world |
 
-A full tank burns for a minute a tier. Craft a Thruster together with gunpowder to refill it, 5 seconds for each. A **Thruster Pack** (two tier III Thrusters, four of the rockets, two levers and a leather chestplate) burns for 5 minutes and leaves your hands free. Hold jump in the air to climb as a tier III does.
+A full tank burns for a minute a tier. Craft a Thruster together with gunpowder to refill it, 5 seconds for each. A **Thruster Pack** (two tier III Thrusters, four of the rockets, two levers and a leather tunic) burns for 5 minutes and leaves your hands free. Hold jump in the air to climb as a tier III does.
 
 Your first way up is a tier II and a tall tower. Cradle pulls least over the corners of its faces, so build there, to about 180 blocks above the ground, and fire straight up. Then:
 

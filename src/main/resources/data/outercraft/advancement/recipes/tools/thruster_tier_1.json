@@ -1,11 +1,31 @@
 {
   "parent": "minecraft:recipes/root",
   "criteria": {
+    "has_copper_ingot": {
+      "conditions": {
+        "items": [
+          {
+            "items": "minecraft:copper_ingot"
+          }
+        ]
+      },
+      "trigger": "minecraft:inventory_changed"
+    },
     "has_firework_rocket": {
       "conditions": {
         "items": [
           {
             "items": "minecraft:firework_rocket"
+          }
+        ]
+      },
+      "trigger": "minecraft:inventory_changed"
+    },
+    "has_gunpowder": {
+      "conditions": {
+        "items": [
+          {
+            "items": "minecraft:gunpowder"
           }
         ]
       },
@@ -21,15 +41,14 @@
   "requirements": [
     [
       "has_the_recipe",
-      "has_firework_rocket"
+      "has_copper_ingot",
+      "has_firework_rocket",
+      "has_gunpowder"
     ]
   ],
   "rewards": {
     "recipes": [
-      "outercraft:thruster_tier_1",
-      "outercraft:thruster_tier_2",
-      "outercraft:thruster_tier_3",
-      "outercraft:thruster_tier_4"
+      "outercraft:thruster_tier_1"
     ]
   }
 }

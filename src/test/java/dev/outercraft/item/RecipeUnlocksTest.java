@@ -16,6 +16,8 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 
+import dev.outercraft.physics.ThrusterPush;
+
 /** Every recipe turns up in the recipe book: some advancement unlocks it (the tier IV Thruster's was left out until 2026-12-24). */
 class RecipeUnlocksTest {
 	private static final Path DATA = Path.of(System.getProperty("outercraft.project"), "src/main/resources/data/outercraft");
@@ -45,5 +47,17 @@ class RecipeUnlocksTest {
 		assertFalse(recipes.isEmpty());
 		recipes.removeAll(NOT_IN_THE_BOOK);
 		assertEquals(recipes, unlocked);
+	}
+
+	/** Having one tier shows how to make the next, so that the book leads on from each to the one after. */
+	@Test
+	void eachTierOfThrusterUnlocksTheNext() throws IOException {
+		for (int tier = 2; tier <= ThrusterPush.MAX_TIER; tier++) {
+			JsonObject criteria = JsonParser.parseString(Files.readString(DATA.resolve("advancement/recipes/tools/thruster_tier_" + tier + ".json"))).getAsJsonObject()
+					.getAsJsonObject("criteria");
+			JsonObject item = criteria.getAsJsonObject("has_thruster_" + (tier - 1)).getAsJsonObject("conditions").getAsJsonArray("items").get(0).getAsJsonObject();
+			assertEquals("outercraft:thruster", item.get("items").getAsString());
+			assertEquals(tier - 1, item.getAsJsonObject("components").get("outercraft:thrust").getAsInt());
+		}
 	}
 }

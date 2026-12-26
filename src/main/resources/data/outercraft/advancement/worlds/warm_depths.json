@@ -1,0 +1,22 @@
+{
+  "parent": "outercraft:worlds/another_planet",
+  "criteria": {
+    "warm_depths": {
+      "conditions": {
+        "milestone": "warm_depths"
+      },
+      "trigger": "outercraft:milestone"
+    }
+  },
+  "display": {
+    "description": {
+      "translate": "advancements.outercraft.worlds.warm_depths.description"
+    },
+    "icon": {
+      "id": "minecraft:glow_berries"
+    },
+    "title": {
+      "translate": "advancements.outercraft.worlds.warm_depths.title"
+    }
+  }
+}

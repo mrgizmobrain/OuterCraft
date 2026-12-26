@@ -1,0 +1,62 @@
+{
+  "parent": "outercraft:worlds/twins",
+  "criteria": {
+    "temperate_planet": {
+      "conditions": {
+        "milestone": "temperate_planet"
+      },
+      "trigger": "outercraft:milestone"
+    },
+    "ocean_planet": {
+      "conditions": {
+        "milestone": "ocean_planet"
+      },
+      "trigger": "outercraft:milestone"
+    },
+    "desert_planet": {
+      "conditions": {
+        "milestone": "desert_planet"
+      },
+      "trigger": "outercraft:milestone"
+    },
+    "scorched_planet": {
+      "conditions": {
+        "milestone": "scorched_planet"
+      },
+      "trigger": "outercraft:milestone"
+    },
+    "hothouse_planet": {
+      "conditions": {
+        "milestone": "hothouse_planet"
+      },
+      "trigger": "outercraft:milestone"
+    },
+    "frozen_planet": {
+      "conditions": {
+        "milestone": "frozen_planet"
+      },
+      "trigger": "outercraft:milestone"
+    },
+    "gas_giant": {
+      "conditions": {
+        "milestone": "gas_giant"
+      },
+      "trigger": "outercraft:milestone"
+    }
+  },
+  "display": {
+    "description": {
+      "translate": "advancements.outercraft.worlds.grand_tour.description"
+    },
+    "frame": "challenge",
+    "icon": {
+      "id": "minecraft:diamond_boots"
+    },
+    "title": {
+      "translate": "advancements.outercraft.worlds.grand_tour.title"
+    }
+  },
+  "rewards": {
+    "experience": 100
+  }
+}

@@ -1,0 +1,22 @@
+{
+  "parent": "outercraft:journey/nether",
+  "criteria": {
+    "other_stars_gateway": {
+      "conditions": {
+        "milestone": "other_stars_gateway"
+      },
+      "trigger": "outercraft:milestone"
+    }
+  },
+  "display": {
+    "description": {
+      "translate": "advancements.outercraft.journey.gateway.description"
+    },
+    "icon": {
+      "id": "minecraft:compass"
+    },
+    "title": {
+      "translate": "advancements.outercraft.journey.gateway.title"
+    }
+  }
+}

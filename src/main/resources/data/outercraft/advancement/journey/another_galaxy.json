@@ -1,0 +1,26 @@
+{
+  "parent": "outercraft:journey/galaxy_island",
+  "criteria": {
+    "other_galaxy": {
+      "conditions": {
+        "milestone": "other_galaxy"
+      },
+      "trigger": "outercraft:milestone"
+    }
+  },
+  "display": {
+    "description": {
+      "translate": "advancements.outercraft.journey.another_galaxy.description"
+    },
+    "frame": "challenge",
+    "icon": {
+      "id": "minecraft:dragon_head"
+    },
+    "title": {
+      "translate": "advancements.outercraft.journey.another_galaxy.title"
+    }
+  },
+  "rewards": {
+    "experience": 100
+  }
+}

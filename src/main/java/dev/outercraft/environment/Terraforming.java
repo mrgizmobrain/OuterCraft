@@ -21,6 +21,8 @@ import net.minecraft.world.level.saveddata.SavedDataType;
 
 import dev.outercraft.OuterCraft;
 import dev.outercraft.WorldMemory;
+import dev.outercraft.advancement.Milestone;
+import dev.outercraft.advancement.Milestones;
 import dev.outercraft.galaxy.Galaxies;
 import dev.outercraft.universe.BodySpec;
 import dev.outercraft.universe.Frame;
@@ -304,8 +306,12 @@ public final class Terraforming {
 
 		Frame frame = universe.frameAt(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5);
 
-		if (frame != null && frame.isFace()) {
+		if (frame != null && frame.isFace() && terraformable(PlanetTraits.of(frame.body()))) {
 			add(level.getServer(), universe.galaxy(), frame.body(), growth.trees());
+
+			if (growth == Growth.TREE || growth == Growth.BIG_TREE) {
+				Milestones.reachOn(level.getServer(), universe.galaxy(), frame.body(), Milestone.TREE_GROWN);
+			}
 		}
 	}
 
@@ -360,6 +366,14 @@ public final class Terraforming {
 			// Told to those in that galaxy (its universe, Nether and End), whose worlds they are.
 			server.getPlayerList().getPlayers().stream().filter(player -> Galaxies.number(player.level()) == galaxy)
 					.forEach(player -> player.sendSystemMessage(news));
+		}
+
+		if (before < WET_AT * need && trees >= WET_AT * need) {
+			Milestones.reachOn(server, galaxy, body, Milestone.RAIN_MADE);
+		}
+
+		if (before < need && trees >= need) {
+			Milestones.reachOn(server, galaxy, body, Milestone.GOOD_AIR_MADE);
 		}
 	}
 

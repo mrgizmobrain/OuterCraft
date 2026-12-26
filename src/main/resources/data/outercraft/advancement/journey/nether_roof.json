@@ -1,0 +1,22 @@
+{
+  "parent": "outercraft:journey/nether",
+  "criteria": {
+    "nethers_roof": {
+      "conditions": {
+        "milestone": "nethers_roof"
+      },
+      "trigger": "outercraft:milestone"
+    }
+  },
+  "display": {
+    "description": {
+      "translate": "advancements.outercraft.journey.nether_roof.description"
+    },
+    "icon": {
+      "id": "minecraft:netherrack"
+    },
+    "title": {
+      "translate": "advancements.outercraft.journey.nether_roof.title"
+    }
+  }
+}

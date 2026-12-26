@@ -24,6 +24,7 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.TicketType;
 
+import dev.outercraft.advancement.Milestones;
 import dev.outercraft.block.BurntOut;
 import dev.outercraft.command.OuterCraftCommands;
 import dev.outercraft.debug.Costs;
@@ -117,6 +118,7 @@ public final class OuterCraft implements ModInitializer {
 		edges();
 		systems();
 		worlds();
+		leadingOn();
 		CommandRegistrationCallback.EVENT.register((dispatcher, buildContext, selection) -> OuterCraftCommands.register(dispatcher));
 
 		LOGGER.info("OuterCraft initialized");
@@ -133,6 +135,7 @@ public final class OuterCraft implements ModInitializer {
 		BurntOut.init();
 		AlienStructures.init();
 		OuterCraftSounds.init();
+		Milestones.init();
 
 		Registry.register(BuiltInRegistries.TICKET_TYPE, id("foreign_view"), FOREIGN_VIEW_TICKET);
 		Registry.register(BuiltInRegistries.TICKET_TYPE, id("foreign_ticking"), FOREIGN_TICKING_TICKET);
@@ -254,6 +257,7 @@ public final class OuterCraft implements ModInitializer {
 				sender.sendPacket(new UniversePayload(joinedIn != null ? joinedIn : UniverseDimension.universe(server.overworld())));
 				OldWorlds.joined(handler.player);
 				HarshStart.joined(handler.player);
+				Milestones.joined(handler.player);
 				SystemsSent.joined(handler.player);
 				sender.sendPacket(new UniverseClockPayload(UniverseClock.skipped()));
 				sender.sendPacket(Terraforming.everything());
@@ -287,6 +291,12 @@ public final class OuterCraft implements ModInitializer {
 		ServerLifecycleEvents.SERVER_STARTED.register(Terraforming::load);
 		ServerLifecycleEvents.SERVER_STARTED.register(FarGround::load);
 		ServerLifecycleEvents.SERVER_STARTED.register(RealGround::load);
+	}
+
+	/** Advancements, for what players do and where they get to. */
+	private static void leadingOn() {
+		ServerLifecycleEvents.SERVER_STARTED.register(HarshStart::opened);
+		ServerTickEvents.END_SERVER_TICK.register(Costs.server("Milestones", Milestones::tick));
 	}
 
 	/**

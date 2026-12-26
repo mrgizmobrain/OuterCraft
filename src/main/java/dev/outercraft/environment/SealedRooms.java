@@ -3,8 +3,10 @@ package dev.outercraft.environment;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 import org.jspecify.annotations.Nullable;
@@ -12,6 +14,7 @@ import org.jspecify.annotations.Nullable;
 import it.unimi.dsi.fastutil.longs.Long2LongOpenHashMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongIterator;
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.core.BlockPos;
@@ -37,13 +40,18 @@ import net.minecraft.world.phys.AABB;
 
 import dev.outercraft.OuterCraft;
 import dev.outercraft.WorldMemory;
+import dev.outercraft.advancement.Milestone;
+import dev.outercraft.advancement.Milestones;
 import dev.outercraft.block.BurntOut;
 import dev.outercraft.text.Words;
+import dev.outercraft.universe.Frame;
+import dev.outercraft.universe.OrbitingPlot;
 import dev.outercraft.universe.PlanetType.Air;
 import dev.outercraft.universe.Seams;
 import dev.outercraft.universe.ThereNow;
 import dev.outercraft.universe.Universe;
 import dev.outercraft.universe.UniverseDimension;
+import dev.outercraft.worldgen.alien.AlienStructure;
 
 /**
  * Sealed rooms (see {@link RoomFinder}) on the server: a closed room keeps the vacuum or thin air out,
@@ -53,7 +61,8 @@ import dev.outercraft.universe.UniverseDimension;
  * {@link #EVERY} ticks. A room found already closed (one built before, or come upon) has all the air its
  * plants make; one just closed by a wall set in place starts empty, and its plants fill it over
  * {@link #REFILL_TICKS}. A room is worked out again whenever a block in it or in its walls changes: if
- * it is still sealed it keeps its air (thinned if it got bigger); if not, its air leaks out over a
+ * it is still sealed it keeps its air (thinned if it got bigger, shared with a room it was opened onto,
+ * parted with a wall set across it: {@link RoomFinder#changed}); if not, its air leaks out over a
  * fortieth of a second for each of its blocks of air (see {@link RoomFinder#leakPerTick}), puffs of it
  * seen rushing toward the break and pulling what is loose in it out ({@link RoomPull}), and once it is too thin to breathe the torches, lanterns and fires in
  * it go out if the world outside has no air; closed again in time, it keeps what is left. While a room
@@ -150,10 +159,10 @@ public final class SealedRooms {
 		}
 	}
 
-	/** The rooms in one level, by their cells and their walls, and where walls were set lately. */
+	/** The rooms in one level, by their cells, and where walls were set lately. */
 	static final class Rooms {
 		final List<Room> all = new ArrayList<>();
-		final Long2ObjectOpenHashMap<Room> byCell = new Long2ObjectOpenHashMap<>(), byWall = new Long2ObjectOpenHashMap<>();
+		final Long2ObjectOpenHashMap<Room> byCell = new Long2ObjectOpenHashMap<>();
 		final Long2LongOpenHashMap wallsSet = new Long2LongOpenHashMap();
 
 		void add(Room room) {
@@ -162,10 +171,6 @@ public final class SealedRooms {
 			for (LongIterator it = room.shape.open().iterator(); it.hasNext();) {
 				byCell.put(it.nextLong(), room);
 			}
-
-			for (LongIterator it = room.shape.walls().iterator(); it.hasNext();) {
-				byWall.put(it.nextLong(), room);
-			}
 		}
 
 		void remove(Room room) {
@@ -173,10 +178,6 @@ public final class SealedRooms {
 
 			for (LongIterator it = room.shape.open().iterator(); it.hasNext();) {
 				byCell.remove(it.nextLong(), room);
-			}
-
-			for (LongIterator it = room.shape.walls().iterator(); it.hasNext();) {
-				byWall.remove(it.nextLong(), room);
 			}
 		}
 	}
@@ -318,10 +319,14 @@ public final class SealedRooms {
 					Room room = rooms.byCell.get(eye.asLong());
 
 					if (room == null) {
-						room = discover(level, rooms, eye, now);
+						room = discover(level, rooms, eye);
 					}
 
 					air = room == null ? null : room.air();
+
+					if (air == Air.BREATHABLE && !readyMade(level, eye)) {
+						Milestones.reach(player, Milestone.OWN_AIR);
+					}
 				}
 
 				int told = air == null ? -1 : air.ordinal();
@@ -384,28 +389,40 @@ public final class SealedRooms {
 		}
 	}
 
-	/** The sealed room round a cell, if there is one, kept from now on: empty if a wall of it was just set, otherwise with all its air. */
-	private static @Nullable Room discover(ServerLevel level, Rooms rooms, BlockPos cell, long now) {
+	/** The sealed room round a cell, if there is one, kept from now on. */
+	private static @Nullable Room discover(ServerLevel level, Rooms rooms, BlockPos cell) {
 		RoomFinder.Room shape = RoomFinder.find(cells(level), cell.getX(), cell.getY(), cell.getZ());
 
 		if (shape == null) {
 			return null;
 		}
 
-		boolean justClosed = false;
-
-		for (LongIterator it = shape.walls().iterator(); it.hasNext() && !justClosed;) {
-			justClosed = rooms.wallsSet.containsKey(it.nextLong());
-		}
-
-		Room room = new Room(shape, justClosed ? 0 : 1);
+		Room room = new Room(shape, airFound(rooms, shape));
 		rooms.add(room);
 		return room;
 	}
 
+	/** How much of its air is made in a room nobody knew of: none if a wall of it was just set, otherwise all its plants make. */
+	private static double airFound(Rooms rooms, RoomFinder.Room shape) {
+		for (LongIterator it = shape.walls().iterator(); it.hasNext();) {
+			if (rooms.wallsSet.containsKey(it.nextLong())) {
+				return 0;
+			}
+		}
+
+		return shape.target();
+	}
+
+	/** Whether a place is in what was there before any player came, a space station or an alien structure. */
+	private static boolean readyMade(ServerLevel level, BlockPos pos) {
+		Frame frame = UniverseDimension.universe(level).frameAt(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5);
+		return frame != null && frame.isPlot() && frame.plot().kind() == OrbitingPlot.Kind.STATION
+				|| level.structureManager().getStructureWithPieceAt(pos, structure -> structure.value() instanceof AlienStructure).isValid();
+	}
+
 	/**
-	 * After a block is set in the universe dimension (on the server): a wall set is noted, and any room
-	 * the block is in, or walls, or touches, is worked out again.
+	 * After a block is set in the universe dimension (on the server): the rooms it is in or beside are
+	 * worked out again, and a wall that may have closed one nobody knows of is noted.
 	 */
 	public static void changed(Level level, BlockPos pos, BlockState state) {
 		if (!(level instanceof ServerLevel server) || !UniverseDimension.is(level)) {
@@ -413,56 +430,68 @@ public final class SealedRooms {
 		}
 
 		Rooms rooms = LEVELS.computeIfAbsent(level, l -> new Rooms());
+		RoomFinder.Cells cells = cells(server);
 
-		if (seals(level, pos, state)) {
+		if (!rooms.all.isEmpty()) {
+			workOut(rooms, cells, pos);
+		}
+
+		if (seals(level, pos, state) && mayHaveClosed(rooms, cells, pos)) {
 			rooms.wallsSet.put(pos.asLong(), level.getGameTime());
-		}
-
-		if (rooms.all.isEmpty()) {
-			return;
-		}
-
-		List<Room> touched = new ArrayList<>();
-		addIfAny(touched, rooms, pos.asLong());
-
-		for (Direction side : Direction.values()) {
-			addIfAny(touched, rooms, pos.relative(side).asLong());
-		}
-
-		for (Room room : touched) {
-			rooms.remove(room);
-			RoomFinder.Room shape = null;
-			RoomFinder.Cells cells = cells(server);
-
-			// From a cell of it still open (the block set may have filled the one tried first).
-			for (LongIterator it = room.shape.open().iterator(); it.hasNext() && shape == null;) {
-				long cell = it.nextLong();
-				int x = BlockPos.getX(cell), y = BlockPos.getY(cell), z = BlockPos.getZ(cell);
-
-				if (cells.at(x, y, z).open()) {
-					shape = RoomFinder.find(cells, x, y, z);
-					break;
-				}
-			}
-
-			if (shape != null) {
-				// Still (or again) sealed: it keeps what air it has, thinned if it got bigger.
-				rooms.add(new Room(shape, room.made * Math.min(1, room.shape.volume() / (double) shape.volume())));
-			} else {
-				// Broken open: its air leaks out from now on, toward here.
-				if (room.breach == null) {
-					room.breach = pos.immutable();
-				}
-
-				rooms.add(room);
-			}
 		}
 	}
 
-	private static void addIfAny(List<Room> touched, Rooms rooms, long cell) {
-		for (Room room : new Room[] {rooms.byCell.get(cell), rooms.byWall.get(cell)}) {
-			if (room != null && !touched.contains(room)) {
-				touched.add(room);
+	/**
+	 * Whether a wall just set may have closed a room nobody knows of: there is air beside it in none of
+	 * the sealed ones known. (A door shut inside a base has one of those on either side. Noted, it would
+	 * have the base empty for whoever was far away for a moment.)
+	 */
+	private static boolean mayHaveClosed(Rooms rooms, RoomFinder.Cells cells, BlockPos pos) {
+		for (Direction side : Direction.values()) {
+			BlockPos beside = pos.relative(side);
+			Room room = rooms.byCell.get(beside.asLong());
+
+			if ((room == null || room.leaking()) && cells.at(beside.getX(), beside.getY(), beside.getZ()).open()) {
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	/** Works out again the rooms that a place is in or beside, as the block there has changed. */
+	private static void workOut(Rooms rooms, RoomFinder.Cells cells, BlockPos pos) {
+		Set<Room> touched = new LinkedHashSet<>();
+		touched.add(rooms.byCell.get(pos.asLong()));
+
+		for (Direction side : Direction.values()) {
+			touched.add(rooms.byCell.get(pos.relative(side).asLong()));
+		}
+
+		touched.remove(null);
+
+		if (touched.isEmpty()) {
+			return;
+		}
+
+		List<RoomFinder.Filled> sealed = RoomFinder.changed(cells, pos.getX(), pos.getY(), pos.getZ(),
+				touched.stream().map(room -> new RoomFinder.Filled(room.shape, room.made)).toList(), shape -> airFound(rooms, shape));
+		touched.forEach(rooms::remove);
+		sealed.forEach(room -> rooms.add(new Room(room.room(), room.made())));
+
+		// Whatever else they held is open now: its air leaks out, from now on and toward here if it was not leaking already.
+		for (Room room : touched) {
+			LongOpenHashSet open = new LongOpenHashSet(room.shape.open());
+			sealed.forEach(other -> open.removeAll(other.room().open()));
+
+			if (!cells.at(pos.getX(), pos.getY(), pos.getZ()).open()) {
+				open.remove(pos.asLong());
+			}
+
+			if (!open.isEmpty()) {
+				Room leaking = new Room(new RoomFinder.Room(open, room.shape.walls(), room.shape.plantCells()), room.made);
+				leaking.breach = room.breach != null ? room.breach : pos.immutable();
+				rooms.add(leaking);
 			}
 		}
 	}

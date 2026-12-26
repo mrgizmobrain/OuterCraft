@@ -1,0 +1,23 @@
+{
+  "parent": "outercraft:journey/pebble",
+  "criteria": {
+    "pebbles_core": {
+      "conditions": {
+        "milestone": "pebbles_core"
+      },
+      "trigger": "outercraft:milestone"
+    }
+  },
+  "display": {
+    "description": {
+      "translate": "advancements.outercraft.journey.core_of_pebble.description"
+    },
+    "frame": "goal",
+    "icon": {
+      "id": "minecraft:ender_eye"
+    },
+    "title": {
+      "translate": "advancements.outercraft.journey.core_of_pebble.title"
+    }
+  }
+}

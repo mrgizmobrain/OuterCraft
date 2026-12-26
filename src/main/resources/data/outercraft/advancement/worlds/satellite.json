@@ -1,0 +1,22 @@
+{
+  "parent": "outercraft:worlds/station",
+  "criteria": {
+    "opened_its_chest": {
+      "conditions": {
+        "loot_tables": "outercraft:chests/satellite"
+      },
+      "trigger": "minecraft:player_generates_container_loot"
+    }
+  },
+  "display": {
+    "description": {
+      "translate": "advancements.outercraft.worlds.satellite.description"
+    },
+    "icon": {
+      "id": "minecraft:daylight_detector"
+    },
+    "title": {
+      "translate": "advancements.outercraft.worlds.satellite.title"
+    }
+  }
+}

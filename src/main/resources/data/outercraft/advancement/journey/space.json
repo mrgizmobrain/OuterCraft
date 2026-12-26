@@ -1,0 +1,22 @@
+{
+  "parent": "outercraft:journey/thruster_2",
+  "criteria": {
+    "space": {
+      "conditions": {
+        "milestone": "space"
+      },
+      "trigger": "outercraft:milestone"
+    }
+  },
+  "display": {
+    "description": {
+      "translate": "advancements.outercraft.journey.space.description"
+    },
+    "icon": {
+      "id": "minecraft:scaffolding"
+    },
+    "title": {
+      "translate": "advancements.outercraft.journey.space.title"
+    }
+  }
+}

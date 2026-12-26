@@ -32,6 +32,8 @@ import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.phys.Vec3;
 
 import dev.outercraft.WorldMemory;
+import dev.outercraft.advancement.Milestone;
+import dev.outercraft.advancement.Milestones;
 import dev.outercraft.handoff.Handoff;
 import dev.outercraft.mixin.EndermanAccessor;
 import dev.outercraft.universe.BodySpec;
@@ -126,15 +128,29 @@ public final class EclipseWatchers {
 
 			Frame frame = universe.frameAt(player.getX(), player.getY(), player.getZ());
 
-			if (frame == null || !frame.isFace() || !frame.body().hasSurface()) {
-				continue;
-			}
-
-			if (Eclipses.hiddenAt(universe, player.getX(), player.getEyeY(), player.getZ(), t) >= Eclipses.TOTAL
-					&& level.canSeeSky(BlockPos.containing(player.getX(), player.getEyeY(), player.getZ()))) {
+			if (frame != null && frame.isFace() && totalOver(level, universe, frame, player, t)) {
 				gather(level, frame, player);
 			}
 		}
+	}
+
+	/** Whether a player on a body's face stands under an open sky with the star up in it, and wholly hidden. */
+	public static boolean totalOver(ServerLevel level, Universe universe, Frame frame, ServerPlayer player, double t) {
+		if (!frame.body().hasSurface() || Eclipses.hiddenAt(universe, player.getX(), player.getEyeY(), player.getZ(), t) < Eclipses.TOTAL
+				|| !level.canSeeSky(BlockPos.containing(player.getX(), player.getEyeY(), player.getZ()))) {
+			return false;
+		}
+
+		// (The shadow goes on through the ground, to where it is night.)
+		Vector3d star = new Vector3d();
+		universe.relativeState(universe.own(frame.body()).star(), frame.body(), t, star, null);
+		return toward(star, frame, player.getX(), player.getEyeY(), player.getZ(), t, new Vector3d()).y > 0;
+	}
+
+	/** The way from a place in a frame's map to {@code star} (from its body's middle, in space's axes), in the map's directions. */
+	private static Vector3d toward(Vector3d star, Frame frame, double x, double y, double z, double t, Vector3d into) {
+		Vector3d here = frame.plotToSpace(new Vector3d(x, y, z), t, new Vector3d());
+		return frame.directionFromSpace(into.set(star).sub(here), t, into).normalize();
 	}
 
 	private static @Nullable Ring ringNear(ServerLevel level, Vec3 position) {
@@ -225,16 +241,15 @@ public final class EclipseWatchers {
 		BodySpec body = ring.frame.body();
 		Vector3d star = new Vector3d();
 		universe.relativeState(universe.own(body).star(), body, t, star, null);
-		Vector3d eyes = new Vector3d(), look = new Vector3d(), atPlayer = new Vector3d();
+		Vector3d look = new Vector3d(), atPlayer = new Vector3d();
 
 		for (int i = 0; i < ring.watchers.size(); i++) {
 			if (!(level.getEntity(ring.watchers.get(i)) instanceof Enderman watcher) || !watcher.isAlive()) {
 				continue;
 			}
 
-			// The star seen from its eyes, in this map's directions.
-			ring.frame.plotToSpace(eyes.set(watcher.getX(), watcher.getEyeY(), watcher.getZ()), t, eyes);
-			ring.frame.directionFromSpace(look.set(star).sub(eyes), t, look).normalize();
+			// The star seen from its eyes.
+			toward(star, ring.frame, watcher.getX(), watcher.getEyeY(), watcher.getZ(), t, look);
 
 			if (noticer != null && universe.frameAt(noticer.getX(), noticer.getY(), noticer.getZ()) != null && ring.frame.equals(universe.frameAt(noticer.getX(), noticer.getY(), noticer.getZ()))) {
 				double turned = smoothstep((level.getGameTime() - ring.noticedAt - ring.delays.get(i)) / (double) TURN_TICKS);
@@ -269,6 +284,7 @@ public final class EclipseWatchers {
 				ring.noticedBy = player.getUUID();
 				ring.noticedAt = now;
 				ring.level.playSound(null, player.getX(), player.getEyeY(), player.getZ(), SoundEvents.ENDERMAN_STARE, SoundSource.HOSTILE, 1.5F, 1);
+				Milestones.reach(player, Milestone.WATCHER_STARED_AT);
 				return;
 			}
 		}

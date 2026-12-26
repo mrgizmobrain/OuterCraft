@@ -1,0 +1,37 @@
+{
+  "parent": "outercraft:journey/thruster_3",
+  "criteria": {
+    "has_thruster": {
+      "conditions": {
+        "items": [
+          {
+            "items": "outercraft:thruster",
+            "components": {
+              "outercraft:thrust": 4
+            }
+          }
+        ],
+        "player": {
+          "type": "outercraft:in_outercraft_world"
+        }
+      },
+      "trigger": "minecraft:inventory_changed"
+    }
+  },
+  "display": {
+    "description": {
+      "translate": "advancements.outercraft.journey.thruster_4.description"
+    },
+    "frame": "goal",
+    "icon": {
+      "id": "outercraft:thruster",
+      "components": {
+        "outercraft:fuel": 4800,
+        "outercraft:thrust": 4
+      }
+    },
+    "title": {
+      "translate": "advancements.outercraft.journey.thruster_4.title"
+    }
+  }
+}

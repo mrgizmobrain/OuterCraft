@@ -1,0 +1,23 @@
+{
+  "parent": "outercraft:journey/star",
+  "criteria": {
+    "nether_by_star": {
+      "conditions": {
+        "milestone": "nether_by_star"
+      },
+      "trigger": "outercraft:milestone"
+    }
+  },
+  "display": {
+    "description": {
+      "translate": "advancements.outercraft.journey.nether.description"
+    },
+    "frame": "goal",
+    "icon": {
+      "id": "minecraft:lava_bucket"
+    },
+    "title": {
+      "translate": "advancements.outercraft.journey.nether.title"
+    }
+  }
+}

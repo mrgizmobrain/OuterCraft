@@ -1,0 +1,22 @@
+{
+  "parent": "outercraft:worlds/eclipse",
+  "criteria": {
+    "meteor_strike": {
+      "conditions": {
+        "milestone": "meteor_strike"
+      },
+      "trigger": "outercraft:milestone"
+    }
+  },
+  "display": {
+    "description": {
+      "translate": "advancements.outercraft.worlds.meteor.description"
+    },
+    "icon": {
+      "id": "minecraft:fire_charge"
+    },
+    "title": {
+      "translate": "advancements.outercraft.worlds.meteor.title"
+    }
+  }
+}

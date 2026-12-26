@@ -1,0 +1,18 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "ingredients": [
+    "minecraft:gunpowder",
+    "minecraft:gunpowder",
+    "minecraft:gunpowder",
+    "minecraft:paper"
+  ],
+  "result": {
+    "components": {
+      "minecraft:fireworks": {
+        "flight_duration": 3
+      }
+    },
+    "count": 3,
+    "id": "minecraft:firework_rocket"
+  }
+}

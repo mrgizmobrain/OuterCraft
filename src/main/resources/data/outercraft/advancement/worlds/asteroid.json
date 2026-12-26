@@ -1,0 +1,22 @@
+{
+  "parent": "outercraft:worlds/root",
+  "criteria": {
+    "asteroid": {
+      "conditions": {
+        "milestone": "asteroid"
+      },
+      "trigger": "outercraft:milestone"
+    }
+  },
+  "display": {
+    "description": {
+      "translate": "advancements.outercraft.worlds.asteroid.description"
+    },
+    "icon": {
+      "id": "minecraft:cobbled_deepslate"
+    },
+    "title": {
+      "translate": "advancements.outercraft.worlds.asteroid.title"
+    }
+  }
+}

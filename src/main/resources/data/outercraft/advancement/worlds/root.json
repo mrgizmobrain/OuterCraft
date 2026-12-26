@@ -1,0 +1,24 @@
+{
+  "criteria": {
+    "begun": {
+      "conditions": {
+        "milestone": "begun"
+      },
+      "trigger": "outercraft:milestone"
+    }
+  },
+  "display": {
+    "announce_to_chat": false,
+    "background": "outercraft:gui/advancements/backgrounds/moon",
+    "description": {
+      "translate": "advancements.outercraft.worlds.root.description"
+    },
+    "icon": {
+      "id": "minecraft:spyglass"
+    },
+    "show_toast": false,
+    "title": {
+      "translate": "advancements.outercraft.worlds.root.title"
+    }
+  }
+}

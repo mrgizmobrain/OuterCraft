@@ -1,0 +1,23 @@
+{
+  "parent": "outercraft:worlds/first_tree",
+  "criteria": {
+    "rain_made": {
+      "conditions": {
+        "milestone": "rain_made"
+      },
+      "trigger": "outercraft:milestone"
+    }
+  },
+  "display": {
+    "description": {
+      "translate": "advancements.outercraft.worlds.rain.description"
+    },
+    "frame": "goal",
+    "icon": {
+      "id": "minecraft:water_bucket"
+    },
+    "title": {
+      "translate": "advancements.outercraft.worlds.rain.title"
+    }
+  }
+}

@@ -1,0 +1,22 @@
+{
+  "parent": "outercraft:journey/root",
+  "criteria": {
+    "over_an_edge": {
+      "conditions": {
+        "milestone": "over_an_edge"
+      },
+      "trigger": "outercraft:milestone"
+    }
+  },
+  "display": {
+    "description": {
+      "translate": "advancements.outercraft.journey.over_the_edge.description"
+    },
+    "icon": {
+      "id": "minecraft:grass_block"
+    },
+    "title": {
+      "translate": "advancements.outercraft.journey.over_the_edge.title"
+    }
+  }
+}

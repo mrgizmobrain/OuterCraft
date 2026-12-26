@@ -1,6 +1,7 @@
 package dev.outercraft.test;
 
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 
 import com.mojang.blaze3d.platform.InputConstants;
@@ -50,6 +51,8 @@ import static dev.outercraft.test.OuterCraftClientGameTest.pickUniverseWorldType
  */
 final class HarshStartChecks {
 	private static final List<String> HEARD = new CopyOnWriteArrayList<>();
+	/** What a newcomer to any world of ours is told. */
+	private static final String WHERE_NEXT = "Press L to see what there is to do and where to go next.";
 
 	private HarshStartChecks() {
 	}
@@ -70,6 +73,7 @@ final class HarshStartChecks {
 			begins(context, server, world.getConnection(), place);
 			check(HEARD.stream().filter(line -> line.startsWith(told)).count() == 1, "a newcomer should be told where they are: " + HEARD);
 			check(HEARD.stream().anyMatch(line -> line.contains("Lantern")), "and where Cradle is: " + HEARD);
+			check(HEARD.stream().filter(WHERE_NEXT::equals).count() == 1, "and where to see what to do: " + HEARD);
 			HEARD.forEach(line -> check(!line.contains("outercraft."), "in words: " + line));
 			dies(context, server, place);
 			check(HEARD.stream().filter(line -> line.startsWith(told)).count() == 1, "one who comes back to life is not a newcomer: " + HEARD);
@@ -84,7 +88,7 @@ final class HarshStartChecks {
 			HarshStart.Place place = server.computeOnServer(HarshStartChecks::place);
 			check(told.equals("You start on " + place.body().name()), "the world should keep its harsh start when it is opened again: " + place.body().name());
 			stands(context, server, place, "opened again");
-			check(HEARD.stream().noneMatch(line -> line.startsWith(told)), "one who has been here is not a newcomer: " + HEARD);
+			check(HEARD.stream().noneMatch(line -> line.startsWith(told) || line.equals(WHERE_NEXT)), "one who has been here is not a newcomer: " + HEARD);
 		}
 	}
 
@@ -199,7 +203,9 @@ final class HarshStartChecks {
 	private static void dies(ClientGameTestContext context, TestServerContext server, HarshStart.Place place) {
 		command(server, "execute as @p at @s run oc go home");
 		context.waitFor(mc -> ClientSystem.current().isHome(), 400);
-		context.waitTicks(20);
+		// (Long enough on Cradle's ground for it to be noticed.)
+		context.waitTicks(45);
+		AdvancementChecks.checkGiven(server, Set.of("harsh"));
 		command(server, "kill @p");
 		context.waitFor(mc -> mc.player.isDeadOrDying(), 100);
 		context.runOnClient(mc -> mc.player.respawn());

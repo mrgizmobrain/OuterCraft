@@ -1,0 +1,23 @@
+{
+  "parent": "outercraft:journey/between_stars",
+  "criteria": {
+    "black_hole": {
+      "conditions": {
+        "milestone": "black_hole"
+      },
+      "trigger": "outercraft:milestone"
+    }
+  },
+  "display": {
+    "description": {
+      "translate": "advancements.outercraft.journey.black_hole.description"
+    },
+    "hidden": true,
+    "icon": {
+      "id": "minecraft:string"
+    },
+    "title": {
+      "translate": "advancements.outercraft.journey.black_hole.title"
+    }
+  }
+}

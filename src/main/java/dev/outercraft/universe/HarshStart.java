@@ -16,6 +16,7 @@ import org.jspecify.annotations.Nullable;
 
 import net.minecraft.core.SectionPos;
 import net.minecraft.network.chat.Component;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.stats.Stats;
@@ -74,6 +75,20 @@ public final class HarshStart {
 	/** Where a world with a harsh start begins, by its home system (made from the world's seed); null if no star near home's has such a place. */
 	public static @Nullable Place of(Universe home) {
 		return PLACES.computeIfAbsent(home, h -> Optional.ofNullable(Universe.within(h, () -> pick(h)))).orElse(null);
+	}
+
+	/** The planet a world's players begin on: Cradle, or with a harsh start another star's. ({@code overworld}: that of an OuterCraft world.) */
+	public static BodySpec beginning(ServerLevel overworld) {
+		Universe home = UniverseDimension.universe(overworld);
+		Place place = overworld.getChunkSource().getGenerator() instanceof UniverseChunkGenerator generator && generator.harshStart() ? of(home) : null;
+		return place != null ? place.body() : home.home();
+	}
+
+	/** Finds that planet again as a world is opened: it takes a moment, which should not be one of play. */
+	public static void opened(MinecraftServer server) {
+		if (UniverseDimension.is(server.overworld())) {
+			beginning(server.overworld());
+		}
 	}
 
 	private static @Nullable Place pick(Universe home) {

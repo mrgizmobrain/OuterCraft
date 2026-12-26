@@ -1,0 +1,25 @@
+{
+  "parent": "outercraft:journey/space",
+  "criteria": {
+    "star": {
+      "conditions": {
+        "milestone": "star"
+      },
+      "trigger": "outercraft:milestone"
+    }
+  },
+  "display": {
+    "description": {
+      "translate": "advancements.outercraft.journey.star.description"
+    },
+    "icon": {
+      "id": "minecraft:diamond_chestplate",
+      "components": {
+        "minecraft:enchantment_glint_override": true
+      }
+    },
+    "title": {
+      "translate": "advancements.outercraft.journey.star.title"
+    }
+  }
+}

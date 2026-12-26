@@ -11,6 +11,7 @@ import net.minecraft.world.level.portal.TeleportTransition;
 import net.minecraft.world.phys.Vec3;
 
 import dev.outercraft.OuterCraft;
+import dev.outercraft.advancement.Milestones;
 import dev.outercraft.galaxy.Galaxies;
 import dev.outercraft.galaxy.GalaxyWorlds;
 import dev.outercraft.math.CubeFace;
@@ -53,6 +54,11 @@ public final class StarCrossings {
 		Vec3 at = new Vec3(place.x, place.y - radius - 1.5 - entity.getBbHeight(), place.z);
 		entity.clearFire();
 		entity.teleport(new TeleportTransition(nether, at, new Vec3(0, -0.1, 0), entity.getYRot(), entity.getXRot(), TeleportTransition.DO_NOTHING));
+
+		if (entity instanceof ServerPlayer player) {
+			Milestones.intoTheNether(player);
+		}
+
 		OuterCraft.LOGGER.debug("{} dove through {} into the Nether", entity.getName().getString(), star.name());
 	}
 
@@ -79,6 +85,11 @@ public final class StarCrossings {
 
 		ServerLevel stars = GalaxyWorlds.level(server, Galaxies.number(entity.level()), Galaxies.Part.UNIVERSE);
 		entity.teleport(new TeleportTransition(stars != null ? stars : server.overworld(), Vec3.atBottomCenterOf(stand), Vec3.ZERO, entity.getYRot(), 0, TeleportTransition.DO_NOTHING));
+
+		if (entity instanceof ServerPlayer player) {
+			Milestones.outByGateway(player, system);
+		}
+
 		OuterCraft.LOGGER.debug("{} came out of {}'s gateway onto it at {}", entity.getName().getString(), star.name(), stand);
 	}
 

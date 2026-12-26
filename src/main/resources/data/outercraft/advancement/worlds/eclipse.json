@@ -1,0 +1,22 @@
+{
+  "parent": "outercraft:worlds/root",
+  "criteria": {
+    "total_eclipse": {
+      "conditions": {
+        "milestone": "total_eclipse"
+      },
+      "trigger": "outercraft:milestone"
+    }
+  },
+  "display": {
+    "description": {
+      "translate": "advancements.outercraft.worlds.eclipse.description"
+    },
+    "icon": {
+      "id": "minecraft:clock"
+    },
+    "title": {
+      "translate": "advancements.outercraft.worlds.eclipse.title"
+    }
+  }
+}

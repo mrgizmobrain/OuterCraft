@@ -9,6 +9,7 @@ import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 
 import javax.imageio.ImageIO;
 
@@ -139,6 +140,7 @@ final class TwinChecks {
 			command(server, "execute as @p at @s run oc go home");
 			context.waitFor(mc -> ClientSystem.current().isHome(), 400);
 			goTo(context, server, connection, pair.second(), CubeFace.POS_Y);
+			AdvancementChecks.checkGiven(server, Set.of("twins"));
 			save = world.getWorldSave();
 		}
 

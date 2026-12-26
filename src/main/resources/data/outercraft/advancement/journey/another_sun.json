@@ -1,0 +1,23 @@
+{
+  "parent": "outercraft:journey/gateway",
+  "criteria": {
+    "other_stars_world": {
+      "conditions": {
+        "milestone": "other_stars_world"
+      },
+      "trigger": "outercraft:milestone"
+    }
+  },
+  "display": {
+    "description": {
+      "translate": "advancements.outercraft.journey.another_sun.description"
+    },
+    "frame": "goal",
+    "icon": {
+      "id": "minecraft:sunflower"
+    },
+    "title": {
+      "translate": "advancements.outercraft.journey.another_sun.title"
+    }
+  }
+}

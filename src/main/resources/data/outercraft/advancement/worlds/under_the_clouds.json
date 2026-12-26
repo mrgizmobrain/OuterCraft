@@ -1,0 +1,22 @@
+{
+  "parent": "outercraft:worlds/another_planet",
+  "criteria": {
+    "under_a_giants_clouds": {
+      "conditions": {
+        "milestone": "under_a_giants_clouds"
+      },
+      "trigger": "outercraft:milestone"
+    }
+  },
+  "display": {
+    "description": {
+      "translate": "advancements.outercraft.worlds.under_the_clouds.description"
+    },
+    "icon": {
+      "id": "minecraft:leather_boots"
+    },
+    "title": {
+      "translate": "advancements.outercraft.worlds.under_the_clouds.title"
+    }
+  }
+}

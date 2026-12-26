@@ -160,8 +160,12 @@ public final class GalaxyWorlds extends SavedData {
 	}
 
 	private static ServerLevel open(Fantasy fantasy, int galaxy, Galaxies.Part part, Holder<DimensionType> type, ChunkGenerator generator, long seed) {
-		RuntimeLevelConfig config = new RuntimeLevelConfig().setDimensionType(type).setGenerator(generator).setSeed(seed);
-		return fantasy.getOrOpenPersistentLevel(Galaxies.key(galaxy, part).identifier(), config).asLevel();
+		// With the world's game rules, difficulty and clock, as its other dimensions have: by itself Fantasy gives a level the game's defaults.
+		RuntimeLevelConfig config = new RuntimeLevelConfig().setDimensionType(type).setGenerator(generator).setSeed(seed).mirrorOverworldGameState();
+		ServerLevel level = fantasy.getOrOpenPersistentLevel(Galaxies.key(galaxy, part).identifier(), config).asLevel();
+		// (The server tells this to the dimensions there are, as it starts and whenever one of the rules for it changes.)
+		level.setSpawnSettings(level.isSpawningMonsters());
+		return level;
 	}
 
 	private static GalaxyWorlds data(MinecraftServer server) {

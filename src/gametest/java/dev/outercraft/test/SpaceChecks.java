@@ -38,6 +38,7 @@ import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.DoorBlock;
 import net.minecraft.world.level.block.entity.ChestBlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
@@ -53,6 +54,7 @@ import dev.outercraft.client.render.DistantBodies;
 import dev.outercraft.client.render.FarChunks;
 import dev.outercraft.client.render.ForeignFaceRenderer;
 import dev.outercraft.client.view.PlayerOrientation;
+import dev.outercraft.environment.LocalAir;
 import dev.outercraft.environment.SealedRooms;
 import dev.outercraft.handoff.Handoff;
 import dev.outercraft.math.CubeFace;
@@ -160,6 +162,72 @@ final class SpaceChecks {
 	 * player floats; a window broken pulls them toward it; a satellite has its parts sealed in; and out
 	 * between the planets the star pulls but gives no up.
 	 */
+	/**
+	 * Into a station as a player goes, through its airlock: its hub has its air as the inner door opens, though nobody has been in
+	 * it yet, and keeps it as that door is shut again. (Until 2026-12-26 it had only the airlock's, which is none, and shutting a
+	 * door between two rooms could empty either.)
+	 */
+	private static void checkAirlock(ClientGameTestContext context, TestServerContext server, FaceTransform middle) {
+		BlockPos inner = new BlockPos(middle.originX() + 6, middle.originY() - 2, middle.originZ()), outer = inner.east(3), chamber = inner.east(), hub = inner.west(3);
+		boolean hadOwnAir = AdvancementChecks.isGiven(server, "worlds/own_air");
+		command(server, "advancement revoke @p only outercraft:worlds/own_air");
+		setDoor(server, outer, true);
+		teleport(server, chamber.getX() + 0.5, chamber.getY() + 0.3, chamber.getZ() + 0.5, 90, 0);
+		context.waitTicks(10);
+		setDoor(server, outer, false);
+		context.waitTicks(15);
+		String shut = rooms(server, chamber, hub);
+		setDoor(server, inner, true);
+		String opened = rooms(server, chamber, hub);
+		context.waitTicks(60);
+		PlanetType.Air breathed = server.computeOnServer(s -> LocalAir.airAround(s.getPlayerList().getPlayers().get(0)));
+		check(!AdvancementChecks.isGiven(server, "worlds/own_air"), "a station's air, there before any player, is not one's own");
+
+		if (hadOwnAir) {
+			command(server, "advancement grant @p only outercraft:worlds/own_air");
+		}
+
+		setDoor(server, inner, false);
+		String shutAgain = rooms(server, chamber, hub);
+		// Far away for a moment, and back the same way: nothing is known of the rooms any more.
+		command(server, "execute as @p run oc tp cradle top");
+		context.waitTicks(15);
+		String away = rooms(server, chamber, hub);
+		teleport(server, chamber.getX() + 0.5, chamber.getY() + 0.3, chamber.getZ() + 0.5, 90, 0);
+		context.waitTicks(15);
+		setDoor(server, inner, true);
+		String back = rooms(server, chamber, hub);
+		setDoor(server, inner, false);
+		OuterCraft.LOGGER.info("Through a station's airlock: in it, {}; as its inner door opens, {}; three seconds on the air is {}; that door shut, {}; gone far away, {}; "
+				+ "back again as the inner door opens, {}", shut, opened, breathed, shutAgain, away, back);
+		check(shut.equals("chamber 4 blocks 0% full, hub not known"), "in the airlock there should be no air yet, nor anything known of the hub: " + shut);
+		check(opened.matches("chamber \\d{3} blocks 9\\d% full, hub the same"), "the inner door opened, the hub's air should fill the airlock too, a little thinned: " + opened);
+		check(breathed == PlanetType.Air.BREATHABLE, "its plants should soon have made that up: " + breathed);
+		check(shutAgain.matches("chamber 4 blocks 0% full, hub \\d{3} blocks 100% full"), "the inner door shut again, the hub should keep its air: " + shutAgain);
+		check(away.equals("chamber not known, hub not known") && back.matches("chamber \\d{3} blocks 9\\d% full, hub the same"),
+				"whoever comes back within a minute should find the air they left: " + away + "; " + back);
+	}
+
+	private static void setDoor(TestServerContext server, BlockPos lower, boolean open) {
+		server.runOnServer(s -> {
+			BlockState door = s.overworld().getBlockState(lower);
+			check(door.getBlock() instanceof DoorBlock, "there should be a door at " + lower + ", not " + door);
+			((DoorBlock) door.getBlock()).setOpen(null, s.overworld(), door, lower, open);
+		});
+	}
+
+	/** What is known of the rooms an airlock's chamber and the hub behind it are in. */
+	private static String rooms(TestServerContext server, BlockPos chamber, BlockPos hub) {
+		return server.computeOnServer(s -> {
+			SealedRooms.Room here = SealedRooms.roomAt(s.overworld(), chamber), there = SealedRooms.roomAt(s.overworld(), hub);
+			return "chamber " + room(here) + ", hub " + (here != null && here == there ? "the same" : room(there));
+		});
+	}
+
+	private static String room(SealedRooms.Room room) {
+		return room == null ? "not known" : room.volume() + " blocks " + (int) Math.floor(100 * room.made() + 1e-9) + "% full";
+	}
+
 	static void checkStations(ClientGameTestContext context, TestServerContext server, TestServerConnection connection, Universe universe) {
 		OrbitingPlot station = universe.plotsAround(universe.home()).stream()
 				.filter(p -> p.kind() == OrbitingPlot.Kind.STATION).findFirst().orElse(null);
@@ -176,6 +244,8 @@ final class SpaceChecks {
 		context.waitTicks(20);
 		context.runOnClient(mc -> mc.gui.hud.getChat().clearMessages(false));
 		context.takeScreenshot("phase6h-station-from-its-edge");
+
+		checkAirlock(context, server, middle);
 
 		// Inside the hub, by the supplies.
 		teleport(server, middle.originX() + 2.5, middle.originY() - 0.5, middle.originZ() + 0.5, 90, 10);
@@ -233,6 +303,9 @@ final class SpaceChecks {
 					? String.valueOf(chest.getLootTable()) : String.valueOf(level.getBlockState(new BlockPos(sat.originX(), sat.originY(), sat.originZ())));
 		});
 		check(parts.contains("satellite"), "a satellite should have its parts sealed in its middle: " + parts);
+		// Opened, as by a player who has broken in to them.
+		server.runOnServer(s -> ((ChestBlockEntity) s.overworld().getBlockEntity(new BlockPos(sat.originX(), sat.originY(), sat.originZ())))
+				.unpackLootTable(s.getPlayerList().getPlayers().get(0)));
 		command(server, "execute as @p run oc tp " + satellite.name());
 		settle(context, connection);
 		context.waitTicks(20);

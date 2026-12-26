@@ -1,0 +1,22 @@
+{
+  "parent": "outercraft:worlds/root",
+  "criteria": {
+    "other_planet": {
+      "conditions": {
+        "milestone": "other_planet"
+      },
+      "trigger": "outercraft:milestone"
+    }
+  },
+  "display": {
+    "description": {
+      "translate": "advancements.outercraft.worlds.another_planet.description"
+    },
+    "icon": {
+      "id": "minecraft:white_banner"
+    },
+    "title": {
+      "translate": "advancements.outercraft.worlds.another_planet.title"
+    }
+  }
+}

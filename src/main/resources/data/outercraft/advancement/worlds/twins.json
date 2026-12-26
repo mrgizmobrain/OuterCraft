@@ -1,0 +1,28 @@
+{
+  "parent": "outercraft:worlds/another_planet",
+  "criteria": {
+    "first_twin": {
+      "conditions": {
+        "milestone": "first_twin"
+      },
+      "trigger": "outercraft:milestone"
+    },
+    "second_twin": {
+      "conditions": {
+        "milestone": "second_twin"
+      },
+      "trigger": "outercraft:milestone"
+    }
+  },
+  "display": {
+    "description": {
+      "translate": "advancements.outercraft.worlds.twins.description"
+    },
+    "icon": {
+      "id": "minecraft:lead"
+    },
+    "title": {
+      "translate": "advancements.outercraft.worlds.twins.title"
+    }
+  }
+}

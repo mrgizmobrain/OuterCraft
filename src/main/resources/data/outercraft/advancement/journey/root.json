@@ -1,0 +1,27 @@
+{
+  "criteria": {
+    "begun": {
+      "conditions": {
+        "milestone": "begun"
+      },
+      "trigger": "outercraft:milestone"
+    }
+  },
+  "display": {
+    "announce_to_chat": false,
+    "background": "outercraft:gui/advancements/backgrounds/space",
+    "description": {
+      "translate": "advancements.outercraft.journey.root.description"
+    },
+    "icon": {
+      "id": "outercraft:thruster_pack",
+      "components": {
+        "outercraft:fuel": 6000
+      }
+    },
+    "show_toast": false,
+    "title": {
+      "translate": "advancements.outercraft.journey.root.title"
+    }
+  }
+}

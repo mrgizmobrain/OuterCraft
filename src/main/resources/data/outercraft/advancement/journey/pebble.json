@@ -1,0 +1,22 @@
+{
+  "parent": "outercraft:journey/space",
+  "criteria": {
+    "pebble": {
+      "conditions": {
+        "milestone": "pebble"
+      },
+      "trigger": "outercraft:milestone"
+    }
+  },
+  "display": {
+    "description": {
+      "translate": "advancements.outercraft.journey.pebble.description"
+    },
+    "icon": {
+      "id": "minecraft:iron_boots"
+    },
+    "title": {
+      "translate": "advancements.outercraft.journey.pebble.title"
+    }
+  }
+}

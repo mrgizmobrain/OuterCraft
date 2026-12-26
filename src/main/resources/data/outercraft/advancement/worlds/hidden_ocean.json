@@ -1,0 +1,22 @@
+{
+  "parent": "outercraft:worlds/warm_depths",
+  "criteria": {
+    "hidden_ocean": {
+      "conditions": {
+        "milestone": "hidden_ocean"
+      },
+      "trigger": "outercraft:milestone"
+    }
+  },
+  "display": {
+    "description": {
+      "translate": "advancements.outercraft.worlds.hidden_ocean.description"
+    },
+    "icon": {
+      "id": "minecraft:glow_ink_sac"
+    },
+    "title": {
+      "translate": "advancements.outercraft.worlds.hidden_ocean.title"
+    }
+  }
+}

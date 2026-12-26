@@ -608,6 +608,18 @@ final class MoonChecks {
 		check((int) squid[2] == 0 && alive, "squid should breathe a gas giant's gas: " + squid[2] + " short of air, all alive " + alive);
 		check(fell < 6, "squid should swim in a gas giant's gas, not fall: the most any went down in 2 seconds " + fell);
 
+		// On an island, as whoever has sunk through the deck and come down on one.
+		BlockPos island = server.computeOnServer(s -> {
+			ServerLevel level = s.overworld();
+			return BlockPos.betweenClosedStream(ox - 48, oy + clouds.seaTop() + 2, oz - 48, ox + 48, oy + clouds.islandTop(), oz + 48)
+					.filter(at -> level.getBlockState(at).isCollisionShapeFullBlock(level, at) && level.getBlockState(at.above()).isAir() && level.getBlockState(at.above(2)).isAir())
+					.map(BlockPos::immutable).min(Comparator.comparingDouble(at -> at.distToCenterSqr(ox, at.getY(), oz))).orElseThrow();
+		});
+		teleport(server, island.getX() + 0.5, island.getY() + 1, island.getZ() + 0.5, 0, 10);
+		settle(context, connection);
+		waitToLand(context, server, 200);
+		context.waitTicks(25);
+
 		// Sinking through the deck's powder snow, bare-footed: a column of it, high over the deck, dropped into.
 		int snowTop = oy + clouds.deckTop() + 30;
 		server.runOnServer(s -> {

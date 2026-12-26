@@ -1,0 +1,23 @@
+{
+  "parent": "outercraft:worlds/eclipse",
+  "criteria": {
+    "watcher_stared_at": {
+      "conditions": {
+        "milestone": "watcher_stared_at"
+      },
+      "trigger": "outercraft:milestone"
+    }
+  },
+  "display": {
+    "description": {
+      "translate": "advancements.outercraft.worlds.watchers.description"
+    },
+    "hidden": true,
+    "icon": {
+      "id": "minecraft:ender_pearl"
+    },
+    "title": {
+      "translate": "advancements.outercraft.worlds.watchers.title"
+    }
+  }
+}

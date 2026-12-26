@@ -670,6 +670,28 @@ Ten points from a play-test. From here on the Rocket Pack is the **Thruster Pack
 - Who dies without a bed comes back there. A newcomer is told where they are, that plants in a closed room make air, and where Cradle is.
 - A bare start on such a planet lasts a minute or two in the open. The way home is long: some 300,000 blocks or more between the stars, or through one's star and the Nether, where home's gateway is a few hundred blocks off.
 
+### Advancements that lead the way, and every recipe in the book (2026-12-26)
+
+Asked for: advancements for the key aspects of the game, and the recipes of all the mod's items shown, so that players see what to do and where to go next.
+
+**Two tabs** (`data/outercraft/advancement/journey/` and `worlds/`, 40 in all). *OuterCraft* is the way on, each step hung on the one it needs: over the edge; the rockets, the four Thrusters and the pack; space; then by Pebble to the End portal in it and on to other galaxies, or by a star down into the Nether and out at another star. *Worlds Apart* is what there is to see and do: air of one's own and trees that change a world, eclipses and meteors, the belt and the stations, other planets and what is in them. Each says how it is done, with the numbers one needs (a tower of 180 blocks, four pieces with Fire Protection IV, 8 Eyes of Ender).
+- Both are there from the start, showing two steps of each way, as the game does. Three stay hidden until they happen: they would give away what is best come upon.
+- Nobody looks for them unasked: whoever has none of them yet is told on joining a world which key shows them.
+- They are for OuterCraft worlds only. The mod's items can be made in any world, but what these say of space and the Nether is not so there.
+
+**How it is noticed** (`advancement/`). The game has triggers of its own for having an item, being in a structure and opening a chest of loot. For all else there is one, `outercraft:milestone`, with a name for each of 43 things (`Milestone`). Places are looked for where each player is, once a second (`Milestones`); the rest is said by whatever does it: the crossing of an edge, a meteor, a tree that grew.
+
+**The recipe book.** Every recipe has an unlock of its own now, for what it is made from or the tier before, where one firework rocket had shown all four Thrusters at once. The rockets of 3 gunpowder, which everything is made with, have a recipe that the book can show (the game makes all rockets but the plainest by one special recipe, which it can't).
+
+**The game's own advancements.** "Eye Spy", for finding a stronghold, is given in Pebble's core, where the End portal is. "We Need to Go Deeper" says how to get to the Nether here, where no portal lights: only what the player is told is changed, not the game's file.
+
+**Found on the way**
+- **An airlock that emptied the station** (`SealedRooms`, `RoomFinder.changed`). Rooms were worked out one at a time as a door between them moved, and the game moves a door in two halves, one after the other. Whoever came in through a station's or an outpost's airlock had the airlock's air in the whole of it, which is none, and up to a minute to wait until its plants had made it good. Shutting a door between two rooms of a base could empty either. Now rooms opened onto each other share their air, a room nobody had been in has what it had, and when a door parts a room, each half keeps its air as far as its own plants make enough. A base also was empty for whoever came back within a minute from more than 128 blocks away, as its inner door had just been shut: a door with a sealed room on either side no longer counts as closing a new one.
+- **Other galaxies had rules of their own** (`GalaxyWorlds.open`). The library that opens their dimensions gives each the game's default rules, Normal difficulty and a clock that stands still, unless told otherwise. So whoever died there lost their things with "keep inventory" on, and in a peaceful world there were monsters. They have the world's own now, in saved worlds too.
+- **Watchers at night** (`EclipseWatchers.totalOver`). They came to players on a planet's night side too, as the moon's shadow, worked out along a line, goes on through the ground. Now the star has to be up in the sky.
+
+**Checked:** unit tests for the advancements (each hangs on one there is, has its texts, its picture and something that reaches it; none is left over) and for the air of rooms opened, parted and broken into; in the game a section of its own, `advancements`, and at the end of each world a look at whether what the sections played out has been given its advancement (`AdvancementChecks.GIVEN`), so that each of the 40 is played out somewhere.
+
 ## Main risks
 
 | Risk | Mitigation |

@@ -1,0 +1,22 @@
+{
+  "parent": "outercraft:worlds/root",
+  "criteria": {
+    "space_station": {
+      "conditions": {
+        "milestone": "space_station"
+      },
+      "trigger": "outercraft:milestone"
+    }
+  },
+  "display": {
+    "description": {
+      "translate": "advancements.outercraft.worlds.station.description"
+    },
+    "icon": {
+      "id": "minecraft:copper_door"
+    },
+    "title": {
+      "translate": "advancements.outercraft.worlds.station.title"
+    }
+  }
+}

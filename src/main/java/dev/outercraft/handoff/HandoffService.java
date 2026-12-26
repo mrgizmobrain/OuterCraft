@@ -11,6 +11,7 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.Vec3;
 
 import dev.outercraft.OuterCraft;
+import dev.outercraft.advancement.Milestones;
 import dev.outercraft.environment.LocalAir;
 import dev.outercraft.environment.StarHeat;
 import dev.outercraft.mixin.ServerGamePacketListenerAccessor;
@@ -73,6 +74,7 @@ public final class HandoffService {
 				CrossingFit.fitPose(player);
 				// Movement packets are checked against the last accepted position; start again from here.
 				player.connection.resetPosition();
+				Milestones.crossed(player, from, to);
 				return;
 			}
 		}
@@ -112,6 +114,10 @@ public final class HandoffService {
 				for (Entity rider : vehicle.getIndirectPassengers()) {
 					rider.getVehicle().positionRider(rider);
 					rider.resetFallDistance();
+
+					if (rider instanceof ServerPlayer aboard) {
+						Milestones.crossed(aboard, from, to);
+					}
 				}
 
 				player.setYRot(payload.yaw());

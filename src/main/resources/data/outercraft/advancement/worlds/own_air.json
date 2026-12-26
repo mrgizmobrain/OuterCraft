@@ -1,0 +1,22 @@
+{
+  "parent": "outercraft:worlds/root",
+  "criteria": {
+    "own_air": {
+      "conditions": {
+        "milestone": "own_air"
+      },
+      "trigger": "outercraft:milestone"
+    }
+  },
+  "display": {
+    "description": {
+      "translate": "advancements.outercraft.worlds.own_air.description"
+    },
+    "icon": {
+      "id": "minecraft:flowering_azalea"
+    },
+    "title": {
+      "translate": "advancements.outercraft.worlds.own_air.title"
+    }
+  }
+}

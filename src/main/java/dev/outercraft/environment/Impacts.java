@@ -41,6 +41,8 @@ import net.minecraft.world.phys.Vec3;
 import dev.outercraft.OuterCraft;
 import dev.outercraft.OuterCraftSounds;
 import dev.outercraft.WorldMemory;
+import dev.outercraft.advancement.Milestone;
+import dev.outercraft.advancement.Milestones;
 import dev.outercraft.math.FaceTransform;
 import dev.outercraft.physics.BodyGravity;
 import dev.outercraft.universe.BodySpec;
@@ -83,6 +85,8 @@ public final class Impacts {
 	static final int TRIES = 12;
 	/** Ore in a fresh crater's lining: the chance per block. */
 	static final double ORE = 0.06;
+	/** Whoever is this near (blocks) as one strikes was near it. */
+	private static final double WITNESSED = 128;
 
 	/** For tests: multiplies how often natural impacts come. */
 	public static double rateForTests = 1;
@@ -472,6 +476,13 @@ public final class Impacts {
 		level.sendParticles(fall.air ? ParticleTypes.CAMPFIRE_COSY_SMOKE : ParticleTypes.POOF, true, true, blast.x, blast.y, blast.z, 40, radius * 0.6, 1.5, radius * 0.6, 0.03);
 		lastStrike = new BlockPos(ground.getX(), floor, ground.getZ());
 		lastRadius = radius;
+
+		for (ServerPlayer player : level.players()) {
+			if (!player.isSpectator() && player.distanceToSqr(blast) < WITNESSED * WITNESSED) {
+				Milestones.reach(player, Milestone.METEOR_STRIKE);
+			}
+		}
+
 		OuterCraft.LOGGER.info("A meteor struck at {} (crater {} blocks across)", lastStrike, Math.round(2 * radius));
 	}
 

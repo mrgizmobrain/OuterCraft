@@ -1,10 +1,13 @@
 {
   "parent": "minecraft:recipes/root",
   "criteria": {
-    "has_thruster": {
+    "has_thruster_3": {
       "conditions": {
         "items": [
           {
+            "components": {
+              "outercraft:thrust": 3
+            },
             "items": "outercraft:thruster"
           }
         ]
@@ -21,7 +24,7 @@
   "requirements": [
     [
       "has_the_recipe",
-      "has_thruster"
+      "has_thruster_3"
     ]
   ],
   "rewards": {
