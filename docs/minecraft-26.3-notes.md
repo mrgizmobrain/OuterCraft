@@ -641,3 +641,29 @@ The first seam renderer replayed every vertex of every neighboring-face section 
 - **What a client is told** goes through `ClientboundUpdateAdvancementsPacket`, made in `PlayerAdvancements.flushDirty`; changing it there changes what one player reads, without touching the file.
 - **An advancement that is gone** from the files is dropped from saved players with a line in the log.
 - **All the game's rockets but the plainest are made by one special recipe** (`minecraft:crafting_special_firework_rocket`), which the recipe book can't show. A plain shapeless recipe beside it with the same result does no harm: whichever is found first makes the same.
+
+## Phase 10: round worlds (2026-12-26)
+
+**Drawing**
+- **Every pass can be given a uniform block of one's own** at the end of `RenderSystem.bindDefaultUniforms`. A pipeline whose shaders read it has to name it in a bind group layout, which can be added to any pipeline, Sodium's too, as it is built (`RenderPipeline.Builder.build`).
+- **What is in view** goes by `Frustum` for sections, creatures, chests and particles (`cubeInFrustum`, `pointInFrustum`; `set` copies one to another), and in Sodium by its own. The game goes through the sections anew only as the camera turns (`SectionOcclusionGraph.consumeFrustumUpdate`), and by a wider view while it only moves a little. Whoever draws them elsewhere as the camera moves has to ask for it.
+- **Leads and fishing lines run from one place of the map to another** (`EntityRenderState.LeashState`, `FishingHookRenderState.lineOriginOffset`). Both are set in `EntityRenderDispatcher.extractEntity` and can be changed at its end.
+- **Sodium leaves out the sides of a section's blocks that face away,** by where the section is from the camera (`DefaultChunkRenderer.getVisibleFaces`). Bent ground needs them picked by how it lies.
+- **For what is to be built, Sodium looks only at sections with something in them,** and at those never built. A block set in one that was all air waits until the camera comes to that face, unless the player set it.
+
+**Light**
+- **Lamp light spreads from cell to cell** in `BlockLightEngine` (`propagateIncrease`, and `propagateDecrease` to take it back), on the server on a thread of its own. Light that is to go on somewhere else can be put there at the end of both, and queued to spread from there; the section has to be one that keeps light (`LayerLightSectionStorage.storingLightForSection`).
+- **The client works light out for itself** as blocks change. What comes with a chunk is only taken in as the frame's light updates are run, so whoever wants to read it has to queue behind it (`ClientLevel.queueLightUpdate`).
+
+**Playing**
+- **A lead and a fishing line go by the plain distance between their two ends** (`Leashable.tickLeash`, `FishingHook.shouldStopFishing`), on the server.
+- **Buckets, bottles, boats and lily pads look for what they are used on by themselves** (`Item.getPlayerPOVHitResult`), on the client and on the server, not by the crosshair.
+- **Sneaking stops at a drop** by `Player.canFallAtLeast`, which asks `Level.noCollision` for the room below.
+- **Rain, splashes, flames, smoke and drips are made round the player,** column by column or at places picked at random (`WeatherEffectRenderer.extractRenderState`, `ClientLevel.tickWeatherEffects` and `animateTick`). A particle more than 32 blocks from the camera isn't made at all (`doAddParticle`), and a firework's bang is held back by how far off it is (`playSound`).
+- **The camera behind a player** is as far back as eight lines of sight round it reach (`Camera.getMaxZoom`).
+
+**Iris**
+- **Each program of a pack goes once through `TransformPatcher.patchSodium` or `patchVanilla`** (from `ShaderCreator.create` and `createShadow`), with its `ShaderKey` at hand: the place to change a vertex shader by what it draws.
+- **The shadow map is drawn before the picture,** so what is set up as the picture is drawn isn't there for it yet.
+- **Its shadow camera is moved in steps along the map's axes** (`ShadowMatrices.snapModelViewToGrid`), so that shadows' edges don't crawl as one walks. Where the ground turns under the camera, the steps have to go along the ground.
+- **A class in Iris's own mixin package can't be a parameter of another mod's mixin** (`LevelRendererAccessor`): it may not be loaded by name. `@Local(argsOnly = true)` takes the other arguments without it.

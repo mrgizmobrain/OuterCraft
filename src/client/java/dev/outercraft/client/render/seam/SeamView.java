@@ -90,6 +90,12 @@ public final class SeamView {
 		return x >= minX && x <= maxX && y >= minY && y <= maxY && z >= minZ && z <= maxZ;
 	}
 
+	/** Whether a cell, given in the viewer's map, lies on a boundary: as far out to a side as it is up, by cells' middles. */
+	boolean isOnBoundary(BlockPos pos) {
+		return inSnapshot(pos.getX(), pos.getY(), pos.getZ())
+				&& 2 * (pos.getY() - originY) + 1 == Math.max(Math.abs(2 * (pos.getX() - originX) + 1), Math.abs(2 * (pos.getZ() - originZ) + 1));
+	}
+
 	/**
 	 * Works out which face owns the cell at a position given in any of this body's face maps, and
 	 * where that face stores it; the answer goes into {@link #owner} and {@link #ownerPos}.

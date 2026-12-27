@@ -1,5 +1,6 @@
 package dev.outercraft.client.compat.iris;
 
+import org.joml.Matrix4d;
 import org.joml.Matrix4f;
 import org.joml.Vector3d;
 import org.joml.Vector3f;
@@ -21,11 +22,13 @@ import dev.outercraft.client.render.ClientSky;
 import dev.outercraft.client.render.DistantBodies;
 import dev.outercraft.client.render.EclipseLight;
 import dev.outercraft.client.render.FarGroundRenderer;
+import dev.outercraft.client.round.RoundView;
 import dev.outercraft.environment.CloudLight;
 import dev.outercraft.environment.DayLayers;
 import dev.outercraft.environment.FaceBlend;
 import dev.outercraft.math.CubeFace;
 import dev.outercraft.physics.GravityField;
+import dev.outercraft.round.RoundPicture;
 import dev.outercraft.universe.BodySpec;
 import dev.outercraft.universe.Frame;
 import dev.outercraft.universe.SolarTime;
@@ -93,8 +96,8 @@ public final class IrisSky {
 		// On a face near an edge, between its up and the next face's, by how much of each face's daylight is there (see
 		// FaceBlend): such a pack's day and night (its light, sky and fog) fade over the band round an edge, as without a
 		// pack, where they turned at once as the camera crossed (2026-12-20). The less the nearer space is, where up is the
-		// same over all of them.
-		if (frame != null && frame.isFace() && frame.body().hasSurface() && FaceBlend.at(camera.x, camera.y, camera.z, upBlend) != null && upBlend.count > 1) {
+		// same over all of them. (On a planet drawn as a ball the sky is turned instead, and up is up.)
+		if (RoundView.now() == null && frame != null && frame.isFace() && frame.body().hasSurface() && FaceBlend.at(camera.x, camera.y, camera.z, upBlend) != null && upBlend.count > 1) {
 			Vector3d sum = new Vector3d();
 
 			for (int i = 0; i < upBlend.count; i++) {
@@ -145,6 +148,12 @@ public final class IrisSky {
 			return SolarTime.NOON;
 		}
 
+		double looks = DayLayers.pictured.applyAsDouble(camera);
+
+		if (!Double.isNaN(looks)) {
+			return (int) looks % SolarTime.DAY;
+		}
+
 		Vector3d sun = SolarTime.sunInBody(universe, frame.body(), UniverseClock.time(level), new Vector3d()), up = new Vector3d(), place = upBlend.place;
 
 		for (int i = 0; i < upBlend.count; i++) {
@@ -158,6 +167,7 @@ public final class IrisSky {
 
 	private static final Matrix4f viewToBody = new Matrix4f();
 	private static final Vector3f dayPlus = new Vector3f(), dayMinus = new Vector3f();
+	private static final Vector4f ballSun = new Vector4f();
 	private static float dayHere, dayReach;
 	/** When the light patch's numbers were last worked out (System.nanoTime), or 0 if never. */
 	private static long edgeLightAt;
@@ -195,6 +205,12 @@ public final class IrisSky {
 		return dayReach;
 	}
 
+	/** For planets drawn as balls: which way the star is, in the planet's axes, and how far up it is lit as from (1 to 2); zero for cubes. */
+	public static Vector4f ballSun() {
+		edgeLight();
+		return new Vector4f(ballSun);
+	}
+
 	private static void edgeLight() {
 		long now = System.nanoTime();
 
@@ -204,6 +220,7 @@ public final class IrisSky {
 
 		edgeLightAt = now;
 		dayHere = 0;
+		ballSun.zero();
 		Minecraft minecraft = Minecraft.getInstance();
 		ClientLevel level = minecraft.level;
 
@@ -220,6 +237,13 @@ public final class IrisSky {
 		}
 
 		BodySpec body = frame.body();
+		RoundView round = RoundView.now();
+
+		if (round != null && round.body() == body) {
+			lightOnABall(round, frame.isFace() ? Math.max(level.environmentAttributes().getValue(EnvironmentAttributes.SKY_LIGHT_FACTOR, camera), 1e-3f) : 1);
+			return;
+		}
+
 		double t = UniverseClock.time(level) + minecraft.getDeltaTracker().getGameTimeDeltaPartialTick(true);
 		// The camera from the body's middle, and the body's axes in the camera's map, which in its space turn as the body does.
 		Vector3d origin = body.spin().toBody(frame.plotToSpace(new Vector3d(camera.x, camera.y, camera.z), t, new Vector3d()), t, new Vector3d());
@@ -257,6 +281,20 @@ public final class IrisSky {
 		}
 
 		dayHere = frame.isFace() ? Math.max(level.environmentAttributes().getValue(EnvironmentAttributes.SKY_LIGHT_FACTOR, camera), 1e-3f) : 1;
+	}
+
+	/** The same on a planet drawn as a ball: by the places on that, in its own size, and by how high the star stands over each. */
+	private static void lightOnABall(RoundView round, float here) {
+		RoundPicture picture = round.picture();
+		Matrix4d toBall = new Matrix4d().translation(round.eyeOnBall()).mul(new Matrix4d(round.mapToBall())).scale(picture.size());
+		viewToBody.set(toBall).mul(new Matrix4f(CapturedRenderingState.INSTANCE.getGbufferModelView()).invert());
+		dayReach = (float) RoundView.radius(picture.shape(), round.body().ceilingRadius() - round.body().halfWidth());
+		dayHere = here;
+
+		// (At the star itself there is none.)
+		if (round.sun().lengthSquared() > 0) {
+			ballSun.set((float) round.sun().x(), (float) round.sun().y(), (float) round.sun().z(), (float) (1 + round.fromAfar()));
+		}
 	}
 
 	/**
@@ -301,6 +339,13 @@ public final class IrisSky {
 		}
 
 		Vector3d axis = frame.transform().directionToPlot(new Vector3d(Spin.AXIS), new Vector3d());
+		RoundView round = RoundView.now();
+
+		if (round != null) {
+			// (As the star is: see ClientSky.starDirection.)
+			round.skyTurn().transform(axis);
+		}
+
 		return new Vector3f((float) axis.x, (float) axis.y, (float) axis.z);
 	}
 

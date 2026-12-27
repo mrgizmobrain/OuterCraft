@@ -1,6 +1,10 @@
 package dev.outercraft.client.compat.iris;
 
+import java.util.Collections;
+import java.util.EnumSet;
 import java.util.Map;
+import java.util.Set;
+import java.util.WeakHashMap;
 import java.util.function.Function;
 import java.util.function.Supplier;
 
@@ -10,12 +14,15 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.world.level.Level;
 
+import net.irisshaders.iris.Iris;
 import net.irisshaders.iris.gl.buffer.ShaderStorageBufferHolder;
 import net.irisshaders.iris.pipeline.IrisRenderingPipeline;
+import net.irisshaders.iris.pipeline.programs.ShaderKey;
 import net.irisshaders.iris.shaderpack.include.AbsolutePackPath;
 import net.irisshaders.iris.shaderpack.programs.ProgramSet;
 
 import dev.outercraft.OuterCraft;
+import dev.outercraft.compat.shaderpacks.PackBend;
 import dev.outercraft.compat.shaderpacks.PackCloudOptions;
 import dev.outercraft.compat.shaderpacks.PackSourcePatches;
 import dev.outercraft.universe.UniverseDimension;
@@ -25,6 +32,9 @@ import dev.outercraft.universe.UniverseDimension;
  *
  * <p>One program that doesn't compile turns a whole pack off, and OuterCraft's changes are made to code it can't know (a pack of today with
  * a line written another way failed so, on 2026-12-23); so a pack that fails with them is loaded again as it is ({@link #pipeline}).
+ *
+ * <p>What draws planets as balls ({@link PackBend}) is put in later, as Iris makes a program of the stages: a pack has one program for many
+ * things, and only those Iris makes of it for the ground, water and clouds are to bend anything.
  */
 public final class PackPrograms {
 	/** While a pack's programs are read as they are. */
@@ -33,6 +43,14 @@ public final class PackPrograms {
 	private static boolean forUniverse = true;
 	/** The player's settings of the pack that is loaded. */
 	private static Map<String, String> chosen = Map.of();
+	/** What blocks and the far ground are drawn by, and their shadows. */
+	private static final Set<ShaderKey> GROUND = EnumSet.of(ShaderKey.SODIUM_TERRAIN_SOLID, ShaderKey.SODIUM_TERRAIN_CUTOUT, ShaderKey.SODIUM_TERRAIN_TRANSLUCENT,
+			ShaderKey.SHADOW_SODIUM_TERRAIN_SOLID, ShaderKey.SHADOW_SODIUM_TERRAIN_CUTOUT, ShaderKey.SHADOW_SODIUM_TERRAIN_TRANSLUCENT, ShaderKey.TERRAIN_SOLID,
+			ShaderKey.TERRAIN_CUTOUT, ShaderKey.TERRAIN_TRANSLUCENT, ShaderKey.SHADOW_TERRAIN_CUTOUT, ShaderKey.SHADOW_TRANSLUCENT);
+	/** While programs are made: whether planets are to be drawn as balls by them, and whether one of them couldn't be changed so. */
+	private static boolean bending, missed;
+	/** What draws a dimension by programs that only draw planets as cubes. */
+	private static final Set<IrisRenderingPipeline> CUBES = Collections.newSetFromMap(new WeakHashMap<>());
 
 	private PackPrograms() {
 	}
@@ -88,17 +106,29 @@ public final class PackPrograms {
 		}
 	}
 
-	/** What draws a dimension by a pack's programs; by those as they are, if it can't be made with OuterCraft's changes. */
+	/**
+	 * What draws a dimension by a pack's programs: if it can't be made with OuterCraft's changes, by those without what draws planets as
+	 * balls, and if that doesn't help, by those as they are.
+	 */
 	public static IrisRenderingPipeline pipeline(ProgramSet programs, Function<ProgramSet, IrisRenderingPipeline> make) {
 		Again again = (Again) programs;
 		ProgramSet plain = again.outercraft$readAsItIs();
 
 		if (plain != null) {
-			return make.apply(plain);
+			return made(plain, make, false);
+		}
+
+		if (forUniverse) {
+			try {
+				return made(programs, make, true);
+			} catch (RuntimeException e) {
+				OuterCraft.LOGGER.warn("This shader pack does not work with what makes planets round, and draws them as the cubes they are: {}", e.getMessage());
+				startAgain();
+			}
 		}
 
 		try {
-			return make.apply(programs);
+			return made(programs, make, false);
 		} catch (RuntimeException e) {
 			plain = again.outercraft$asItIs();
 
@@ -107,11 +137,59 @@ public final class PackPrograms {
 			}
 
 			OuterCraft.LOGGER.warn("This shader pack does not work with OuterCraft's changes to it, and is loaded without them (planets, their nights and their clouds may look wrong with it): {}", e.getMessage());
-			// (As Iris does before going on without a pack.)
-			ShaderStorageBufferHolder.forceDeleteBuffers();
+			startAgain();
 			PackSourcePatches.packLoading();
-			return make.apply(plain);
+			return made(plain, make, false);
 		}
+	}
+
+	/** As Iris does before going on without a pack that couldn't be loaded. */
+	private static void startAgain() {
+		ShaderStorageBufferHolder.forceDeleteBuffers();
+	}
+
+	private static IrisRenderingPipeline made(ProgramSet programs, Function<ProgramSet, IrisRenderingPipeline> make, boolean round) {
+		bending = round;
+		missed = false;
+
+		try {
+			IrisRenderingPipeline pipeline = make.apply(programs);
+
+			if (!round || missed) {
+				CUBES.add(pipeline);
+			}
+
+			return pipeline;
+		} finally {
+			bending = false;
+		}
+	}
+
+	/** The vertex stage Iris makes a program of ({@code key}: what for), or null where there is none; made to draw planets as balls where it draws one's ground or clouds. */
+	public static @Nullable String bent(ShaderKey key, @Nullable String vertex) {
+		boolean clouds = key == ShaderKey.CLOUDS_SODIUM;
+
+		if (!bending || vertex == null || !clouds && !GROUND.contains(key)) {
+			return vertex;
+		}
+
+		String bent = PackBend.bent(vertex, clouds);
+
+		if (bent == null) {
+			if (!missed) {
+				OuterCraft.LOGGER.warn("This shader pack's {} is not as expected: planets are drawn as the cubes they are with it", key);
+			}
+
+			missed = true;
+			return vertex;
+		}
+
+		return bent;
+	}
+
+	/** Whether planets can be drawn as balls now: not with a pack whose programs couldn't be made to. */
+	public static boolean drawsBalls() {
+		return !(Iris.getPipelineManager().getPipelineNullable() instanceof IrisRenderingPipeline pipeline) || !CUBES.contains(pipeline);
 	}
 
 	/** @param sources gives a stage's preprocessed source by its file in the pack, null where there is none */

@@ -4,6 +4,8 @@
 #include <minecraft:dynamictransforms.glsl>
 #include <minecraft:projection.glsl>
 #include <minecraft:sample_lightmap.glsl>
+#include <outercraft:round_draw.glsl>
+#include <outercraft:round_light.glsl>
 
 #ifdef PACKED
 // Packed (FarGroundRenderer.PACKED, without a shader pack): the place in the body to the nearest eighth of a block, and the light
@@ -24,6 +26,7 @@ layout(location = 0) out vec4 vertexColor;
 layout(location = 1) out vec3 viewPosition;
 layout(location = 2) out vec3 vertexLight;
 layout(location = 3) out vec2 texCoord;
+layout(location = 4) out vec3 flatPosition;
 
 // The six faces' outward ways, in the order of CubeFace.ALL.
 const vec3 AXES[6] = vec3[](vec3(0.0, 1.0, 0.0), vec3(0.0, -1.0, 0.0), vec3(1.0, 0.0, 0.0), vec3(-1.0, 0.0, 0.0), vec3(0.0, 0.0, 1.0), vec3(0.0, 0.0, -1.0));
@@ -121,15 +124,18 @@ void main() {
     vec3 position = Position;
     ivec2 light = UV2;
 #endif
-    vec4 view = ModelViewMat * vec4(position, 1.0);
+    // (Where it is on the cube, for what goes by that; and where it is drawn, on a planet shown as a ball: see round_draw.glsl.)
+    vec4 view = ModelViewMat * vec4(outercraft_round(position), 1.0);
     gl_Position = ProjMat * view;
     viewPosition = view.xyz;
+    flatPosition = (ModelViewMat * vec4(position, 1.0)).xyz;
 
     texCoord = UV0;
     vertexColor = Color;
 
     if (textureSize(Sampler2, 0) == ivec2(16, 96)) {
-        vertexLight = atlasLight(position, vec2(light) / 16.0);
+        // (On a planet drawn as a ball, by how high the star stands there: see round_light.glsl.)
+        vertexLight = ocr_body.x > 0.0 ? outercraft_lit(Sampler2, vec2(light) / 16.0).rgb : atlasLight(position, vec2(light) / 16.0);
     } else {
         vertexLight = sample_lightmap(Sampler2, ivec2(0, light.y)).rgb * lightAt(position);
 

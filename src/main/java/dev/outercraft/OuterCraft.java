@@ -59,6 +59,7 @@ import dev.outercraft.pack.Engines;
 import dev.outercraft.pack.ThrusterPackPayload;
 import dev.outercraft.pack.ThrusterPackService;
 import dev.outercraft.physics.CrashPayload;
+import dev.outercraft.players.RoundPlayers;
 import dev.outercraft.players.TiltPayload;
 import dev.outercraft.players.Tilts;
 import dev.outercraft.tracking.BlockColumns;
@@ -242,6 +243,7 @@ public final class OuterCraft implements ModInitializer {
 		ServerPlayNetworking.registerGlobalReceiver(TiltPayload.TYPE,
 				(payload, context) -> Tilts.heard(context.player(), payload));
 		EntityTrackingEvents.START_TRACKING.register(Tilts::startedTracking);
+		RoundPlayers.init();
 	}
 
 	/** Star systems and galaxies: which of them each client is told of, and going between them. */

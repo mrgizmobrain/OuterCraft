@@ -1,5 +1,8 @@
 package dev.outercraft.math;
 
+import org.joml.Vector3d;
+import org.joml.Vector3dc;
+
 /**
  * One of the six faces of a cube planet.
  *
@@ -130,6 +133,29 @@ public enum CubeFace {
 		double along = face.sign * (face.axis == 0 ? bx : face.axis == 1 ? by : bz);
 		double across = face.axis == 0 ? Math.max(Math.abs(by), Math.abs(bz)) : face.axis == 1 ? Math.max(Math.abs(bx), Math.abs(bz)) : Math.max(Math.abs(bx), Math.abs(by));
 		return along > 0 && along >= across;
+	}
+
+	/**
+	 * A direction in this face's map folded over the edge into a neighboring face's map, as something kept upright on the ground
+	 * goes over it: level stays level, and the way across the edge toward it becomes the way on away from it; along the edge, and up,
+	 * are as the quarter turn between the maps has them. (The quarter turn alone would turn going across the edge into going straight
+	 * down.) To a face that shares no edge with this one it is that turn. Arguments may alias.
+	 */
+	public Vector3d foldTo(CubeFace to, Vector3dc direction, Vector3d out) {
+		Rot90 rotation = localToBody().then(to.bodyToLocal());
+		// Toward the edge in this map is the other face's up; on away from it in that one's is opposite this face's up.
+		Vector3d toward = rotation.inverse().apply(new Vector3d(0, 1, 0), new Vector3d());
+		Vector3d away = rotation.apply(new Vector3d(0, 1, 0), new Vector3d()).negate();
+
+		if (Math.abs(toward.y) > 0.5) {
+			return rotation.apply(direction, out);
+		}
+
+		double across = direction.dot(toward), up = direction.y();
+		Vector3d along = new Vector3d(direction).fma(-across, toward);
+		along.y = 0;
+		rotation.apply(along, out);
+		return out.fma(across, away).add(0, up, 0);
 	}
 
 	/** Owner of the block cell whose minimum corner is the given integer body position. */

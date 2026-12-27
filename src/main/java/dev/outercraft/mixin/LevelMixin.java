@@ -25,6 +25,7 @@ import dev.outercraft.environment.LocalSky;
 import dev.outercraft.environment.LocalWeather;
 import dev.outercraft.environment.SealedRooms;
 import dev.outercraft.environment.SkyContext;
+import dev.outercraft.interact.SeamInteraction;
 import dev.outercraft.lod.FarGround;
 import dev.outercraft.tracking.BlockColumns;
 import dev.outercraft.universe.Seams;
@@ -61,7 +62,7 @@ abstract class LevelMixin implements SkyContext {
 
 	@Inject(method = "setBlock(Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/block/state/BlockState;II)Z", at = @At("HEAD"), cancellable = true)
 	private void outercraft$keepUnownedCellsEmpty(BlockPos pos, BlockState state, int flags, int limit, CallbackInfoReturnable<Boolean> cir) {
-		if (!state.isAir() && UniverseDimension.is((Level) (Object) this) && !Seams.holdsCell(pos.getX(), pos.getY(), pos.getZ())) {
+		if (!state.isAir() && UniverseDimension.is((Level) (Object) this) && (!Seams.holdsCell(pos.getX(), pos.getY(), pos.getZ()) || SeamInteraction.goesElsewhere(pos))) {
 			cir.setReturnValue(false);
 		}
 	}

@@ -35,6 +35,9 @@ public record BodyLod(BodySpec body, float[] positions, int[] colors, double bou
 	/** Most tiles along one side of a face for the detailed model; bigger bodies get bigger tiles rather than more of them. */
 	public static final int DETAILED = 128;
 
+	/** And for the one used while the detailed one's tiles would be smaller than a pixel. */
+	public static final int MIDDLE = 64;
+
 	/** Tiles along one side of a face for the model used when a body is only a few pixels across. */
 	public static final int COARSE = 16;
 

@@ -33,7 +33,10 @@ import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
 
 import dev.outercraft.OuterCraft;
+import dev.outercraft.client.round.RoundView;
 import dev.outercraft.environment.LocalAir;
+import dev.outercraft.round.RoundPictures;
+import dev.outercraft.round.RoundShape;
 import dev.outercraft.universe.BodySpec;
 import dev.outercraft.universe.Universe;
 
@@ -117,7 +120,10 @@ final class FarAir {
 	 */
 	static void draw(RenderTarget target, ClientLevel level, BodySpec body, Vector3d center, Matrix3d bodyToMap, Vector3d sun, float strength, float lit, float dark, Vector3f haze) {
 		CameraRenderState camera = AtmosphereSky.camera;
-		double half = body.halfWidth() + AtmosphereSky.airTop(body), bound = half * Math.sqrt(3), distance = center.length();
+		boolean ball = RoundView.isOn();
+		RoundShape shape = ball ? RoundPictures.shape(body) : null;
+		double radius = ball ? RoundView.radius(shape, 0) : body.halfWidth(), half = ball ? RoundView.radius(shape, AtmosphereSky.airTop(body)) : radius + AtmosphereSky.airTop(body);
+		double bound = half * Math.sqrt(3), distance = center.length();
 
 		// (From within it, it would be the camera's own planet's.)
 		if (camera == null || strength <= 0 || distance <= bound || target.getColorTextureView() == null) {
@@ -131,7 +137,7 @@ final class FarAir {
 		MappableRingBuffer settings = SETTINGS.get(used++);
 		GpuBuffer buffer = settings.currentBuffer();
 		Matrix3d mapToBody = new Matrix3d(bodyToMap).transpose();
-		AtmosphereSky.writeFar(buffer, camera, level, body, mapToBody.transform(new Vector3d(center).negate()), mapToBody, sun);
+		AtmosphereSky.writeFar(buffer, camera, level, body, mapToBody.transform(new Vector3d(center).negate()), mapToBody, sun, radius, ball, half - radius);
 		// Shrunk to be near the camera, as the bodies are (see DistantBodies.drawBody): where it is on the screen is unchanged.
 		float shrink = (float) Math.min(1, DistantBodies.DRAW_DISTANCE / (distance + bound));
 		Matrix4f modelView = RenderSystem.getModelViewMatrixCopy()

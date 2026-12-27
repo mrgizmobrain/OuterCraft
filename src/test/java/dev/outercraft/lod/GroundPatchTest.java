@@ -2,11 +2,15 @@ package dev.outercraft.lod;
 
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 
+import org.joml.Vector3d;
 import org.joml.Vector3f;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
@@ -716,6 +720,157 @@ class GroundPatchTest {
 		}
 
 		return count;
+	}
+
+	/** What the server tells of a face's map where its ground is level all over: each column whose top block the face holds. */
+	private static GroundPatch.Known level(CubeFace face, int height, BlockState top, PlanetBiome biome) {
+		FaceTransform map = HOME.faceTransform(face);
+		int block = Block.getId(top);
+		return pos -> {
+			int[] summary = new int[RealGround.SIZE];
+
+			for (int column = 0; column < 256; column++) {
+				int x = ChunkPos.getX(pos) * 16 + (column & 15), z = ChunkPos.getZ(pos) * 16 + (column >> 4);
+
+				if (map.holdsPlotCell(x, map.originY() + HOME.halfWidth() + height - 1, z)) {
+					System.arraycopy(new int[] {height, block, 0, 0, 0, height - 1, top.is(Blocks.WATER) ? 0 : block, biome.ordinal() + 1, 0}, 0, summary, column * RealGround.PER_COLUMN, 9);
+				}
+			}
+
+			return summary;
+		};
+	}
+
+	/** How far a ray in the body's own coordinates goes until it meets the front of one of the quads of a face's patch (at most {@code best}); its shading goes to {@code shade}. */
+	private static double hit(GroundPatch.Quads quads, CubeFace face, Vector3d from, Vector3d way, double best, int[] shade) {
+		Vector3d at = face.bodyToLocal().apply(from, new Vector3d()), to = face.bodyToLocal().apply(way, new Vector3d());
+		float[] low = new float[3], high = new float[3];
+
+		for (int quad = 0; quad < quads.count(); quad++) {
+			int facing = quads.ways()[quad], axis = facing < GroundPatch.EAST ? 1 : facing < GroundPatch.SOUTH ? 0 : 2;
+			double along = to.get(axis) * (facing % 2 == 0 ? 1 : -1);
+
+			// (Seas' undersides, and the walls in the ground, are not what one sees from over it.)
+			if (along >= 0 || quads.sprites()[quad] < -1) {
+				continue;
+			}
+
+			quads.corner(quad, 0, low);
+			quads.corner(quad, 2, high);
+			double far = (low[axis] - at.get(axis)) / to.get(axis);
+			boolean in = far >= 0 && far < best;
+
+			for (int k = 0; k < 3 && in; k++) {
+				double there = at.get(k) + far * to.get(k);
+				in = k == axis || there >= Math.min(low[k], high[k]) - 1e-6 && there <= Math.max(low[k], high[k]) + 1e-6;
+			}
+
+			if (in) {
+				best = far;
+				shade[0] = quads.colors()[quad] & 0xFF;
+			}
+		}
+
+		return best;
+	}
+
+	/**
+	 * Where the ground of two faces is as high it meets right on the cube's edge, each drawn at any level of detail, by the seed's rules and as the server tells of it: looked at from
+	 * outside there are only tops, no sides and no gap. (Until 2026-12-27 the last block before the edge was a gap in seas, and a dark side on land.) The last block is drawn by the face whose
+	 * own it is alone, as the real blocks there are: either face's ground may be real blocks beside the other's far ground.
+	 */
+	@Test
+	void theGroundOfTwoFacesMeetsOnTheEdge() {
+		Universe universe = Universe.forSeed(42);
+		PlanetTerrain terrain = PlanetTerrain.of(HOME);
+		PlanetClimate climate = PlanetClimate.of(universe, HOME);
+		int r = HOME.halfWidth(), e = GroundPatch.extent(terrain), seas = 0;
+		record Case(String name, int height, @Nullable BlockState top, double surface, PlanetBiome biome) {
+		}
+		List<Case> cases = List.of(
+				new Case("sea", PlanetTerrain.SEA_LEVEL_OFFSET, Blocks.WATER.defaultBlockState(), PlanetTerrain.SEA_LEVEL_OFFSET - 1 / 9.0, PlanetBiome.OCEAN),
+				new Case("frozen sea", PlanetTerrain.SEA_LEVEL_OFFSET, Blocks.ICE.defaultBlockState(), PlanetTerrain.SEA_LEVEL_OFFSET, PlanetBiome.FROZEN_OCEAN),
+				new Case("plain", 1, Blocks.GRASS_BLOCK.defaultBlockState(), 1, PlanetBiome.PLAINS), new Case("high plain", 6, Blocks.SAND.defaultBlockState(), 6, PlanetBiome.DESERT),
+				new Case("sea by the seed", PlanetTerrain.SEA_LEVEL_OFFSET, null, PlanetTerrain.SEA_LEVEL_OFFSET - 1 / 9.0, PlanetBiome.OCEAN));
+
+		for (Case one : cases) {
+			Map<List<Object>, GroundPatch> patches = new HashMap<>();
+			double top = r + one.surface;
+
+			for (CubeFace face : CubeFace.ALL) {
+				for (CubeFace other : CubeFace.ALL) {
+					if (other.ordinal() <= face.ordinal() || other == face.opposite()) {
+						continue;
+					}
+
+					Vector3d up = new Vector3d(face.normalX(), face.normalY(), face.normalZ()), out = new Vector3d(other.normalX(), other.normalY(), other.normalZ()), along = up.cross(out, new Vector3d());
+					CubeFace owner = CubeFace.owner(up.x + out.x, up.y + out.y, up.z + out.z);
+
+					for (double s : new double[] {-0.81 * r, -0.33 * r, 5.5, 0.52 * r, 0.9 * r}) {
+						// (By the seed, only where it has deep seas on both sides.)
+						if (one.top == null && !(deep(terrain, face, up, out, along, s) && deep(terrain, other, out, up, along, s))) {
+							continue;
+						}
+
+						seas += one.top == null ? 1 : 0;
+
+						for (int levels = 0; levels < 16; levels++) {
+							int[] shade = new int[1];
+							Set<GroundPatch> near = new HashSet<>();
+
+							for (int k = 0; k < 4; k++) {
+								CubeFace its = k < 2 ? face : other;
+								int level = k < 2 ? levels & 3 : levels >> 2;
+								// (The one the last columns are in, and the one those before them are.)
+								Vector3d edge = its.bodyToLocal().apply(new Vector3d(k < 2 ? out : up).mul(top - (k % 2 == 0 ? 0.5 : 4)).fma(s, along), new Vector3d());
+								int i = Math.floorDiv((int) Math.floor(edge.x) + e, GroundPatch.size(level)), j = Math.floorDiv((int) Math.floor(edge.z) + e, GroundPatch.size(level));
+								near.add(patches.computeIfAbsent(List.of(its, level, i, j), key -> GroundPatch.build(universe, terrain, climate, new Numbers(false),
+										one.top == null ? null : level(its, one.height, one.top, one.biome), its, level, i, j, null)));
+							}
+
+							for (double aside = -1.95; aside < 2; aside += 0.1) {
+								Vector3d from = new Vector3d(up).mul(top + 10 + aside).fma(top + 10 - aside, out).fma(s, along), way = new Vector3d(up).add(out).negate();
+								// Where it comes down on a face's surface, and which face's that is to draw: the owner's right on the edge, else that whose surface it is.
+								double down = 10 + Math.abs(aside), far = Double.MAX_VALUE, others = Double.MAX_VALUE, last = 1 - (one.height - one.surface);
+								CubeFace draws = 2 * Math.abs(aside) < last ? owner : aside > 0 ? face : other;
+
+								for (GroundPatch patch : near) {
+									if (patch.face() == draws) {
+										far = hit(patch.ground(), patch.face(), from, way, far, shade);
+										far = hit(patch.water(), patch.face(), from, way, far, shade);
+									} else {
+										others = hit(patch.ground(), patch.face(), from, way, others, new int[1]);
+										others = hit(patch.water(), patch.face(), from, way, others, new int[1]);
+									}
+								}
+
+								String where = one.name + " between " + face + " and " + other + " at " + s + ", levels " + (levels & 3) + " and " + (levels >> 2) + ", " + aside + " aside";
+								assertEquals(down, far, 1e-4, where);
+								assertTrue(others > down + 0.1, "drawn by both faces: " + where + ", " + (others - down) + " behind");
+								// (A side would be a fifth darker at least; ice from afar is a tenth darker than its texture.)
+								assertTrue(shade[0] > 0.85 * 0x80, "shaded as a top: " + where + ", " + shade[0]);
+							}
+						}
+					}
+				}
+			}
+		}
+
+		assertTrue(seas > 5, "edges in seas by the seed: " + seas);
+	}
+
+	/** Whether there is a deep sea by the seed on one side of a place on an edge. */
+	private static boolean deep(PlanetTerrain terrain, CubeFace face, Vector3d up, Vector3d out, Vector3d along, double s) {
+		boolean deep = true;
+
+		for (int in = 1; in < 24; in += 2) {
+			for (int by = -10; by <= 10; by += 2) {
+				Vector3d at = face.bodyToLocal().apply(new Vector3d(out).mul(HOME.halfWidth() - in).fma(s + by, along), new Vector3d());
+				deep &= terrain.groundOffset(face, (int) Math.floor(at.x), (int) Math.floor(at.z)) < PlanetTerrain.SEA_LEVEL_OFFSET - 2;
+			}
+		}
+
+		return deep;
 	}
 
 	@Test

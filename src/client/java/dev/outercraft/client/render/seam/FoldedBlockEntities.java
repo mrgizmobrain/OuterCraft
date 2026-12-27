@@ -3,6 +3,8 @@ package dev.outercraft.client.render.seam;
 import java.util.ArrayList;
 import java.util.List;
 
+import org.joml.Matrix3d;
+import org.joml.Vector3d;
 import org.jspecify.annotations.Nullable;
 
 import com.mojang.blaze3d.vertex.PoseStack;
@@ -17,6 +19,9 @@ import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.phys.Vec3;
 
 import dev.outercraft.client.ClientSystem;
+import dev.outercraft.client.compat.sodium.FoldedSodium;
+import dev.outercraft.client.round.RoundThings;
+import dev.outercraft.client.round.RoundView;
 import dev.outercraft.math.CubeFace;
 import dev.outercraft.universe.Frame;
 
@@ -27,10 +32,11 @@ import dev.outercraft.universe.Frame;
  * their own map, for how far off they still show) and drawn turned into place, as their terrain is.
  */
 public final class FoldedBlockEntities {
-	private record Folded(CubeFace face, BlockEntityRenderState state) {
+	private record Folded(CubeFace face, BlockEntityRenderState state, int light) {
 	}
 
-	private static final List<Folded> states = new ArrayList<>();
+	/** What is drawn in the picture, and what goes into a shader pack's shadow map (gathered apart, by Iris). */
+	private static final List<Folded> states = new ArrayList<>(), shadowStates = new ArrayList<>();
 	/** For tests: block entities drawn on folded faces in the last frame. */
 	public static volatile int drawnLastFrame;
 
@@ -40,6 +46,7 @@ public final class FoldedBlockEntities {
 	/** The game starts gathering what to draw this frame. */
 	public static void begin() {
 		states.clear();
+		shadowStates.clear();
 	}
 
 	/** The face of the camera's body that {@code camera} is on, or null. */
@@ -57,7 +64,7 @@ public final class FoldedBlockEntities {
 			BlockEntityRenderState state = dispatcher.tryExtractRenderState(blockEntity, partialTicks, null, false);
 
 			if (state != null) {
-				states.add(new Folded(face, state));
+				(FoldedFaces.SODIUM && FoldedSodium.shadowPass() ? shadowStates : states).add(new Folded(face, state, blockEntity.getBlockState().getLightEmission()));
 			}
 		} finally {
 			dispatcher.prepare(camera);
@@ -67,7 +74,23 @@ public final class FoldedBlockEntities {
 	/** Draws them, each turned into place with its face's terrain, after the game's own. */
 	public static void submit(PoseStack poseStack, LevelRenderState levelState, SubmitNodeCollector collector, BlockEntityRenderDispatcher dispatcher) {
 		drawnLastFrame = states.size();
+		submit(states, poseStack, levelState, collector, dispatcher);
+	}
 
+	/**
+	 * The same into a shader pack's shadow map, after Iris's own.
+	 *
+	 * @param onlyLights whether only those that give off light go there, as some packs have it
+	 */
+	public static void submitShadows(PoseStack poseStack, LevelRenderState levelState, SubmitNodeCollector collector, boolean onlyLights) {
+		if (onlyLights) {
+			shadowStates.removeIf(folded -> folded.light() == 0);
+		}
+
+		submit(shadowStates, poseStack, levelState, collector, Minecraft.getInstance().levelRenderer.blockEntityRenderDispatcher());
+	}
+
+	private static void submit(List<Folded> states, PoseStack poseStack, LevelRenderState levelState, SubmitNodeCollector collector, BlockEntityRenderDispatcher dispatcher) {
 		if (states.isEmpty()) {
 			return;
 		}
@@ -81,6 +104,7 @@ public final class FoldedBlockEntities {
 		}
 
 		FoldedFaces.Folding[] foldings = new FoldedFaces.Folding[CubeFace.ALL.length];
+		RoundView round = RoundThings.here();
 
 		for (Folded folded : states) {
 			if (folded.face() == view.face()) {
@@ -96,8 +120,15 @@ public final class FoldedBlockEntities {
 			BlockPos pos = folded.state().blockPos;
 			Vec3 there = folding.there();
 			poseStack.pushPose();
-			poseStack.mulPose(folding.rotation());
-			poseStack.translate(pos.getX() - there.x, pos.getY() - there.y, pos.getZ() - there.z);
+
+			if (round != null) {
+				Matrix3d turn = new Matrix3d(folding.rotation());
+				RoundThings.block(round, poseStack, turn.transform(new Vector3d(pos.getX() + 0.5 - there.x, pos.getY() + 0.5 - there.y, pos.getZ() + 0.5 - there.z)), turn);
+			} else {
+				poseStack.mulPose(folding.rotation());
+				poseStack.translate(pos.getX() - there.x, pos.getY() - there.y, pos.getZ() - there.z);
+			}
+
 			dispatcher.submit(folded.state(), poseStack, collector, levelState.cameraRenderState);
 			poseStack.popPose();
 		}

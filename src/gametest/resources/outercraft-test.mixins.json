@@ -3,6 +3,8 @@
 	"package": "dev.outercraft.test.mixin",
 	"compatibilityLevel": "JAVA_25",
 	"client": [
+		"FrontendCommandEncoderMixin",
+		"MinecraftMixin",
 		"ThreadingImplMixin"
 	],
 	"injectors": {

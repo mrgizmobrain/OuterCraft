@@ -48,8 +48,10 @@ import dev.outercraft.worldgen.PlanetTerrain;
  * @param water the water's surfaces (and its sides where a sea ends)
  * @param plants grass, flowers and the like (since 2026-12-25), one of these ({@link #PLANT}) for each block of one: the block it is in, its tint, and in the
  *     place of a texture its model ({@link Palette#plant})
+ * @param solid how far up from the body's middle, along the face's axis, there is ground, for each of the squares it is made of ({@link #squares} a side, by x, then z): all
+ *     of a square's columns, with no way through under it, and then all but a few (0: there is none)
  */
-public record GroundPatch(CubeFace face, int level, int i, int j, Quads ground, Quads water, Quads plants) {
+public record GroundPatch(CubeFace face, int level, int i, int j, Quads ground, Quads water, Quads plants, int[] solid) {
 	/** Columns along a side of a patch. */
 	public static final int CELLS = 32;
 
@@ -65,6 +67,8 @@ public record GroundPatch(CubeFace face, int level, int i, int j, Quads ground, 
 	private static final float WATER_DIP = 1 / 9f;
 	/** How far under a sea's top its {@link #UNDERSIDE} is drawn: behind the real water's, seen from outside, where the chunks past an edge are drawn too. */
 	private static final float UNDERSIDE_DIP = 1 / 4f;
+	/** And how far under the neighboring face's ground the side of a column on the cube's edge: that lies over it where it is as high. */
+	private static final float EDGE_DIP = 1 / 8f;
 
 	/** Water's surface seen from under it (see SeamMeshing.DEEP). */
 	private static final int DEEP = 0xFF2E4A82;
@@ -208,6 +212,64 @@ public record GroundPatch(CubeFace face, int level, int i, int j, Quads ground, 
 	private static final class Bench {
 		final PatchColumns columns = new PatchColumns();
 		final Builder ground = new Builder(4096), water = new Builder(1024), plants = new Builder(256);
+		final Plan column = new Plan(), land = new Plan(), sea = new Plan();
+	}
+
+	/** Where the sides of a column are. */
+	private static final class Plan {
+		float west, north, east, south;
+		/** Those (a bit each, in the order of the ways from {@link #EAST} on) at the cube's edge, where the neighboring face's ground goes on from its own. */
+		private int edges;
+
+		/** As the grid of columns has it: {@code c} blocks a side from (x, z). */
+		void set(float x, float z, int c) {
+			west = x;
+			north = z;
+			east = x + c;
+			south = z + c;
+			edges = 0;
+		}
+
+		/**
+		 * As the grid has it, but where it is the last of its face as far out as it is high: that is where the neighboring face's ground is if that is as
+		 * high, so that the two meet on the cube's edge whatever level of detail they are drawn in. The block right on the edge is drawn by the face whose own it is, as the real
+		 * blocks are ({@link PatchColumns#ownsEdge}); the other's ground ends at it. (Until 2026-12-27 a face's ended where the grid does, up to a block short of the
+		 * edge or past it: a thin dark line along it on seas and plains.) A cliff there stays where it is.
+		 *
+		 * @param height how many blocks high it is
+		 * @param drawn and how high it is drawn
+		 * @param sea whether it is a sea's surface (else its floor, or land, which also ends where the next column's floor is the neighboring face's)
+		 */
+		void set(PatchColumns columns, int at, float x, float z, int c, int height, float drawn, boolean sea) {
+			set(x, z, c);
+			east = ends(columns, at, 0, sea) ? out(columns, 0, east, height, drawn, c) : east;
+			west = ends(columns, at, 1, sea) ? -out(columns, 1, -west, height, drawn, c) : west;
+			south = ends(columns, at, 2, sea) ? out(columns, 2, south, height, drawn, c) : south;
+			north = ends(columns, at, 3, sea) ? -out(columns, 3, -north, height, drawn, c) : north;
+		}
+
+		private float out(PatchColumns columns, int side, float out, int height, float drawn, int c) {
+			if (height - out > c) {
+				return out;
+			}
+
+			edges |= 1 << side;
+			return columns.ownsEdge(side) ? drawn : height - 1;
+		}
+
+		private static boolean ends(PatchColumns columns, int at, int side, boolean sea) {
+			int next = next(at, side);
+			return columns.top[next] == PlanetTerrain.NO_GROUND ? !sea || columns.sea[next] == 0 : !sea && columns.bare[next];
+		}
+
+		boolean atEdge(int side) {
+			return (edges >> side & 1) != 0;
+		}
+	}
+
+	/** The column next to one on a side (0 to 3, in the order of the ways from {@link #EAST} on). */
+	private static int next(int at, int side) {
+		return at + (side == 0 ? PatchColumns.W : side == 1 ? -PatchColumns.W : side == 2 ? 1 : -1);
 	}
 
 	private static final ThreadLocal<Bench> BENCH = ThreadLocal.withInitial(Bench::new);
@@ -232,6 +294,7 @@ public record GroundPatch(CubeFace face, int level, int i, int j, Quads ground, 
 		Bench bench = BENCH.get();
 		PatchColumns columns = bench.columns;
 		Builder quads = bench.ground, water = bench.water, plants = bench.plants;
+		Plan column = bench.column, land = bench.land, waves = bench.sea;
 		columns.fill(universe, terrain, climate, palette, known, face, level, i, j, edits, planted);
 		quads.clear();
 		water.clear();
@@ -263,20 +326,24 @@ public record GroundPatch(CubeFace face, int level, int i, int j, Quads ground, 
 				boolean bare = columns.bare[at] || y == PlanetTerrain.NO_GROUND, lacy = crown && !columns.hovers[at] && columns.leafSprite[at] >= 0;
 				quads.cell = water.cell = (short) (a * CELLS + b);
 				quads.glow = columns.glow[at];
+				column.set(x, z, c);
 
 				if (!bare) {
+					float top = columns.lava[at] ? y - WATER_DIP : y;
 					// A sea's floor is drawn even where the loaded chunks are (where theirs is, it hides this).
 					quads.alpha = sea != 0 ? 0 : 0xFF;
+					quads.plan = land;
+					land.set(columns, at, x, z, c, y, top, false);
 
 					// The ground's (or trunk's) top, unless a crown sits right on it (textured, with holes that show it); under water, lit as deep as it is.
 					if (!crown || crownLow > y || lacy) {
 						quads.look(columns.topTone[at], columns.topSprite[at], sea != 0 ? under(sea - y) : 15);
-						quads.add(UP, x, columns.lava[at] ? y - WATER_DIP : y, z, c, c);
+						quads.level(UP, top);
 					}
 
 					if (bottom > deep) {
 						quads.look(columns.underTone[at], columns.underSprite[at], seaLevel > bottom ? under(seaLevel - bottom) : terrain.isGiant() ? UNDER_DECK : 15);
-						quads.add(DOWN, x, bottom, z, c, c);
+						quads.level(DOWN, bottom);
 					}
 				}
 
@@ -285,13 +352,17 @@ public record GroundPatch(CubeFace face, int level, int i, int j, Quads ground, 
 				boolean ice = sea != 0 && columns.frozen[at];
 
 				if (ice) {
+					waves.set(columns, at, x, z, c, sea, sea, true);
+					quads.plan = waves;
 					quads.alpha = 0xFF;
 					quads.look(columns.waterTone[at], -1, 15);
-					quads.add(UP, x, sea, z, c, c);
+					quads.level(UP, sea);
 				} else if (sea != 0) {
+					waves.set(columns, at, x, z, c, sea, sea - WATER_DIP, true);
+					water.plan = waves;
 					water.alpha = columns.waterTone[at] >>> 24;
 					water.look(columns.waterTone[at], water.sprite, 15);
-					water.add(UP, x, sea - WATER_DIP, z, c, c);
+					water.level(UP, sea - WATER_DIP);
 				}
 
 				if (columns.planted) {
@@ -301,19 +372,20 @@ public record GroundPatch(CubeFace face, int level, int i, int j, Quads ground, 
 				}
 
 				if (crown) {
+					quads.plan = column;
 					quads.alpha = 0xFF;
 					quads.glow = columns.hungGlow[at];
 					quads.look(columns.crownTone[at], columns.crownSprite[at], 15);
-					quads.add(UP, x, crownTop, z, c, c);
+					quads.level(UP, crownTop);
 					quads.look(columns.leafTone[at], columns.leafSprite[at], 15);
 
 					// Textured, a second layer of leaves a block down, seen through the first's holes, as a crown's are.
 					if (lacy && c == 1 && columns.crownSprite[at] == columns.leafSprite[at] && crownTop - 1 > crownLow) {
-						quads.add(UP, x, crownTop - 1, z, c, c);
+						quads.level(UP, crownTop - 1);
 					}
 
 					if (crownLow > y) {
-						quads.add(DOWN, x, crownLow, z, c, c);
+						quads.level(DOWN, crownLow);
 					}
 
 					if (columns.posts[at] != 0) {
@@ -323,7 +395,7 @@ public record GroundPatch(CubeFace face, int level, int i, int j, Quads ground, 
 				}
 
 				for (int side = 0; side < 4; side++) {
-					int next = at + (side == 0 ? PatchColumns.W : side == 1 ? -PatchColumns.W : side == 2 ? 1 : -1);
+					int next = next(at, side);
 					boolean border = side == 0 ? a == CELLS - 1 : side == 1 ? a == 0 : side == 2 ? b == CELLS - 1 : b == 0;
 					int nextTop = columns.top[next], nextLow = columns.crownLow[next], nextHigh = columns.crownTop[next];
 					// What the neighbor fills: its ground up to here (drawn coarser or finer in another patch, so a little less there), and its
@@ -334,37 +406,54 @@ public record GroundPatch(CubeFace face, int level, int i, int j, Quads ground, 
 
 					if (!bare) {
 						int start = Math.max(bottom, deep), waterTop = Math.max(Math.max(sea, columns.sea[next]), seaLevel);
+						// (How high up the side of the block right on the edge comes, if it is the face's own.)
+						int edge = c > 1 || !columns.ownsEdge(side) ? 0 : side == 0 ? x0 + a + 1 : side == 1 ? -x0 - a : side == 2 ? z0 + b + 1 : -z0 - b;
+						quads.plan = land;
 						quads.alpha = sea != 0 ? 0 : 0xFF;
 						quads.glow = columns.glow[at];
 
-						// (Mostly it fills all of it, or all but the top: worked out in full only where it does not.)
-						if (from <= Math.max(start, deep) && (nextHigh <= nextLow || nextLow >= y)) {
-							quads.side(columns, at, side, x, z, c, fills ? Math.max(start, to) : start, y, waterTop);
+						if (land.atEdge(side)) {
+							quads.look(columns.topTone[at], columns.topSprite[at], sea != 0 ? under(sea - y) : 15);
+							quads.edge(side, start, y, columns.lava[at] ? y - WATER_DIP : y, columns.ownsEdge(side));
+						} else if (from <= Math.max(start, deep) && (nextHigh <= nextLow || nextLow >= y)) {
+							// (Mostly the neighbor fills all of it, or all but the top: worked out in full only where it does not.)
+							quads.side(columns, at, side, c, fills ? Math.max(start, to) : start, y, waterTop, edge);
 						} else {
 							int[] spans = exposed(start, y, covers(to, from, nextLow, nextHigh, deep));
 
 							for (int s = 0; s < spans.length; s += 2) {
-								quads.side(columns, at, side, x, z, c, spans[s], spans[s + 1], waterTop);
+								quads.side(columns, at, side, c, spans[s], spans[s + 1], waterTop, edge);
 							}
 						}
 					}
 
-					// Where ice ends, its side: a block of it.
-					if (ice && (columns.sea[next] < sea || !columns.frozen[next]) && (columns.sea[next] != 0 || nextTop < sea)) {
-						int start = columns.sea[next] != 0 || nextTop == PlanetTerrain.NO_GROUND ? sea - 1 : Math.max(sea - 1, nextTop);
-						quads.alpha = 0xFF;
-						quads.look(columns.waterTone[at], -1, 15);
-						quads.upright(side, x, start, z, c, sea - start);
+					// At the cube's edge the neighboring face's sea goes on from this one: the last block's side is its surface.
+					if (sea != 0 && waves.atEdge(side) && columns.ownsEdge(side)) {
+						Builder its = ice ? quads : water;
+						its.plan = waves;
+						its.alpha = ice ? 0xFF : columns.waterTone[at] >>> 24;
+						its.look(columns.waterTone[at], ice ? -1 : water.sprite, 15);
+						its.edge(side, sea - 1, sea, ice ? sea : sea - WATER_DIP, true);
 					}
 
-					// Where a sea ends (at its face's edge, or a lower neighbor with no water), the water's side.
-					if (sea != 0 && !ice && !bare && columns.sea[next] == 0 && nextTop < sea) {
+					// Where ice ends, its side: a block of it.
+					if (ice && !waves.atEdge(side) && (columns.sea[next] < sea || !columns.frozen[next]) && (columns.sea[next] != 0 || nextTop < sea)) {
+						int start = columns.sea[next] != 0 || nextTop == PlanetTerrain.NO_GROUND ? sea - 1 : Math.max(sea - 1, nextTop);
+						quads.plan = waves;
+						quads.alpha = 0xFF;
+						quads.look(columns.waterTone[at], -1, 15);
+						quads.upright(side, start, sea - start);
+					}
+
+					// Where a sea ends (at a lower neighbor with no water), the water's side.
+					if (sea != 0 && !ice && !bare && !waves.atEdge(side) && columns.sea[next] == 0 && nextTop < sea) {
 						int start = nextTop == PlanetTerrain.NO_GROUND ? y : Math.max(y, nextTop);
 						water.look(columns.waterTone[at], water.sprite, 15);
-						water.upright(side, x, start, z, c, sea - WATER_DIP - start);
+						water.upright(side, start, sea - WATER_DIP - start);
 					}
 
 					if (crown) {
+						quads.plan = column;
 						quads.alpha = 0xFF;
 						quads.glow = columns.hungGlow[at];
 						quads.look(columns.leafTone[at], columns.leafSprite[at], 15);
@@ -377,22 +466,22 @@ public record GroundPatch(CubeFace face, int level, int i, int j, Quads ground, 
 							for (int s = 0; s < spans.length; s += 2) {
 								if (spans[s] < split) {
 									quads.look(columns.leafTone[at], columns.leafSprite[at], 15);
-									quads.upright(side, x, spans[s], z, c, Math.min(spans[s + 1], split) - spans[s]);
+									quads.upright(side, spans[s], Math.min(spans[s + 1], split) - spans[s]);
 								}
 
 								if (spans[s + 1] > split) {
 									int start = Math.max(spans[s], split);
 									quads.look(columns.hoverTone[at], columns.hoverSprite[at], 15);
-									quads.upright(side, x, start, z, c, spans[s + 1] - start);
+									quads.upright(side, start, spans[s + 1] - start);
 								}
 							}
 						} else if (nextHigh <= nextLow && (!fills || to <= crownLow)) {
-							quads.upright(side, x, crownLow, z, c, crownTop - crownLow);
+							quads.upright(side, crownLow, crownTop - crownLow);
 						} else {
 							int[] spans = exposed(crownLow, crownTop, covers(to, from, nextLow, nextHigh, deep));
 
 							for (int s = 0; s < spans.length; s += 2) {
-								quads.upright(side, x, spans[s], z, c, spans[s + 1] - spans[s]);
+								quads.upright(side, spans[s], spans[s + 1] - spans[s]);
 							}
 						}
 					}
@@ -401,7 +490,7 @@ public record GroundPatch(CubeFace face, int level, int i, int j, Quads ground, 
 		}
 
 		int originX = terrain.body().faceTransform(face).originX(), originZ = terrain.body().faceTransform(face).originZ();
-		undersides(quads, columns.sea, c, x0, z0, originX, originZ);
+		undersides(quads, columns, waves, c, x0, z0, originX, originZ);
 
 		// (There are no caves in a gas giant's deck; but there is a sea far under it.)
 		if (terrain.isGiant()) {
@@ -410,7 +499,43 @@ public record GroundPatch(CubeFace face, int level, int i, int j, Quads ground, 
 			walls(quads, columns, c, x0, z0, originX, originZ, deep);
 		}
 
-		return new GroundPatch(face, level, i, j, quads.done(), water.done(), plants.done());
+		return new GroundPatch(face, level, i, j, quads.done(), water.done(), plants.done(), solid(terrain, columns, level));
+	}
+
+	/** Of the columns of a square, one in so many may be a hole. */
+	private static final int HOLES = 8;
+
+	/** How many squares a side a patch is told in how high its ground is: those of the finest level are chunks. */
+	public static int squares(int level) {
+		return level < 2 ? 2 : 4;
+	}
+
+	/** See {@link #solid()}. */
+	private static int[] solid(PlanetTerrain terrain, PatchColumns columns, int level) {
+		int squares = squares(level), cells = CELLS / squares;
+		int[] solid = new int[squares * squares * 2], tops = new int[cells * cells];
+
+		for (int square = 0; square < squares * squares; square++) {
+			int count = 0;
+
+			for (int k = 0; k < tops.length; k++) {
+				int at = PatchColumns.at(square / squares * cells + k / cells, square % squares * cells + k % cells);
+
+				// (A column with none of its face's cells is past where the face ends at that depth.)
+				if (!columns.bare[at] && columns.top[at] != PlanetTerrain.NO_GROUND) {
+					tops[count++] = columns.lava[at] ? columns.top[at] - 1 : columns.top[at];
+				}
+			}
+
+			if (count > 0) {
+				Arrays.sort(tops, 0, count);
+				// (Nowhere is it lower than that. A giant's deck has gaps, and room under it.)
+				solid[square * 2] = terrain.isGiant() ? terrain.solidWithin() : Math.max(tops[0], terrain.solidWithin());
+				solid[square * 2 + 1] = terrain.isGiant() ? terrain.solidWithin() : Math.max(tops[count / HOLES], terrain.solidWithin());
+			}
+		}
+
+		return solid;
 	}
 
 	/**
@@ -490,7 +615,8 @@ public record GroundPatch(CubeFace face, int level, int i, int j, Quads ground, 
 	 * for a camera in the water, which sees through it). A little under the surface, and as much short of the edge, so that nothing of it
 	 * stands out of this face's sea there.
 	 */
-	private static void undersides(Builder quads, int[] sea, int c, int x0, int z0, int originX, int originZ) {
+	private static void undersides(Builder quads, PatchColumns columns, Plan plan, int c, int x0, int z0, int originX, int originZ) {
+		int[] sea = columns.sea;
 		boolean[] done = null;
 		quads.alpha = 0xFF;
 		quads.glow = 0;
@@ -521,8 +647,12 @@ public record GroundPatch(CubeFace face, int level, int i, int j, Quads ground, 
 					}
 				}
 
-				float edge = height - UNDERSIDE_DIP, x = Math.max(x0 + a * c, -edge), z = Math.max(z0 + b * c, -edge);
-				float acrossX = Math.min(x0 + (a + along) * c, edge) - x, acrossZ = Math.min(z0 + (b + wide) * c, edge) - z;
+				// (Its first column, and its last, as far out as they reach.)
+				float edge = height - UNDERSIDE_DIP;
+				plan.set(columns, PatchColumns.at(a, b), x0 + a * c, z0 + b * c, c, height, edge, true);
+				float x = plan.atEdge(1) ? -edge : plan.west, z = plan.atEdge(3) ? -edge : plan.north;
+				plan.set(columns, PatchColumns.at(a + along - 1, b + wide - 1), x0 + (a + along - 1) * c, z0 + (b + wide - 1) * c, c, height, edge, true);
+				float acrossX = (plan.atEdge(0) ? edge : plan.east) - x, acrossZ = (plan.atEdge(2) ? edge : plan.south) - z;
 
 				if (acrossX > 0 && acrossZ > 0) {
 					quads.cell = (short) (a * CELLS + b);
@@ -682,6 +812,8 @@ public record GroundPatch(CubeFace face, int level, int i, int j, Quads ground, 
 		/** The alpha of the quads added from now on, the light given off where they are, the texture they show and the column they belong to. */
 		int alpha = 0xFF, glow, sprite = -1;
 		short cell;
+		/** Where the sides are of the column whose quads are added by {@link #level}, {@link #upright} and {@link #edge}. */
+		Plan plan = new Plan();
 		private int color, sky = 15;
 
 		Builder(int room) {
@@ -734,11 +866,47 @@ public record GroundPatch(CubeFace face, int level, int i, int j, Quads ground, 
 			cells[count++] = cell;
 		}
 
-		/** The side of a column {@code c} blocks wide from (x, z), toward +x, -x, +z or -z, from a height up. */
-		void upright(int side, float x, float from, float z, int c, float height) {
-			if (height > 0) {
-				add(EAST + side, side == 0 ? x + c : x, from, side == 2 ? z + c : z, c, height);
+		/** The column's top ({@link #UP}) or underside, at a height. */
+		void level(int way, float y) {
+			if (plan.east > plan.west && plan.south > plan.north) {
+				add(way, plan.west, y, plan.north, plan.east - plan.west, plan.south - plan.north);
 			}
+		}
+
+		/** Its side toward +x, -x, +z or -z, from a height up. */
+		void upright(int side, float from, float height) {
+			if (height > 0) {
+				upright(side, from, height, 0, SHADES[EAST + side]);
+			}
+		}
+
+		/**
+		 * Its side at the cube's edge, from a height up to its top, which is as much ground of the neighboring face as of its own: shaded as such, as the side of a real block there is
+		 * (see SeamMeshing.edgeTopTurn). That of the block right on the edge is that face's surface, where it is this one's own; the rest is a little under it, which
+		 * covers it where it is as high.
+		 *
+		 * @param top how many blocks high it is
+		 * @param drawn and how high it is drawn
+		 */
+		void edge(int side, float from, int top, float drawn, boolean own) {
+			float last = own ? Math.max(from, top - 1) : drawn;
+
+			if (last > from) {
+				upright(side, from, last - from, EDGE_DIP, 1);
+			}
+
+			if (drawn > last) {
+				upright(side, last, drawn - last, 0, 1);
+			}
+		}
+
+		private void upright(int side, float from, float height, float in, float shade) {
+			if (side < 2 ? plan.south <= plan.north : plan.east <= plan.west) {
+				return;
+			}
+
+			add(EAST + side, side == 0 ? plan.east - in : side == 1 ? plan.west + in : plan.west, from, side == 2 ? plan.south - in : side == 3 ? plan.north + in : plan.north,
+					side < 2 ? plan.south - plan.north : plan.east - plan.west, height, shade);
 		}
 
 		/** The plants on a column {@code c} blocks wide from (x, z), which stand at {@code foot}. */
@@ -780,15 +948,22 @@ public record GroundPatch(CubeFace face, int level, int i, int j, Quads ground, 
 		/**
 		 * A column's side between two heights: its top block's, and what is under that; a wide one's (drawn as one) of both, by how
 		 * much of each there is. Under water (beside or in a sea), lit as deep as it is.
+		 *
+		 * @param edge up to where it is the side of a block right on the cube's edge, which looks as its top (see {@link #edge})
 		 */
-		void side(PatchColumns columns, int at, int side, float x, float z, int c, int from, int to, int waterTop) {
+		void side(PatchColumns columns, int at, int side, int c, int from, int to, int waterTop, int edge) {
+			if (from < edge && from < to) {
+				lit(side, from, Math.min(edge, to), waterTop, columns.topTone[at], columns.topSprite[at], 1);
+				from = edge;
+			}
+
 			if (from >= to) {
 				return;
 			}
 
 			if (columns.lava[at] && to == columns.top[at]) {
 				look(columns.sideTone[at], columns.sideSprite[at], 15);
-				upright(side, x, --to, z, c, 1 - WATER_DIP);
+				upright(side, --to, 1 - WATER_DIP);
 
 				if (from == to) {
 					return;
@@ -801,35 +976,35 @@ public record GroundPatch(CubeFace face, int level, int i, int j, Quads ground, 
 				double above = Math.clamp((double) (to - split) / (to - from), 0, 1);
 				boolean mostly = above >= 0.5;
 				int tone = above >= 1 ? columns.sideTone[at] : BodyLod.mix(columns.underTone[at] & 0xFFFFFF, columns.sideTone[at] & 0xFFFFFF, above);
-				lit(side, x, z, c, from, to, waterTop, tone, mostly ? columns.sideSprite[at] : columns.underSprite[at]);
+				lit(side, from, to, waterTop, tone, mostly ? columns.sideSprite[at] : columns.underSprite[at], SHADES[EAST + side]);
 				return;
 			}
 
 			boolean same = columns.sideTone[at] == columns.underTone[at] && columns.sideSprite[at] == columns.underSprite[at];
 
 			if (same || split <= from) {
-				lit(side, x, z, c, from, to, waterTop, columns.sideTone[at], columns.sideSprite[at]);
+				lit(side, from, to, waterTop, columns.sideTone[at], columns.sideSprite[at], SHADES[EAST + side]);
 			} else {
-				lit(side, x, z, c, from, Math.min(split, to), waterTop, columns.underTone[at], columns.underSprite[at]);
+				lit(side, from, Math.min(split, to), waterTop, columns.underTone[at], columns.underSprite[at], SHADES[EAST + side]);
 
 				if (split < to) {
-					lit(side, x, z, c, split, to, waterTop, columns.sideTone[at], columns.sideSprite[at]);
+					lit(side, split, to, waterTop, columns.sideTone[at], columns.sideSprite[at], SHADES[EAST + side]);
 				}
 			}
 		}
 
 		/** Part of a side: what of it is under water, lit as deep as that is, apart from what is over it. */
-		private void lit(int side, float x, float z, int c, int from, int to, int waterTop, int tone, int sprite) {
+		private void lit(int side, int from, int to, int waterTop, int tone, int sprite, float shade) {
 			int dry = Math.clamp(waterTop, from, to);
 
 			if (dry > from) {
 				look(tone, sprite, under(waterTop - (from + dry) / 2));
-				upright(side, x, from, z, c, dry - from);
+				upright(side, from, dry - from, 0, shade);
 			}
 
 			if (to > dry) {
 				look(tone, sprite, 15);
-				upright(side, x, dry, z, c, to - dry);
+				upright(side, dry, to - dry, 0, shade);
 			}
 		}
 

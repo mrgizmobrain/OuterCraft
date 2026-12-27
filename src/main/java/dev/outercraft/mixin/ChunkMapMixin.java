@@ -35,6 +35,7 @@ import net.minecraft.world.phys.Vec3;
 import dev.outercraft.handoff.Handoff;
 import dev.outercraft.nether.NetherLayers;
 import dev.outercraft.nether.NetherService;
+import dev.outercraft.players.RoundPlayers;
 import dev.outercraft.tracking.BlockColumns;
 import dev.outercraft.tracking.CompositeTrackingView;
 import dev.outercraft.tracking.ForeignViews;
@@ -126,7 +127,7 @@ abstract class ChunkMapMixin {
 	 * hold blocks, the chunks in sight, and those with what is kept.
 	 */
 	@Unique
-	private record outercraft$Seen(Vec3 at, int view, int built, LongSet chunks, LongSet withKept) {
+	private record outercraft$Seen(Vec3 at, int view, int simulated, int built, LongSet chunks, LongSet withKept) {
 	}
 
 	@Unique
@@ -151,8 +152,10 @@ abstract class ChunkMapMixin {
 		// (Fast, what lies ahead changes though the player has not come that far yet: in space, and coming down through a ceiling.)
 		boolean ahead = moving.lengthSqr() < 1000 * 1000 && (body == null || moving.lengthSqr() > Handoff.SWEEP_FROM * Handoff.SWEEP_FROM);
 		// (In a body's space the ground turns under them, however still they are. Another map is always far off.)
-		boolean same = body != null && !ahead && last != null && last.view == view && last.built == version && last.at.distanceToSqr(at) < SEEN_AFRESH * SEEN_AFRESH;
-		int simulated = 16 * level.getServer().getPlayerList().getSimulationDistance();
+		// (With planets drawn as balls the ground goes on over an edge as it does anywhere, and is seen as far.)
+		int simulated = RoundPlayers.has(player) ? Integer.MAX_VALUE : 16 * level.getServer().getPlayerList().getSimulationDistance();
+		boolean same = body != null && !ahead && last != null && last.view == view && last.simulated == simulated && last.built == version
+				&& last.at.distanceToSqr(at) < SEEN_AFRESH * SEEN_AFRESH;
 		LongSet chunks = same ? last.chunks : ForeignViews.compute(universe, at.x, at.y, at.z, 0, 0, 0, view, simulated, t, built);
 		long now = level.getGameTime();
 
@@ -183,7 +186,7 @@ abstract class ChunkMapMixin {
 			withKept.addAll(kept.keySet());
 		}
 
-		outercraft$seen.put(player.getUUID(), new outercraft$Seen(same ? last.at : at, view, version, chunks, withKept));
+		outercraft$seen.put(player.getUUID(), new outercraft$Seen(same ? last.at : at, view, simulated, version, chunks, withKept));
 		return withKept;
 	}
 

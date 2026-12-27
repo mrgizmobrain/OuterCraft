@@ -17,6 +17,7 @@ import com.llamalad7.mixinextras.sugar.Local;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
 import net.minecraft.network.protocol.Packet;
+import net.minecraft.network.protocol.game.ClientboundBlockDestructionPacket;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -32,6 +33,7 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.material.Fluid;
 import net.minecraft.world.level.material.FluidState;
+import net.minecraft.world.phys.Vec3;
 
 import dev.outercraft.environment.LocalWeather;
 import dev.outercraft.environment.NightSkip;
@@ -44,7 +46,7 @@ import dev.outercraft.universe.UniverseDimension;
 /**
  * In the universe:
  * <ul>
- *   <li>particles made by the server reach players who are close by on a neighboring planet face;</li>
+ *   <li>particles made by the server, and the cracks in a block being dug, reach players who are close by on a neighboring planet face;</li>
  *   <li>while an entity is ticked, "is it bright outside?" is answered for where it is;</li>
  *   <li>sleeping through the night fast-forwards the solar system to sunrise on the sleepers' faces;</li>
  *   <li>snow only settles on planets.</li>
@@ -69,6 +71,24 @@ abstract class ServerLevelMixin {
 			at = @At(value = "INVOKE", target = "Lnet/minecraft/server/level/ServerPlayer;blockPosition()Lnet/minecraft/core/BlockPos;"))
 	private BlockPos outercraft$particlesAcrossFaces(BlockPos playerPos, ServerPlayer player, boolean overrideLimiter, double x, double y, double z, Packet<?> packet) {
 		return UniverseDimension.is((ServerLevel) (Object) this) ? BlockPos.containing(Seams.mapInto((ServerLevel) (Object) this, player.position(), x, y, z)) : playerPos;
+	}
+
+	@Inject(method = "destroyBlockProgress", at = @At("TAIL"))
+	private void outercraft$cracksAcrossFaces(int id, BlockPos pos, int progress, CallbackInfo ci) {
+		ServerLevel self = (ServerLevel) (Object) this;
+
+		if (!UniverseDimension.is(self)) {
+			return;
+		}
+
+		for (ServerPlayer player : self.players()) {
+			Vec3 here = player.position(), mapped = Seams.mapInto(self, here, pos.getX(), pos.getY(), pos.getZ());
+
+			// (As far as the game tells them to those on the same face, which it has.)
+			if (player.getId() != id && mapped != here && mapped.distanceToSqr(pos.getX(), pos.getY(), pos.getZ()) < 32 * 32) {
+				player.connection.send(new ClientboundBlockDestructionPacket(id, pos, progress));
+			}
+		}
 	}
 
 	/** Near the black hole, mobs are ticked only as often as their time runs (see BlackHole#ticksNow). */

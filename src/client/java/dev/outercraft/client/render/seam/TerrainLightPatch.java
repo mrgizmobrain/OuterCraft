@@ -1,5 +1,7 @@
 package dev.outercraft.client.render.seam;
 
+import org.jspecify.annotations.Nullable;
+
 import net.minecraft.resources.Identifier;
 
 import dev.outercraft.OuterCraft;
@@ -13,6 +15,10 @@ import dev.outercraft.OuterCraft;
  * daylight's, and each neighboring face's at as many sky light levels less as the vertex is blocks from the edge
  * between them, whichever is brighter. Handed a plain lightmap (any other dimension, or a shader pack's own
  * programs), the look-up is as it was.
+ *
+ * <p>And so that planets can be drawn as balls (Phase 10): once a vertex's place round the camera is known, it is moved to where
+ * that place is drawn (see {@link dev.outercraft.client.round.RoundUniforms}). There it is lit by how high the star stands over it,
+ * from an atlas of lightmaps through the evening, the same for the whole planet.
  */
 public final class TerrainLightPatch {
 	private TerrainLightPatch() {
@@ -21,11 +27,16 @@ public final class TerrainLightPatch {
 	/** The game's terrain vertex shader, and where its light is looked up. */
 	private static final Identifier VANILLA = Identifier.withDefaultNamespace("shaders/core/terrain.vsh");
 	private static final String VANILLA_LOOKUP = "sample_lightmap(Sampler2, UV2)";
-	private static final String VANILLA_SPILL = "outercraft_light(Sampler2, clamp(vec2(UV2) / 256.0 + 0.5 / 16.0, vec2(0.5 / 16.0), vec2(15.5 / 16.0)), pos)";
+	private static final String VANILLA_SPILL = "outercraft_light(Sampler2, clamp(vec2(UV2) / 256.0 + 0.5 / 16.0, vec2(0.5 / 16.0), vec2(15.5 / 16.0)), outercraft_place)";
+	/** Where it has the vertex's place round the camera, and what that is called. */
+	private static final String VANILLA_PLACE = "vec3 pos = Position + (ChunkPosition - CameraBlockPos) + CameraOffset;";
 	/** Sodium's. */
 	private static final Identifier SODIUM = Identifier.fromNamespaceAndPath("sodium", "shaders/blocks/block_layer_opaque.vsh");
 	private static final String SODIUM_LOOKUP = "texture(u_LightTex, _vert_tex_light_coord)";
-	private static final String SODIUM_SPILL = "outercraft_light(u_LightTex, _vert_tex_light_coord, position)";
+	private static final String SODIUM_SPILL = "outercraft_light(u_LightTex, _vert_tex_light_coord, outercraft_place)";
+	private static final String SODIUM_PLACE = "vec3 position = (_vert_position + translation) - u_CameraOffset;";
+	/** Their names as pipelines have them. */
+	private static final Identifier VANILLA_NAME = Identifier.withDefaultNamespace("core/terrain"), SODIUM_NAME = Identifier.fromNamespaceAndPath("sodium", "blocks/block_layer_opaque");
 
 	/**
 	 * The look-up (GLSL), given the light texture, where in a plain lightmap the vertex's light levels are (texture
@@ -50,6 +61,12 @@ public final class TerrainLightPatch {
 			    }
 
 			    vec2 level = coord * 16.0 - 0.5;
+
+			    // (On a planet drawn as a ball: see round_light.glsl.)
+			    if (ocr_body.x > 0.0) {
+			        return outercraft_lit(t, level);
+			    }
+
 			    float past = 0.0;
 			    vec4 light = vec4(0.0);
 
@@ -74,27 +91,33 @@ public final class TerrainLightPatch {
 
 			""";
 
+	/** Whether a pipeline's vertex shader is one of the two. */
+	public static boolean isTerrain(@Nullable Identifier vertexShader) {
+		return VANILLA_NAME.equals(vertexShader) || SODIUM_NAME.equals(vertexShader);
+	}
+
 	/** A shader's source as it is loaded: the terrain vertex shaders changed, everything else as it is. */
 	public static String patch(Identifier location, String source) {
 		if (location.equals(VANILLA)) {
-			return patch(location, source, VANILLA_LOOKUP, VANILLA_SPILL);
+			return patch(location, source, VANILLA_LOOKUP, VANILLA_SPILL, VANILLA_PLACE, "pos");
 		}
 
 		if (location.equals(SODIUM)) {
-			return patch(location, source, SODIUM_LOOKUP, SODIUM_SPILL);
+			return patch(location, source, SODIUM_LOOKUP, SODIUM_SPILL, SODIUM_PLACE, "position");
 		}
 
 		return source;
 	}
 
-	private static String patch(Identifier location, String source, String lookup, String spill) {
+	private static String patch(Identifier location, String source, String lookup, String spill, String place, String name) {
 		int main = source.indexOf("void main()");
 
-		if (main < 0 || !source.contains(lookup)) {
-			OuterCraft.LOGGER.warn("OuterCraft: {} is not as expected; light will not spill over planets' edges", location);
+		if (main < 0 || !source.contains(lookup) || !source.contains(place)) {
+			OuterCraft.LOGGER.warn("OuterCraft: {} is not as expected; light will not spill over planets' edges, and planets cannot be drawn as balls", location);
 			return source;
 		}
 
-		return source.substring(0, main) + FUNCTIONS + source.substring(main).replace(lookup, spill);
+		return source.substring(0, main) + "#include <outercraft:round_draw.glsl>\n#include <outercraft:round_light.glsl>\n" + FUNCTIONS + source.substring(main).replace(lookup, spill)
+				.replace(place, place + "\n    vec3 outercraft_place = " + name + ";\n    " + name + " = outercraft_round(outercraft_place);");
 	}
 }

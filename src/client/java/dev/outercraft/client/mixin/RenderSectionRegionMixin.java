@@ -20,6 +20,7 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.lighting.LevelLightEngine;
 import net.minecraft.world.level.material.FluidState;
 
+import dev.outercraft.client.render.seam.SeamCells;
 import dev.outercraft.client.render.seam.SeamLookup;
 import dev.outercraft.client.render.seam.SeamRegion;
 import dev.outercraft.client.render.seam.SeamView;
@@ -107,6 +108,15 @@ abstract class RenderSectionRegionMixin implements SeamRegion {
 	/** Light, too, comes from the face that owns the cell (otherwise space under a face's ground would count as open sky). */
 	public int getBrightness(LightLayer layer, BlockPos pos) {
 		SeamView view = outercraft$view;
+
+		if (view != null && SeamCells.isOnBoundary(view, pos)) {
+			int beside = getBrightness(layer, pos.below());
+
+			if (beside > 0) {
+				return beside;
+			}
+		}
+
 		BlockPos at = view == null ? pos : SeamLookup.storedAt(view, pos);
 		return lightEngine.getLayerListener(layer).getLightValue(at);
 	}

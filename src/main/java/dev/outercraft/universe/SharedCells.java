@@ -235,6 +235,8 @@ public final class SharedCells {
 		} finally {
 			COPYING.set(false);
 		}
+
+		EdgeLight.arrived(level, level.getChunk(chunk.x(), chunk.z()));
 	}
 
 	/** For tests: how many loaded chunks' shared cells are still to be put in step. */

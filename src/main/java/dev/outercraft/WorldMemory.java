@@ -76,6 +76,11 @@ public final class WorldMemory {
 		return kept;
 	}
 
+	public static <T> List<T> ofClient(List<T> kept) {
+		CLIENT.add(kept::clear);
+		return kept;
+	}
+
 	/**
 	 * What server and client both go by, in single player the very same: forgotten once a world's server has stopped, or as a client
 	 * leaves another's. So is what is worked out from a world's seed (its galaxy, its planets' ground), which would come out the

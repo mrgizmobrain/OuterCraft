@@ -21,14 +21,17 @@ import net.caffeinemc.mods.sodium.client.render.chunk.RenderSectionFlags;
 import net.caffeinemc.mods.sodium.client.render.chunk.RenderSectionManager;
 import net.caffeinemc.mods.sodium.client.render.chunk.compile.executor.ChunkBuilder;
 import net.caffeinemc.mods.sodium.client.render.chunk.data.BuiltSectionInfo;
+import net.caffeinemc.mods.sodium.client.render.chunk.tree.RemovableMultiForest;
 import net.caffeinemc.mods.sodium.client.render.chunk.vertex.format.ChunkVertexType;
 import net.caffeinemc.mods.sodium.client.render.viewport.Viewport;
 import net.caffeinemc.mods.sodium.client.util.FogParameters;
+import net.caffeinemc.mods.sodium.client.world.cloned.ClonedChunkSectionCache;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.SectionPos;
 import net.minecraft.world.level.chunk.LevelChunkSection;
 
 import dev.outercraft.client.compat.sodium.FoldedSodium;
+import dev.outercraft.client.compat.sodium.SectionCopies;
 import dev.outercraft.client.render.DrawnSections;
 import dev.outercraft.client.render.seam.FoldedFaces;
 import dev.outercraft.client.render.seam.SeamMeshing;
@@ -42,7 +45,16 @@ import dev.outercraft.client.render.seam.SeamMeshing;
  * section of its own all air could still have something to draw: such a section was taken as not empty.)
  */
 @Mixin(RenderSectionManager.class)
-abstract class RenderSectionManagerMixin {
+abstract class RenderSectionManagerMixin implements SectionCopies {
+	@Shadow
+	@Final
+	private ClonedChunkSectionCache sectionCache;
+
+	@Override
+	public void outercraft$forget(long node) {
+		sectionCache.invalidate(node);
+	}
+
 	@Shadow
 	@Final
 	private ClientLevel level;
@@ -118,6 +130,22 @@ abstract class RenderSectionManagerMixin {
 		if (FoldedSodium.ACTIVE && needsGraphUpdate && isOutOfGraph(viewport.getChunkCoord())) {
 			needsGraphUpdate = false;
 			needsRenderListUpdate = true;
+		}
+	}
+
+	@Shadow
+	@Final
+	private RemovableMultiForest renderableSectionTree;
+
+	/**
+	 * Without a walk only sections with something in them, and those never built, are gone through for what is to be built. One that is
+	 * all air is not, so a block set in it was missing until the camera came to that face, unless it was the player who set it, close
+	 * by (Sodium builds that at once): what others build past an edge, or what grows there (found on 2026-12-26).
+	 */
+	@Inject(method = "upgradePendingUpdate", at = @At("HEAD"))
+	private void outercraft$buildWhatWasAllAir(RenderSection render, int update, CallbackInfoReturnable<Boolean> cir) {
+		if (FoldedSodium.ACTIVE && update != 0) {
+			renderableSectionTree.add(render);
 		}
 	}
 

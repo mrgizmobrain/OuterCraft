@@ -47,6 +47,13 @@ class CloudRimsTest {
 	}
 
 	@Test
+	void besideAnotherWithCloudInItItLeavesNoSlit() {
+		float[] b = box(0.9f, 0.8f, 0.4f, 0, 1);
+		assertEquals(0, b[0] + b[1] + b[3], 1e-6);
+		assertTrue(b[2] > 0);
+	}
+
+	@Test
 	void anyCellKeepsWithinItsPlaceAndGrowsWithItsCloud() {
 		Random random = new Random(5);
 

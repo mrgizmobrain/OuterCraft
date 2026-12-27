@@ -39,8 +39,10 @@ public record AsteroidLod(OrbitingPlot plot, float[] positions, int[] colors, in
 	/** Tiles along one side of each face of a rock in the detailed model. */
 	public static final int DETAILED = 8;
 
-	/** Tiles along one side of each face of a rock when the whole cluster is only a few pixels across. */
-	public static final int COARSE = 2;
+	/** Tiles along one side of each face of a rock when the whole cluster is small in the sky; and when its rocks are only a few pixels across. */
+	public static final int COARSE = 2, TINY = 1;
+	/** A cube with its corners on a ball looks smaller than that: by so much bigger, it covers as much of the sky as the ball, taken over all sides. */
+	private static final double CUBE = 1.25;
 
 	public int tileCount() {
 		return colors.length;
@@ -182,7 +184,7 @@ public record AsteroidLod(OrbitingPlot plot, float[] positions, int[] colors, in
 				for (int i = 0; i <= n; i++) {
 					for (int j = 0; j <= n; j++) {
 						direction(toBody, n, i, j, direction);
-						double s = field.surface(rock, direction[0], direction[1], direction[2]);
+						double s = field.surface(rock, direction[0], direction[1], direction[2]) * (n == TINY ? CUBE : 1);
 						int at = (i * (n + 1) + j) * 3;
 						corners[at] = rock.x() + direction[0] * s;
 						corners[at + 1] = rock.y() + direction[1] * s;

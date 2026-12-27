@@ -15,11 +15,23 @@ import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.llamalad7.mixinextras.sugar.Local;
 
 import net.minecraft.client.Camera;
+import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.renderer.culling.Frustum;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.Vec3;
 
 import dev.outercraft.client.render.FarGroundRenderer;
+import dev.outercraft.client.round.RoundView;
+import dev.outercraft.client.round.RoundWalk;
+import dev.outercraft.client.round.SeesRound;
 import dev.outercraft.client.view.CameraRoll;
 import dev.outercraft.client.view.PlayerOrientation;
 
@@ -58,6 +70,18 @@ abstract class CameraMixin {
 	@Shadow
 	private float depthFar;
 
+	@Shadow
+	private Level level;
+
+	@Shadow
+	private Vec3 position;
+
+	@Shadow
+	private Frustum cullFrustum;
+
+	@Shadow
+	public abstract float getCameraEntityPartialTicks(DeltaTracker deltaTracker);
+
 	/**
 	 * Standing on a planet, the ground past the loaded chunks is drawn at its true distances, with
 	 * their depths, so that clouds and everything else are hidden behind it where they should be: the
@@ -67,6 +91,15 @@ abstract class CameraMixin {
 	@Inject(method = "update", at = @At(value = "FIELD", target = "Lnet/minecraft/client/Camera;depthFar:F", opcode = org.objectweb.asm.Opcodes.PUTFIELD, shift = At.Shift.AFTER))
 	private void outercraft$takeInTheFarGround(CallbackInfo ci) {
 		depthFar = Math.max(depthFar, FarGroundRenderer.groundFar());
+	}
+
+	/** Where the frame is seen from is known now: how a planet drawn as a ball lies there. */
+	@Inject(method = "update", at = @At("TAIL"))
+	private void outercraft$roundWorlds(DeltaTracker deltaTracker, CallbackInfo ci) {
+		if (level instanceof ClientLevel client && entity != null) {
+			RoundView.update(client, position, entity, getCameraEntityPartialTicks(deltaTracker));
+			((SeesRound) cullFrustum).outercraft$drawnBy(RoundView.now());
+		}
 	}
 
 	@Unique
@@ -96,8 +129,27 @@ abstract class CameraMixin {
 		}
 	}
 
+	/** Behind a player by an edge of a planet drawn as a ball, the camera keeps out of what is seen there. */
+	@WrapOperation(method = "getMaxZoom", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/level/Level;clip(Lnet/minecraft/world/level/ClipContext;)Lnet/minecraft/world/phys/BlockHitResult;"))
+	private BlockHitResult outercraft$outOfWhatIsSeen(Level level, ClipContext line, Operation<BlockHitResult> original) {
+		double far = RoundWalk.hangs(entity, line.getFrom(), line.getTo(), getCameraEntityPartialTicks(Minecraft.getInstance().getDeltaTracker()));
+
+		if (far < 0) {
+			return original.call(level, line);
+		}
+
+		Vec3 at = line.getFrom().lerp(line.getTo(), far);
+		return far < 1 ? new BlockHitResult(at, Direction.UP, BlockPos.containing(at), false) : BlockHitResult.miss(at, Direction.UP, BlockPos.containing(at));
+	}
+
 	@WrapOperation(method = "alignWithEntity", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/Camera;setPosition(DDD)V"))
 	private void outercraft$eyesAlongOwnUp(Camera self, double x, double y, double z, Operation<Void> original, @Local(argsOnly = true) float partialTicks) {
+		// (Going over an edge of a planet drawn as a ball, one is not where the map has it halfway.)
+		Vec3 between = RoundWalk.between(entity, partialTicks).subtract(entity.getPosition(partialTicks));
+		x += between.x;
+		y += between.y;
+		z += between.z;
+
 		if (PlayerOrientation.pivotsAtMiddle() && entity == Minecraft.getInstance().player) {
 			// Turning freely, the eyes turn with the view about the middle of the body (see PlayerOrientation.eyePosition).
 			float eye = Mth.lerp(partialTicks, eyeHeightOld, eyeHeight);

@@ -15,6 +15,7 @@ layout(location = 0) in vec4 vertexColor;
 layout(location = 1) in vec3 viewPosition;
 layout(location = 2) in vec3 vertexLight;
 layout(location = 3) in vec2 texCoord;
+layout(location = 4) in vec3 flatPosition;
 
 layout(location = 0) out vec4 fragColor;
 
@@ -30,7 +31,7 @@ layout(location = 0) out vec4 fragColor;
 // It is left out in the sections the game draws, which are the real ground of the camera's own face (the
 // neighboring faces' are drawn folded, and their patches left out there chunk by chunk as they are drawn,
 // TextureMat[0][3] being -1 for them, which leaves nothing out here). TextureMat says which: its
-// upper 3x3 turns a position from the camera back into the camera's map, TextureMat[3].xyz is where the
+// upper 3x3 turns a position from the camera (flatPosition: as it is on the cube) back into the camera's map, TextureMat[3].xyz is where the
 // camera is in its section, which is the TextureMat[3][3]th from the world's bottom, and TextureMat[0][3] is
 // how many sections above and below the camera's it draws. Sampler1 is a map of the sections round the
 // camera's that it has built: a texel a chunk, the camera's in the middle, its 32 bits (blue's first, then
@@ -50,10 +51,11 @@ layout(location = 0) out vec4 fragColor;
 //
 // Which section a place is in goes by the block it is the surface of, a little behind it: a side standing right on the
 // border of the loaded chunks was taken for theirs now and then, and the hill behind it was seen through (2026-12-23).
+// (Behind it as it is drawn, which on a ball may be the side that faces the camera on the cube.)
 bool loaded() {
-    vec3 place = mat3(TextureMat) * viewPosition, across = cross(dFdx(place), dFdy(place));
-    float size2 = dot(across, across);
-    place += size2 > 0.0 ? across * (0.05 * sign(dot(across, place)) / sqrt(size2)) : vec3(0.0);
+    vec3 place = mat3(TextureMat) * flatPosition, across = cross(dFdx(place), dFdy(place));
+    float size2 = dot(across, across), behind = sign(dot(cross(dFdx(viewPosition), dFdy(viewPosition)), viewPosition));
+    place += size2 > 0.0 ? across * (0.05 * behind / sqrt(size2)) : vec3(0.0);
     vec3 section = floor((place + TextureMat[3].xyz) / 16.0);
     ivec2 size = textureSize(Sampler1, 0);
     ivec2 at = ivec2(section.xz) + ivec2(size.x / 2);

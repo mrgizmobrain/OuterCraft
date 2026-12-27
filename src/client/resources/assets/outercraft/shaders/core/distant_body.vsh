@@ -3,6 +3,7 @@
 
 #include <minecraft:dynamictransforms.glsl>
 #include <minecraft:projection.glsl>
+#include <outercraft:round_draw.glsl>
 
 layout(location = 0) in vec3 Position;
 layout(location = 1) in vec4 Color;
@@ -19,7 +20,12 @@ const vec3 AXES[6] = vec3[](vec3(0.0, 1.0, 0.0), vec3(0.0, -1.0, 0.0), vec3(1.0,
 // vertex stands farthest out along, so that all six are drawn at once; since 2026-12-19), TextureMat[1].xyz
 // the way to the star and TextureMat[1].w how far from an edge the faces' light is mixed (in the body's axes,
 // blocks), TextureMat[2].rgb the light on ground square to the star and TextureMat[2].a that on ground turned away.
+// A planet drawn as a ball (round_draw.glsl) is lit by how squarely the star shines on the place itself.
 vec3 litAt(vec3 p) {
+    if (ocr_body.x > 0.0) {
+        return TextureMat[2].rgb * max(0.0, dot(vec3(ocr_wayX, ocr_wayY, ocr_wayZ), TextureMat[1].xyz)) + TextureMat[2].a;
+    }
+
     vec3 own = TextureMat[0].yzw;
 
     if (dot(own, own) < 0.5) {
@@ -59,7 +65,7 @@ vec3 litAt(vec3 p) {
 }
 
 void main() {
-    vec4 view = ModelViewMat * vec4(Position, 1.0);
+    vec4 view = ModelViewMat * vec4(outercraft_round(Position), 1.0);
     gl_Position = ProjMat * view;
     viewPosition = view.xyz;
 

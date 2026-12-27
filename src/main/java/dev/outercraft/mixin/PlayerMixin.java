@@ -20,6 +20,7 @@ import dev.outercraft.OuterCraftSounds;
 import dev.outercraft.environment.LocalAir;
 import dev.outercraft.environment.RoomPull;
 import dev.outercraft.environment.ThinAir;
+import dev.outercraft.interact.RoundReach;
 import dev.outercraft.physics.Weightless;
 import dev.outercraft.universe.Seams;
 import dev.outercraft.universe.UniverseDimension;
@@ -28,7 +29,8 @@ import dev.outercraft.universe.UniverseDimension;
  * <ul>
  *   <li>"Is this block within reach?" for a block on a neighboring planet face: measured from where
  *       the player's eyes would be in that face's map, not across the thousands of blocks between the
- *       maps. Covers breaking, placing, picking and keeping a chest open. Entities likewise: hitting and using them.</li>
+ *       maps. Covers breaking, placing, picking and keeping a chest open. Entities likewise: hitting and using them. For a player
+ *       who has the planet drawn as a ball: as far as it looks to them ({@link RoundReach}).</li>
  *   <li>A turtle shell keeps topping up Water Breathing while your head is out of water. Where there
  *       is no air to breathe your head counts as under, so it gives its usual few seconds and no more; and out of
  *       air there, what you hear is your suit leaking ({@link OuterCraftSounds#SUIT_LEAK}).</li>
@@ -41,14 +43,27 @@ abstract class PlayerMixin {
 			method = "isWithinBlockInteractionRange",
 			at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/player/Player;getEyePosition()Lnet/minecraft/world/phys/Vec3;"))
 	private Vec3 outercraft$reachAcrossFaces(Vec3 eye, BlockPos pos, double buffer) {
-		return UniverseDimension.is(((Player) (Object) this).level()) ? Seams.mapInto(eye, pos.getX(), pos.getY(), pos.getZ()) : eye;
+		Player self = (Player) (Object) this;
+
+		if (!UniverseDimension.is(self.level())) {
+			return eye;
+		}
+
+		Vec3 round = RoundReach.eyeBy(self, eye, Vec3.atCenterOf(pos));
+		return round != null ? round : Seams.mapInto(eye, pos.getX(), pos.getY(), pos.getZ());
 	}
 
 	/** "Is this entity within reach?" for one on a neighboring planet face: its box as seen from the player's face. Covers hitting and using it. */
 	@ModifyVariable(method = "isWithinEntityInteractionRange(Lnet/minecraft/world/phys/AABB;D)Z", at = @At("HEAD"), argsOnly = true)
 	private AABB outercraft$reachEntitiesAcrossFaces(AABB box) {
 		Player self = (Player) (Object) this;
-		return UniverseDimension.is(self.level()) ? Seams.mapBoxInto(box, self.getEyePosition()) : box;
+
+		if (!UniverseDimension.is(self.level())) {
+			return box;
+		}
+
+		Vec3 eye = self.getEyePosition(), round = RoundReach.eyeBy(self, eye, box.getCenter());
+		return round != null ? box.move(eye.subtract(round)) : Seams.mapBoxInto(box, eye);
 	}
 
 	@ModifyVariable(method = "isWithinAttackRange", at = @At("HEAD"), argsOnly = true)

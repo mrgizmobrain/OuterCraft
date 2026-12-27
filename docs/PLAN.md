@@ -20,6 +20,7 @@ What OuterCraft is, is in the [README](../README.md). This page is for working o
 | | Fixes, looks, sounds and settings; the big classes split up; this page | 2026-12-24 |
 | | Shrubs on far ground, no more freezes in flight, stronger thrusters, a harsh start | 2026-12-25 |
 | | Advancements that lead the way, every recipe in the recipe book | 2026-12-26 |
+| 10 | Round Worlds, a setting: planets, moons and stars drawn as balls | 2026-12-26 |
 
 ## How it works, in short
 
@@ -31,6 +32,7 @@ What OuterCraft is, is in the [README](../README.md). This page is for working o
 - **Everything comes from the world's seed, by rules saved with the world** (`universe/SystemGenerator`, `RULES_...`). Whatever changes what a seed makes is a new set of rules, so that saved worlds keep their planets and ground.
 - **Ground.** `worldgen/PlanetTerrain`, `PlanetClimate` and `PlanetUnderground` say what is where, as functions of the place. `GroundColumn` says what block a cell is of that, `TerrainBuilder` lays out a chunk, and `UniverseChunkGenerator` is what the game asks.
 - **Far ground** is made from the seed, and from summaries of the server's real chunks where there are any (`lod/`, `client/render/GroundRings`, `FarGroundRenderer`). Planets farther off are simple models (`client/render/DistantBodies`).
+- **Round Worlds** changes the picture only. `round/RoundShape` says where each place of a planet is drawn. The shaders bend what they draw by the same text (`shaders/include/round.glsl`, which `compat/shaderpacks/PackBend` puts into a shader pack's programs), and `client/round/` places everything else. Near an edge, who sees balls moves, aims and throws as if the faces lay flat beside each other (`round/FlatFaces`), as that is how they look.
 - **What is kept of a world** in memory is registered with `WorldMemory`, which has it forgotten as the world closes. A test goes through the sources for anything that isn't.
 - **What players read** is in the language file (`text/Words`), and what they can set in `client/settings/`.
 - **What leads players on** are advancements (`data/outercraft/advancement/`). Whatever they ask for that the game has no trigger of its own for is a `Milestone` (`advancement/`).
@@ -55,18 +57,19 @@ GitHub runs the unit tests and the dedicated server on every push (`.github/work
 - **Water and redstone over an edge.**
 - **A ship** to fly, and docking at stations.
 - **Weather of its own for each planet.**
-- **Round planets, as a choice** (asked for on 2026-12-10): a shader that bends each face outward onto a ball, while the blocks stay on their grid.
 
 **Known limits:**
 - Water, lava and redstone stop at a planet's edges. A piston that would push a block over one stays put.
-- Over an edge, buckets don't fill or empty, a block being mined shows no cracks, and nothing keeps you from placing a block where you stand.
+- Over an edge, buckets don't fill or empty (with Round Worlds on they do), and nothing keeps you from placing a block where you stand.
+- With Round Worlds on, a few blocks on steep hills or tall buildings right on an edge look squeezed, and far shots with a bow need aiming a little higher. With a shader pack, colored light and water patterns are a little off far away. What other mods draw in the world isn't bent. Stations, asteroids, the Nether and the End look as they do without it.
 - Only players travel between stars. Anything else, or anyone riding something, is held at the system's edge.
 - All planets share one weather cycle (on desert worlds it brings dust storms).
 - Nether portals don't light in any world while the mod is installed, the game's own world types included.
 - Distant Horizons and Voxy stay off in the universe.
 
 **Decided, not to be changed without asking the project's owner:**
-- Over an edge, the view keeps its direction in space, and leans over within a block either side of the boundary.
+- Over an edge, the view keeps its direction in space, and leans over within a block either side of the boundary. With Round Worlds on it stays level instead.
+- With Round Worlds on, day and night follow the ball, while the game's rules (monsters, sleeping, crops) go by cube side. It is off until a player turns it on, each for themselves.
 - Far ground and real chunks are all there is, with nothing in between.
 - Twin planets are as near each other as they can be, and nothing passes between them.
 - Cradle's land is natural and like the game's own.

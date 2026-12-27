@@ -20,7 +20,6 @@ import dev.outercraft.client.ClientSeams;
 import dev.outercraft.item.ReverseThrust;
 import dev.outercraft.item.ThrusterItem;
 import dev.outercraft.pack.Engines;
-import dev.outercraft.universe.Seams;
 
 /**
  * The noise of a player's engines for as long as they fire (see {@link Engines}): of a Thruster and of a Thruster Pack, a rush
@@ -173,11 +172,9 @@ public final class EngineSound extends AbstractTickableSoundInstance {
 		return hand == null ? 1 : ThrusterItem.tier(player.getItemInHand(hand));
 	}
 
-	/** Set where the player is, as heard from here: on a neighboring face of the cube, over the edge. */
+	/** Set where the player is, as heard from here: on a neighboring face of the planet, over the edge. */
 	private void follow() {
-		Vec3 at = player.getBoundingBox().getCenter();
-		Seams.Pair pair = ClientSeams.toPlayer(at.x, at.z);
-		at = pair == null ? at : pair.map(at);
+		Vec3 at = ClientSeams.heardFrom(player.getBoundingBox().getCenter());
 		x = at.x;
 		y = at.y;
 		z = at.z;

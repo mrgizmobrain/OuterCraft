@@ -16,7 +16,9 @@
 		"MatrixUniformsMixin",
 		"MinecraftLevelMixin",
 		"ProgramSetMixin",
+		"ShaderCreatorMixin",
 		"ShaderPropertiesMixin",
+		"ShadowFrustumAccessor",
 		"ShadowMatricesMixin",
 		"ShadowRendererMixin",
 		"WorldTimeUniformsMixin"

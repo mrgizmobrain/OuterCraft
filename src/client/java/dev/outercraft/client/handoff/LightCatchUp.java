@@ -35,7 +35,8 @@ public final class LightCatchUp {
 		}
 
 		mostWaiting = Math.max(mostWaiting, size);
-		int share = size < 1000 ? Math.max(10, size / 10) : size;
+		// (Not those that come in meanwhile: what follows on a chunk's light waits until that is taken in, as the frame's light work ends.)
+		int share = size < 1000 ? Math.min(size, Math.max(10, size / 10)) : size;
 		long start = System.nanoTime(), until = start + BUDGET_NANOS;
 
 		for (int i = 0; i < share; i++) {

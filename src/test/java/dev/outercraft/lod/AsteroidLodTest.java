@@ -75,5 +75,8 @@ class AsteroidLodTest {
 		assertTrue(coarse.tileCount() * 10 < detailed.tileCount());
 		assertEquals(detailed.boundingRadius(), coarse.boundingRadius(), detailed.boundingRadius() * 0.1);
 		assertTrue(detailed.boundingRadius() < plot.buildRadius());
+		AsteroidLod tiny = AsteroidLod.build(plot, AsteroidLod.TINY);
+		assertEquals(coarse.tileCount(), tiny.tileCount() * 4);
+		assertEquals(detailed.boundingRadius(), tiny.boundingRadius(), detailed.boundingRadius() * 0.2);
 	}
 }

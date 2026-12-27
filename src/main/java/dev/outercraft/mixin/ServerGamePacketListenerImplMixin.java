@@ -14,6 +14,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.ServerGamePacketListenerImpl;
 import net.minecraft.world.entity.Entity;
 
+import dev.outercraft.interact.RoundReach;
 import dev.outercraft.interact.SeamInteraction;
 import dev.outercraft.physics.SpacePhysics;
 import dev.outercraft.universe.Frame;
@@ -23,7 +24,8 @@ import dev.outercraft.universe.UniverseDimension;
 
 /**
  * A server with flying disabled kicks players who stay in the air without falling. Someone coasting
- * in orbit is doing exactly that, legitimately. Nor is going faster than the game allows, out in space.
+ * in orbit is doing exactly that, legitimately; so may someone who stands at an edge of a planet they have drawn as a ball, by the
+ * world's maps. Nor is going faster than the game allows, out in space.
  * And hitting a mob across a cube edge knocks it the right way.
  */
 @Mixin(ServerGamePacketListenerImpl.class)
@@ -36,7 +38,7 @@ abstract class ServerGamePacketListenerImplMixin {
 
 	@Inject(method = "tick", at = @At("HEAD"))
 	private void outercraft$orbitingIsNotCheating(CallbackInfo ci) {
-		if (clientIsFloating && SpacePhysics.blendOf(player) > 0) {
+		if (clientIsFloating && (SpacePhysics.blendOf(player) > 0 || RoundReach.isByAnEdge(player))) {
 			clientIsFloating = false;
 		}
 	}

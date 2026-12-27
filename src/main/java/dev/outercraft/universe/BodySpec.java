@@ -282,6 +282,14 @@ public record BodySpec(int index, String name, int halfWidth, long seed, int ter
 	}
 
 	/**
+	 * How far out from its middle a planet or moon is alone: no other body's region of influence, a moon's or its twin's, begins
+	 * nearer ({@link SystemGenerator#CLEARANCE}), nor does its own end there. (A star's planets are all much farther out.)
+	 */
+	public double aloneRadius() {
+		return kind == Kind.STAR ? influence : Math.min(influence, ceilingRadius() + SystemGenerator.CLEARANCE * scale);
+	}
+
+	/**
 	 * Blocks may only exist closer to the center than this. Kept well inside the ceiling, so that
 	 * nothing in the space frame can ever bump into a block, and low enough that gravity there is still
 	 * strong enough that jumping off the top of a tower does not leave you drifting.

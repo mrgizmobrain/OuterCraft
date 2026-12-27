@@ -1,8 +1,8 @@
 package dev.outercraft.client.render;
 
 import java.nio.ByteBuffer;
-import java.nio.IntBuffer;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
 import java.util.OptionalDouble;
@@ -20,7 +20,6 @@ import org.joml.Vector3d;
 import org.joml.Vector3f;
 import org.joml.Vector4f;
 import org.jspecify.annotations.Nullable;
-import org.lwjgl.PointerBuffer;
 import org.lwjgl.system.MemoryUtil;
 
 import com.mojang.blaze3d.pipeline.RenderTarget;
@@ -60,12 +59,19 @@ import net.minecraft.world.level.material.FogType;
 import net.minecraft.world.phys.Vec3;
 
 import dev.outercraft.OuterCraft;
+import dev.outercraft.client.ClientSystem;
 import dev.outercraft.client.render.FarGroundMesh.Kind;
 import dev.outercraft.client.render.seam.FaceLightmaps;
 import dev.outercraft.client.render.seam.FoldedFaces;
+import dev.outercraft.client.round.RoundShadow;
+import dev.outercraft.client.round.RoundSight;
+import dev.outercraft.client.round.RoundUniforms;
+import dev.outercraft.client.round.RoundView;
 import dev.outercraft.compat.shaderpacks.PackSourcePatches;
 import dev.outercraft.math.CubeFace;
+import dev.outercraft.round.RoundSkyline;
 import dev.outercraft.universe.BodySpec;
+import dev.outercraft.universe.Frame;
 import dev.outercraft.universe.WorldScale;
 
 import static dev.outercraft.client.render.DistantBodies.*;
@@ -328,18 +334,23 @@ public final class FarGroundRenderer {
 	/** For tests: vertices too far from the body's middle to pack (there should be none: no body is that big). */
 	public static final AtomicLong packedOutOfReach = new AtomicLong();
 
-	/** The ground underfoot past the loaded chunks: blocks lit by the lightmap, as the real ground is, with their true depths. */
-	static final RenderPipeline GROUND = RenderPipelines.register(RenderPipeline.builder(RenderPipelines.GLOBALS_SNIPPET)
+	/** What all of the far ground's pipelines have in common. */
+	private static final RenderPipeline.Snippet FAR_GROUND = RenderPipeline.builder(RenderPipelines.GLOBALS_SNIPPET)
 			.withBindGroupLayout(BindGroupLayouts.PROJECTION)
 			.withBindGroupLayout(BindGroupLayouts.FOG)
 			.withBindGroupLayout(BindGroupLayouts.DYNAMIC_TRANSFORMS)
 			.withBindGroupLayout(BindGroupLayouts.SAMPLER0_SAMPLER1_SAMPLER2)
-			.withLocation(OuterCraft.id("pipeline/far_ground"))
+			.withBindGroupLayout(RoundUniforms.LAYOUT)
 			.withVertexShader(OuterCraft.id("core/far_ground"))
 			.withFragmentShader(OuterCraft.id("core/far_ground"))
+			.withPrimitiveTopology(PrimitiveTopology.QUADS)
+			.buildSnippet();
+
+	/** The ground underfoot past the loaded chunks: blocks lit by the lightmap, as the real ground is, with their true depths. */
+	static final RenderPipeline GROUND = RenderPipelines.register(RenderPipeline.builder(FAR_GROUND)
+			.withLocation(OuterCraft.id("pipeline/far_ground"))
 			.withColorTargetState(ColorTargetState.DEFAULT)
 			.withVertexBinding(0, DefaultVertexFormat.BLOCK)
-			.withPrimitiveTopology(PrimitiveTopology.QUADS)
 			.withDepthStencilState(DepthStencilState.DEFAULT)
 			.withCull(true)
 			.build());
@@ -388,6 +399,11 @@ public final class FarGroundRenderer {
 		return GroundRings.finestLevel;
 	}
 
+	/** The camera's projection, its turn taken back out (the model view has it). */
+	static Matrix4f projection(Camera camera) {
+		return camera.getViewRotationProjectionMatrix(new Matrix4f()).mul(camera.getViewRotationMatrix(new Matrix4f()).transpose());
+	}
+
 	/** For tests: how many of the far ground's patches were left out last frame, being out of the camera's view, and being past the horizon. */
 	public static volatile int piecesBehind, piecesPastHorizon;
 
@@ -398,15 +414,48 @@ public final class FarGroundRenderer {
 	 * ends never: the far ground is drawn past the game's), and those wholly behind the body's core, a cube {@code core}
 	 * from its middle under all its ground: from above the ground, nothing past the horizon is seen. (A box is behind
 	 * it where the lines to its eight corners all pass through it: what is in the core's shadow, as seen from a point,
-	 * is a convex shape.)
+	 * is a convex shape.) On a planet drawn as a ball, by where they are drawn there ({@link RoundView#sight}), and by what the ground hides
+	 * of itself ({@link GroundSkyline}).
 	 *
+	 * @param view the view's own turn, which {@code modelView} begins with
 	 * @param eye the camera, in the body's own coordinates
 	 */
-	static List<GroundRings.Piece> inView(List<GroundRings.Piece> pieces, Matrix4f modelView, Vector3d eye, double core) {
-		Camera camera = Minecraft.getInstance().gameRenderer.mainCamera();
-		// The camera's projection, its turn taken back out (the model view has it).
-		Matrix4f projection = camera.getViewRotationProjectionMatrix(new Matrix4f()).mul(camera.getViewRotationMatrix(new Matrix4f()).transpose());
+	static List<GroundRings.Piece> inView(List<GroundRings.Piece> pieces, Matrix4f view, Matrix4f modelView, Vector3d eye, double core) {
+		Matrix4f projection = projection(Minecraft.getInstance().gameRenderer.mainCamera());
 		projection.m00(projection.m00() / VIEW_MARGIN).m11(projection.m11() / VIEW_MARGIN);
+		RoundView round = RoundView.now();
+
+		if (round != null) {
+			RoundSight sight = round.sight(projection.mul(view));
+			RoundSkyline skyline = GroundSkyline.now(round, pieces);
+			List<GroundRings.Piece> seen = new ArrayList<>(pieces.size());
+			int inView = 0;
+
+			for (GroundRings.Piece piece : pieces) {
+				if (piece.isEmpty()) {
+					continue;
+				}
+
+				float[] ball = piece.ball(round.bounds());
+
+				if (sight.sees(ball)) {
+					inView++;
+
+					if (skyline == null || !skyline.hides(piece.part(round.bounds()))) {
+						piece.away = round.eyeOnBall().distanceSquared(ball[0], ball[1], ball[2]);
+						seen.add(piece);
+					}
+				}
+			}
+
+			piecesBehind = pieces.size() - inView;
+			piecesPastHorizon = inView - seen.size();
+
+			// Nearest first: what they hide of those farther off need not be colored then.
+			seen.sort(Comparator.comparingDouble(piece -> piece.away));
+			return seen;
+		}
+
 		Matrix4f clip = projection.mul(modelView);
 		// Its four sides, in the body's coordinates: a point is inside where each is 0 or more.
 		float[][] sides = new float[4][];
@@ -507,9 +556,9 @@ public final class FarGroundRenderer {
 				.translate((float) center.x, (float) center.y, (float) center.z)
 				.mul(new Matrix4f().set(ClientSky.toFloat(ground.bodyToMap())));
 		groundFar = (float) ((center.length() + ground.boundingRadius()) * PUSH) + 16;
-		List<GroundRings.Piece> pieces = inView(ground.pieces(), modelView, new Matrix3d(ground.bodyToMap()).transpose().transform(new Vector3d(center).negate()), ground.core());
+		List<GroundRings.Piece> pieces = inView(ground.pieces(), view, modelView, new Matrix3d(ground.bodyToMap()).transpose().transform(new Vector3d(center).negate()), ground.core());
 		RenderSystem.AutoStorageIndexBuffer quadIndices = RenderSystem.getSequentialBuffer(PrimitiveTopology.QUADS);
-		int most = pieces.stream().mapToInt(GroundRings.Piece::mostQuads).max().orElse(0);
+		int most = mostQuads(pieces);
 
 		if (most == 0) {
 			return;
@@ -630,8 +679,9 @@ public final class FarGroundRenderer {
 	 * of the last frame (this frame's is worked out as the sky is drawn, after the pass).
 	 *
 	 * @param casts whether a box can shade anything in the picture
+	 * @param castsOnABall what can, on a planet drawn as a ball
 	 */
-	public static void drawShadow(Matrix4fc shadowModelView, Matrix4fc shadowProjection, double x, double y, double z, BoxTest casts) {
+	public static void drawShadow(Matrix4fc shadowModelView, Matrix4fc shadowProjection, double x, double y, double z, BoxTest casts, Function<RoundView, RoundShadow> castsOnABall) {
 		GroundDraw ground = shadowGround;
 		Vec3 then = shadowCamera;
 		RenderTarget into = Minecraft.getInstance().gameRenderer.mainRenderTarget();
@@ -642,7 +692,7 @@ public final class FarGroundRenderer {
 		}
 
 		List<GroundRings.Piece> pieces = ground.pieces();
-		int most = pieces.stream().mapToInt(GroundRings.Piece::mostQuads).max().orElse(0);
+		int most = mostQuads(pieces);
 		ownDrawnByTheGame = ground.sections() >= 0;
 		GpuBuffer arena = GroundRings.arenaBuffer();
 
@@ -651,9 +701,13 @@ public final class FarGroundRenderer {
 		}
 
 		Vector3d center = ground.center();
-		// From the body's coordinates to the camera, along its map's axes.
-		Matrix4f place = new Matrix4f().translation((float) (center.x + then.x - x), (float) (center.y + then.y - y), (float) (center.z + then.z - z))
-				.mul(new Matrix4f().set(ClientSky.toFloat(ground.bodyToMap())));
+		Frame frame = ClientSystem.current().frameAt(x, y, z);
+		// From the body's coordinates to the camera, along its map's axes (another map, if it has come over an edge since the last frame).
+		Matrix4f place = frame != null && frame.isFace() && frame.body() == ground.body()
+				? new Matrix4f().translation((float) (frame.transform().originX() - x), (float) (frame.transform().originY() - y), (float) (frame.transform().originZ() - z))
+						.mul(CloudShellRenderer.matrix(frame.face().bodyToLocal()))
+				: new Matrix4f().translation((float) (center.x + then.x - x), (float) (center.y + then.y - y), (float) (center.z + then.z - z))
+						.mul(new Matrix4f().set(ClientSky.toFloat(ground.bodyToMap())));
 		Matrix4f modelView = new Matrix4f(shadowModelView).mul(place);
 		GpuBufferSlice uniforms = RenderSystem.getDynamicUniforms().writeTransform(modelView, new Vector4f(1, 1, 1, 1), new Vector3f(), new Matrix4f());
 		RenderSystem.AutoStorageIndexBuffer quadIndices = RenderSystem.getSequentialBuffer(PrimitiveTopology.QUADS);
@@ -670,11 +724,21 @@ public final class FarGroundRenderer {
 		float shaded = 2 / Math.abs(shadowProjection.m00());
 		float cameraDepth = toStar * shadowModelView.m32();
 		Vector3f least = new Vector3f(), greatest = new Vector3f();
+		// (On a planet drawn as a ball the same by where they are drawn there.)
+		RoundView round = RoundView.now();
+		RoundShadow onBall = round == null ? null : castsOnABall.apply(round);
+		Vector3d light = round == null ? null : round.mapToBall().transform(new Vector3d(shadowModelView.m02(), shadowModelView.m12(), shadowModelView.m22()).mul(toStar)).normalize();
 
 		for (GroundRings.Piece piece : pieces) {
 			float[] box = piece.bounds();
 
-			if (box[0] <= box[3] && seen.testAab(box[0], box[1], box[2], box[3], box[4], box[5])) {
+			if (onBall != null) {
+				float[] ball = piece.ball(round.bounds());
+
+				if (box[0] <= box[3] && (light.dot(ball[0], ball[1], ball[2]) - light.dot(round.eyeOnBall()) + ball[3]) / round.picture().size() >= -shaded && onBall.sees(ball)) {
+					inView.add(piece);
+				}
+			} else if (box[0] <= box[3] && seen.testAab(box[0], box[1], box[2], box[3], box[4], box[5])) {
 				float nearest = toStar * modelView.m32() + Math.max(toStar * modelView.m02() * box[0], toStar * modelView.m02() * box[3])
 						+ Math.max(toStar * modelView.m12() * box[1], toStar * modelView.m12() * box[4]) + Math.max(toStar * modelView.m22() * box[2], toStar * modelView.m22() * box[5]);
 
@@ -709,7 +773,7 @@ public final class FarGroundRenderer {
 		RenderTarget into = Minecraft.getInstance().gameRenderer.mainRenderTarget();
 		GpuBuffer arena = GroundRings.arenaBuffer();
 		shadowPlace = null;
-		int most = shadowPieces.stream().mapToInt(GroundRings.Piece::mostQuads).max().orElse(0);
+		int most = mostQuads(shadowPieces);
 
 		if (ground == null || place == null || most == 0 || arena == null || into.getColorTextureView() == null || into.getDepthTextureView() == null) {
 			return;
@@ -739,7 +803,7 @@ public final class FarGroundRenderer {
 			}
 		}
 
-		Gathered.flush(pass);
+		drawGathered(pass);
 		return drawn;
 	}
 
@@ -781,6 +845,7 @@ public final class FarGroundRenderer {
 		pass.setUniform("Sampler2", Minecraft.getInstance().gameRenderer.lightmap(),
 				RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR));
 		pass.setIndexBuffer(indices, quadIndices.type());
+		pass.setUniform(RoundUniforms.NAME, RoundUniforms.ofBody());
 	}
 
 	/** The far ground's water, waiting for its place in the world's own drawing (on the ground, without a shader pack). */
@@ -804,6 +869,7 @@ public final class FarGroundRenderer {
 
 		if (open != null) {
 			water.accept(open);
+			RoundUniforms.blocksDone(open);
 			return;
 		}
 
@@ -851,11 +917,11 @@ public final class FarGroundRenderer {
 
 			ofFace.clear();
 
-			if (Gathered.waiting() > 0) {
+			if (QuadRuns.waiting() > 0) {
 				pass.setUniform("DynamicTransforms", uniforms.apply(face));
 				GpuTextureView light = pack ? null : FaceLightmaps.atlas(ground.body(), face);
 				pass.setUniform("Sampler2", light != null ? light : Minecraft.getInstance().gameRenderer.lightmap(), RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR));
-				Gathered.flush(pass);
+				drawGathered(pass);
 			}
 		}
 	}
@@ -864,70 +930,25 @@ public final class FarGroundRenderer {
 	@SuppressWarnings("unchecked")
 	static final List<GroundRings.Piece>[] BY_FACE = Stream.generate(ArrayList::new).limit(CubeFace.values().length).toArray(List[]::new);
 
-	/**
-	 * Runs of the far ground's quads gathered to be drawn in one call (the performance pass, 2026-12-19: drawn one by
-	 * one, with a shader pack, which sets up its program again for every draw call, they took milliseconds a frame),
-	 * each from the vertex buffer every patch is in. Where the device cannot draw many at once, they are drawn one by one.
-	 */
-	static final class Gathered {
-		private static IntBuffer counts = MemoryUtil.memAllocInt(512), bases = MemoryUtil.memAllocInt(512);
-		private static PointerBuffer offsets = MemoryUtil.memCallocPointer(512);
-		private static int waiting;
-		private static @Nullable Boolean together;
-
-		static int waiting() {
-			return waiting;
-		}
-
-		/** A run of quads, {@code indices} of them (six a quad), its first vertex {@code baseVertex} from the buffer's start. */
-		static void add(int indices, int baseVertex) {
-			if (waiting == counts.capacity()) {
-				int more = waiting * 2;
-				counts = MemoryUtil.memRealloc(counts, more);
-				bases = MemoryUtil.memRealloc(bases, more);
-				PointerBuffer grown = MemoryUtil.memCallocPointer(more);
-				MemoryUtil.memFree(offsets);
-				offsets = grown;
-			}
-
-			counts.put(waiting, indices);
-			bases.put(waiting, baseVertex);
-			waiting++;
-		}
-
-		/** Draws what was gathered, in one call where the device can. */
-		static void flush(RenderPass pass) {
-			if (waiting == 0) {
-				return;
-			}
-
-			if (together == null) {
-				together = RenderSystem.getDevice().getDeviceInfo().features().multiDrawDirectSeparate() && !"false".equals(System.getProperty("outercraft.multidraw"));
-			}
-
-			long start = DRAW_COST.start();
-
-			if (together) {
-				counts.clear().limit(waiting);
-				bases.clear().limit(waiting);
-				offsets.clear().limit(waiting);
-				pass.multiDrawIndexed(offsets, counts, bases, waiting);
-				counts.clear();
-				bases.clear();
-				offsets.clear();
-			} else {
-				for (int i = 0; i < waiting; i++) {
-					pass.drawIndexed(counts.get(i), 1, 0, bases.get(i), 0);
-				}
-			}
-
-			DRAW_COST.stop(start);
-			drawRuns += waiting;
-			waiting = 0;
-		}
+	/** Draws the runs of quads gathered. */
+	private static void drawGathered(RenderPass pass) {
+		long start = DRAW_COST.start();
+		drawRuns += QuadRuns.flush(pass);
+		DRAW_COST.stop(start);
 	}
 
-	/** For tests: how many runs of far ground quads have been drawn (they are drawn many to a call, see {@link Gathered}). */
+	/** The most quads that any of these patches has of a kind. */
+	private static int mostQuads(List<GroundRings.Piece> pieces) {
+		int most = 0;
+
+		for (GroundRings.Piece piece : pieces) {
+			most = Math.max(most, piece.mostQuads());
+		}
+
+		return most;
+	}
+
+	/** For tests: how many runs of far ground quads have been drawn (they are drawn many to a call, see {@link QuadRuns}). */
 	public static volatile long drawRuns;
 
 	/** For tests: how many bytes of graphics memory the far ground's patches take, and how big the buffer they are in is. */
@@ -1051,7 +1072,7 @@ public final class FarGroundRenderer {
 
 	/** Gathers so many of a mesh's quads from one on, each there once for each of its {@code sides}. */
 	private static void gather(VertexArena.Range range, int first, int quads, int sides) {
-		Gathered.add(quads * sides * 6, range.baseVertex() + first * sides * 4);
+		QuadRuns.add(quads * sides * 6, range.baseVertex() + first * sides * 4);
 	}
 
 	/** Whether the game draws the ground of a chunk of the camera's map, as last measured ({@link #drawnChunks}), where it is {@link #inReach}. */
@@ -1095,102 +1116,60 @@ public final class FarGroundRenderer {
 	 * packs tell what is under water, and how deep, from the depths with and without what is see-through (Bliss, which colors water by
 	 * nothing else, drew seas seen from space as their bare floors, found on 2026-12-23).
 	 */
-	static final RenderPipeline WATER = RenderPipelines.register(RenderPipeline.builder(RenderPipelines.GLOBALS_SNIPPET)
-			.withBindGroupLayout(BindGroupLayouts.PROJECTION)
-			.withBindGroupLayout(BindGroupLayouts.FOG)
-			.withBindGroupLayout(BindGroupLayouts.DYNAMIC_TRANSFORMS)
-			.withBindGroupLayout(BindGroupLayouts.SAMPLER0_SAMPLER1_SAMPLER2)
+	static final RenderPipeline WATER = RenderPipelines.register(RenderPipeline.builder(FAR_GROUND)
 			.withLocation(OuterCraft.id("pipeline/far_water"))
-			.withVertexShader(OuterCraft.id("core/far_ground"))
-			.withFragmentShader(OuterCraft.id("core/far_ground"))
 			.withColorTargetState(new ColorTargetState(BlendFunction.TRANSLUCENT))
 			.withVertexBinding(0, DefaultVertexFormat.BLOCK)
-			.withPrimitiveTopology(PrimitiveTopology.QUADS)
 			.withDepthStencilState(DepthStencilState.DEFAULT)
 			.withCull(true)
 			.build());
 
 	/** The far ground's leaves (and anything else with holes): as {@link #GROUND}, cut out (see far_ground.fsh). */
-	static final RenderPipeline GROUND_CUT_OUT = RenderPipelines.register(RenderPipeline.builder(RenderPipelines.GLOBALS_SNIPPET)
-			.withBindGroupLayout(BindGroupLayouts.PROJECTION)
-			.withBindGroupLayout(BindGroupLayouts.FOG)
-			.withBindGroupLayout(BindGroupLayouts.DYNAMIC_TRANSFORMS)
-			.withBindGroupLayout(BindGroupLayouts.SAMPLER0_SAMPLER1_SAMPLER2)
+	static final RenderPipeline GROUND_CUT_OUT = RenderPipelines.register(RenderPipeline.builder(FAR_GROUND)
 			.withLocation(OuterCraft.id("pipeline/far_ground_cut_out"))
-			.withVertexShader(OuterCraft.id("core/far_ground"))
-			.withFragmentShader(OuterCraft.id("core/far_ground"))
 			.withColorTargetState(ColorTargetState.DEFAULT)
 			.withVertexBinding(0, DefaultVertexFormat.BLOCK)
-			.withPrimitiveTopology(PrimitiveTopology.QUADS)
 			.withDepthStencilState(DepthStencilState.DEFAULT)
 			.withCull(true)
 			.build());
 
 	/** The plants on the far ground: as {@link #GROUND_CUT_OUT}, each of their planes there twice, once from each side (see {@link FarGroundMesh.Kind#sides}). */
-	static final RenderPipeline PLANTS = RenderPipelines.register(RenderPipeline.builder(RenderPipelines.GLOBALS_SNIPPET)
-			.withBindGroupLayout(BindGroupLayouts.PROJECTION)
-			.withBindGroupLayout(BindGroupLayouts.FOG)
-			.withBindGroupLayout(BindGroupLayouts.DYNAMIC_TRANSFORMS)
-			.withBindGroupLayout(BindGroupLayouts.SAMPLER0_SAMPLER1_SAMPLER2)
+	static final RenderPipeline PLANTS = RenderPipelines.register(RenderPipeline.builder(FAR_GROUND)
 			.withLocation(OuterCraft.id("pipeline/far_plants"))
-			.withVertexShader(OuterCraft.id("core/far_ground"))
-			.withFragmentShader(OuterCraft.id("core/far_ground"))
 			.withShaderDefine("ALPHA_CUTOUT", 0.5f)
 			.withColorTargetState(ColorTargetState.DEFAULT)
 			.withVertexBinding(0, DefaultVertexFormat.BLOCK)
-			.withPrimitiveTopology(PrimitiveTopology.QUADS)
 			.withDepthStencilState(DepthStencilState.DEFAULT)
 			.withCull(true)
 			.build());
 
 	/** {@link #PLANTS}, from packed vertices, each plane there once and seen from both its sides. */
-	static final RenderPipeline PLANTS_PACKED = RenderPipelines.register(RenderPipeline.builder(RenderPipelines.GLOBALS_SNIPPET)
-			.withBindGroupLayout(BindGroupLayouts.PROJECTION)
-			.withBindGroupLayout(BindGroupLayouts.FOG)
-			.withBindGroupLayout(BindGroupLayouts.DYNAMIC_TRANSFORMS)
-			.withBindGroupLayout(BindGroupLayouts.SAMPLER0_SAMPLER1_SAMPLER2)
+	static final RenderPipeline PLANTS_PACKED = RenderPipelines.register(RenderPipeline.builder(FAR_GROUND)
 			.withLocation(OuterCraft.id("pipeline/far_plants_packed"))
-			.withVertexShader(OuterCraft.id("core/far_ground"))
-			.withFragmentShader(OuterCraft.id("core/far_ground"))
 			.withShaderDefine("PACKED")
 			.withShaderDefine("ALPHA_CUTOUT", 0.5f)
 			.withColorTargetState(ColorTargetState.DEFAULT)
 			.withVertexBinding(0, PACKED)
-			.withPrimitiveTopology(PrimitiveTopology.QUADS)
 			.withDepthStencilState(DepthStencilState.DEFAULT)
 			.withCull(false)
 			.build());
 
 	/** {@link #GROUND}, from packed vertices (see {@link #PACKED}). */
-	static final RenderPipeline GROUND_PACKED = RenderPipelines.register(RenderPipeline.builder(RenderPipelines.GLOBALS_SNIPPET)
-			.withBindGroupLayout(BindGroupLayouts.PROJECTION)
-			.withBindGroupLayout(BindGroupLayouts.FOG)
-			.withBindGroupLayout(BindGroupLayouts.DYNAMIC_TRANSFORMS)
-			.withBindGroupLayout(BindGroupLayouts.SAMPLER0_SAMPLER1_SAMPLER2)
+	static final RenderPipeline GROUND_PACKED = RenderPipelines.register(RenderPipeline.builder(FAR_GROUND)
 			.withLocation(OuterCraft.id("pipeline/far_ground_packed"))
-			.withVertexShader(OuterCraft.id("core/far_ground"))
-			.withFragmentShader(OuterCraft.id("core/far_ground"))
 			.withShaderDefine("PACKED")
 			.withColorTargetState(ColorTargetState.DEFAULT)
 			.withVertexBinding(0, PACKED)
-			.withPrimitiveTopology(PrimitiveTopology.QUADS)
 			.withDepthStencilState(DepthStencilState.DEFAULT)
 			.withCull(true)
 			.build());
 
 	/** {@link #GROUND_CUT_OUT}, from packed vertices. */
-	static final RenderPipeline GROUND_CUT_OUT_PACKED = RenderPipelines.register(RenderPipeline.builder(RenderPipelines.GLOBALS_SNIPPET)
-			.withBindGroupLayout(BindGroupLayouts.PROJECTION)
-			.withBindGroupLayout(BindGroupLayouts.FOG)
-			.withBindGroupLayout(BindGroupLayouts.DYNAMIC_TRANSFORMS)
-			.withBindGroupLayout(BindGroupLayouts.SAMPLER0_SAMPLER1_SAMPLER2)
+	static final RenderPipeline GROUND_CUT_OUT_PACKED = RenderPipelines.register(RenderPipeline.builder(FAR_GROUND)
 			.withLocation(OuterCraft.id("pipeline/far_ground_cut_out_packed"))
-			.withVertexShader(OuterCraft.id("core/far_ground"))
-			.withFragmentShader(OuterCraft.id("core/far_ground"))
 			.withShaderDefine("PACKED")
 			.withColorTargetState(ColorTargetState.DEFAULT)
 			.withVertexBinding(0, PACKED)
-			.withPrimitiveTopology(PrimitiveTopology.QUADS)
 			.withDepthStencilState(DepthStencilState.DEFAULT)
 			.withCull(true)
 			.build());
@@ -1200,18 +1179,11 @@ public final class FarGroundRenderer {
 			WATER_IN_THE_WORLD = packedWater("pipeline/far_water_in_the_world", DepthStencilState.DEFAULT);
 
 	private static RenderPipeline packedWater(String location, DepthStencilState depth) {
-		return RenderPipelines.register(RenderPipeline.builder(RenderPipelines.GLOBALS_SNIPPET)
-				.withBindGroupLayout(BindGroupLayouts.PROJECTION)
-				.withBindGroupLayout(BindGroupLayouts.FOG)
-				.withBindGroupLayout(BindGroupLayouts.DYNAMIC_TRANSFORMS)
-				.withBindGroupLayout(BindGroupLayouts.SAMPLER0_SAMPLER1_SAMPLER2)
+		return RenderPipelines.register(RenderPipeline.builder(FAR_GROUND)
 				.withLocation(OuterCraft.id(location))
-				.withVertexShader(OuterCraft.id("core/far_ground"))
-				.withFragmentShader(OuterCraft.id("core/far_ground"))
 				.withShaderDefine("PACKED")
 				.withColorTargetState(new ColorTargetState(BlendFunction.TRANSLUCENT))
 				.withVertexBinding(0, PACKED)
-				.withPrimitiveTopology(PrimitiveTopology.QUADS)
 				.withDepthStencilState(depth)
 				.withCull(true)
 				.build());

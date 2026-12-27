@@ -35,20 +35,26 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.OptionInstance;
 import net.minecraft.client.Options;
 import net.minecraft.client.gui.screens.worldselection.WorldCreationUiState;
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.LightLayer;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.chunk.status.ChunkStatus;
 import net.minecraft.world.level.levelgen.presets.WorldPresets;
+import net.minecraft.world.phys.Vec3;
 
 import dev.outercraft.OuterCraft;
+import dev.outercraft.client.ClientSystem;
 import dev.outercraft.client.debug.FrameProbe;
 import dev.outercraft.client.render.FarGroundRenderer;
 import dev.outercraft.client.render.KnownGround;
+import dev.outercraft.client.round.RoundThings;
 import dev.outercraft.client.settings.ClientSettings;
 import dev.outercraft.lod.RealGround;
 import dev.outercraft.math.CubeFace;
@@ -58,6 +64,7 @@ import dev.outercraft.universe.BodySpec;
 import dev.outercraft.universe.Frame;
 import dev.outercraft.universe.PlotLayout;
 import dev.outercraft.universe.Universe;
+import dev.outercraft.universe.UniverseClock;
 import dev.outercraft.worldgen.PlanetBiome;
 
 /**
@@ -224,6 +231,27 @@ final class LookLab {
 				server.runOnServer(OuterCraftClientGameTest::letPlayerHover);
 				return "there";
 			}
+			// lookat <face> <lx> <up> <lz> [body]: toward where a place on a face's map is drawn, from wherever the player is at that body
+			case "lookat" -> {
+				CubeFace face = Arrays.stream(CubeFace.values()).filter(f -> f.friendlyName().equals(words[1])).findFirst().orElseThrow();
+				BodySpec body = words.length > 5 ? body(words[5]) : home;
+				FaceTransform map = body.faceTransform(face);
+				Vector3d place = new Vector3d(map.originX() + number(words[2]), PlotLayout.SURFACE_Y + number(words[3]), map.originZ() + number(words[4]));
+				return context.computeOnClient(mc -> {
+					Vec3 camera = mc.gameRenderer.mainCamera().position();
+					Vector3d way = RoundThings.drawn(place.x, place.y, place.z);
+
+					if (way == null) {
+						Frame frame = ClientSystem.current().frameAt(camera.x, camera.y, camera.z);
+						double t = UniverseClock.time(mc.level);
+						Vector3d at = map.plotToBody(place, new Vector3d());
+						way = (frame.isFace() ? frame.transform().bodyToPlot(at, at) : frame.spaceToPlot(body.spin().toSpace(at, t, at), t, at)).sub(camera.x, camera.y, camera.z);
+					}
+
+					OuterCraftClientGameTest.aim(mc, new Vec3(way.x, way.y, way.z).normalize());
+					return String.format(Locale.ROOT, "%.0f blocks off", way.length());
+				});
+			}
 			// look <yaw> <pitch>
 			case "look" -> {
 				context.runOnClient(mc -> {
@@ -330,6 +358,12 @@ final class LookLab {
 				context.waitTicks(Integer.parseInt(words[1]));
 				return context.computeOnClient(mc -> FrameProbe.stats().toString());
 			}
+			// card <ticks> [least ms]: what the graphics card does in a frame meanwhile, by the passes drawn in
+			case "card" -> {
+				context.runOnClient(mc -> CardTimes.start());
+				context.waitTicks(Integer.parseInt(words[1]));
+				return context.computeOnClient(mc -> CardTimes.stop(words.length > 2 ? number(words[2]) : 0.03));
+			}
 			// slow on [least ms], slow off: what the render thread did meanwhile in frames that took longer
 			case "slow" -> {
 				if (words[1].equals("on")) {
@@ -421,7 +455,7 @@ final class LookLab {
 							Class<?> type = field.getType();
 							String to = words[3];
 							field.set(null, type == boolean.class ? (Object) Boolean.valueOf(to) : type == int.class ? (Object) Integer.valueOf(to) : type == float.class ? (Object) Float.valueOf(to)
-									: type == double.class ? (Object) Double.valueOf(to) : to);
+									: type == double.class ? (Object) Double.valueOf(to) : to.equals("null") ? null : to);
 						}
 
 						return String.valueOf(field.get(null));
@@ -532,6 +566,33 @@ final class LookLab {
 					throw new AssertionError(e);
 				}
 			}
+			// block <x> <y> <z>: what is there as the client has it, and as the server does
+			case "block" -> {
+				BlockPos pos = new BlockPos(Integer.parseInt(words[1]), Integer.parseInt(words[2]), Integer.parseInt(words[3]));
+				String there = server.computeOnServer(s -> s.overworld().getBlockState(pos) + " " + light(s.overworld(), pos));
+				return context.computeOnClient(mc -> "client " + mc.level.getBlockState(pos) + " " + light(mc.level, pos) + (mc.level.getChunkSource().getChunkNow(pos.getX() >> 4, pos.getZ() >> 4) == null ? " (no chunk now)" : "")) + ", server " + there;
+			}
+			// stand: no longer hovering, as "face" and "view" leave the player
+			case "stand" -> {
+				server.runOnServer(OuterCraftClientGameTest::stopFlying);
+				context.waitTicks(10);
+				return "standing";
+			}
+			// round <walls, frames, flying, ...>: one of RoundChecks'
+			case "round" -> {
+				return RoundChecks.look(context, server, words[1]);
+			}
+			// Whether the crosshair is on what is drawn under it, along so many sight lines; and blocks for it here and there by the flat edge, about a z on it.
+			case "aim" -> {
+				return RoundAimChecks.of(context, Integer.parseInt(words[1])).toString();
+			}
+			// Where a thing with a tag is, by the server and by the client.
+			case "tagged" -> {
+				return RoundAimChecks.tagged(context, server, words[1]);
+			}
+			case "scatter" -> {
+				return RoundAimChecks.scatter(server, Integer.parseInt(words[1]));
+			}
 			case "where" -> {
 				return context.computeOnClient(mc -> {
 					Frame frame = Universe.layout().frameAt(mc.player.getX(), mc.player.getY(), mc.player.getZ());
@@ -602,6 +663,11 @@ final class LookLab {
 
 	private static String name(int block) {
 		return BuiltInRegistries.BLOCK.getKey(Block.stateById(block).getBlock()).getPath();
+	}
+
+	/** How light it is there: by lamps, and by the sky. */
+	private static String light(Level level, BlockPos pos) {
+		return "light " + level.getBrightness(LightLayer.BLOCK, pos) + "/" + level.getBrightness(LightLayer.SKY, pos);
 	}
 
 	private static double number(String word) {

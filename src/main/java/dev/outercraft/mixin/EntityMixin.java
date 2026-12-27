@@ -14,12 +14,15 @@ import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.Leashable;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.VoxelShape;
 
+import dev.outercraft.interact.Tethers;
 import dev.outercraft.physics.CrossFrameCollision;
 import dev.outercraft.physics.SpacePhysics;
 import dev.outercraft.universe.Interstellar;
@@ -66,6 +69,19 @@ abstract class EntityMixin {
 		}
 	}
 
+	/** A lead whose ends are on either side of a planet's edge pulls along the ground (see {@link Tethers}). */
+	@WrapOperation(method = "baseTick", at = @At(value = "INVOKE",
+			target = "Lnet/minecraft/world/entity/Leashable;tickLeash(Lnet/minecraft/server/level/ServerLevel;Lnet/minecraft/world/entity/Entity;)V"))
+	private void outercraft$leadOverAnEdge(ServerLevel level, Entity self, Operation<Void> original) {
+		Leashable.LeashData lead = ((Leashable) self).getLeashData();
+
+		if (lead == null) {
+			original.call(level, self);
+		} else {
+			Tethers.tick((Entity & Leashable) self, lead, () -> original.call(level, self));
+		}
+	}
+
 	/** Moves longer than this, in blocks, are long. */
 	@Unique
 	private static final double LONG_MOVE = 4;
@@ -76,6 +92,14 @@ abstract class EntityMixin {
 			cancellable = true)
 	private static void outercraft$addNeighboringFaceBlocks(Entity source, Level level, List<VoxelShape> entityColliders, AABB boundingBox, CallbackInfoReturnable<List<VoxelShape>> cir) {
 		if (!UniverseDimension.is(level)) {
+			return;
+		}
+
+		List<VoxelShape> flat = CrossFrameCollision.flat.blocks(source, boundingBox);
+
+		if (flat != null) {
+			flat.addAll(entityColliders);
+			cir.setReturnValue(flat);
 			return;
 		}
 

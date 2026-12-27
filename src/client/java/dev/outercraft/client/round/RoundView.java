@@ -1,0 +1,456 @@
+package dev.outercraft.client.round;
+
+import org.joml.Matrix3d;
+import org.joml.Matrix3dc;
+import org.joml.Matrix4d;
+import org.joml.Matrix4f;
+import org.joml.Matrix4fc;
+import org.joml.Quaterniond;
+import org.joml.Vector3d;
+import org.joml.Vector3dc;
+import org.jspecify.annotations.Nullable;
+
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.util.Util;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.phys.Vec3;
+
+import dev.outercraft.WorldMemory;
+import dev.outercraft.client.ClientSystem;
+import dev.outercraft.client.render.PackTargets;
+import dev.outercraft.environment.DayLayers;
+import dev.outercraft.interact.RoundAim;
+import dev.outercraft.math.CubeFace;
+import dev.outercraft.physics.GravityField;
+import dev.outercraft.players.RoundPlayers;
+import dev.outercraft.round.RoundLight;
+import dev.outercraft.round.RoundPicture;
+import dev.outercraft.round.RoundPictures;
+import dev.outercraft.round.RoundShape;
+import dev.outercraft.universe.BodySpec;
+import dev.outercraft.universe.Frame;
+import dev.outercraft.universe.SolarTime;
+import dev.outercraft.universe.UniverseClock;
+import dev.outercraft.universe.UniverseDimension;
+import dev.outercraft.worldgen.PlanetTerrain;
+
+/**
+ * Planets drawn as balls (Phase 10), for whoever has them so: what this frame is drawn by. The world stays as it is, blocks on their
+ * grid on the six faces of a cube; everything that draws a planet, or something on it, asks here where that goes. It is laid against
+ * the map where the player's feet are ({@link RoundPicture}), so what is close by is where the game has it, and the planet turns
+ * under whoever walks on it.
+ */
+public final class RoundView {
+	/** How long it takes to follow a player down (seconds), so that uneven ground overhead does not shake it. */
+	private static final double UNDER_TIME = 0.4;
+
+	/** Whether planets are drawn so ({@link RoundSwitch}), as of this frame. */
+	private static volatile boolean on;
+	private static volatile @Nullable RoundView now;
+	/** How far the picture has followed the player down, when it last did, and the ground over them. */
+	private static double under;
+	private static long underAt;
+	private static int underX, underZ, underGround;
+	private static @Nullable Frame underIn;
+	private static int changes;
+
+	static {
+		DayLayers.pictured = RoundView::ticksAt;
+		RoundPlayers.onClient = player -> on && player == Minecraft.getInstance().player;
+		RoundAim.onClient = (frame, feet) -> RoundPictures.of(frame, feet, under);
+		WorldMemory.ofClient(() -> {
+			now = null;
+			underIn = null;
+		});
+	}
+
+	private final Frame frame;
+	private final RoundPicture picture;
+	private final Matrix3d mapToBody;
+	private final Vector3d eye;
+	private final Vec3 camera;
+	/** Where the game has who it is seen by: near an edge a little off their feet ({@link RoundWalk#between}). */
+	private Vec3 viewer = Vec3.ZERO;
+	private final RoundBounds bounds;
+	private final double time;
+	/** Where the eye is on the ball; and where all that is not on the planet is seen from, and how it is turned for that: the same, but where only part of the ball is there. */
+	private final Vector3d eyeOnBall, skyEye;
+	private final Matrix3d skyTurn;
+	/** Which way the star is, in the body's axes; zero at the star itself. */
+	private final Vector3d sun;
+	private final double height;
+	private final RoundHorizon horizon;
+	/** The last view of it asked for, and what is seen in that. */
+	private final Matrix4f sightOf = new Matrix4f();
+	private @Nullable RoundSight sight;
+	private @Nullable RoundBeyond beyond;
+
+	private RoundView(Frame frame, double time, RoundPicture picture, Matrix3d mapToBody, Vector3d eye, Vec3 camera, Vector3d sun) {
+		this.frame = frame;
+		this.time = time;
+		this.picture = picture;
+		this.mapToBody = mapToBody;
+		this.eye = eye;
+		this.camera = camera;
+		this.sun = sun;
+		this.bounds = RoundBounds.of(frame.body(), picture.shape());
+		this.eyeOnBall = picture.onBall(eye);
+		this.horizon = new RoundHorizon(eyeOnBall, solid());
+		this.height = height(picture.shape(), eyeOnBall.length());
+		double amount = picture.amount();
+		this.skyEye = new Vector3d(eye).lerp(eyeOnBall, amount);
+		this.skyTurn = amount == 1 ? new Matrix3d(picture.turn()) : new Matrix3d().rotation(new Quaterniond().slerp(new Quaterniond().setFromNormalized(picture.turn()), amount));
+	}
+
+	/** What this frame is drawn by, or null while planets are drawn as cubes and where there are none. */
+	public static @Nullable RoundView now() {
+		return now;
+	}
+
+	/** Whether planets are drawn as balls. */
+	public static boolean isOn() {
+		return on;
+	}
+
+	/** Called each frame, once it is known where it is seen from. */
+	public static void update(ClientLevel level, Vec3 camera, Entity viewer, float partialTicks) {
+		on = RoundSwitch.isOn();
+		RoundView before = now, seen = on && UniverseDimension.is(level) && !ClientSystem.interstellarAt(camera) ? seen(level, camera, RoundWalk.between(viewer, partialTicks)) : null;
+		now = seen;
+
+		if (seen != null) {
+			seen.viewer = viewer.getPosition(partialTicks);
+		}
+
+		if ((before == null ? null : before.bounds) != (seen == null ? null : seen.bounds)) {
+			changes++;
+		}
+
+		if (goesOn(before, seen)) {
+			Vector3dc ground = seen.picture.drawnFeet();
+			PackTargets.mapChanged.changed(seen.mapToBall().transpose().mul(before.mapToBall()), before.drawnAt(ground), seen.drawnAt(ground));
+		}
+
+		RoundUniforms.startFrame();
+	}
+
+	/**
+	 * Whether the camera goes about on one planet drawn as a ball from the one frame to the next, over an edge or not. Shader packs that take the last picture
+	 * into the next one are told how the ball has turned under it since, as they are of a change of maps elsewhere.
+	 */
+	private static boolean goesOn(@Nullable RoundView before, @Nullable RoundView now) {
+		return before != null && now != null && before.frame.face() != null && now.frame.face() != null && before.body() == now.body();
+	}
+
+	/** Whether going from one frame of the universe to another is all told by that. */
+	public static boolean goesOn(Frame from, Frame to) {
+		return now != null && from.isFace() && to.isFace() && from.body() == to.body();
+	}
+
+	/** Where something on the ball is drawn, in the camera's map. */
+	private Vector3d drawnAt(Vector3dc onBall) {
+		Vector3d at = picture.laid().transform(new Vector3d(onBall).sub(picture.drawnFeet())).add(picture.feet()).sub(eye);
+		return mapToBody.transformTranspose(at).add(camera.x, camera.y, camera.z);
+	}
+
+	/** How often things have come to be drawn elsewhere other than by going about: what was in view may not be any more. */
+	public static int changes() {
+		return changes;
+	}
+
+	private static @Nullable RoundView seen(ClientLevel level, Vec3 camera, Vec3 feetAt) {
+		Frame frame = ClientSystem.current().frameAt(camera.x, camera.y, camera.z);
+
+		if (frame == null) {
+			return null;
+		}
+
+		BodySpec body = frame.body();
+		double t = UniverseClock.time(level) + Minecraft.getInstance().getDeltaTracker().getGameTimeDeltaPartialTick(true);
+		// (Space's axes to the map's undone, after the body's turn in space.)
+		Matrix3d mapToBody = frame.fromSpace(t, new Matrix3d()).mul(body.spin().toSpace(t, new Matrix3d())).transpose();
+		Vector3d eye = inBody(frame, t, camera), feet = inBody(frame, t, feetAt);
+		RoundPicture picture = RoundPictures.of(frame, feet, frame.face() == null ? 0 : under(frame, feetAt));
+		return picture == null ? null : new RoundView(frame, t, picture, mapToBody, eye, camera, SolarTime.sunInBody(ClientSystem.current(), body, t, new Vector3d()));
+	}
+
+	private static Vector3d inBody(Frame frame, double t, Vec3 at) {
+		Vector3d place = new Vector3d(at.x, at.y, at.z);
+		return frame.face() != null ? frame.transform().plotToBody(place, place) : frame.body().spin().toBody(frame.plotToSpace(place, t, place), t, place);
+	}
+
+	/** How far the picture goes by the depth of a player under the ground, 0 to 1. */
+	private static double under(Frame frame, Vec3 feet) {
+		BodySpec body = frame.body();
+		int x = (int) Math.floor(feet.x) - frame.transform().originX(), z = (int) Math.floor(feet.z) - frame.transform().originZ();
+		boolean elsewhere = !frame.equals(underIn);
+
+		if (elsewhere || x != underX || z != underZ) {
+			underGround = body.hasSurface() ? PlanetTerrain.of(body).groundOffset(frame.face(), x, z) : PlanetTerrain.NO_GROUND;
+			underX = x;
+			underZ = z;
+		}
+
+		double there = RoundPictures.under(body, underGround, feet.y - frame.transform().originY());
+		long time = Util.getNanos();
+		// (Over an edge the ground is the same: only from somewhere else altogether is it there at once.)
+		boolean before = underIn != null && underIn.body() == body && underIn.isFace() && time - underAt < 1_000_000_000L;
+		under = before ? under + (there - under) * (1 - Math.exp((underAt - time) / 1e9 / UNDER_TIME)) : there;
+		underAt = time;
+		underIn = frame;
+		return under < 1e-3 ? 0 : under > 1 - 1e-3 ? 1 : under;
+	}
+
+	private static double smooth(double x) {
+		x = Math.clamp(x, 0, 1);
+		return x * x * (3 - 2 * x);
+	}
+
+	/** The frame the camera is in: one of the body's faces, its space, or a plot that goes round it. */
+	public Frame frame() {
+		return frame;
+	}
+
+	public BodySpec body() {
+		return frame.body();
+	}
+
+	/** How that body is drawn, in its own coordinates. */
+	public RoundPicture picture() {
+		return picture;
+	}
+
+	/** Where the sections of it are drawn. */
+	public RoundBounds bounds() {
+		return bounds;
+	}
+
+	/**
+	 * Which sides of a section's blocks can be seen as it is drawn: a bit for each of its map's axes, x, y and z, for those that face
+	 * that way, then for each those that face the other way.
+	 */
+	public int sidesSeen(CubeFace face, int x, int y, int z) {
+		if (picture.amount() < 1) {
+			return 63;
+		}
+
+		float[] lie = bounds.sides(face, x, y, z);
+		double wayX = eyeOnBall.x - lie[0], wayY = eyeOnBall.y - lie[1], wayZ = eyeOnBall.z - lie[2], away = Math.sqrt(wayX * wayX + wayY * wayY + wayZ * wayZ);
+		int seen = 0;
+
+		for (int axis = 0; axis < 3; axis++) {
+			int way = RoundBounds.WAY + axis * 3;
+			double toward = wayX * lie[way] + wayY * lie[way + 1] + wayZ * lie[way + 2], least = -lie[RoundBounds.REACHES + axis] - lie[RoundBounds.CHANGES + axis] * away;
+			seen |= (toward > least ? 1 : 0) << axis | (-toward > least ? 8 : 0) << axis;
+		}
+
+		return seen;
+	}
+
+	/** Where the camera is on the ball, from its middle, in the body's axes and the ball's own size. */
+	public Vector3dc eyeOnBall() {
+		return eyeOnBall;
+	}
+
+	/** What is in view of it, by a matrix from places round the camera in its map's axes to the view's clip space. Render thread. */
+	public RoundSight sight(Matrix4fc cull) {
+		if (sight == null || !sightOf.equals(cull)) {
+			sightOf.set(cull);
+			sight = new RoundSight(this, cull);
+		}
+
+		return sight;
+	}
+
+	/** What lies beyond the edges near the camera, which is over a face. Render thread. */
+	RoundBeyond beyond() {
+		if (beyond == null) {
+			beyond = new RoundBeyond(this);
+		}
+
+		return beyond;
+	}
+
+	/** What the planet hides from the camera. */
+	public RoundHorizon horizon() {
+		return horizon;
+	}
+
+	/** What the planet hides from the camera of what is over its ground: also from down in that. */
+	public RoundHorizon skyline() {
+		RoundShape shape = RoundPictures.shape(body());
+		RoundShape.Spot spot = new RoundShape.Spot();
+		Vector3d at = frame.face() == null ? shape.find(eye.x, eye.y, eye.z, spot).at : shape.find(frame.face(), eye.x, eye.y, eye.z, spot).at;
+		return new RoundHorizon(at, body().hasSurface() ? Math.min(RoundHorizon.underGround(shape, PlanetTerrain.of(body()).maxDepth()), at.length() - 1) : 0);
+	}
+
+	/** The ball under all of the planet's ground, which hides what is past the horizon; none for a player down in it, or where there is no ground. */
+	private double solid() {
+		RoundShape shape = picture.shape();
+		return body().hasSurface() && shape.under() == 0 && picture.amount() == 1 ? RoundHorizon.underGround(shape, PlanetTerrain.of(body()).maxDepth()) : 0;
+	}
+
+	/** How far from the ball's middle what is so many blocks over the body's half-width is drawn, over the middle of a face. */
+	public static double radius(RoundShape shape, double height) {
+		return shape.find(CubeFace.POS_Y, 0, shape.halfWidth() + height, 0, new RoundShape.Spot()).at.length();
+	}
+
+	/** The other way round: how high, in blocks, what is this far from the middle is. */
+	private static double height(RoundShape shape, double radius) {
+		double low = -shape.halfWidth(), high = Math.max(radius, shape.halfWidth()) * 2;
+		RoundShape.Spot spot = new RoundShape.Spot();
+
+		for (int i = 0; i < 40; i++) {
+			double middle = (low + high) / 2;
+
+			if (shape.find(CubeFace.POS_Y, 0, shape.halfWidth() + middle, 0, spot).at.length() < radius) {
+				low = middle;
+			} else {
+				high = middle;
+			}
+		}
+
+		return (low + high) / 2;
+	}
+
+	/** How high over the body's half-width the camera is, as it looks, in blocks. */
+	public double height() {
+		return height;
+	}
+
+	/** Which way the star is, in the body's axes; zero at the star itself. */
+	public Vector3dc sun() {
+		return sun;
+	}
+
+	/** How far, 0 to 1, the planet is lit as those in the sky are, not as its ground is for who stands on it: more the higher up. */
+	public double fromAfar() {
+		return smooth((eyeOnBall.length() / (RoundShape.BALL * body().halfWidth()) - 1.1) / 0.7);
+	}
+
+	/** Which way up is at a place of the body for the time of day there: out of the ball, and toward the star as gravity's up turns to the middle. */
+	public Vector3d up(CubeFace face, Vector3dc place) {
+		Vector3d up = new Vector3d(picture.shape().find(face, place.x(), place.y(), place.z(), new RoundShape.Spot()).way);
+		double space = GravityField.blend(body(), place.x(), place.y(), place.z());
+		return space == 0 ? up : up.lerp(sun, space).normalize();
+	}
+
+	/** What time of day it looks like at a place; none of this one's business (NaN) but on the planet the camera is on. */
+	private static double ticksAt(Vec3 place) {
+		RoundView view = now;
+
+		if (view == null || view.frame.face() == null || view.sun.lengthSquared() == 0) {
+			return Double.NaN;
+		}
+
+		Frame there = place.equals(view.camera) ? view.frame : ClientSystem.current().frameAt(place.x, place.y, place.z);
+
+		if (there == null || there.face() == null || there.body() != view.body()) {
+			return Double.NaN;
+		}
+
+		Vector3d at = there.transform().plotToBody(new Vector3d(place.x, place.y, place.z), new Vector3d());
+		return at.lengthSquared() == 0 ? Double.NaN : RoundLight.ticks(view.up(there.face(), at), view.sun);
+	}
+
+	// ---- What is not on the planet: seen from the camera's place on the ball, and turned as that is laid. ----
+
+	/** Turns the camera's map's axes to the same as all that is not on the planet is drawn in. */
+	public Matrix3d skyTurn() {
+		return new Matrix3d(mapToBody).transpose().mul(skyTurn).mul(mapToBody);
+	}
+
+	/** Where in the camera's map all that is seen from. */
+	public Vec3 skyCamera() {
+		Vector3d moved = mapToBody.transformTranspose(new Vector3d(skyEye).sub(eye));
+		return camera.add(moved.x, moved.y, moved.z);
+	}
+
+	/** The same from the body's middle, in its own axes. */
+	public Vector3dc skyEye() {
+		return skyEye;
+	}
+
+	/** Turns the camera's map's axes to the ball's own, which are the body's. */
+	public Matrix3d mapToBall() {
+		return new Matrix3d(skyTurn).transpose().mul(mapToBody);
+	}
+
+	/** Where the ball's middle is drawn from the camera, in its map's axes. */
+	public Vector3d middle() {
+		return mapToBody.transformTranspose(picture.middle(new Vector3d()).sub(eye));
+	}
+
+	/** Where it is seen from, in the camera's map. */
+	public Vec3 camera() {
+		return camera;
+	}
+
+	/** The same in the body's own coordinates. */
+	public Vector3dc eye() {
+		return eye;
+	}
+
+	/** Whether a place from the camera is who it is seen by. */
+	public boolean isViewer(Vector3dc place) {
+		return place.distanceSquared(viewer.x - camera.x, viewer.y - camera.y, viewer.z - camera.z) < 1e-8;
+	}
+
+	/** Turns the camera's map's axes to the body's. */
+	public Matrix3dc mapToBody() {
+		return mapToBody;
+	}
+
+	/**
+	 * Where a place in the universe's maps is from the camera, in the camera's own map's axes: also one on another face of the planet or
+	 * over it. Null if it is not at the planet the camera is at, or on something that goes round that.
+	 */
+	public @Nullable Vector3d fromCamera(double x, double y, double z) {
+		int r = body().halfWidth();
+
+		if (frame.face() == null || Math.abs(x - frame.transform().originX()) > r || Math.abs(z - frame.transform().originZ()) > r) {
+			Frame there = ClientSystem.current().frameAt(x, y, z);
+
+			if (there == null || there.body() != body() || there.isPlot()) {
+				return null;
+			}
+
+			if (!there.equals(frame)) {
+				return mapToBody.transformTranspose(inBody(there, time, new Vec3(x, y, z)).sub(eye));
+			}
+		}
+
+		return new Vector3d(x, y, z).sub(camera.x, camera.y, camera.z);
+	}
+
+	/**
+	 * Which way something is from a place on the planet, as both are drawn, to who stands there.
+	 *
+	 * @param frame the face the place is on, and {@code from} where that is in the world's maps
+	 * @param way that by the world's maps, and as it is drawn: both in the axes of the map the place is in
+	 */
+	public Vector3d asDrawn(Frame frame, Vec3 from, Vector3d way) {
+		Vector3d at = inBody(frame, time, from), to = frame.transform().directionToBody(way, new Vector3d()).add(at), drawn = new Vector3d();
+		Quaterniond turned = new Quaterniond();
+		picture.thing(at.x, at.y, at.z, turned, drawn);
+		turned.transformInverse(picture.place(to.x, to.y, to.z, to).sub(drawn));
+		return frame.transform().directionToPlot(to, way);
+	}
+
+	/** Turns the axes of the map a place is in to the camera's own map's. */
+	public Matrix3dc axesAt(double x, double y, double z) {
+		Frame there = ClientSystem.current().frameAt(x, y, z);
+		return there == null || there.equals(frame) ? new Matrix3d() : axes(there);
+	}
+
+	/** Turns a frame's map's axes to the camera's own map's. */
+	public Matrix3dc axes(Frame there) {
+		return frame.fromSpace(time, new Matrix3d()).mul(there.fromSpace(time, new Matrix3d()).transpose());
+	}
+
+	/** From places round the camera, in its map's axes, to places in the body. */
+	public Matrix4d mapToBody(Matrix4d out) {
+		return out.translation(eye).mul(new Matrix4d(mapToBody));
+	}
+}

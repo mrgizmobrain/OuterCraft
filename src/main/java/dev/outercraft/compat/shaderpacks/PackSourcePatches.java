@@ -89,6 +89,11 @@ public final class PackSourcePatches {
 	public static final String DAY_HERE = "outercraft_dayHere";
 	/** A float uniform: how far from the body's middle its faces' daylight goes. */
 	public static final String DAY_REACH = "outercraft_dayReach";
+	/**
+	 * A vec4 uniform, for planets drawn as balls (see {@link PackBend}): which way the star is in the planet's axes, and 1 to 2 the farther up it is
+	 * seen from; 0 for cubes. The light then goes by how high the star stands over each place instead of by its face.
+	 */
+	public static final String BALL_SUN = "outercraft_ballSun";
 	/** A vec3 uniform: the sky's color where the camera is as it is from the ground, however black the sky is up there. */
 	public static final String DAY_SKY = "outercraft_daySky";
 
@@ -117,6 +122,9 @@ public final class PackSourcePatches {
 	 * edges, is worked out in the body's axes, from its middle: its face is the one it is farthest out along, and how far
 	 * it is from a neighbor is how much farther out it is along its own face's way than along the neighbor's (FaceBlend's
 	 * measure: along the ground from the edge, plus its height). Brightness from a level is the game's lightmap's curve.
+	 *
+	 * <p>On a planet drawn as a ball ({@link #BALL_SUN}) it is as bright as the game's sky light is at the time of day the star's height there
+	 * makes it ({@code round_light.glsl} does the same without a pack), and from high up as a planet seen from space.
 	 */
 	static final String LIGHT_FUNCTIONS = """
 			uniform mat4 outercraft_viewToBody;
@@ -124,6 +132,13 @@ public final class PackSourcePatches {
 			uniform vec3 outercraft_dayMinus;
 			uniform float outercraft_dayHere;
 			uniform float outercraft_dayReach;
+			uniform vec4 outercraft_ballSun;
+
+			float outercraft_ballDay(vec3 q) {
+			    float height = dot(normalize(q), outercraft_ballSun.xyz);
+			    float ticks = 6000.0 + acos(clamp(height / 0.81649658, -1.0, 1.0)) * 3819.7186;
+			    return mix(1.0 - 0.76 * clamp((ticks - 11270.0) / 1870.0, 0.0, 1.0), 0.01 + 0.99 * smoothstep(-0.1, 0.4, height), outercraft_ballSun.w - 1.0);
+			}
 
 			float outercraft_dayOf(vec3 n) {
 			    return dot(max(n, vec3(0.0)), outercraft_dayPlus) + dot(max(-n, vec3(0.0)), outercraft_dayMinus);
@@ -140,6 +155,10 @@ public final class PackSourcePatches {
 			}
 
 			float outercraft_brightest(vec3 q, float sky) {
+			    if (outercraft_ballSun.w > 0.5) {
+			        return outercraft_ballDay(q) * outercraft_bright(sky);
+			    }
+
 			    vec3 a = abs(q);
 			    vec3 n;
 			    vec3 u;
@@ -286,6 +305,7 @@ public final class PackSourcePatches {
 			uniform mat4 outercraft_viewToBody;
 			uniform vec4 outercraft_cloudSun;
 			uniform vec3 outercraft_cloudLight;
+			uniform vec4 outercraft_ballSun;
 
 			float outercraft_starlight(vec3 place) {
 			    if (outercraft_cloudSun.w <= 0.0) {
@@ -294,7 +314,7 @@ public final class PackSourcePatches {
 
 			    vec3 along = abs(place);
 			    float most = max(max(along.x, along.y), along.z);
-			    vec3 up = normalize(smoothstep(vec3(most - outercraft_cloudSun.w), vec3(most), along) * sign(place));
+			    vec3 up = outercraft_ballSun.w > 0.5 ? normalize(place) : normalize(smoothstep(vec3(most - outercraft_cloudSun.w), vec3(most), along) * sign(place));
 			    float height = dot(up, outercraft_cloudSun.xyz);
 			    return min(outercraft_cloudLight.x + outercraft_cloudLight.y * clamp((height + 0.42) / 0.455, 0.0, 1.0) + outercraft_cloudLight.z * max(height, 0.0), 3.0);
 			}
@@ -400,7 +420,8 @@ public final class PackSourcePatches {
 			SCALED_UP = Pattern.compile("\\bposition_clip\\.xy\\s*\\*\\s*taau_render_scale\\b");
 
 	/** A stage's main function, what tells a vertex stage, and a fragment stage's color written as packs of old do. */
-	private static final Pattern MAIN = Pattern.compile("\\bvoid\\s+main\\s*\\(\\s*(?:void)?\\s*\\)"), PLACES = Pattern.compile("\\bgl_Position\\b"),
+	static final Pattern MAIN = Pattern.compile("\\bvoid\\s+main\\s*\\(\\s*(?:void)?\\s*\\)");
+	private static final Pattern PLACES = Pattern.compile("\\bgl_Position\\b"),
 			COLORS = Pattern.compile("\\bgl_FragData\\s*\\[\\s*0\\s*\\]\\s*(?:\\.\\s*\\w+\\s*)?="), VARYING = Pattern.compile("\\bvarying\\s");
 
 	/** The programs of a pack that are given the ground's sky throughout (by name, as in its files): what shows of a planet from above. */
@@ -1012,11 +1033,14 @@ public final class PackSourcePatches {
 
 	/** Adds the declarations of OuterCraft's own uniforms after the version and extension lines. */
 	private static String declare(String source, String more) {
-		StringBuilder out = new StringBuilder(source);
-		Matcher version = VERSION.matcher(out);
+		return afterVersion(source, "uniform float " + REAL_SUN + ";\n" + more);
+	}
+
+	/** A stage with text put in after its version and extension lines. */
+	static String afterVersion(String source, String more) {
+		Matcher version = VERSION.matcher(source);
 		int at = version.find() ? version.end() : 0;
-		out.insert(at, "uniform float " + REAL_SUN + ";\n" + more);
-		return out.toString();
+		return source.substring(0, at) + more + source.substring(at);
 	}
 
 	/** The source with each sun worked out from the time of day made to read the real one (the same string if there is none). */

@@ -80,13 +80,14 @@ public final class ClientSettings {
 	/** What the file says. */
 	private static @Nullable JsonObject written;
 
+	/** Whether planets are drawn as balls (see {@link dev.outercraft.client.round.RoundSwitch}). */
+	public static final OptionInstance<Boolean> ROUND_WORLDS = onOff("round_worlds", false);
 	public static final OptionInstance<Clouds> CLOUDS = choice("clouds", Clouds.AS_THE_GAMES, Clouds.values());
 	public static final OptionInstance<GroundDetail> FAR_GROUND = choice("far_ground", GroundDetail.NORMAL, GroundDetail.values());
 	/** How strongly a star's light washes over the view close to it. */
 	public static final OptionInstance<Double> STAR_GLARE = share("star_glare");
 	/** The line above the hotbar while a pack or a Thruster fires. */
-	public static final OptionInstance<Boolean> FLIGHT_READOUT = add("flight_readout",
-			OptionInstance.createBoolean("outercraft.settings.flight_readout", OptionInstance.cachedConstantTooltip(about("flight_readout")), true));
+	public static final OptionInstance<Boolean> FLIGHT_READOUT = onOff("flight_readout", true);
 	/** How loud Thrusters and Thruster Packs are. */
 	public static final OptionInstance<Double> ENGINES = share("engines");
 	/** How loud the hum out in space is. */
@@ -111,6 +112,10 @@ public final class ClientSettings {
 	}
 
 	// --- Making them -------------------------------------------------------------------------------------
+
+	private static OptionInstance<Boolean> onOff(String name, boolean usual) {
+		return add(name, OptionInstance.createBoolean("outercraft.settings." + name, OptionInstance.cachedConstantTooltip(about(name)), usual));
+	}
 
 	/** One of several, each with its own text and its own words for the pointer. */
 	private static <E extends Enum<E> & StringRepresentable> OptionInstance<E> choice(String name, E usual, E[] values) {

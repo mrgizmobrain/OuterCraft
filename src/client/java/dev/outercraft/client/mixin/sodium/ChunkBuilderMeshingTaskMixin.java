@@ -132,7 +132,11 @@ abstract class ChunkBuilderMeshingTaskMixin {
 
 		PackTargets.sectionMarker.mark(blockRenderer, own, false, x, y, z);
 		blockRenderer.renderModel(edge, own, pos, new BlockPos(x & 15, y & 15, z & 15));
-		occluder.setOpaque(x & 15, y & 15, z & 15);
+
+		if (own.isSolidRender()) {
+			occluder.setOpaque(x & 15, y & 15, z & 15);
+		}
+
 		return AIR;
 	}
 }

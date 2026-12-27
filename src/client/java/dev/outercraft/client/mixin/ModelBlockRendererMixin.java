@@ -36,7 +36,7 @@ abstract class ModelBlockRendererMixin {
 			@Local(argsOnly = true) BlockAndTintGetter level, @Local(argsOnly = true) BlockState state, @Local(argsOnly = true) BlockPos pos) {
 		if (direction != null && direction != Direction.UP && !(part instanceof SeamCells.Turned)) {
 			// The section's snapshot answers for cells of the neighboring face too.
-			Rot90 turn = SeamMeshing.edgeTopTurn(pos, direction, state, toward -> level.getBlockState(pos.relative(toward)).isSolidRender());
+			Rot90 turn = SeamMeshing.edgeTopTurn(pos, direction, state, toward -> level.getBlockState(pos.relative(toward)));
 
 			if (turn != null) {
 				return SeamMeshing.edgeTops(original.call(part, Direction.UP), turn);

@@ -54,6 +54,7 @@ public final class IrisTargets {
 		PackTargets.mapChanged = PackAxes::mapChanged;
 		PackTargets.world = IrisTargets::world;
 		PackTargets.throughPack = () -> IrisApi.getInstance().isShaderPackInUse();
+		PackTargets.drawsBalls = PackPrograms::drawsBalls;
 		// Cloud shells overhead are drawn by the pack's cloud program, which lights and fogs them as the pack's own.
 		// As Sodium's clouds are (from a mesh, positions, colors and normals): the API's CLOUDS is the game's own
 		// clouds' program, which makes its cells from the game's cloud buffers and fails without them.
@@ -85,7 +86,7 @@ public final class IrisTargets {
 		IrisApi.getInstance().registerShadowRenderCallback(
 				(modelView, projection, x, y, z, partialTick) -> {
 					long start = SHADOW.start();
-					FarGroundRenderer.drawShadow(modelView, projection, x, y, z, IrisShadows::casts);
+					FarGroundRenderer.drawShadow(modelView, projection, x, y, z, IrisShadows::casts, round -> IrisShadows.castingOnABall(round, false));
 					SHADOW.stop(start);
 				});
 		PackTargets.extendedBlocks = upload -> {

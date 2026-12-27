@@ -192,15 +192,28 @@ public final class HandoffService {
 				continue;
 			}
 
+			// What a player has thrown who has the planet drawn as a ball goes over its edges as it looks to them.
+			Handoff.Result thrown = RoundThrow.after(from, entity);
+
+			if (thrown != null) {
+				entity.needsSync = true;
+
+				if (thrown.to().equals(from)) {
+					entity.setPos(thrown.x(), thrown.y(), thrown.z());
+					continue;
+				}
+			}
+
 			Vec3 v = entity.getDeltaMovement();
 			Handoff.Arrival arrival = Handoff.arrive(universe, from, entity.xo, entity.yo, entity.zo, entity.getX(), entity.getY(), entity.getZ(), v.length(), t);
-			Frame to = arrival.to();
+			Frame to = thrown != null ? thrown.to() : arrival.to();
 
 			if (to.id() == from.id() && to.body() == from.body()) {
 				continue;
 			}
 
-			Handoff.Result r = Handoff.compute(universe, from, to, arrival.x(), arrival.y(), arrival.z(), v.x, v.y, v.z, entity.getYRot(), entity.getXRot(), t);
+			Handoff.Result r = thrown != null ? thrown
+					: Handoff.compute(universe, from, to, arrival.x(), arrival.y(), arrival.z(), v.x, v.y, v.z, entity.getYRot(), entity.getXRot(), t);
 
 			if (moves == null) {
 				moves = new ArrayList<>();
@@ -208,7 +221,7 @@ public final class HandoffService {
 
 			// Applied after the loop: moving an entity while iterating the entity list is not safe.
 			moves.add(() -> {
-				entity.snapTo(r.x(), r.y(), r.z(), r.yaw(), 0);
+				entity.snapTo(r.x(), r.y(), r.z(), r.yaw(), thrown != null ? r.pitch() : 0);
 				entity.setYHeadRot(r.yaw());
 				entity.setDeltaMovement(r.vx(), r.vy(), r.vz());
 				entity.resetFallDistance();

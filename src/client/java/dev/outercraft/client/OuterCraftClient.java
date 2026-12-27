@@ -49,6 +49,8 @@ import dev.outercraft.client.render.Plumes;
 import dev.outercraft.client.render.ShootingStars;
 import dev.outercraft.client.render.StarGlare;
 import dev.outercraft.client.render.WindStorm;
+import dev.outercraft.client.round.RoundSwitch;
+import dev.outercraft.client.round.RoundWalk;
 import dev.outercraft.client.settings.ClientSettings;
 import dev.outercraft.client.sound.EngineSound;
 import dev.outercraft.client.view.PlayerOrientation;
@@ -75,7 +77,6 @@ import dev.outercraft.universe.UniversePayload;
 
 /** Client-only entry point: rendering, camera and input hooks are registered from here. */
 public final class OuterCraftClient implements ClientModInitializer {
-	private static final ForeignFaceRenderer FOREIGN_FACES = new ForeignFaceRenderer();
 	/** What a burnt-out lantern's glass (and the flame drawn in it) is darkened by. */
 	private static final int BURNT_OUT_GLASS = 0xFF4A4A4A;
 
@@ -105,10 +106,14 @@ public final class OuterCraftClient implements ClientModInitializer {
 		};
 		ClientTickEvents.END_CLIENT_TICK.register(ClientCosts.tick("ReentryGlow", ReentryGlow::tick));
 		ThrusterPackControl.init();
+		RoundWalk.init();
+		RoundSwitch.init();
 		ClientTickEvents.END_CLIENT_TICK.register(ClientCosts.tick("ReverseThrustControl", ReverseThrustControl::tick));
 		ClientTickEvents.END_CLIENT_TICK.register(ClientCosts.tick("EngineSound", EngineSound::tick));
 		ClientTickEvents.END_CLIENT_TICK.register(ClientCosts.tick("PlayerOrientation", PlayerOrientation::tick));
 		ClientTickEvents.END_CLIENT_TICK.register(ClientCosts.tick("PlayerTilts", PlayerTilts::tick));
+		ClientTickEvents.END_CLIENT_TICK.register(ClientCosts.tick("RoundSwitch", RoundSwitch::tick));
+		ClientTickEvents.END_CLIENT_TICK.register(ClientCosts.tick("RoundWalk", RoundWalk::tick));
 		ClientTickEvents.END_CLIENT_TICK.register(ClientCosts.tick("ShootingStars", ShootingStars::tick));
 		ClientTickEvents.END_CLIENT_TICK.register(ClientCosts.tick("WindStorm", WindStorm::tick));
 		ClientTickEvents.END_CLIENT_TICK.register(ClientCosts.tick("Plumes", Plumes::tick));
@@ -120,7 +125,7 @@ public final class OuterCraftClient implements ClientModInitializer {
 		HudElementRegistry.attachElementBefore(VanillaHudElements.CHAT, OuterCraft.id("galaxy_readout"), GalaxyGlows::hud);
 		HudElementRegistry.attachElementBefore(VanillaHudElements.MISC_OVERLAYS, OuterCraft.id("star_glare"), StarGlare::hud);
 
-		LevelRenderEvents.COLLECT_SUBMITS.register(ClientCosts.submits("FOREIGN_FACES", FOREIGN_FACES::submit));
+		LevelRenderEvents.COLLECT_SUBMITS.register(ClientCosts.submits("FOREIGN_FACES", ForeignFaceRenderer::submit));
 		LevelRenderEvents.COLLECT_SUBMITS.register(ClientCosts.submits("GatewayRenderer", GatewayRenderer::submit));
 		LevelRenderEvents.COLLECT_SUBMITS.register(ClientCosts.submits("BlackHoleRenderer", BlackHoleRenderer::submit));
 		LevelRenderEvents.COLLECT_SUBMITS.register(ClientCosts.submits("NetherLayerThings", NetherLayerThings::submit));

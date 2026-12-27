@@ -157,6 +157,8 @@ final class PatchColumns implements FarTrees.Land {
 	private int c, r, x0, z0;
 	private final Vector3d point = new Vector3d();
 
+	/** See {@link #ownsEdge}. */
+	private int ownEdges;
 	// The chunk last asked for, and every color, texture and chunk's brightest light asked for: the same few over and over.
 	private long lastChunk;
 	private int @Nullable [] lastReal;
@@ -169,6 +171,32 @@ final class PatchColumns implements FarTrees.Land {
 	private long bambooChunk;
 	private double bamboo;
 
+	/**
+	 * Whether the blocks right on the cube's edge with the face on a side (0 to 3, in the order of {@link GroundPatch}'s ways from EAST on) are this face's own (see
+	 * {@link CubeFace#owner}): it draws them then, their outer sides too, as it does the real blocks; else the neighbor does.
+	 */
+	boolean ownsEdge(int side) {
+		return (ownEdges >> side & 1) != 0;
+	}
+
+	private static int ownEdges(CubeFace face) {
+		int own = 0;
+
+		for (int side = 0; side < 4; side++) {
+			Vector3d edge = face.localToBody().apply(new Vector3d(side == 0 ? 1 : side == 1 ? -1 : 0, 1, side == 2 ? 1 : side == 3 ? -1 : 0), new Vector3d());
+			own |= CubeFace.owner(edge.x, edge.y, edge.z) == face ? 1 << side : 0;
+		}
+
+		return own;
+	}
+
+	/** The lowest cell of a column that is this face's to draw: the lowest it holds ({@link PlanetTerrain#lowestHeld}), or the next where that one, right on the edge, is the neighbor's. */
+	private int held(int lx, int lz) {
+		int x = lx >= 0 ? lx : -lx - 1, z = lz >= 0 ? lz : -lz - 1;
+		boolean own = (x < z || ownsEdge(lx >= 0 ? 0 : 1)) && (z < x || ownsEdge(lz >= 0 ? 2 : 3));
+		return Math.max(x, z) + (own ? 0 : 1);
+	}
+
 	/** Works out a patch's columns (see {@link GroundPatch#build}). */
 	void fill(Universe universe, PlanetTerrain terrain, @Nullable PlanetClimate climate, GroundPatch.@Nullable Palette palette, GroundPatch.@Nullable Known known,
 			CubeFace face, int level, int i, int j, GroundPatch.@Nullable Edits edits, boolean planted) {
@@ -177,6 +205,7 @@ final class PatchColumns implements FarTrees.Land {
 		this.known = known;
 		this.edits = edits;
 		this.face = face;
+		ownEdges = ownEdges(face);
 		body = terrain.body();
 		// As the world looks: its blocks and tints (Phase 8e).
 		this.palette = palette == null ? null : LookedPalette.of(palette, universe.look(body));
@@ -389,7 +418,7 @@ final class PatchColumns implements FarTrees.Land {
 	/** A column as the server has told of it; false where it has not. */
 	private boolean tell(int at, int lx, int lz, boolean inner) {
 		int[] real = real(lx, lz);
-		int n = numbers(lx, lz), held = PlanetTerrain.lowestHeld(lx, lz);
+		int n = numbers(lx, lz), held = held(lx, lz);
 
 		if (real == null || !tells(real, n, lx, lz)) {
 			return false;
@@ -499,7 +528,7 @@ final class PatchColumns implements FarTrees.Land {
 		told[at] = true;
 		// Whether its middle has ground of this face's: if not, near an edge, there is only what leans out over it.
 		boolean based = real[numbers(lx, lz) + 1] != 0;
-		int side = Math.min(c, 4), step = c / side, held = PlanetTerrain.lowestHeld(lx, lz);
+		int side = Math.min(c, 4), step = c / side, held = held(lx, lz);
 		int lands = 0, seas = 0, airs = 0, ices = 0, bed = PlanetTerrain.NO_GROUND, crowns = 0, whites = 0;
 		long heights = 0, surfaces = 0, floors = 0, lows = 0, highs = 0;
 		BlockState land = null, landSide = null, landUnder = null, floor = null, leaves = null, log = null;
@@ -714,7 +743,7 @@ final class PatchColumns implements FarTrees.Land {
 		int offset = heightAt(lx, lz);
 
 		if (offset == PlanetTerrain.NO_GROUND) {
-			rockOverNothing(at, lx, lz, PlanetTerrain.lowestHeld(lx, lz), inner);
+			rockOverNothing(at, lx, lz, held(lx, lz), inner);
 			return;
 		}
 
@@ -740,7 +769,7 @@ final class PatchColumns implements FarTrees.Land {
 		}
 
 		// Seas are drawn at their water level (in the face's own map; past its edge the neighbor's map holds them); so is the lava in a volcano's crater.
-		int surface = inMap && terrain.hasSeas() ? Math.max(offset, PlanetTerrain.SEA_LEVEL_OFFSET) : offset, held = PlanetTerrain.lowestHeld(lx, lz);
+		int surface = inMap && terrain.hasSeas() ? Math.max(offset, PlanetTerrain.SEA_LEVEL_OFFSET) : offset, held = held(lx, lz);
 		int lavaTop = terrain.volcanoes() == null ? PlanetTerrain.NO_GROUND : terrain.lavaTop(face, lx, lz, offset);
 		boolean wet = surface > offset && !terrain.seasAreLava();
 		surface = lavaTop == PlanetTerrain.NO_GROUND ? surface : Math.max(surface, lavaTop);
@@ -1046,7 +1075,7 @@ final class PatchColumns implements FarTrees.Land {
 					continue;
 				}
 
-				int crowns = 0, first = -1, whites = 0, trunks = 0, stem = 0, floor = over ? PlanetTerrain.lowestHeld(lx, lz) : Math.max(top[at], sea[at]);
+				int crowns = 0, first = -1, whites = 0, trunks = 0, stem = 0, floor = over ? held(lx, lz) : Math.max(top[at], sea[at]);
 				long lows = 0, highs = 0;
 				Arrays.fill(leafSums, 0);
 

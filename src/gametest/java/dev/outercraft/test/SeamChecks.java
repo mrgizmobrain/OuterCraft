@@ -40,6 +40,7 @@ import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.Pose;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.LightLayer;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.DirectionalBlock;
@@ -551,6 +552,19 @@ final class SeamChecks {
 		long after = context.computeOnClient(mc -> SeamMeshing.edgeSidesReplaced.sum());
 		OuterCraft.LOGGER.info("Steps on the edge: edge sides drawn as tops while looking, {}", after - before);
 
+		// What is ground of both faces there: ice on a sea as well as solid blocks, where the ground (or water) goes on from it on both; not what stands up out of either's.
+		Vector3i onTheEdge = top.bodyCellToPlot(r - 1, r - 1, 50, new Vector3i());
+		BlockPos edge = new BlockPos(onTheEdge.x, onTheEdge.y, onTheEdge.z);
+		BlockState ice = Blocks.ICE.defaultBlockState(), stone = Blocks.STONE.defaultBlockState(), water = Blocks.WATER.defaultBlockState(), air = Blocks.AIR.defaultBlockState();
+
+		for (BlockState block : new BlockState[] {ice, stone, Blocks.GLASS.defaultBlockState()}) {
+			for (BlockState beside : new BlockState[] {ice, stone, water, air}) {
+				boolean ground = !block.is(Blocks.GLASS) && beside != air;
+				check(context.computeOnClient(mc -> SeamMeshing.edgeTopTurn(edge, Direction.EAST, block, toward -> toward == Direction.DOWN ? stone : beside) != null) == ground,
+						block + " on the edge beside " + beside + (ground ? " should show" : " should not show") + " its top on both faces");
+			}
+		}
+
 		// Snowy stone steps on the east face rising away from the edge, snow on each, seen over the edge from
 		// the top face: the steps' sides must show (found missing on 2026-12-02, the sky showing through: a
 		// side beside a snow layer was compared with the snow's bottom, in the top face's directions).
@@ -657,17 +671,22 @@ final class SeamChecks {
 		check(server.computeOnServer(s -> s.overworld().getBlockState(inEastMap).isAir()), "the gold block across the edge was not broken");
 		command(server, "item replace entity @p weapon.mainhand with minecraft:air");
 
-		// Water poured at the edge fills the last cell the top face owns and goes no further.
+		// Water poured at the edge fills the last cell the top face owns and goes no further that way, but spreads over the face's own ground (until
+		// 2026-12-26 it took that cell for a drop, and all ran there). Taken away, it is gone everywhere.
 		BlockPos source = new BlockPos(top.originX() + r - 1, PlotLayout.SURFACE_Y, top.originZ() + 34);
 		server.runOnServer(s -> s.overworld().setBlockAndUpdate(source, Blocks.WATER.defaultBlockState()));
 		context.waitTicks(60);
 		String water = server.computeOnServer(s -> {
 			ServerLevel level = s.overworld();
-			return level.getFluidState(source.east()).isEmpty() + " " + level.getFluidState(source.east(2)).isEmpty() + " " + level.getFluidState(source.east().below()).isEmpty();
+			return level.getFluidState(source.east()).isEmpty() + " " + level.getFluidState(source.east(2)).isEmpty() + " " + level.getFluidState(source.east().below()).isEmpty()
+					+ " " + level.getFluidState(source.west(3)).isEmpty();
 		});
-		check(water.equals("false true true"), "water at the edge (reached last owned cell / beyond / below, as 'isEmpty'): " + water);
-		server.runOnServer(s -> s.overworld().removeBlock(source, false));
-		context.waitTicks(40);
+		check(water.equals("false true true false"), "water at the edge (reached last owned cell / beyond / below / three blocks inland, as 'isEmpty'): " + water);
+		// (Not removeBlock: that leaves the water a block holds, and here the block is water.)
+		server.runOnServer(s -> s.overworld().setBlockAndUpdate(source, Blocks.AIR.defaultBlockState()));
+		context.waitTicks(100);
+		long left = server.computeOnServer(s -> BlockPos.betweenClosedStream(source.offset(-9, 0, -9), source.offset(1, 0, 9)).filter(p -> !s.overworld().getFluidState(p).isEmpty()).count());
+		check(left == 0, "water by an edge should be gone once its source is: " + left + " cells of it left");
 	}
 
 	/**
@@ -1290,6 +1309,46 @@ final class SeamChecks {
 		check(torch.is(Blocks.TORCH), "a torch set from the east face on the ground at the edge should stand: " + torch);
 	}
 
+	/** The light of a lamp by an edge goes on over it, from either side, and goes out there too as the lamp is taken away. */
+	static void checkLightOverAnEdge(ClientGameTestContext context, TestServerContext server, BodySpec home) {
+		int r = home.halfWidth();
+		CubeFace[] sides = {CubeFace.POS_Y, CubeFace.POS_X};
+		// (Someone by the edge has the ground on both sides of it.)
+		BlockPos by = cellAt(home, CubeFace.POS_Y, r, r - 10, 30);
+		teleport(server, by.getX() + 0.5, by.getY() + 3, by.getZ() + 0.5, -90, 30);
+		context.waitFor(mc -> mc.level.getChunkSource().getChunkNow(cellAt(home, CubeFace.POS_X, r, r - 1, 30).getX() >> 4, cellAt(home, CubeFace.POS_X, r, r - 1, 30).getZ() >> 4) != null);
+		context.waitTicks(20);
+
+		for (int side = 0; side < 2; side++) {
+			// Over the ground of the one, four blocks from the edge; and over that of the other, two from it, and right at it.
+			BlockPos lamp = cellAt(home, sides[side], r, r - 5, 30), beyond = cellAt(home, sides[1 - side], r, r - 3, 30), rim = cellAt(home, sides[1 - side], r, r - 1, 30);
+			int[] light = new int[6];
+
+			for (int step = 0; step < 3; step++) {
+				if (step > 0) {
+					BlockState state = step == 1 ? Blocks.GLOWSTONE.defaultBlockState() : Blocks.AIR.defaultBlockState();
+					server.runOnServer(s -> s.overworld().setBlock(lamp, state, Block.UPDATE_ALL));
+					context.waitTicks(20);
+				}
+
+				light[step * 2] = server.computeOnServer(s -> s.overworld().getBrightness(LightLayer.BLOCK, beyond));
+				light[step * 2 + 1] = context.computeOnClient(mc -> mc.level.getBrightness(LightLayer.BLOCK, rim));
+			}
+
+			OuterCraft.LOGGER.info("A lamp 4 blocks from an edge, over {}: light beyond it before, with the lamp and after: {}", sides[side], Arrays.toString(light));
+			// (15 at the lamp, and one less with every block; the cell on the edge is one block, in both maps.)
+			check(light[0] == 0 && light[1] == 0 && light[2] == 7 && light[3] == 9, "a lamp's light should go on over the edge: " + Arrays.toString(light));
+			check(light[4] == 0 && light[5] == 0, "a lamp's light should go out over the edge as well: " + Arrays.toString(light));
+		}
+	}
+
+	/** Where in a face's map the cell is that is so far up from the body's middle, and so far toward the edge between the top and the east face. */
+	private static BlockPos cellAt(BodySpec body, CubeFace face, int up, int toEdge, int along) {
+		int[] b = bodyCell(face, face == CubeFace.POS_Y ? CubeFace.POS_X : CubeFace.POS_Y, up, toEdge, along);
+		Vector3i plot = body.faceTransform(face).bodyCellToPlot(b[0], b[1], b[2], new Vector3i());
+		return new BlockPos(plot.x, plot.y, plot.z);
+	}
+
 	/** The ground offset of the column of {@code face} that holds the given body cell. */
 	static int columnGround(PlanetTerrain terrain, CubeFace face, Vector3i cell) {
 		Vector3i local = face.bodyToLocal().applyCell(cell.x, cell.y, cell.z, new Vector3i());
@@ -1864,9 +1923,9 @@ final class SeamChecks {
 			context.waitTick();
 		}
 
-		boolean levelled = context.computeOnClient(mc -> PlayerOrientation.isUpright());
-		OuterCraft.LOGGER.info("Turning the held view: level again {}", levelled);
-		check(levelled, "turning the view should level it again");
+		boolean leveled = context.computeOnClient(mc -> PlayerOrientation.isUpright());
+		OuterCraft.LOGGER.info("Turning the held view: level again {}", leveled);
+		check(leveled, "turning the view should level it again");
 
 		// Flying sideways over the edge, looking along it: it stays looking where it looked, and its roll
 		// follows where the player is over the 2 blocks round the edge (as fast as they go over it), level with

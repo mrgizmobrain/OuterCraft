@@ -4,6 +4,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Supplier;
+import java.util.function.ToDoubleFunction;
 import java.util.function.ToLongFunction;
 
 import com.google.common.collect.Sets;
@@ -65,6 +66,12 @@ public final class DayLayers {
 
 	/** While set (on this thread), daylight and the sun's and moon's angles are read at this time of day wherever they are asked about (see {@link #atTime}). */
 	private static final ThreadLocal<Long> FORCED = new ThreadLocal<>();
+
+	/**
+	 * On the client: what time of day (ticks from sunrise) it looks like at a place, where its picture has it otherwise than the game's
+	 * rules do (planets drawn as balls, see its RoundView); NaN where it hasn't. Only daylight itself goes by it.
+	 */
+	public static volatile ToDoubleFunction<Vec3> pictured = place -> Double.NaN;
 
 	/** While true (on this thread), daylight is read as if no eclipse dimmed it (see {@link #withoutEclipse}). */
 	private static final ThreadLocal<Boolean> UNECLIPSED = ThreadLocal.withInitial(() -> false);
@@ -223,6 +230,12 @@ public final class DayLayers {
 		builder.addPositionalLayer(attribute, (value, pos, biomes) -> {
 			long t = UniverseClock.time(level);
 			Long forced = FORCED.get();
+
+			if (forced == null && level.isClientSide()) {
+				double looks = pictured.applyAsDouble(pos);
+				forced = Double.isNaN(looks) ? null : (Long) (long) looks;
+			}
+
 			FaceBlend.Weights mix = forced != null ? null : FaceBlend.at(pos.x, pos.y, pos.z, scratch.get());
 			Value day;
 

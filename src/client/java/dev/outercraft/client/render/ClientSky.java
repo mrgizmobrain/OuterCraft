@@ -12,6 +12,7 @@ import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.world.phys.Vec3;
 
 import dev.outercraft.client.ClientSystem;
+import dev.outercraft.client.round.RoundView;
 import dev.outercraft.universe.Frame;
 import dev.outercraft.universe.SolarTime;
 import dev.outercraft.universe.UniverseClock;
@@ -59,7 +60,7 @@ public final class ClientSky {
 			return null;
 		}
 
-		frame.directionFromSpace(sun, t, sun);
+		fromSpace(frame, t).transform(sun);
 		return new Vector3f((float) sun.x, (float) sun.y, (float) sun.z);
 	}
 
@@ -77,7 +78,17 @@ public final class ClientSky {
 			return null;
 		}
 
-		return new Matrix4f().set(toFloat(frame.fromSpace(time(minecraft.level), new Matrix3d())));
+		return new Matrix4f().set(toFloat(fromSpace(frame, time(minecraft.level))));
+	}
+
+	/**
+	 * Turns space's axes into those of the map of the camera's frame, for what is seen in the sky: over a planet drawn as a ball, which is
+	 * laid level at the player's feet, as that is turned.
+	 */
+	static Matrix3d fromSpace(Frame frame, double t) {
+		Matrix3d turned = frame.fromSpace(t, new Matrix3d());
+		RoundView round = RoundView.now();
+		return round == null ? turned : round.skyTurn().mul(turned);
 	}
 
 	/** A turn worked out in doubles, for drawing. */

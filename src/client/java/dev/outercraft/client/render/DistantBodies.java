@@ -10,6 +10,7 @@ import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 
+import org.joml.FrustumIntersection;
 import org.joml.Matrix3d;
 import org.joml.Matrix4f;
 import org.joml.Vector3d;
@@ -49,6 +50,8 @@ import dev.outercraft.OuterCraft;
 import dev.outercraft.WorldMemory;
 import dev.outercraft.client.ClientSystem;
 import dev.outercraft.client.debug.ClientCosts;
+import dev.outercraft.client.round.RoundUniforms;
+import dev.outercraft.client.round.RoundView;
 import dev.outercraft.debug.Costs;
 import dev.outercraft.environment.CloudLight;
 import dev.outercraft.environment.FaceBlend;
@@ -59,6 +62,8 @@ import dev.outercraft.lod.BodyLod;
 import dev.outercraft.math.CubeFace;
 import dev.outercraft.math.FaceTransform;
 import dev.outercraft.physics.GravityField;
+import dev.outercraft.round.RoundPictures;
+import dev.outercraft.round.RoundShape;
 import dev.outercraft.universe.BodySpec;
 import dev.outercraft.universe.Eclipses;
 import dev.outercraft.universe.Frame;
@@ -95,6 +100,7 @@ public final class DistantBodies {
 	private static final RenderPipeline PIPELINE = RenderPipelines.register(RenderPipeline.builder(RenderPipelines.GLOBALS_SNIPPET)
 			.withBindGroupLayout(BindGroupLayouts.PROJECTION)
 			.withBindGroupLayout(BindGroupLayouts.DYNAMIC_TRANSFORMS)
+			.withBindGroupLayout(RoundUniforms.LAYOUT)
 			.withLocation(OuterCraft.id("pipeline/distant_body"))
 			.withVertexShader(OuterCraft.id("core/distant_body"))
 			.withFragmentShader(OuterCraft.id("core/distant_body"))
@@ -109,6 +115,7 @@ public final class DistantBodies {
 	private static final RenderPipeline COVER = RenderPipelines.register(RenderPipeline.builder(RenderPipelines.GLOBALS_SNIPPET)
 			.withBindGroupLayout(BindGroupLayouts.PROJECTION)
 			.withBindGroupLayout(BindGroupLayouts.DYNAMIC_TRANSFORMS)
+			.withBindGroupLayout(RoundUniforms.LAYOUT)
 			.withLocation(OuterCraft.id("pipeline/distant_body_depth"))
 			.withVertexShader(OuterCraft.id("core/distant_body"))
 			.withFragmentShader(OuterCraft.id("core/distant_body"))
@@ -158,8 +165,11 @@ public final class DistantBodies {
 	/** The game's depth buffer runs backwards: 0 is infinitely far. */
 	private static final double FARTHEST_DEPTH = 0.0;
 
-	/** Below this apparent size (radius over distance) a body is drawn from its coarse model. */
-	private static final double COARSE_BELOW = 0.04;
+	/** Below this apparent size (radius over distance) a body is drawn from its coarse model; and from the middle one, while that one's tiles are narrower than so many pixels. */
+	private static final double COARSE_BELOW = 0.04, MIDDLE_PIXELS = 1.5;
+	/** The models of a body, by how many tiles there are along one side of a face. */
+	private static final int[] TILES = {BodyLod.DETAILED, BodyLod.MIDDLE, BodyLod.COARSE};
+	private static final int DETAILED = 0, MIDDLE = 1, COARSE = 2;
 
 	/** How bright a face turned fully away from the star still looks: a little, so night sides are not pure black. */
 	static final float NIGHT_SIDE = 0.1f;
@@ -206,6 +216,10 @@ public final class DistantBodies {
 
 	/** Clusters of the asteroid belt smaller than this on the screen (radius, in pixels) are not drawn: the belt's band of specks stands for them. */
 	private static final double SMALLEST_CLUSTER_PIXELS = 1.5;
+	/** And smaller than this (likewise) they are drawn with their rocks as plain cubes. */
+	private static final double TINY_CLUSTER_PIXELS = 12;
+	/** The models of a cluster, by how many tiles there are along one side of each face of a rock. */
+	private static final int[] CLUSTER_TILES = {AsteroidLod.DETAILED, AsteroidLod.COARSE, AsteroidLod.TINY};
 
 	/** For tests: how many bodies the last frame drew, and how many of the belt's clusters, and of the rocks of the cluster the camera is in, how many were left to its real blocks. */
 	public static volatile int bodiesDrawn, clustersDrawn, rocksLeftToBlocks;
@@ -255,7 +269,7 @@ public final class DistantBodies {
 		starTint = new Vector3f(1);
 
 		for (BodySpec body : Universe.layout().bodies()) {
-			request(body, true);
+			request(body, COARSE);
 		}
 	}
 
@@ -278,7 +292,7 @@ public final class DistantBodies {
 		starTint = StarColor.tint(system);
 
 		for (BodySpec body : system.bodies()) {
-			request(body, true);
+			request(body, COARSE);
 
 			if (GROUND_CHANGES.containsKey(body.number())) {
 				REMAKE.add(body.number());
@@ -345,12 +359,16 @@ public final class DistantBodies {
 		GroundRings.releaseLetGo();
 	}
 
-	private static long key(BodySpec body, boolean coarse) {
-		return body.number() * 2L + (coarse ? 1 : 0);
+	private static long key(BodySpec body, int model) {
+		return (long) body.number() * TILES.length + model;
 	}
 
-	private static void request(BodySpec body, boolean coarse) {
-		MODELS.computeIfAbsent(key(body, coarse), k -> CompletableFuture.supplyAsync(() -> BodyLod.build(body, coarse || !body.hasGround() ? BodyLod.COARSE : BodyLod.DETAILED)));
+	private static int system(long key) {
+		return BodySpec.systemOf((int) Math.floorDiv(key, TILES.length));
+	}
+
+	private static void request(BodySpec body, int model) {
+		MODELS.computeIfAbsent(key(body, model), k -> CompletableFuture.supplyAsync(() -> BodyLod.build(body, body.hasGround() ? TILES[model] : BodyLod.COARSE)));
 	}
 
 	/**
@@ -447,7 +465,7 @@ public final class DistantBodies {
 		} else {
 			// The neighbors first, being farther.
 			// Seen through the camera's own map, which is turned from space's axes (a face's, and its body's spin).
-			systems = 1 + (eye == null ? 0 : renderNear(target, level, new Vec3(eye.x, eye.y, eye.z), t, universe.system(), frame.fromSpace(t, new Matrix3d())));
+			systems = 1 + (eye == null ? 0 : renderNear(target, level, new Vec3(eye.x, eye.y, eye.z), t, universe.system(), ClientSky.fromSpace(frame, t)));
 			NEAR_COST.stop(start);
 			start = SYSTEM_COST.start();
 			renderSystem(target, level, universe, frame, camera, t, 1, false, null);
@@ -519,8 +537,8 @@ public final class DistantBodies {
 	private static boolean covering;
 	private static final List<Cover> COVERS = new ArrayList<>();
 
-	/** A body drawn in front of the ground, its place in the view at its true distance, and how far off its farthest side is. */
-	private record Cover(Mesh mesh, Matrix4f modelView, float farthest) {
+	/** A body drawn in front of the ground, its place in the view at its true distance, how it is made round, and how far off its farthest side is. */
+	private record Cover(Mesh mesh, Matrix4f modelView, GpuBufferSlice round, float farthest) {
 	}
 
 	/**
@@ -550,6 +568,7 @@ public final class DistantBodies {
 					pass.setVertexBuffer(0, cover.mesh().vertices().slice());
 					pass.setIndexBuffer(quadIndices.getBuffer(indices), quadIndices.type());
 					pass.setUniform("DynamicTransforms", RenderSystem.getDynamicUniforms().writeTransform(cover.modelView(), new Vector4f(1), new Vector3f(), new Matrix4f().m00(0).m30(0).m31(0)));
+					pass.setUniform(RoundUniforms.NAME, cover.round());
 					pass.drawIndexed(indices, 1, 0, 0, 0);
 				}
 			}
@@ -627,7 +646,7 @@ public final class DistantBodies {
 		}
 
 		for (Long key : List.copyOf(MESHES.keySet())) {
-			if (!keep.contains(BodySpec.systemOf((int) (key >> 1)))) {
+			if (!keep.contains(system(key))) {
 				Mesh mesh = MESHES.remove(key);
 				MODELS.remove(key);
 
@@ -637,7 +656,7 @@ public final class DistantBodies {
 			}
 		}
 
-		MODELS.keySet().removeIf(key -> !keep.contains(BodySpec.systemOf((int) (key >> 1))));
+		MODELS.keySet().removeIf(key -> !keep.contains(system(key)));
 		CloudShellRenderer.keepOnly(body -> keep.contains(body.system()));
 	}
 
@@ -646,22 +665,60 @@ public final class DistantBodies {
 	 *
 	 * @param camera where it is seen from, in the frame's map
 	 * @param remote whether it is another system than the one the camera is in
-	 * @param spaceToMap turns space's fixed axes into the camera's map's, which turns with its body
+	 * @param spaceToMap turns space's fixed axes into the camera's map's, which turns with its body (as they are drawn: see {@link ClientSky#fromSpace})
 	 * @param star its star, where it is known
 	 * @param starHidden how much of the star is hidden from the camera
 	 * @param night how dark the sky behind the bodies is: 0 by day, 1 at night
 	 * @param space how far out of the air the camera is
+	 * @param view what the camera sees
 	 */
 	private record Scene(RenderTarget target, ClientLevel level, Universe universe, Frame frame, Vec3 camera, double t, boolean remote, Matrix3d spaceToMap,
-			double pixelsPerRadian, @Nullable Draw star, double starHidden, float night, float space) {
+			double pixelsPerRadian, @Nullable Draw star, double starHidden, float night, float space, View view) {
 		/** How dark it is behind what is drawn: in space, or under a night's sky. */
 		float dark() {
 			return Math.max(night, space);
 		}
 
+		/** Which of a body's models it is drawn from: with as few tiles as don't show it. */
+		int model(Draw draw) {
+			BodySpec body = draw.body();
+
+			if (!body.hasGround()) {
+				return COARSE;
+			}
+
+			if (body == frame.body()) {
+				return DETAILED;
+			}
+
+			// (What has changed on its ground is laid over the detailed one only.)
+			return body.halfWidth() * Math.sqrt(3) < COARSE_BELOW * draw.distance() ? COARSE
+					: 2.0 * body.halfWidth() / BodyLod.MIDDLE / draw.distance() * view.pixels() < MIDDLE_PIXELS && !GROUND_CHANGES.containsKey(body.number()) ? MIDDLE : DETAILED;
+		}
+
 		/** Against a dark sky from the ground, the eye opens up and moons look bright; in space, things look as they are. */
 		float exposure() {
 			return 1 + EXPOSURE_BOOST * night * (1 - space);
+		}
+	}
+
+	/**
+	 * What the camera sees, as the sky is drawn.
+	 *
+	 * @param sides its view, for places from the camera along its map's axes
+	 * @param pixels how many pixels one radian covers in the middle of it, as it is now (through a spyglass, many)
+	 */
+	private record View(FrustumIntersection sides, double pixels) {
+		static View now(Minecraft minecraft) {
+			Matrix4f projection = FarGroundRenderer.projection(minecraft.gameRenderer.mainCamera());
+			double pixels = minecraft.getWindow().getHeight() / 2.0 * Math.abs(projection.m11());
+			return new View(new FrustumIntersection(projection.mul(RenderSystem.getModelViewMatrixCopy())), pixels);
+		}
+
+		/** Whether any of what goes so far out from a place may be in it, with some room to spare. */
+		boolean sees(Vector3d center, double out) {
+			double near = DRAW_DISTANCE / Math.max(center.length(), 1e-9);
+			return near * out >= DRAW_DISTANCE || sides.testSphere((float) (center.x * near), (float) (center.y * near), (float) (center.z * near), (float) (near * out + DRAW_DISTANCE / 10));
 		}
 	}
 
@@ -697,17 +754,19 @@ public final class DistantBodies {
 		Minecraft minecraft = Minecraft.getInstance();
 		// Where things are is worked out in space's fixed axes; the camera's map turns with its body. (Another system seen
 		// from inside one: its star's space has space's axes, the camera's map those of where the camera really is.)
-		Matrix3d spaceToMap = turn != null ? new Matrix3d(turn) : frame.fromSpace(t, new Matrix3d());
+		Matrix3d spaceToMap = turn != null ? new Matrix3d(turn) : ClientSky.fromSpace(frame, t);
+		RoundView round = remote ? null : RoundView.now();
 		double pixelsPerRadian = pixelsPerRadian(minecraft);
 		List<Draw> draws = placed(universe, frame, camera, t, remote, turn, spaceToMap, pixelsPerRadian);
 		Draw star = draws.stream().filter(d -> d.body() != null && d.body().isStar()).findFirst().orElse(null);
 		noteStar(universe, star, fade, remote);
 		// How much of the star is hidden from the camera: a body passing in front of it (drawn over it, being
 		// nearer) also takes away its glare. (From another system, seen from its star's own space, never any.)
-		double starHidden = remote ? 0 : Eclipses.hidden(universe, frame.body(), frame.plotToSpace(new Vector3d(camera.x, camera.y, camera.z), t, new Vector3d()), t);
+		Vec3 eye = round == null ? camera : round.skyCamera();
+		double starHidden = remote ? 0 : Eclipses.hidden(universe, frame.body(), frame.plotToSpace(new Vector3d(eye.x, eye.y, eye.z), t, new Vector3d()), t);
 		float night = 1 - Math.clamp(Math.max(SKY.x, Math.max(SKY.y, SKY.z)) / 0.6f, 0, 1);
 		float space = spaceness(level, minecraft.gameRenderer.mainCamera());
-		Scene scene = new Scene(target, level, universe, frame, camera, t, remote, spaceToMap, pixelsPerRadian, star, starHidden, night, space);
+		Scene scene = new Scene(target, level, universe, frame, camera, t, remote, spaceToMap, pixelsPerRadian, star, starHidden, night, space, View.now(minecraft));
 
 		// The belt's band of specks is behind everything else.
 		if (star != null) {
@@ -742,14 +801,19 @@ public final class DistantBodies {
 	}
 
 	/**
-	 * Where a system's bodies and clusters are from the camera, in its map's axes, farthest first.
+	 * Where a system's bodies and clusters are from the camera, in its map's axes, farthest first. Over a planet drawn as a ball, as seen
+	 * from its place on that; but the planet itself, whose places are moved to where they are drawn as it is, and the plot the
+	 * camera is in, where they are.
 	 *
 	 * @param turn from space's axes to the camera's map's, for another system seen from inside one; else null
 	 */
 	private static List<Draw> placed(Universe universe, Frame frame, Vec3 camera, double t, boolean remote, @Nullable Matrix3d turn, Matrix3d spaceToMap, double pixelsPerRadian) {
 		FaceTransform map = frame.transform();
+		RoundView round = remote ? null : RoundView.now();
+		Vec3 from = round == null ? camera : round.skyCamera();
+		Matrix3d turned = round == null ? turn : round.skyTurn(), there = round == null ? spaceToMap : frame.fromSpace(t, new Matrix3d());
 		// The camera as placed for such a turn: the frame's middle seen from it turned too.
-		Vector3d seen = turn == null ? null : turn.transform(new Vector3d(map.originX() - camera.x, map.originY() - camera.y, map.originZ() - camera.z));
+		Vector3d seen = turned == null ? null : turned.transform(new Vector3d(map.originX() - from.x, map.originY() - from.y, map.originZ() - from.z));
 		Vec3 placing = seen == null ? camera : new Vec3(map.originX() - seen.x, map.originY() - seen.y, map.originZ() - seen.z);
 		// Where the camera's map has its middle, from its body: an orbiting plot's place on its orbit, otherwise the body's center.
 		Vector3d mapMiddle = frame.originInSpace(t, new Vector3d());
@@ -758,7 +822,8 @@ public final class DistantBodies {
 		for (BodySpec body : universe.bodies()) {
 			Vector3d offset = new Vector3d();
 			universe.relativeState(body, frame.body(), t, offset, null);
-			Vector3d center = fromCamera(offset.sub(mapMiddle), spaceToMap, map, placing);
+			boolean own = round != null && body == frame.body();
+			Vector3d center = fromCamera(offset.sub(mapMiddle), own ? there : spaceToMap, map, own ? camera : placing);
 			draws.add(new Draw(body, null, center, center.length()));
 		}
 
@@ -769,7 +834,8 @@ public final class DistantBodies {
 		for (OrbitingPlot plot : remote ? List.<OrbitingPlot>of() : universe.plots()) {
 			Vector3d offset = new Vector3d();
 			universe.stateOf(plot, t, offset, null);
-			Vector3d center = fromCamera(offset.sub(framePlace).sub(mapMiddle), spaceToMap, map, placing);
+			boolean own = round != null && plot.equals(frame.plot());
+			Vector3d center = fromCamera(offset.sub(framePlace).sub(mapMiddle), own ? there : spaceToMap, map, own ? camera : placing);
 			double distance = center.length();
 
 			if (plot.equals(frame.plot()) || plot.buildRadius() / Math.max(distance, 1e-9) * pixelsPerRadian >= SMALLEST_CLUSTER_PIXELS) {
@@ -809,12 +875,12 @@ public final class DistantBodies {
 	private static boolean drawWorld(Scene scene, Draw draw) {
 		BodySpec body = draw.body();
 		boolean here = body == scene.frame().body();
-		// (A star with ground shows it, as a planet does: Phase 7d.)
-		boolean coarse = !body.hasGround() || !here && body.halfWidth() * Math.sqrt(3) < COARSE_BELOW * draw.distance();
-		Mesh mesh = meshFor(body, coarse);
+		// (A star with ground shows it, as a planet does: Phase 7d. While one model is worked out, another stands in for it.)
+		int model = scene.model(draw);
+		Mesh mesh = meshFor(body, model);
 
-		if (mesh == null && !coarse) {
-			mesh = meshFor(body, true);
+		if (mesh == null && model != COARSE) {
+			mesh = MESHES.containsKey(key(body, MIDDLE)) ? MESHES.get(key(body, MIDDLE)) : MESHES.containsKey(key(body, DETAILED)) ? MESHES.get(key(body, DETAILED)) : meshFor(body, COARSE);
 		}
 
 		if (mesh == null) {
@@ -833,6 +899,11 @@ public final class DistantBodies {
 
 		if (!shown.ground()) {
 			drawGlow(scene, shown);
+		}
+
+		// What is out of the camera's view, its clouds too: only the glow round it, which goes farther, may not be.
+		if (!here && !body.isStar() && !scene.view().sees(draw.center(), mesh.boundingRadius() * 1.5)) {
+			return true;
 		}
 
 		if (!shown.ground() || !drawInPatches(scene, shown)) {
@@ -866,7 +937,9 @@ public final class DistantBodies {
 		Draw star = scene.star();
 		double inFront = star == null || body.isStar() || ground ? 0 : Eclipses.hiddenBy(star.center(), Eclipses.radius(star.body()), draw.center(), Eclipses.radius(body));
 		float nightSide = (float) (NIGHT_SIDE * (1 - 0.9 * inFront)) + (ground ? 0 : SHINE_BACK * closeBy(draw) * (1 - scene.dark()));
-		return new Shown(draw, mesh, onFace, ground, shadow, new Matrix3d(scene.spaceToMap()).mul(body.spin().toSpace(t, new Matrix3d())), lightFrom,
+		RoundView round = scene.remote() || !here ? null : RoundView.now();
+		Matrix3d bodyToMap = round != null ? new Matrix3d(round.mapToBody()).transpose() : new Matrix3d(scene.spaceToMap()).mul(body.spin().toSpace(t, new Matrix3d()));
+		return new Shown(draw, mesh, onFace, ground, shadow, bodyToMap, lightFrom,
 				lightFrom == null ? null : body.spin().toBody(lightFrom, t, new Vector3d()), nightSide);
 	}
 
@@ -878,8 +951,11 @@ public final class DistantBodies {
 		Draw draw = shown.draw();
 		BodySpec body = draw.body();
 		Vector3d lightFrom = shown.lightFrom();
-		float dark = scene.dark(), air = body == scene.frame().body() || shown.lightInBody() == null ? 0 : FarAir.strength(body, draw.distance());
-		drawHalo(scene.target(), draw.center(), shown.mesh().boundingRadius(), body.isStar(), lightFrom == null ? null : scene.spaceToMap().transform(new Vector3d(lightFrom)),
+		boolean here = body == scene.frame().body();
+		float dark = scene.dark(), air = here || shown.lightInBody() == null ? 0 : FarAir.strength(body, draw.distance());
+		RoundView round = here && !scene.remote() ? RoundView.now() : null;
+		// (Round a ball, not as far out as a cube's corners reach.)
+		drawHalo(scene.target(), round == null ? draw.center() : round.middle(), shown.mesh().boundingRadius() * (RoundView.isOn() ? RoundShape.BALL / Math.sqrt(3) : 1), body.isStar(), lightFrom == null ? null : scene.spaceToMap().transform(new Vector3d(lightFrom)),
 				dark * (1 - air), body.isStar() ? scene.starHidden() : shown.shadow().hidden());
 
 		if (air > 0) {
@@ -976,8 +1052,8 @@ public final class DistantBodies {
 		// ground's bounds coming out from behind its shine as it does): its blocky outline, a square or a six-sided
 		// one with mountains along its edges, flat with shine, showed from afar until 2026-12-20 ("still show the
 		// surface of the sun from far away", from other systems' planets, whose stars are nearer than Lantern is).
-		double round = shine < 0.05f ? 0 : ROUND * halfWidth / (shine * shine);
-		drawBody(scene.target(), shown.mesh(), draw.center(), shown.bodyToMap(), null, new Vector3f(1), 0, glow, 1, null, 0, true, 0, round);
+		double round = shine < 0.05f ? 0 : ROUND * (RoundView.isOn() ? RoundShape.BALL : 1) * halfWidth / (shine * shine);
+		drawBody(scene.target(), shown.mesh(), draw.center(), shown.bodyToMap(), null, new Vector3f(1), 0, glow, 1, null, 0, true, 0, round, ball(scene, draw.body()));
 
 		if (!scene.remote()) {
 			starShine = shine;
@@ -997,7 +1073,12 @@ public final class DistantBodies {
 		float hazed = shown.onFace() ? Haze.over(scene.level(), minecraft.gameRenderer.mainCamera(), loadedChunks(minecraft, scene.level()) * 16.0) : 0;
 		drawBody(scene.target(), shown.mesh(), draw.center(), shown.bodyToMap(), shown.lightInBody(), lavaSea ? new Vector3f(LAVA_SEA) : sunlight(shown.shadow()), shown.nightSide(),
 				ground ? new Vector3f(HORIZON).mul(hazed) : hazeOver(draw), ground ? 1 - hazed : body.isStar() ? 1 : scene.exposure(), null, realGround(scene.level(), shown), lavaSea,
-				body.isStar() ? 0 : FaceBlend.band(body), 0);
+				body.isStar() ? 0 : FaceBlend.band(body), 0, ball(scene, body));
+	}
+
+	/** What a body's places are moved by to be drawn as a ball, if they are: laid as it is on the one the camera is at. */
+	private static GpuBufferSlice ball(Scene scene, BodySpec body) {
+		return !RoundView.isOn() ? RoundUniforms.none() : body == scene.frame().body() && !scene.remote() ? RoundUniforms.ofBody() : RoundUniforms.ofBody(RoundPictures.shape(body));
 	}
 
 	/** A body's clouds over it, lit as it is; at their true size over the ground of the one the camera is above. */
@@ -1037,10 +1118,12 @@ public final class DistantBodies {
 		}
 
 		FaceBlend.Weights mix = FaceBlend.at(body, own, eye.x, eye.y, eye.z, new FaceBlend.Weights());
+		RoundView round = RoundView.now();
 		double camera = 0;
 
 		for (int i = 0; i < mix.count; i++) {
-			camera += mix.shares[i] * CloudLight.byTheGame(SolarTime.up(body, mix.faces[i], eye.x, eye.y, eye.z, sun, new Vector3d()).dot(sun));
+			Vector3d up = round != null ? round.up(own, eye) : SolarTime.up(body, mix.faces[i], eye.x, eye.y, eye.z, sun, new Vector3d());
+			camera += mix.shares[i] * CloudLight.byTheGame(up.dot(sun));
 		}
 
 		return CloudLight.against(camera, new Vector3d(sun), body.halfWidth(), GravityField.blend(body, eye.x, eye.y, eye.z), NIGHT_SIDE);
@@ -1129,22 +1212,29 @@ public final class DistantBodies {
 	private static boolean drawCluster(Scene scene, Draw draw) {
 		OrbitingPlot plot = draw.plot();
 		boolean inside = plot.equals(scene.frame().plot());
-		boolean coarse = !inside && plot.buildRadius() < COARSE_BELOW * draw.distance();
-		Mesh mesh = clusterMesh(plot, coarse);
+		int model = inside || plot.buildRadius() >= COARSE_BELOW * draw.distance() ? 0 : plot.buildRadius() / draw.distance() * scene.view().pixels() >= TINY_CLUSTER_PIXELS ? 1 : 2;
+		Mesh mesh = clusterMesh(plot, model);
 
-		if (mesh == null && !coarse) {
-			mesh = clusterMesh(plot, true);
+		if (mesh == null && model == 0) {
+			mesh = clusterMesh(plot, 1);
 		}
 
 		if (mesh == null) {
 			return false;
 		}
 
+		// (Out of the camera's view: counted as drawn, as if it were seen.)
+		if (!inside && !scene.view().sees(draw.center(), mesh.boundingRadius())) {
+			return true;
+		}
+
 		Vector3d sun = new Vector3d();
 		scene.universe().stateOf(plot, scene.t(), sun, null);
 		sun.negate().normalize();
 		boolean[] left = inside ? rocksInLoadedChunks(scene.level(), plot) : null;
-		drawBody(scene.target(), mesh, draw.center(), scene.spaceToMap(), sun, new Vector3f(1), NIGHT_SIDE, haze(draw), scene.frame().isFace() ? scene.exposure() : 1, left, 0, false, 0, 0);
+		Matrix3d toMap = inside && RoundView.now() != null ? scene.frame().fromSpace(scene.t(), new Matrix3d()) : scene.spaceToMap();
+		drawBody(scene.target(), mesh, draw.center(), toMap, sun, new Vector3f(1), NIGHT_SIDE, haze(draw), scene.frame().isFace() ? scene.exposure() : 1, left, 0, false, 0, 0,
+				RoundUniforms.none());
 		return true;
 	}
 
@@ -1176,21 +1266,24 @@ public final class DistantBodies {
 		return loaded;
 	}
 
-	private static void requestCluster(OrbitingPlot plot, boolean coarse) {
-		CLUSTER_MODELS.computeIfAbsent(plot.number() * 2L + (coarse ? 1 : 0),
-				k -> CompletableFuture.supplyAsync(() -> AsteroidLod.build(plot, coarse ? AsteroidLod.COARSE : AsteroidLod.DETAILED)));
+	private static long key(OrbitingPlot plot, int model) {
+		return (long) plot.number() * CLUSTER_TILES.length + model;
+	}
+
+	private static void requestCluster(OrbitingPlot plot, int model) {
+		CLUSTER_MODELS.computeIfAbsent(key(plot, model), k -> CompletableFuture.supplyAsync(() -> AsteroidLod.build(plot, CLUSTER_TILES[model])));
 	}
 
 	/** A cluster's mesh, uploading it first if its model has just finished; null while it is still being worked out. */
-	private static @Nullable Mesh clusterMesh(OrbitingPlot plot, boolean coarse) {
-		long key = plot.number() * 2L + (coarse ? 1 : 0);
+	private static @Nullable Mesh clusterMesh(OrbitingPlot plot, int which) {
+		long key = key(plot, which);
 		Mesh mesh = CLUSTER_MESHES.get(key);
 
 		if (mesh != null) {
 			return mesh;
 		}
 
-		requestCluster(plot, coarse);
+		requestCluster(plot, which);
 		CompletableFuture<AsteroidLod> pending = CLUSTER_MODELS.get(key);
 
 		if (pending == null || !pending.isDone() || pending.isCompletedExceptionally()) {
@@ -1204,6 +1297,7 @@ public final class DistantBodies {
 			CLUSTER_MODELS.remove(key);
 			return null;
 		}
+
 		mesh = new Mesh(upload(model.positions(), model.colors(), "OuterCraft cluster " + plot.name()), model.tilesPerFace(), model.boundingRadius(), model.rocks());
 		CLUSTER_MESHES.put(key, mesh);
 		CLUSTER_MODELS.put(key, CLUSTER_UPLOADED);
@@ -1464,9 +1558,10 @@ public final class DistantBodies {
 	 * @param nightSide how bright its faces turned away from the star look (usually {@link #NIGHT_SIDE})
 	 * @param leftOut which of the mesh's parts not to draw, or null to draw it all
 	 * @param leftOutWithin none of it is drawn closer to the camera than this, in blocks (0: all of it)
+	 * @param ball what its places are moved by ({@link RoundUniforms})
 	 */
 	private static void drawBody(RenderTarget target, Mesh mesh, Vector3d center, Matrix3d bodyToMap, @Nullable Vector3d sun, Vector3f sunlight, float nightSide,
-			Vector3f haze, float exposure, boolean @Nullable [] leftOut, float leftOutWithin, boolean tinted, double band, double round) {
+			Vector3f haze, float exposure, boolean @Nullable [] leftOut, float leftOutWithin, boolean tinted, double band, double round, GpuBufferSlice ball) {
 		double farthest = center.length() + mesh.boundingRadius();
 		float shrink = overGround ? 1 : (float) Math.min(1, DRAW_DISTANCE / farthest);
 
@@ -1474,7 +1569,7 @@ public final class DistantBodies {
 			groundFar = Math.max(groundFar, (float) farthest + 16);
 		} else if (covering) {
 			COVERS.add(new Cover(mesh, RenderSystem.getModelViewMatrixCopy().translate((float) center.x, (float) center.y, (float) center.z)
-					.mul(new Matrix4f().set(ClientSky.toFloat(bodyToMap))), (float) farthest + 16));
+					.mul(new Matrix4f().set(ClientSky.toFloat(bodyToMap))), ball, (float) farthest + 16));
 		}
 
 		Matrix4f modelView = RenderSystem.getModelViewMatrixCopy()
@@ -1489,6 +1584,7 @@ public final class DistantBodies {
 				.createRenderPass(() -> "OuterCraft distant bodies", target.getColorTextureView(), Optional.empty(), target.getDepthTextureView(), OptionalDouble.empty())) {
 			pass.setPipeline(RenderSystem.getCompiledPipeline(PackTargets.pipeline(PIPELINE, target)));
 			RenderSystem.bindDefaultUniforms(pass);
+			pass.setUniform(RoundUniforms.NAME, ball);
 			pass.setVertexBuffer(0, mesh.vertices().slice());
 			pass.setIndexBuffer(indices, quadIndices.type());
 			CubeFace[] faces = CubeFace.ALL;
@@ -1537,10 +1633,10 @@ public final class DistantBodies {
 	}
 
 	/** The body's mesh, uploading it first if its model has just finished; null while it is still being worked out. */
-	private static @Nullable Mesh meshFor(BodySpec body, boolean coarse) {
-		long key = key(body, coarse);
+	private static @Nullable Mesh meshFor(BodySpec body, int which) {
+		long key = key(body, which);
 
-		if (!coarse) {
+		if (which == DETAILED) {
 			Mesh remade = remade(body, key);
 
 			if (remade != null) {
@@ -1554,7 +1650,7 @@ public final class DistantBodies {
 			return mesh;
 		}
 
-		request(body, coarse);
+		request(body, which);
 		CompletableFuture<BodyLod> pending = MODELS.get(key);
 
 		if (pending == null || !pending.isDone() || pending.isCompletedExceptionally()) {
@@ -1587,7 +1683,7 @@ public final class DistantBodies {
 		int index = body.number();
 
 		if (REMAKE.remove(index)) {
-			request(body, false);
+			request(body, DETAILED);
 			int[] changes = GROUND_CHANGES.get(index);
 			PATCHES.put(index, MODELS.get(key).thenApplyAsync(model -> {
 				BodyLod base = model != null ? model : BodyLod.build(body);
@@ -1629,7 +1725,7 @@ public final class DistantBodies {
 		}
 
 		Frame frame = ClientSystem.current().frameAt(camera.position().x, camera.position().y, camera.position().z);
-		return frame != null && (frame.isPlot() || MESHES.containsKey(key(frame.body(), false)));
+		return frame != null && (frame.isPlot() || MESHES.containsKey(key(frame.body(), DETAILED)));
 	}
 
 	/**

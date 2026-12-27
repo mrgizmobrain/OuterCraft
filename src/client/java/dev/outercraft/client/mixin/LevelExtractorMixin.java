@@ -1,5 +1,9 @@
 package dev.outercraft.client.mixin;
 
+import java.util.Objects;
+
+import org.joml.Vector3d;
+import org.jspecify.annotations.Nullable;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
@@ -8,18 +12,25 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.extract.LevelExtractor;
 import net.minecraft.client.renderer.state.level.LevelRenderState;
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
+import net.minecraft.world.phys.Vec3;
 
 import dev.outercraft.client.render.CloudShellRenderer;
 import dev.outercraft.client.render.seam.FoldedBlockEntities;
 import dev.outercraft.client.render.seam.FoldedFaces;
+import dev.outercraft.client.render.seam.MovedCracks;
 import dev.outercraft.client.render.seam.SeamMeshing;
+import dev.outercraft.client.round.RoundThings;
+import dev.outercraft.client.round.RoundView;
 import dev.outercraft.universe.UniverseDimension;
 
 /**
@@ -63,6 +74,32 @@ abstract class LevelExtractorMixin {
 		} finally {
 			outercraft$passingOn = false;
 		}
+	}
+
+	@Unique
+	private @Nullable Vector3d outercraft$seenFrom;
+
+	@Unique
+	private int outercraft$seenAt;
+
+	/**
+	 * What is in view is gathered anew whenever the camera has moved over a planet drawn as a ball, and when it comes to be drawn so or
+	 * not any more. (Usually the game does so as the camera turns, and goes by a wider view for as long as it only moves a little.)
+	 */
+	@ModifyExpressionValue(method = "extract", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/SectionOcclusionGraph;consumeFrustumUpdate()Z"))
+	private boolean outercraft$sectionsOnTheBall(boolean update) {
+		RoundView round = RoundThings.here();
+		Vector3d from = round == null ? null : new Vector3d(round.eyeOnBall());
+		boolean same = Objects.equals(from, outercraft$seenFrom) && outercraft$seenAt == RoundView.changes();
+		outercraft$seenFrom = from;
+		outercraft$seenAt = RoundView.changes();
+		return update || !same;
+	}
+
+	/** A block being dug over an edge is as far off as it is seen (see {@link MovedCracks}). */
+	@WrapOperation(method = "extractBlockDestroyAnimation", at = @At(value = "INVOKE", target = "Lnet/minecraft/core/BlockPos;distToCenterSqr(DDD)D"))
+	private double outercraft$cracksAcrossFaces(BlockPos pos, double x, double y, double z, Operation<Double> original) {
+		return UniverseDimension.is(Minecraft.getInstance().level) ? MovedCracks.distanceSqr(pos, new Vec3(x, y, z)) : original.call(pos, x, y, z);
 	}
 
 	/** What block entities the folded faces show is gathered anew each frame. */

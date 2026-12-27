@@ -120,6 +120,14 @@ abstract class LevelSliceMixin implements SeamContext {
 	private int outercraft$lightFromOwningFace(int own, @Local(argsOnly = true) LightLayer layer, @Local(argsOnly = true) BlockPos pos) {
 		SeamView view = outercraft$view;
 
+		if (view != null && SeamCells.isOnBoundary(view, pos)) {
+			int beside = getBrightness(layer, pos.below());
+
+			if (beside > 0) {
+				return beside;
+			}
+		}
+
 		if (view == null || !SeamCells.resolve(view, pos.getX(), pos.getY(), pos.getZ())) {
 			return own;
 		}

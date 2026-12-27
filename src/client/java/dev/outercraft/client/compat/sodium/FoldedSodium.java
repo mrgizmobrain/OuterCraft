@@ -11,12 +11,15 @@ import org.joml.FrustumIntersection;
 import org.joml.Matrix4f;
 import org.joml.Matrix4fc;
 import org.joml.Vector3d;
+import org.joml.Vector3dc;
 import org.jspecify.annotations.Nullable;
 
+import net.caffeinemc.mods.sodium.client.model.quad.properties.ModelQuadFacing;
 import net.caffeinemc.mods.sodium.client.render.chunk.RenderSectionManager;
 import net.caffeinemc.mods.sodium.client.render.chunk.UniformBufferManager;
 import net.caffeinemc.mods.sodium.client.render.chunk.compile.executor.ChunkBuilder;
 import net.caffeinemc.mods.sodium.client.render.chunk.map.ChunkTrackerHolder;
+import net.caffeinemc.mods.sodium.client.render.chunk.region.RenderRegion;
 import net.caffeinemc.mods.sodium.client.render.chunk.vertex.format.ChunkVertexType;
 import net.caffeinemc.mods.sodium.client.render.viewport.Viewport;
 import net.caffeinemc.mods.sodium.client.render.viewport.frustum.Frustum;
@@ -25,6 +28,7 @@ import net.caffeinemc.mods.sodium.client.util.FogParameters;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.core.SectionPos;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntity;
@@ -35,7 +39,10 @@ import dev.outercraft.client.ClientSystem;
 import dev.outercraft.client.compat.iris.IrisShadows;
 import dev.outercraft.client.render.DrawnSections;
 import dev.outercraft.client.render.seam.FoldedFaces;
+import dev.outercraft.client.render.seam.SeamMeshing;
+import dev.outercraft.client.round.RoundView;
 import dev.outercraft.math.CubeFace;
+import dev.outercraft.math.FaceTransform;
 import dev.outercraft.nether.NetherLayers;
 import dev.outercraft.tracking.BlockColumns;
 import dev.outercraft.universe.BodySpec;
@@ -329,6 +336,33 @@ public final class FoldedSodium {
 		return terrains.values();
 	}
 
+	/** Sections farther than this (in blocks) from where two faces meet are nothing to the next one. */
+	private static final int COPIED = 48;
+
+	/**
+	 * A section of a face has changed. Its own manager drops its copy of it; but beside an edge the next face's has one too, for what
+	 * of its own ground lies against it (see {@link SeamMeshing#viewFor}), and built by that for some seconds more: a block taken away
+	 * there left a hole (found on 2026-12-26).
+	 */
+	public static void forgetCopies(FaceTerrain changed, int x, int y, int z) {
+		if (changed.key.face() == null) {
+			return;
+		}
+
+		FaceTransform map = changed.key.body().faceTransform(changed.key.face());
+		int out = Math.max(Math.abs((x << 4) + 8 - map.originX()), Math.abs((z << 4) + 8 - map.originZ()));
+
+		if ((y << 4) + 8 - map.originY() - out > COPIED) {
+			return;
+		}
+
+		for (FaceTerrain terrain : terrains.values()) {
+			if (terrain != changed && terrain.key.body() == changed.key.body()) {
+				((SectionCopies) terrain.manager).outercraft$forget(SectionPos.asLong(x, y, z));
+			}
+		}
+	}
+
 	// ---- Iris's shadow pass ----
 
 	private static final boolean IRIS = FabricLoader.getInstance().isModLoaded("iris");
@@ -403,6 +437,11 @@ public final class FoldedSodium {
 				continue;
 			}
 
+			// (On a ball the far side is out of sight from anywhere near the ground.)
+			if (RoundView.now() != null && terrain.key.face() == view.face().opposite()) {
+				continue;
+			}
+
 			FoldedFaces.Folding folding = FoldedFaces.folding(view, terrain.key.face(), camera);
 			terrain.rotation = folding.rotation();
 			terrain.there = new Vector3d(folding.there().x, folding.there().y, folding.there().z);
@@ -410,12 +449,22 @@ public final class FoldedSodium {
 		}
 	}
 
+	private static int roundAt;
+	private static boolean roundChanged;
+
+	/** Whether planets have come to be drawn otherwise since the last frame (as balls, or no longer; see {@link RoundView#changes}). Noted for the whole of this one. */
+	public static boolean roundChanged() {
+		roundChanged = roundAt != RoundView.changes();
+		roundAt = RoundView.changes();
+		return roundChanged;
+	}
+
 	/** Whether the camera has moved or turned for a face since its last frame (and notes it). */
 	public static boolean cameraChanged(FaceTerrain terrain, float yaw, float pitch) {
 		// Each pass on its own: Iris's shadow pass comes first, and would otherwise use up the change for the usual lists.
 		int pass = shadowPass() ? 1 : 0;
 		Vector3d last = terrain.lastThere[pass];
-		boolean changed = last == null || !last.equals(terrain.there) || yaw != terrain.lastYaw[pass] || pitch != terrain.lastPitch[pass];
+		boolean changed = last == null || !last.equals(terrain.there) || yaw != terrain.lastYaw[pass] || pitch != terrain.lastPitch[pass] || roundChanged;
 		terrain.lastYaw[pass] = yaw;
 		terrain.lastPitch[pass] = pitch;
 		return changed;
@@ -481,9 +530,79 @@ public final class FoldedSodium {
 
 	/** What a face sees: the camera's view turned into its axes, from the camera as seen from its map. */
 	public static Viewport viewport(FaceTerrain terrain, Matrix4fc cullMatrix) {
+		RoundView round = RoundView.now();
+
+		if (round != null && terrain.key.face() != null) {
+			return RoundFrustum.viewport(round, shadowPass() ? IrisShadows.castingOnABall(round, false) : round.sight(cullMatrix), terrain.key.face(), terrain.there, terrain.rotation);
+		}
+
 		// In Iris's shadow pass, what goes into the shadow map (from the star): the face's sections there cast its shadows.
 		Frustum sees = shadowPass() ? IrisShadows.casting(terrain.rotation) : new SimpleFrustum(new FrustumIntersection(new Matrix4f(cullMatrix).mul(terrain.rotation)));
 		return new Viewport(sees, terrain.there);
+	}
+
+	/** What of the camera's own face is in view, or goes into Iris's shadow map: as Sodium has it, but for a planet drawn as a ball. */
+	public static Viewport ownViewport(Viewport usual, Vec3 camera, Matrix4fc cullMatrix) {
+		RoundView round = RoundView.now();
+
+		if (round == null || round.frame().face() == null) {
+			return usual;
+		}
+
+		return RoundFrustum.viewport(round, shadowPass() ? IrisShadows.castingOnABall(round, true) : round.sight(cullMatrix), round.frame().face(), new Vector3d(camera.x, camera.y, camera.z), null);
+	}
+
+	/** The face whose draws are being put together, but for the camera's own. */
+	private static @Nullable CubeFace preparing;
+
+	public static void preparing(@Nullable CubeFace face) {
+		preparing = face;
+	}
+
+	/**
+	 * Which sides of a section's blocks can be seen on a planet drawn as a ball, in Sodium's bits ({@link ModelQuadFacing}); 0 where it is
+	 * not drawn as one.
+	 */
+	public static int sidesOnABall(int x, int y, int z) {
+		RoundView round = RoundView.now();
+
+		if (round == null || round.frame().face() == null || shadowPass()) {
+			return 0;
+		}
+
+		// (Its ways, too, are the three axes', then the other way along them; and what faces no way in particular.)
+		return round.sidesSeen(preparing != null ? preparing : round.frame().face(), x, y, z) | 1 << ModelQuadFacing.UNASSIGNED.ordinal();
+	}
+
+	/** Where on the ball the camera was when the sides that can be seen were last worked out; null while they went by the cube. */
+	private static @Nullable Vector3d sidesFrom;
+	private static int sidesAt;
+	/** How far the camera may go before they are again: {@link RoundView#sidesSeen} leaves that much room, on top of the block that shapes may stand out by. */
+	private static final double SIDES_FOR = 1.5;
+
+	/**
+	 * Has the lists of what to draw made anew where the sides that can be seen may be others now. Sodium itself keeps a list for as long
+	 * as the camera is in the same section, which is enough for blocks on their grid; on a ball sides turn to and from the camera
+	 * all the way.
+	 */
+	public static void listSidesAnew() {
+		if (shadowPass()) {
+			return;
+		}
+
+		RoundView round = RoundView.now();
+		Vector3dc eye = round == null || round.frame().face() == null ? null : round.eyeOnBall();
+
+		if (eye == null && sidesFrom == null || eye != null && sidesFrom != null && sidesAt == RoundView.changes() && sidesFrom.distanceSquared(eye) < SIDES_FOR * SIDES_FOR) {
+			return;
+		}
+
+		sidesFrom = eye == null ? null : new Vector3d(eye);
+		sidesAt = RoundView.changes();
+
+		for (FaceTerrain terrain : all()) {
+			terrain.manager.regions.getLoadedRegions().forEach(RenderRegion::clearAllCachedBatches);
+		}
 	}
 
 	/** The model-view matrix a face is drawn with. */

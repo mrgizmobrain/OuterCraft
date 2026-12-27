@@ -36,7 +36,8 @@ import dev.outercraft.pack.ThrusterPackPayload;
  * an item and open the inventory).
  */
 public final class ThrusterPackControl {
-	private static final KeyMapping.Category CATEGORY = KeyMapping.Category.register(OuterCraft.id("controls"));
+	/** Where all of OuterCraft's keys are in Controls. */
+	public static final KeyMapping.Category CATEGORY = KeyMapping.Category.register(OuterCraft.id("controls"));
 
 	public static final KeyMapping ROLL_LEFT = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.outercraft.roll_left", InputConstants.KEY_Z, CATEGORY));
 	public static final KeyMapping ROLL_RIGHT = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.outercraft.roll_right", InputConstants.KEY_R, CATEGORY));

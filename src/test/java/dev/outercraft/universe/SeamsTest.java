@@ -1,6 +1,7 @@
 package dev.outercraft.universe;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -76,5 +77,15 @@ class SeamsTest {
 		assertEquals(0, back.distanceTo(inTop), 1e-9);
 		// "Down" on the top face points sideways on the east face.
 		assertEquals(0, pair.rotate(new Vec3(0, -1, 0)).y, 1e-9);
+	}
+
+	@Test
+	void aPairIsOfFacesUnlessOneIsSpace() {
+		Vec3 onTop = new Vec3(TOP.originX(), 70, TOP.originZ()), onEast = new Vec3(EAST.originX(), 70, EAST.originZ());
+		FaceTransform space = HOME.spaceTransform();
+		Vec3 above = new Vec3(space.originX(), space.originY() + 3 * R, space.originZ());
+		assertTrue(Seams.between(onTop, onEast).isOfFaces());
+		assertFalse(Seams.between(onTop, above).isOfFaces());
+		assertFalse(Seams.between(above, onEast).isOfFaces());
 	}
 }

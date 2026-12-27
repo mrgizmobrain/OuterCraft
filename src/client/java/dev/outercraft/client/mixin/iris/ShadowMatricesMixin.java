@@ -13,6 +13,7 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import net.irisshaders.iris.shadows.ShadowMatrices;
 import net.irisshaders.iris.uniforms.CelestialUniforms;
 
+import dev.outercraft.client.compat.iris.IrisShadows;
 import dev.outercraft.client.compat.iris.IrisSky;
 
 /** Shadows cast away from where the star really is (Iris points its shadow camera along the game's own sun path). */
@@ -35,5 +36,16 @@ abstract class ShadowMatricesMixin {
 		Matrix4f turn = IrisSky.shadowTurn(star);
 		target.last().pose().set(turn);
 		target.last().normal().set(turn.get3x3(new Matrix3f()));
+	}
+
+	/** Shadows stay where they are on a planet drawn as a ball as it turns under who walks on it. */
+	@Inject(method = "snapModelViewToGrid", at = @At("HEAD"), cancellable = true)
+	private static void outercraft$stayOnTheBall(PoseStack target, float interval, double cameraX, double cameraY, double cameraZ, CallbackInfo ci) {
+		Vector3f moved = IrisShadows.snapped(interval);
+
+		if (moved != null) {
+			target.last().pose().translate(moved);
+			ci.cancel();
+		}
 	}
 }

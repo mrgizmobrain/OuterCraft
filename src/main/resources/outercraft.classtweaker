@@ -11,6 +11,11 @@ accessible	method	net/minecraft/client/multiplayer/ClientChunkCache$Storage	onCh
 accessible	method	net/minecraft/client/multiplayer/ClientChunkCache$Storage	replace	(ILnet/minecraft/world/level/chunk/LevelChunk;)V
 accessible	method	net/minecraft/client/multiplayer/ClientChunkCache$Storage	getIndex	(II)I
 
+# Tethers has the one who holds a lead stand where they are seen from what is on it, for that lead's tick.
+accessible	field	net/minecraft/world/entity/Entity	position	Lnet/minecraft/world/phys/Vec3;
+accessible	field	net/minecraft/world/entity/Entity	blockPosition	Lnet/minecraft/core/BlockPos;
+accessible	method	net/minecraft/world/entity/Leashable	restoreLeashFromSave	(Lnet/minecraft/world/entity/Entity;Lnet/minecraft/world/entity/Leashable$LeashData;)V
+
 # ParticleEngineMixin moves particles that start on another planet face next to the player.
 accessible	field	net/minecraft/client/particle/Particle	x	D
 accessible	field	net/minecraft/client/particle/Particle	y	D

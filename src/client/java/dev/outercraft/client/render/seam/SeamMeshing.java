@@ -28,6 +28,7 @@ import net.minecraft.core.Direction;
 import net.minecraft.core.SectionPos;
 import net.minecraft.util.ARGB;
 import net.minecraft.world.level.BlockGetter;
+import net.minecraft.world.level.block.IceBlock;
 import net.minecraft.world.level.block.LiquidBlock;
 import net.minecraft.world.level.block.RenderShape;
 import net.minecraft.world.level.block.state.BlockState;
@@ -268,11 +269,14 @@ public final class SeamMeshing {
 			return true;
 		}
 
-		if (!state.isSolidRender() || state.hasBlockEntity() || state.getRenderShape() != RenderShape.MODEL || !isOnEdge(pos)) {
+		if (!isGround(state) || state.hasBlockEntity() || state.getRenderShape() != RenderShape.MODEL || !isOnEdge(pos)) {
 			return false;
 		}
 
-		visGraph.setOpaque(pos);
+		if (state.isSolidRender()) {
+			visGraph.setOpaque(pos);
+		}
+
 		BlockQuadOutput target = ModelBlockRenderer.forceOpaque(cutoutLeaves, state) ? opaqueQuadOutput : quadOutput;
 		blockRenderer.tesselateBlock(target, pos.getX() & 15, pos.getY() & 15, pos.getZ() & 15, region, pos, state, models.get(state), state.getSeed(pos));
 		return true;
@@ -362,27 +366,33 @@ public final class SeamMeshing {
 
 	private static final ThreadLocal<Vector3i> SCRATCH = ThreadLocal.withInitial(Vector3i::new);
 
-	/** What is next to a block, for {@link #edgeTopTurn}: whether the block one step from it {@code toward} (in its own map's directions) is solid. */
+	/** What is next to a block, for {@link #edgeTopTurn}: the block one step from it {@code toward} (in its own map's directions). */
 	@FunctionalInterface
 	public interface Beside {
-		boolean solid(Direction toward);
+		BlockState block(Direction toward);
+	}
+
+	/** Whether a block on an edge is ground of both faces: a solid one, or ice, which the game does not count as solid (it is see-through), but which seas are covered with. */
+	static boolean isGround(BlockState state) {
+		return state.isSolidRender() || state.getBlock() instanceof IceBlock;
+	}
+
+	/** Whether the ground goes on level from a block on an edge into this one beside it: there is ground there too, or water. */
+	private static boolean goesOn(BlockState beside) {
+		return isGround(beside) || beside.getBlock() instanceof LiquidBlock;
 	}
 
 	/**
 	 * If the block at {@code pos} lies exactly on a cube edge, {@code direction} points into the
-	 * neighboring face's sky, and the ground goes on level from it on both faces (solid beside it away
+	 * neighboring face's sky, and the ground goes on level from it on both faces (beside it away
 	 * from the edge, and under it, which is the neighboring face's ground), the turn that brings that
 	 * face's "up" onto {@code direction}: the side should then be drawn as the block's top, turned that
 	 * way, so the ground reads as one over the edge. A block standing up out of either face's ground
 	 * (a step, a wall) keeps its own side there. Null otherwise.
 	 */
 	public static @Nullable Rot90 edgeTopTurn(BlockPos pos, Direction direction, BlockState state, Beside beside) {
-		Rot90 turn = edgeTopTurn(pos, direction, state);
-		return turn != null && beside.solid(direction.getOpposite()) && beside.solid(Direction.DOWN) ? turn : null;
-	}
-
-	private static @Nullable Rot90 edgeTopTurn(BlockPos pos, Direction direction, BlockState state) {
-		return state.isSolidRender() ? edgeSkyTurn(pos, direction) : null;
+		Rot90 turn = isGround(state) ? edgeSkyTurn(pos, direction) : null;
+		return turn != null && goesOn(beside.block(direction.getOpposite())) && goesOn(beside.block(Direction.DOWN)) ? turn : null;
 	}
 
 	/**

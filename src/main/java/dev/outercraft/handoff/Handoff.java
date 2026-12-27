@@ -539,29 +539,9 @@ public final class Handoff {
 		return from.fromSpace(t, out).transpose().mulLocal(toPlot);
 	}
 
-	/**
-	 * A direction in one face's map folded over the edge into a neighboring face's map, as something kept
-	 * upright on the ground (a boat) goes over it: level stays level, and the way across the edge toward
-	 * it becomes the way on away from it; along the edge, and up, are as the quarter turn has them. (The
-	 * quarter turn alone would turn going across the edge into going straight down.) Between faces that
-	 * share no edge it is the quarter turn.
-	 */
+	/** A direction in one face's map folded over the edge into a neighboring face's map ({@link CubeFace#foldTo}). */
 	public static Vector3d fold(Frame from, Frame to, Vector3d direction, Vector3d out) {
-		Rot90 rotation = from.transform().rotationTo(to.transform());
-		// Toward the edge in the first map is the second face's up; on away from it in the second map is
-		// opposite the first face's up.
-		Vector3d toward = rotation.inverse().apply(new Vector3d(0, 1, 0), new Vector3d());
-		Vector3d away = rotation.apply(new Vector3d(0, 1, 0), new Vector3d()).negate();
-
-		if (Math.abs(toward.y) > 0.5) {
-			return rotation.apply(direction, out);
-		}
-
-		double across = direction.dot(toward), up = direction.y;
-		Vector3d along = new Vector3d(direction).fma(-across, toward);
-		along.y = 0;
-		rotation.apply(along, out);
-		return out.fma(across, away).add(0, up, 0);
+		return from.face().foldTo(to.face(), direction, out);
 	}
 
 	/** {@link #compute(Frame, Frame, double, double, double, double, double, double, float, float)} for something kept upright (a boat): its speed and heading {@link #fold}ed instead of turned. */

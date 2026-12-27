@@ -16,6 +16,7 @@ import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.HalfTransparentBlock;
 import net.minecraft.world.level.block.RenderShape;
 import net.minecraft.world.level.block.state.BlockState;
 
@@ -46,6 +47,15 @@ public final class SeamCells {
 	/** After {@link #resolve}: where the owning face stores the cell. Overwritten by the next lookup. */
 	public static BlockPos ownerPos(SeamView view) {
 		return view.ownerPos;
+	}
+
+	/**
+	 * Whether a cell of the viewer's map lies on a boundary. Its light is then taken to be that of the cell below it, which is the one beside it on the
+	 * other face (where that has any): so the ground of both faces comes to the same light at the edge between them. By the light of the cell itself, which is
+	 * between the two, each came to its own, and there was a line along the edge wherever a lamp was near (found on 2026-12-26).
+	 */
+	public static boolean isOnBoundary(SeamView view, BlockPos pos) {
+		return view.isOnBoundary(pos);
 	}
 
 	/** After {@link #resolve}, for a cell another face owns: its block. */
@@ -83,7 +93,7 @@ public final class SeamCells {
 		CubeFace owner = view.owner;
 		BlockPos source = view.ownerPos.immutable(), here = at.immutable();
 		// What is beside it, in its own face's directions, looked up where it is drawn.
-		SeamMeshing.Beside beside = toward -> slice.getBlockState(here.relative(turn(turn, toward))).isSolidRender();
+		SeamMeshing.Beside beside = toward -> slice.getBlockState(here.relative(turn(turn, toward)));
 		// Which of its sides are hidden, worked out in its own face's directions (see TurnedPart).
 		Shows shows = side -> {
 			BlockPos next = here.relative(turn(turn, side));
@@ -93,8 +103,9 @@ public final class SeamCells {
 				return Block.shouldRenderFace(state, view.foreignState(view.ownerPos), side);
 			}
 
-			// Another face's (turned another way): only a whole solid block hides it, whichever way it faces.
-			return !slice.getBlockState(next).isSolidRender();
+			// Another face's (turned another way): only a whole solid block hides it, whichever way it faces, or ice another block of ice.
+			BlockState other = slice.getBlockState(next);
+			return !other.isSolidRender() && !(state.getBlock() instanceof HalfTransparentBlock && other.is(state.getBlock()));
 		};
 		Turning turning = new Turning(turn, shows);
 		return new PartsModel(model, part -> turning.apply(new EdgePart(part, source, state, beside)));
@@ -125,12 +136,12 @@ public final class SeamCells {
 	 * neighboring face's sky drawn as its top (see {@link SeamMeshing#edgeTopTurn}); null for any other block.
 	 */
 	public static @Nullable BlockStateModel edgeModel(BlockPos pos, BlockState state, BlockStateModel model, BlockGetter slice) {
-		if (!state.isSolidRender() || state.hasBlockEntity() || state.getRenderShape() != RenderShape.MODEL || !SeamMeshing.isOnEdge(pos)) {
+		if (!SeamMeshing.isGround(state) || state.hasBlockEntity() || state.getRenderShape() != RenderShape.MODEL || !SeamMeshing.isOnEdge(pos)) {
 			return null;
 		}
 
 		BlockPos at = pos.immutable();
-		SeamMeshing.Beside beside = toward -> slice.getBlockState(at.relative(toward)).isSolidRender();
+		SeamMeshing.Beside beside = toward -> slice.getBlockState(at.relative(toward));
 		return new PartsModel(model, part -> new EdgePart(part, at, state, beside));
 	}
 

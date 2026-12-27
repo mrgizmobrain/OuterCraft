@@ -23,9 +23,12 @@ import net.minecraft.world.phys.Vec3;
 import dev.outercraft.client.ClientSystem;
 import dev.outercraft.client.render.DistantBodies;
 import dev.outercraft.client.render.PackTargets;
+import dev.outercraft.client.round.RoundView;
+import dev.outercraft.environment.DayLayers;
 import dev.outercraft.environment.FaceBlend;
 import dev.outercraft.math.CubeFace;
 import dev.outercraft.math.FaceTransform;
+import dev.outercraft.round.RoundLight;
 import dev.outercraft.universe.BodySpec;
 import dev.outercraft.universe.Frame;
 import dev.outercraft.universe.SolarTime;
@@ -45,6 +48,9 @@ import dev.outercraft.universe.UniverseDimension;
  *
  * <p>With a shader pack, whose own programs read the game's lightmap as it is, the folded faces are instead handed a
  * lightmap each of the mix of daylight FaceBlend gives them ({@link FaceBlend#folded}; as it all was until then).
+ *
+ * <p>A planet drawn as a ball (Phase 10) has one atlas for all its faces, of its lightmaps at times of day from day to night: every
+ * place of it is lit by how high the star stands there ({@link RoundLight}).
  */
 public final class FaceLightmaps {
 	/** A light atlas's size: five lightmaps (its face's own, then its neighbors' in the order of {@link #NEIGHBORS}), then its edges' row. */
@@ -58,10 +64,14 @@ public final class FaceLightmaps {
 		}
 	}
 
-	/** Each face's lightmap alone. */
+	/** Each face's lightmap alone; or for a planet drawn as a ball, those of the hours of its evening, as many. */
 	private static final @Nullable Lightmap[] pure = new Lightmap[CubeFace.ALL.length];
 	private static final @Nullable GpuTexture[] atlases = new GpuTexture[CubeFace.ALL.length];
 	private static final @Nullable GpuTextureView[] atlasViews = new GpuTextureView[CubeFace.ALL.length];
+	/** The one for planets drawn as balls, and whether it is in use. */
+	private static @Nullable GpuTexture hours;
+	private static @Nullable GpuTextureView hoursView;
+	private static boolean hoursFilled;
 	/** Which atlases were filled last (the camera's face's and its neighbors'). */
 	private static final boolean[] filled = new boolean[CubeFace.ALL.length];
 	/** The face the camera was on when the atlases were last filled; null while they are not in use. */
@@ -106,6 +116,17 @@ public final class FaceLightmaps {
 		Vec3 at = minecraft.gameRenderer.mainCamera().position();
 		Frame frame = level == null || !UniverseDimension.is(level) ? null : ClientSystem.current().frameAt(at.x, at.y, at.z);
 
+		if (RoundView.isOn() && frame != null && !PackTargets.throughPack.getAsBoolean()) {
+			if (state.needsUpdate || !hoursFilled) {
+				fillHours(state, level, at);
+			}
+
+			atlasFace = null;
+			return;
+		}
+
+		hoursFilled = false;
+
 		if (frame == null || frame.face() == null || frame.plot() != null || !frame.body().hasSurface() || FaceBlend.at(at.x, at.y, at.z, camera) == null) {
 			atlasFace = null;
 			return;
@@ -114,7 +135,8 @@ public final class FaceLightmaps {
 		if (PackTargets.throughPack.getAsBoolean()) {
 			atlasFace = null;
 
-			if (state.needsUpdate) {
+			// (On a planet drawn as a ball the pack's own light goes by the place, whatever face that is on: see IrisSky.)
+			if (state.needsUpdate && !RoundView.isOn()) {
 				foldedMixes(state, level, at, frame.face());
 			}
 
@@ -131,6 +153,51 @@ public final class FaceLightmaps {
 		for (CubeFace face : NEIGHBORS[frame.face().ordinal()]) {
 			writeEdges(encoder, frame, at, face);
 		}
+	}
+
+	/** The lightmaps through the evening, from day to night, and the atlas of a planet drawn as a ball filled with them. */
+	private static void fillHours(LightmapRenderState state, ClientLevel level, Vec3 at) {
+		float skyFactor = state.skyFactor;
+		Vector3fc skyColor = state.skyLightColor;
+		boolean needed = state.needsUpdate;
+		state.needsUpdate = true;
+
+		try {
+			for (int k = 0; k < RoundLight.HOURS; k++) {
+				DayLayers.atTime(RoundLight.hour(k), () -> {
+					state.skyFactor = level.environmentAttributes().getValue(EnvironmentAttributes.SKY_LIGHT_FACTOR, at);
+					state.skyLightColor = level.environmentAttributes().getValue(EnvironmentAttributes.SKY_LIGHT_COLOR, at);
+					return null;
+				});
+				render(k, state);
+			}
+		} finally {
+			state.skyFactor = skyFactor;
+			state.skyLightColor = skyColor;
+			state.needsUpdate = needed;
+		}
+
+		if (hours == null) {
+			hours = atlas("OuterCraft light through the evening");
+			hoursView = RenderSystem.getDevice().createTextureView(hours);
+		}
+
+		CommandEncoder encoder = RenderSystem.getDevice().createCommandEncoder();
+
+		for (int k = 0; k < RoundLight.HOURS; k++) {
+			copy(encoder, k, hours, Lightmap.TEXTURE_SIZE * k);
+		}
+
+		hoursFilled = true;
+	}
+
+	/** Works out one of the lightmaps to be put in an atlas, for this light. */
+	private static void render(int number, LightmapRenderState state) {
+		if (pure[number] == null) {
+			pure[number] = new Lightmap();
+		}
+
+		pure[number].render(state);
 	}
 
 	/** Each face's lightmap alone, and the camera's face's and its neighbors' atlases filled with them. */
@@ -158,14 +225,7 @@ public final class FaceLightmaps {
 				// space, until 2026-12-22. (Squared, as the game's lightmap brightens what is dark: so the two look alike.)
 				double share = DistantBodies.groundShare(frame.body(), face, camera.place, sun);
 				state.skyFactor *= (float) (share * share);
-
-				Lightmap map = pure[face.ordinal()];
-
-				if (map == null) {
-					map = pure[face.ordinal()] = new Lightmap();
-				}
-
-				map.render(state);
+				render(face.ordinal(), state);
 				skyFactors[face.ordinal()] = state.skyFactor;
 			}
 		} finally {
@@ -190,23 +250,27 @@ public final class FaceLightmaps {
 		int f = face.ordinal();
 
 		if (atlases[f] == null) {
-			// (Copied from only by the in-game test, to see what is in it.)
-			atlases[f] = RenderSystem.getDevice().createTexture(() -> "OuterCraft light atlas " + face, GpuTexture.USAGE_COPY_DST | GpuTexture.USAGE_COPY_SRC | GpuTexture.USAGE_TEXTURE_BINDING,
-					GpuFormat.RGBA8_UNORM, Lightmap.TEXTURE_SIZE, ATLAS_HEIGHT, 1, 1);
+			atlases[f] = atlas("OuterCraft light atlas " + face);
 			atlasViews[f] = RenderSystem.getDevice().createTextureView(atlases[f]);
 		}
 
-		copy(encoder, face, atlases[f], 0);
+		copy(encoder, f, atlases[f], 0);
 
 		for (int i = 0; i < 4; i++) {
-			copy(encoder, NEIGHBORS[f][i], atlases[f], Lightmap.TEXTURE_SIZE * (i + 1));
+			copy(encoder, NEIGHBORS[f][i].ordinal(), atlases[f], Lightmap.TEXTURE_SIZE * (i + 1));
 		}
 
 		filled[f] = true;
 	}
 
-	private static void copy(CommandEncoder encoder, CubeFace face, GpuTexture into, int row) {
-		encoder.copyTextureToTexture(pure[face.ordinal()].getTextureView().texture(), into, 0, 0, row, 0, 0, Lightmap.TEXTURE_SIZE, Lightmap.TEXTURE_SIZE);
+	private static GpuTexture atlas(String name) {
+		// (Copied from only by the in-game test, to see what is in it.)
+		return RenderSystem.getDevice().createTexture(() -> name, GpuTexture.USAGE_COPY_DST | GpuTexture.USAGE_COPY_SRC | GpuTexture.USAGE_TEXTURE_BINDING,
+				GpuFormat.RGBA8_UNORM, Lightmap.TEXTURE_SIZE, ATLAS_HEIGHT, 1, 1);
+	}
+
+	private static void copy(CommandEncoder encoder, int lightmap, GpuTexture into, int row) {
+		encoder.copyTextureToTexture(pure[lightmap].getTextureView().texture(), into, 0, 0, row, 0, 0, Lightmap.TEXTURE_SIZE, Lightmap.TEXTURE_SIZE);
 	}
 
 	/**
@@ -287,6 +351,12 @@ public final class FaceLightmaps {
 
 	/** The light texture for the terrain being drawn now: its face's atlas, or (with a shader pack) the folded face's own lightmap, or {@code usual}. */
 	public static GpuTextureView forDraw(GpuTextureView usual) {
+		RoundView round = RoundView.now();
+
+		if (round != null) {
+			return hoursFilled && round.frame().face() != null ? hoursView : usual;
+		}
+
 		CubeFace face = drawing;
 		CubeFace cameraFace = atlasFace;
 
@@ -308,14 +378,29 @@ public final class FaceLightmaps {
 	/**
 	 * A face's light atlas, for the far ground of the body the camera is on the ground of (so that it is lit as the real ground is,
 	 * on both sides of an edge); null where there is none now: from space, with a shader pack, and for the face on the body's other side.
+	 * On a planet drawn as a ball always the one of that, but with a shader pack.
 	 */
 	public static @Nullable GpuTextureView atlas(BodySpec body, CubeFace face) {
+		RoundView round = RoundView.now();
+
+		if (round != null) {
+			return hoursFilled && body.equals(round.body()) ? hoursView : null;
+		}
+
 		return atlasFace != null && filled[face.ordinal()] && body.equals(atlasBody) ? atlasViews[face.ordinal()] : null;
 	}
 
 	/** Lets the lightmaps go (the game is closing its renderer). */
 	public static void close() {
 		atlasFace = null;
+		hoursFilled = false;
+
+		if (hoursView != null) {
+			hoursView.close();
+			hours.close();
+			hoursView = null;
+			hours = null;
+		}
 
 		for (int i = 0; i < CubeFace.ALL.length; i++) {
 			if (maps[i] != null) {

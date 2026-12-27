@@ -13,8 +13,9 @@ layout(location = 0) out vec4 fragColor;
 // camera (ColorModulator). TextureMat, unused for anything else here, carries the rest:
 //   column 0: the camera, in the planet's own coordinates (xyz), and the half-width of the cube that
 //             stands for the planet itself (w): clouds whose line of sight passes through it are
-//             behind the planet and left out (0 for none);
-//   column 1: how far off the clouds start to fade (x) and are gone (y) (y 0 for no fading);
+//             behind the planet and left out (0 for none; below 0, for one drawn as a ball, the ball's
+//             radius, and the camera is from its middle);
+//   column 1: how far off the clouds start to fade (x) and are gone (y) (y 0 for no fading); z for the vertex shader;
 //   columns 2 and 3: the star's light (see cloud_shell.vsh).
 // ModelOffset is the daylight the air between the camera and a far-off planet scatters, laid over its
 // clouds as over the planet itself (see distant_body.fsh): black at night, in space and overhead.
@@ -38,6 +39,14 @@ void main() {
         float enter = max(max(low.x, low.y), low.z), leave = min(min(high.x, high.y), high.z);
 
         if (enter < leave && leave > 0.0 && enter < 1.0) {
+            discard;
+        }
+    } else if (planet < 0.0) {
+        vec3 camera = TextureMat[0].xyz, way = bodyPosition - camera;
+        float nearest = clamp(-dot(camera, way) / dot(way, way), 0.0, 1.0);
+        vec3 at = camera + way * nearest;
+
+        if (dot(at, at) < planet * planet) {
             discard;
         }
     }

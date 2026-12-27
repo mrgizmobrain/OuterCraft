@@ -30,11 +30,13 @@ import net.minecraft.world.phys.Vec3;
 import dev.outercraft.OuterCraft;
 import dev.outercraft.client.ClientSystem;
 import dev.outercraft.client.render.FarGroundMesh.Kind;
+import dev.outercraft.client.round.RoundBounds;
 import dev.outercraft.client.settings.ClientSettings.GroundDetail;
 import dev.outercraft.client.settings.ClientSettings;
 import dev.outercraft.lod.GroundPatch;
 import dev.outercraft.math.CubeFace;
 import dev.outercraft.math.FaceTransform;
+import dev.outercraft.round.RoundSkyline;
 import dev.outercraft.universe.BodySpec;
 import dev.outercraft.universe.Frame;
 import dev.outercraft.universe.Universe;
@@ -89,13 +91,22 @@ final class GroundRings {
 		/** Where each of its meshes is in {@link #ARENA} (since the performance pass, 2026-12-19: each had a buffer of its own). */
 		private final VertexArena.@Nullable Range[] ranges = new VertexArena.Range[Kind.ALL.length];
 		boolean extended;
+		/** How far from the camera it was when last looked at, squared, on a planet drawn as a ball (see {@code FarGroundRenderer#inView}). */
+		double away;
 		/** Its ground is otherwise by now: it is made again as soon as it is wanted. */
 		boolean outdated;
+		/** How high up its ground is, square by square ({@link GroundPatch#solid}), where it begins on its face, and how wide it is. */
+		private final int[] solid;
+		private final int x0, z0, size;
 
-		Piece(CubeFace face, @Nullable FarGroundMesh[] meshes, int[] chunks) {
+		Piece(CubeFace face, @Nullable FarGroundMesh[] meshes, int[] chunks, int[] solid, int x0, int z0, int size) {
 			this.face = face;
 			this.meshes = meshes;
 			this.chunks = chunks;
+			this.solid = solid;
+			this.x0 = x0;
+			this.z0 = z0;
+			this.size = size;
 			int most = 0;
 
 			for (Kind kind : Kind.ALL) {
@@ -164,6 +175,80 @@ final class GroundRings {
 			return bounds;
 		}
 
+		/** The ball round them on a planet drawn as one, and what it was worked out by. */
+		private float @Nullable [] ball;
+		private @Nullable RoundBounds ballBy;
+
+		float[] ball(RoundBounds by) {
+			if (ball == null || ballBy != by) {
+				ball = by.ball(face, bounds());
+				ballBy = by;
+			}
+
+			return ball;
+		}
+
+		/** Whether it has none: ground wholly under a neighboring face's. */
+		boolean isEmpty() {
+			return bounds()[0] > bounds()[3];
+		}
+
+		/** How it lies there: all of it, for what hides it, and then square by square, for what it hides (null for one with no ground); and what that was worked out by. */
+		private RoundSkyline.@Nullable Part @Nullable [] parts;
+		private @Nullable RoundBounds partsBy;
+
+		private RoundSkyline.@Nullable Part[] parts(RoundBounds by) {
+			if (parts == null || partsBy != by) {
+				int count = solid.length / 2, squares = (int) Math.sqrt(count), wide = size / squares;
+				float[] box = bounds();
+				Vector3d one = face.bodyToLocal().apply(new Vector3d(box[0], box[1], box[2]), new Vector3d()), other = face.bodyToLocal().apply(new Vector3d(box[3], box[4], box[5]), new Vector3d());
+				parts = new RoundSkyline.Part[count + 1];
+				parts[0] = by.part(face, Math.min(one.x, other.x), Math.min(one.z, other.z), Math.max(one.x, other.x), Math.max(one.z, other.z), 0, 0, Math.max(one.y, other.y));
+				partsBy = by;
+
+				for (int k = 0; k < count; k++) {
+					int x = x0 + k / squares * wide, z = z0 + k % squares * wide;
+					parts[k + 1] = solid[k * 2] == 0 ? null : by.part(face, x, z, x + wide, z + wide, solid[k * 2], solid[k * 2 + 1], 0);
+				}
+			}
+
+			return parts;
+		}
+
+		/** How all of it lies there. */
+		RoundSkyline.Part part(RoundBounds by) {
+			return parts(by)[0];
+		}
+
+		/** Adds its ground to what hides the ground past it: solid all the way down, but where the game draws real blocks, with their caves. */
+		void addTo(RoundSkyline skyline, RoundBounds by) {
+			RoundSkyline.@Nullable Part[] parts = parts(by);
+
+			if (!skyline.isNear(parts[0])) {
+				return;
+			}
+
+			boolean anyReal = DrawnSections.versionIn(chunks[0], chunks[1], chunks[2], chunks[3]) > 0;
+			int squares = (int) Math.sqrt(parts.length - 1), wide = size / squares / 16;
+
+			for (int k = 0; k < parts.length - 1; k++) {
+				if (parts[k + 1] != null) {
+					skyline.add(parts[k + 1], !anyReal || !isReal(chunks[0] + k / squares * wide, chunks[1] + k % squares * wide, wide));
+				}
+			}
+		}
+
+		/** Whether the game draws the ground of any chunk of a square of them. */
+		private static boolean isReal(int chunkX, int chunkZ, int wide) {
+			for (int k = 0; k < wide * wide; k++) {
+				if (DrawnSections.groundDrawn(chunkX + k / wide, chunkZ + k % wide)) {
+					return true;
+				}
+			}
+
+			return false;
+		}
+
 		/** Puts its quads into graphics memory, laid out as now wanted (letting go of any it had). */
 		void upload(boolean extendedNow) {
 			retire(this);
@@ -203,7 +288,7 @@ final class GroundRings {
 	}
 
 	/** A patch worked out, made ready to draw textured. */
-	private record Built(CubeFace face, @Nullable FarGroundMesh[] meshes, int[] chunks) {
+	private record Built(CubeFace face, @Nullable FarGroundMesh[] meshes, int[] chunks, int[] solid) {
 	}
 
 	private static final ExecutorService WORKERS = Executors.newFixedThreadPool(Math.max(1, Runtime.getRuntime().availableProcessors() / 2), task -> {
@@ -230,6 +315,8 @@ final class GroundRings {
 	private static @Nullable List<Piece> drawnList;
 	private static @Nullable LongSet drawnListFor;
 	private static int piecesChanged, drawnListAt;
+	/** How often that list has been made. */
+	private static int arranged;
 	private static boolean laidOutExtended;
 	private static @Nullable Object laidOutNumbers;
 	private static int body = -1;
@@ -266,6 +353,11 @@ final class GroundRings {
 	static volatile int piecesDrawn, finestLevel;
 
 	private GroundRings() {
+	}
+
+	/** Changes with every other list of patches to draw. */
+	static int arranged() {
+		return arranged;
 	}
 
 	/** For tests: how many planes the plants on the patches now drawn come to. */
@@ -375,6 +467,7 @@ final class GroundRings {
 	private static void arrange() {
 		drawnListFor = wanted;
 		drawnListAt = piecesChanged;
+		arranged++;
 
 		if (terrain == null) {
 			return;
@@ -626,7 +719,7 @@ final class GroundRings {
 			FaceTransform map = terrainNow.body().faceTransform(face);
 			int extent = GroundPatch.extent(terrainNow);
 			int[] chunks = FarGroundMesh.chunkBounds(patch, extent, map.originX(), map.originZ());
-			return new Built(face, FarGroundMesh.of(patch, palette, chunks, extent, map), chunks);
+			return new Built(face, FarGroundMesh.of(patch, palette, chunks, extent, map), chunks, patch.solid());
 		}, WORKERS));
 	}
 
@@ -796,7 +889,8 @@ final class GroundRings {
 				continue;
 			}
 
-			Piece piece = new Piece(patch.face(), patch.meshes(), patch.chunks());
+			int size = GroundPatch.size(level(key)), extent = GroundPatch.extent(terrain);
+			Piece piece = new Piece(patch.face(), patch.meshes(), patch.chunks(), patch.solid(), -extent + i(key) * size, -extent + j(key) * size, size);
 			piece.upload(extended);
 			Piece old = PIECES.put(key, piece);
 			piecesChanged++;

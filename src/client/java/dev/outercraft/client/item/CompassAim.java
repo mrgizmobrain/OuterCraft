@@ -12,6 +12,7 @@ import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
 
+import dev.outercraft.client.round.RoundView;
 import dev.outercraft.galaxy.Galaxies;
 import dev.outercraft.nether.NetherGateways;
 import dev.outercraft.nether.NetherLayers;
@@ -33,6 +34,8 @@ import dev.outercraft.universe.UniverseDimension;
 public final class CompassAim {
 	/** How far out along the way to aim the needle at, in blocks (only the way counts). */
 	private static final double AIM = 4096;
+	/** So far off that only the way there counts. */
+	private static final double FAR = 1e7;
 
 	private CompassAim() {
 	}
@@ -51,7 +54,7 @@ public final class CompassAim {
 		}
 
 		// The pole is where the spin axis comes out of the body: across each face, the same way.
-		Vector3d way = frame.transform().directionToPlot(new Vector3d(Spin.AXIS), new Vector3d());
+		Vector3d way = frame.transform().directionToPlot(new Vector3d(Spin.AXIS), new Vector3d()).mul(FAR);
 		return aimAlong(holder, way);
 	}
 
@@ -107,8 +110,15 @@ public final class CompassAim {
 		return place != null && place.part() == Galaxies.Part.NETHER;
 	}
 
-	/** Out from the holder along {@code way}, across its map (the needle turns about the map's up). */
+	/** Out from the holder along {@code way}, across its map (the needle turns about the map's up); on a planet drawn as a ball, along it as that lies there. */
 	private static @Nullable BlockPos aimAlong(Vec3 holder, Vector3d way) {
+		RoundView round = RoundView.now();
+		Frame frame = round == null ? null : Universe.layout().frameAt(holder.x, holder.y, holder.z);
+
+		if (frame != null && frame.isFace() && frame.body() == round.body()) {
+			round.asDrawn(frame, holder, way);
+		}
+
 		double across = Math.hypot(way.x, way.z);
 
 		if (across < 1e-9) {

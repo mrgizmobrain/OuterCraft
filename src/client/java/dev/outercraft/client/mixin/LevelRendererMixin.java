@@ -22,9 +22,12 @@ import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.client.renderer.chunk.ChunkSectionLayerGroup;
 import net.minecraft.client.renderer.chunk.ChunkSectionsToRender;
+import net.minecraft.client.renderer.entity.EntityRenderDispatcher;
+import net.minecraft.client.renderer.entity.state.EntityRenderState;
 import net.minecraft.client.renderer.feature.FeatureRenderDispatcher;
 import net.minecraft.client.renderer.oit.OitRenderPassProvider;
 import net.minecraft.client.renderer.oit.OitStage;
+import net.minecraft.client.renderer.state.level.CameraRenderState;
 import net.minecraft.client.renderer.state.level.LevelRenderState;
 import net.minecraft.client.renderer.state.level.SectionUpdateRenderState;
 import net.minecraft.core.BlockPos;
@@ -42,6 +45,8 @@ import dev.outercraft.client.render.SpaceBackdrop;
 import dev.outercraft.client.render.seam.FaceLightmaps;
 import dev.outercraft.client.render.seam.FoldedBlockEntities;
 import dev.outercraft.client.render.seam.FoldedFaces;
+import dev.outercraft.client.render.seam.MovedCracks;
+import dev.outercraft.client.round.RoundThings;
 import dev.outercraft.debug.Costs;
 import dev.outercraft.universe.Seams;
 
@@ -57,6 +62,11 @@ abstract class LevelRendererMixin {
 			at = @At(value = "INVOKE", target = "Lcom/mojang/blaze3d/vertex/PoseStack;translate(DDD)V"))
 	private void outercraft$outlineAcrossFaces(PoseStack poseStack, double x, double y, double z, Operation<Void> original, @Local(argsOnly = true) LevelRenderState state) {
 		BlockPos pos = state.blockOutlineRenderState.pos();
+
+		if (RoundThings.block(poseStack, pos)) {
+			return;
+		}
+
 		Seams.Pair pair = ClientSeams.toPlayer(pos.getX(), pos.getZ());
 
 		if (pair == null) {
@@ -75,6 +85,31 @@ abstract class LevelRendererMixin {
 	@Shadow
 	@Final
 	private LevelRenderState levelRenderState;
+
+	// ---- On a planet drawn as a ball (Phase 10, see RoundThings) ----
+
+	/** Creatures and the like stand where their place is drawn. */
+	@WrapOperation(method = "submitEntities", at = @At(value = "INVOKE",
+			target = "Lnet/minecraft/client/renderer/entity/EntityRenderDispatcher;submit(Lnet/minecraft/client/renderer/entity/state/EntityRenderState;Lnet/minecraft/client/renderer/state/level/CameraRenderState;DDDLcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/SubmitNodeCollector;)V"))
+	private void outercraft$creaturesOnTheBall(EntityRenderDispatcher dispatcher, EntityRenderState state, CameraRenderState camera, double x, double y, double z,
+			PoseStack poseStack, SubmitNodeCollector output, Operation<Void> original) {
+		RoundThings.creature(camera, poseStack, x, y, z, (atX, atY, atZ) -> original.call(dispatcher, state, camera, atX, atY, atZ, poseStack, output));
+	}
+
+	/** Cracks in blocks being dug that are drawn elsewhere, there or over an edge. */
+	@Inject(method = "submitBlockDestroyAnimation", at = @At("HEAD"))
+	private void outercraft$movedCracks(PoseStack poseStack, SubmitNodeCollector collector, LevelRenderState state, CallbackInfo ci) {
+		MovedCracks.submit(poseStack, collector, state);
+	}
+
+	/** Chests and the like and blocks on the move lie as the blocks there do. */
+	@WrapOperation(method = {"submitBlockEntities", "submitTransientBlocks"},
+			at = @At(value = "INVOKE", target = "Lcom/mojang/blaze3d/vertex/PoseStack;translate(DDD)V"))
+	private void outercraft$blocksOnTheBall(PoseStack poseStack, double x, double y, double z, Operation<Void> original) {
+		if (!RoundThings.block(poseStack, levelRenderState.cameraRenderState.pos, x, y, z)) {
+			original.call(poseStack, x, y, z);
+		}
+	}
 
 	/** Planets' clouds go in before what is drawn on top of everything, which clears the depth (see {@link dev.outercraft.client.render.CloudShellRenderer#renderNearBeforeOnTop}). */
 	@Inject(method = "executeAlwaysOnTop", at = @At("HEAD"))
@@ -124,15 +159,7 @@ abstract class LevelRendererMixin {
 	private void outercraft$drawFoldedFaces(ChunkSectionsToRender draws, ChunkSectionLayerGroup group, RenderPass pass, GpuSampler sampler, GpuTextureView atlas, boolean wireframe,
 			Operation<Void> original) {
 		original.call(draws, group, pass, sampler, atlas, wireframe);
-
-		try {
-			for (int i = 0; i < FoldedFaces.frameDraws.size(); i++) {
-				FaceLightmaps.drawing(FoldedFaces.frameDrawFaces.get(i));
-				original.call(FoldedFaces.frameDraws.get(i), group, pass, sampler, atlas, wireframe);
-			}
-		} finally {
-			FaceLightmaps.drawing(null);
-		}
+		FoldedFaces.drawEach(pass, folded -> original.call(folded, group, pass, sampler, atlas, wireframe));
 	}
 
 	@WrapOperation(
@@ -141,15 +168,7 @@ abstract class LevelRendererMixin {
 	private void outercraft$drawFoldedFacesOit(ChunkSectionsToRender draws, GpuSampler sampler, OitStage stage, OitRenderPassProvider.Parameters params, GpuTextureView atlas,
 			GpuTextureView lightmap, Operation<Void> original) {
 		original.call(draws, sampler, stage, params, atlas, FaceLightmaps.forDraw(lightmap));
-
-		try {
-			for (int i = 0; i < FoldedFaces.frameDraws.size(); i++) {
-				FaceLightmaps.drawing(FoldedFaces.frameDrawFaces.get(i));
-				original.call(FoldedFaces.frameDraws.get(i), sampler, stage, params, atlas, FaceLightmaps.forDraw(lightmap));
-			}
-		} finally {
-			FaceLightmaps.drawing(null);
-		}
+		FoldedFaces.drawEach(null, folded -> original.call(folded, sampler, stage, params, atlas, FaceLightmaps.forDraw(lightmap)));
 	}
 
 	/** After the game draws its block entities, those of the folded faces, turned into place (see {@link dev.outercraft.client.render.seam.FoldedBlockEntities}). */

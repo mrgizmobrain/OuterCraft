@@ -9,6 +9,11 @@ package dev.outercraft.environment;
 public final class CloudRims {
 	/** Cells holding less cloud than this are left out, and ones holding more than this are whole. */
 	public static final float THINNEST = 0.02f, WHOLE = 0.98f;
+	/**
+	 * Toward a neighbor that holds this much or more a cell isn't drawn back at all: two side by side that were both nearly full drew back from each other,
+	 * and light came in through the slits between them (seen from under clouds, most of all with shader packs, on 2026-12-26).
+	 */
+	private static final float JOINED = 0.35f;
 
 	private CloudRims() {
 	}
@@ -32,6 +37,7 @@ public final class CloudRims {
 
 	/** How open a side is, by how much of the neighbor there is cloud. */
 	private static float free(float cover) {
-		return cover >= WHOLE ? 0 : 1 - Math.max(cover, 0);
+		float part = Math.clamp(cover / JOINED, 0, 1);
+		return 1 - part * part * (3 - 2 * part);
 	}
 }

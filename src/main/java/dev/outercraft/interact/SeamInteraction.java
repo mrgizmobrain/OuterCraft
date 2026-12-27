@@ -25,6 +25,7 @@ import net.minecraft.world.phys.Vec3;
 import dev.outercraft.handoff.Handoff;
 import dev.outercraft.math.CubeFace;
 import dev.outercraft.math.FaceTransform;
+import dev.outercraft.players.RoundPlayers;
 import dev.outercraft.universe.BodySpec;
 import dev.outercraft.universe.Seams;
 import dev.outercraft.universe.Universe;
@@ -155,24 +156,25 @@ public final class SeamInteraction {
 			return vanilla.apply(hit);
 		}
 
-		// Something set into a copy of a cell on a boundary is set into its owner's cell instead (the copy only mirrors it).
+		// Something set into a copy of a cell on a boundary is set into its owner's cell instead (the copy only mirrors it); and with the
+		// planet drawn as a ball what is set over an edge is set on the next face, not into the room between the two.
 		BlockPos target = hit.getBlockPos().relative(hit.getDirection());
+		BlockHitResult over = RoundReach.overTheEdge(player, hit);
+		KeptEmpty kept = over != null || Seams.isCopy(target.getX(), target.getY(), target.getZ()) ? new KeptEmpty(target) : null;
+		InteractionResult result;
+		KEPT_EMPTY.set(kept);
 
-		if (Seams.isCopy(target.getX(), target.getY(), target.getZ())) {
-			BlockHitResult first = redirect(level, hit);
-
-			if (first != null) {
-				return seenFrom(player, first.getBlockPos(), () -> vanilla.apply(first));
-			}
+		try {
+			result = seenFrom(player, hit.getBlockPos(), () -> vanilla.apply(hit));
+		} finally {
+			KEPT_EMPTY.remove();
 		}
 
-		InteractionResult result = seenFrom(player, hit.getBlockPos(), () -> vanilla.apply(hit));
-
-		if (result.consumesAction()) {
+		if (result.consumesAction() && (kept == null || !kept.wanted)) {
 			return result;
 		}
 
-		BlockHitResult redirected = redirect(level, hit);
+		BlockHitResult redirected = over != null ? over : redirect(level, hit);
 
 		if (redirected == null) {
 			return result;
@@ -180,6 +182,30 @@ public final class SeamInteraction {
 
 		InteractionResult second = seenFrom(player, redirected.getBlockPos(), () -> vanilla.apply(redirected));
 		return second.consumesAction() ? second : result;
+	}
+
+	/** While a block is being used: the cell beside it, if what would be set there goes elsewhere, and whether anything would have been. */
+	private static final class KeptEmpty {
+		private final BlockPos cell;
+		private boolean wanted;
+
+		private KeptEmpty(BlockPos cell) {
+			this.cell = cell;
+		}
+	}
+
+	private static final ThreadLocal<@Nullable KeptEmpty> KEPT_EMPTY = new ThreadLocal<>();
+
+	/** Whether a block that is about to be set into a cell is not to be, as it goes elsewhere. */
+	public static boolean goesElsewhere(BlockPos pos) {
+		KeptEmpty kept = KEPT_EMPTY.get();
+
+		if (kept == null || !kept.cell.equals(pos)) {
+			return false;
+		}
+
+		kept.wanted = true;
+		return true;
 	}
 
 	/**
@@ -211,7 +237,10 @@ public final class SeamInteraction {
 		return new BlockHitResult(pair.map(hit.getLocation()), Direction.getApproximateNearest(normal.x, normal.y, normal.z), mappedTarget, false);
 	}
 
-	/** Runs {@code action} with the player's view direction expressed in the map that holds {@code pos} (so a hit there knocks the way they look as seen there). */
+	/**
+	 * Runs {@code action} with the player's view direction expressed in the map that holds {@code pos} (so a hit there knocks the way they
+	 * look as seen there): turned as the maps are, or for who has the planet drawn as a ball as level over the edge as it was.
+	 */
 	public static <T> T seenFrom(Player player, BlockPos pos, Supplier<T> action) {
 		Seams.Pair pair = Seams.between(player.getBlockX(), player.getBlockY(), player.getBlockZ(), pos.getX(), pos.getY(), pos.getZ());
 
@@ -220,7 +249,13 @@ public final class SeamInteraction {
 		}
 
 		float yaw = player.getYRot(), pitch = player.getXRot(), head = player.getYHeadRot();
-		Vector3d look = pair.rotation().apply(Handoff.lookVector(yaw, pitch), new Vector3d());
+		Vector3d look = Handoff.lookVector(yaw, pitch);
+
+		if (RoundPlayers.has(player) && pair.isOfFaces()) {
+			pair.from().face().foldTo(pair.to().face(), look, look);
+		} else {
+			pair.rotation().apply(look, look);
+		}
 
 		try {
 			player.setYRot(Handoff.yawOf(look));

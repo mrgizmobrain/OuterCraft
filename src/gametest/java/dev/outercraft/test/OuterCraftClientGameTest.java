@@ -137,7 +137,7 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 	 * {@code gradlew runClientGameTest -Ptests=survival,fixes}. With no {@code -Ptests}, all of them.
 	 * Starting the game and making the world (about a minute) happens either way.
 	 */
-	static final String[] SECTIONS = {"advancements", "faces", "edges", "climb", "terrain", "space", "speed", "system", "belt", "pack", "day", "eclipses", "fixes", "survival", "planets", "performance", "moon", "impacts", "clouds", "settings", "types", "frozen", "giants", "moons", "terraform", "structures", "rooms", "aliens", "core", "far", "seaedges", "stations", "reach", "server", "caverns", "hot", "oceans", "sizes", "memory", "bigworld", "mods", "orbit", "lod", "galaxy", "systems", "interstellar", "nether", "galaxies", "ground", "worlds", "twins", "harsh", "lookpacks", "lookedges", "lookfar", "looklab"};
+	static final String[] SECTIONS = {"advancements", "faces", "edges", "round", "climb", "terrain", "space", "speed", "system", "belt", "pack", "day", "eclipses", "fixes", "survival", "planets", "performance", "moon", "impacts", "clouds", "settings", "types", "frozen", "giants", "moons", "terraform", "structures", "rooms", "aliens", "core", "far", "seaedges", "stations", "reach", "server", "caverns", "hot", "oceans", "sizes", "memory", "bigworld", "mods", "orbit", "lod", "galaxy", "systems", "interstellar", "nether", "galaxies", "ground", "worlds", "twins", "harsh", "lookpacks", "lookedges", "lookfar", "looklab"};
 
 	/** Sections too slow for every run, or only for judging by eye ({@link LookChecks}): only when asked for by name. */
 	static final Set<String> ONLY_WHEN_ASKED = Set.of("bigworld", "lookpacks", "lookedges", "lookfar", "looklab");
@@ -302,6 +302,13 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 				SeamChecks.checkFlyingOverAnEdge(context, server, connection, universe.home());
 				SeamChecks.checkStickyFrames(context, server, connection, universe.home());
 				SeamChecks.checkDaylightOverAnEdge(context, server, connection, universe.home());
+				SeamChecks.checkLightOverAnEdge(context, server, universe.home());
+				TetherChecks.checkOverAnEdge(context, server, universe.home(), "cube");
+			}
+
+			// Phase 10: planets drawn as balls.
+			if (wanted("round")) {
+				RoundChecks.run(context, server, connection, universe);
 			}
 
 			if (wanted("climb")) {
@@ -612,6 +619,7 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 				CubeFace serverFace = server.computeOnServer(s -> Universe.layout().geometry().faceAt(s.getPlayerList().getPlayers().get(0).getBlockX()));
 				OuterCraft.LOGGER.info("On a dedicated server: walked over Pebble's edge onto its {} face (the server says {})", CubeFace.POS_X.friendlyName(), serverFace);
 				check(serverFace == CubeFace.POS_X, "the server should have the player on Pebble's east face too");
+				RoundChecks.checkOnAServer(context, server, pebble);
 
 				// To space and back.
 				server.runOnServer(OuterCraftClientGameTest::letPlayerHover);
@@ -1466,14 +1474,19 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 		return context.computeOnClient(mc -> isIn(mc.player.getX(), mc.player.getY(), mc.player.getZ(), frame));
 	}
 
+	/** The one whose client the test drives. */
+	static ServerPlayer player(MinecraftServer server) {
+		return server.getPlayerList().getPlayers().getFirst();
+	}
+
 	static void stopFlying(MinecraftServer server) {
-		ServerPlayer player = server.getPlayerList().getPlayers().get(0);
+		ServerPlayer player = player(server);
 		player.getAbilities().flying = false;
 		player.onUpdateAbilities();
 	}
 
 	static void letPlayerHover(MinecraftServer server) {
-		ServerPlayer player = server.getPlayerList().getPlayers().get(0);
+		ServerPlayer player = player(server);
 		player.getAbilities().mayfly = true;
 		player.getAbilities().flying = true;
 		player.onUpdateAbilities();

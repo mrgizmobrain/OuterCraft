@@ -53,6 +53,7 @@ import dev.outercraft.client.handoff.ClientHandoff;
 import dev.outercraft.client.render.DistantBodies;
 import dev.outercraft.client.render.FarChunks;
 import dev.outercraft.client.render.ForeignFaceRenderer;
+import dev.outercraft.client.render.seam.FoldedBlockEntities;
 import dev.outercraft.client.view.PlayerOrientation;
 import dev.outercraft.environment.LocalAir;
 import dev.outercraft.environment.SealedRooms;
@@ -123,7 +124,7 @@ final class SpaceChecks {
 		OuterCraft.LOGGER.info("Over the edge, aiming for the cow seen at {}: hit {}", cowSeen, context.computeOnClient(mc -> mc.hitResult == null ? "nothing" : mc.hitResult.getLocation()
 				+ (mc.hitResult instanceof BlockHitResult b ? " " + b.getBlockPos() + " " + mc.level.getBlockState(b.getBlockPos()) : "") + " from eye " + mc.player.getEyePosition(1) + " view " + mc.player.getViewVector(1)
 				+ " camera " + mc.gameRenderer.mainCamera().position() + " forward " + mc.gameRenderer.mainCamera().forwardVector()));
-		int[] drawn = context.computeOnClient(mc -> new int[] {ForeignFaceRenderer.foreignEntitiesDrawn, ForeignFaceRenderer.foreignBlockEntitiesDrawn});
+		int[] drawn = context.computeOnClient(mc -> new int[] {ForeignFaceRenderer.foreignEntitiesDrawn, FoldedBlockEntities.drawnLastFrame});
 		OuterCraft.LOGGER.info("Looking over the edge at a cow on the east face: picked {}; drawn from other faces {} entities, {} block entities", picked, drawn[0], drawn[1]);
 		check(picked.equals("cow"), "the crosshair should land on the cow over the edge: " + picked);
 		check(drawn[0] > 0 && drawn[1] > 0, "the cow and the chest over the edge should be drawn: " + Arrays.toString(drawn));

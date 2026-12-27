@@ -14,6 +14,8 @@ import net.minecraft.world.phys.Vec3;
 
 import dev.outercraft.client.ClientSystem;
 import dev.outercraft.client.handoff.ClientHandoff;
+import dev.outercraft.client.round.RoundView;
+import dev.outercraft.client.round.RoundWalk;
 import dev.outercraft.nether.NetherLayers;
 import dev.outercraft.physics.Orientation;
 import dev.outercraft.universe.Frame;
@@ -144,8 +146,12 @@ public final class PlayerOrientation {
 		// Near an edge the view is held where it looks, and rolled by where the player stands (see held). Not where the
 		// floor goes on past it, and so does this face's gravity: on a bridge, it rolled over and back again.
 		Vector3f edgeUp = new Vector3f();
-		boolean nearEdge = frame != null && !player.isPassenger() && Orientation.edgeUp(frame, player.getX(), player.getY(), player.getZ(), edgeUp)
+		boolean ball = frame != null && frame.isFace() && RoundView.now() != null;
+		boolean nearEdge = frame != null && !ball && !player.isPassenger() && Orientation.edgeUp(frame, player.getX(), player.getY(), player.getZ(), edgeUp)
 				&& !inAHole(player.level(), player.getX(), player.getY(), player.getZ()) && !ClientHandoff.floorGoesOn(player, frame);
+
+		// (A planet drawn as a ball has no edges: whatever tilt there is from when it was not is leveled like any.)
+		held &= !ball;
 
 		// Held coming up to an edge (not by crossing it): upright, the keys walk by the yaw, whatever way the last
 		// crossing had them walk (found on 2026-12-20: kept from then, walking straight at an edge turned sideways
@@ -180,18 +186,22 @@ public final class PlayerOrientation {
 	 */
 	private static void dropUprightTilt(LocalPlayer player) {
 		if (!(tilt.x == 0 && tilt.y == 0 && tilt.z == 0)) {
-			float turn = Orientation.turnAboutVertical(tilt);
-			player.setYRot(player.getYRot() - turn);
-			player.yRotO -= turn;
-			player.setYHeadRot(player.getYHeadRot() - turn);
-			player.yHeadRotO -= turn;
-			player.setYBodyRot(player.yBodyRot - turn);
-			player.yBodyRotO -= turn;
-			player.yBob -= turn;
-			player.yBobO -= turn;
+			turnWhole(player, -Orientation.turnAboutVertical(tilt));
 			tilt.identity();
 			previousTilt.identity();
 		}
+	}
+
+	/** Turns the player by some degrees about the vertical, as if they had always been turned so. */
+	private static void turnWhole(LocalPlayer player, float turn) {
+		player.setYRot(player.getYRot() + turn);
+		player.yRotO += turn;
+		player.setYHeadRot(player.getYHeadRot() + turn);
+		player.yHeadRotO += turn;
+		player.setYBodyRot(player.yBodyRot + turn);
+		player.yBodyRotO += turn;
+		player.yBob += turn;
+		player.yBobO += turn;
 	}
 
 	/** The level the player was last in, to notice a change of dimension; and whether that is the Nether. */
@@ -417,6 +427,8 @@ public final class PlayerOrientation {
 			return eyes;
 		}
 
+		eyes = eyes.add(RoundWalk.between(entity, partialTick).subtract(entity.getPosition(partialTick)));
+
 		if (!pivotsAtMiddle()) {
 			Vector3f way = new Vector3f();
 
@@ -463,6 +475,22 @@ public final class PlayerOrientation {
 		freeView.premul(rotation).normalize();
 		rotation.transform(eyes).normalize();
 		rotation.transform(previousEyes).normalize();
+	}
+
+	/**
+	 * The player has gone over an edge of a planet drawn as a ball, where one map's axes are turned by {@code rotation} from the
+	 * other's: what they see stays as it is.
+	 *
+	 * @param level whether that is only a turn about the vertical
+	 */
+	public static void goOver(LocalPlayer player, Quaternionf rotation, boolean level) {
+		if (level && isUpright()) {
+			Vector3f ahead = rotation.transform(new Vector3f(0, 0, 1));
+			changedFrame = true;
+			turnWhole(player, (float) Math.toDegrees(Math.atan2(-ahead.x, ahead.z)));
+		} else {
+			changeFrame(rotation);
+		}
 	}
 
 	/** The tilt at a point between the last tick and this one. */

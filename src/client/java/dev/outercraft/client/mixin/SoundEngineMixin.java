@@ -23,11 +23,10 @@ import dev.outercraft.client.sound.SoundLevels;
 import dev.outercraft.client.sound.StereoInPlace;
 import dev.outercraft.client.sound.VacuumSound;
 import dev.outercraft.environment.VacuumHearing;
-import dev.outercraft.universe.Seams;
 
 /**
  * <ul>
- *   <li>A sound made on a neighboring planet face is heard from where that spot physically is.</li>
+ *   <li>A sound made on a neighboring planet face is heard from where that spot is seen.</li>
  *   <li>Where there is no air, only what shakes your body is heard, lower, quieter and duller
  *       ({@link VacuumSound}); the rest is not played at all.</li>
  *   <li>OuterCraft's own sounds are heard from where they are made even if their file is stereo ({@link StereoInPlace}),
@@ -41,12 +40,7 @@ abstract class SoundEngineMixin {
 
 	@ModifyExpressionValue(method = PLAY, at = @At(value = "NEW", target = "(DDD)Lnet/minecraft/world/phys/Vec3;"))
 	private Vec3 outercraft$hearAcrossFaces(Vec3 position, SoundInstance instance) {
-		if (instance.isRelative()) {
-			return position;
-		}
-
-		Seams.Pair pair = ClientSeams.toPlayer(position.x, position.z);
-		return pair == null ? position : pair.map(position);
+		return instance.isRelative() ? position : ClientSeams.heardFrom(position);
 	}
 
 	/** A sound starting: as loud as a vacuum lets it be, and the player (not started at all if silent, unless it may start silently). */

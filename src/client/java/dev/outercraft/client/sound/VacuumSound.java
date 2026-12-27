@@ -19,7 +19,6 @@ import dev.outercraft.OuterCraftSounds;
 import dev.outercraft.client.ClientSeams;
 import dev.outercraft.environment.LocalAir;
 import dev.outercraft.environment.VacuumHearing;
-import dev.outercraft.universe.Seams;
 
 /**
  * How the local player hears a sound when there is no air around them ({@link VacuumHearing}): which
@@ -65,9 +64,7 @@ public final class VacuumSound {
 
 		Minecraft mc = Minecraft.getInstance();
 		LocalPlayer player = mc.player;
-		Vec3 at = new Vec3(instance.getX(), instance.getY(), instance.getZ());
-		Seams.Pair pair = ClientSeams.toPlayer(at.x, at.z);
-		at = pair == null ? at : pair.map(at);
+		Vec3 at = ClientSeams.heardFrom(new Vec3(instance.getX(), instance.getY(), instance.getZ()));
 		boolean inHand = source == SoundSource.BLOCKS && mc.hitResult instanceof BlockHitResult hit && hit.getType() == HitResult.Type.BLOCK
 				&& Vec3.atCenterOf(hit.getBlockPos()).distanceTo(at) <= 1.5;
 		String path = instance.getIdentifier().getPath();

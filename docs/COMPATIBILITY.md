@@ -39,6 +39,8 @@ Looked at on 2026-12-23 at noon, sunset and midnight, over a face's edge and fro
 | MakeUp Ultra Fast | 9.6b |
 | Sildur's Vibrant | 2.03 Extreme VL |
 
+With [Round Worlds](../README.md#settings) on, all of these were looked at again on 2026-12-26, along with BSL v10.1.10 and Solas V3.10.
+
 What the changes do:
 
 - **Sun and time.** The pack's sun, light and shadows follow OuterCraft's star as it really is from the face you're on: on a tilted path, low in the sky near the poles. The time of day the pack reads is the one where you are, and it goes over smoothly from one face to the next.
@@ -51,6 +53,7 @@ What the changes do:
 - **Moons.** OuterCraft's are where they really are. The moon a pack paints opposite the sun, over any planet, is left out, and so is the glow of its haze round it.
 - **Colored light,** in packs that have it (Complementary, Photon, Solas), works on every face, on both sides of an edge and in bases in space.
 - **Far ground** is drawn by the pack's terrain and water programs, with each block's own texture and number, so the pack lights, fogs and colors it as its own terrain, and has its grass and shrubs sway. It is in the pack's shadow map too, so far hills and trees cast shadows. The pack's fog at the edge of the world is pushed out to where the far ground ends.
+- **Round Worlds**, when it is on, is put into the pack's own programs for ground, water, clouds and shadows, so that the pack draws the balls and lights them. A pack that can't be changed that way draws cubes, and you are told so.
 - **What a pack keeps from the last frame** (motion blur, smoothed edges, light kept over time) is carried over an edge and into space, so nothing smears there.
 
 To try a pack in the in-game tests: `./gradlew runClientGameTest -Pwith=iris -Ppack=bsl -Ptests=mods` (or `unbound`, `photon`, `bliss`, `solas`, or a path to a pack's zip). With several zips, separated by commas, `-Ptests=lookpacks` takes the same pictures with each in one start of the game. Complementary Reimagined is the one checked in every run.
@@ -64,6 +67,7 @@ Limits:
 - In an eclipse, lamps more than about 35 blocks away, or past an edge, go dim with the land round them.
 - A blizzard's or a dust storm's haze isn't drawn with a pack, which has its own fog for rain.
 - Lightning's own light, in packs that have one, comes from the wrong side near an edge.
+- With Round Worlds on, colored block light and the patterns on water can be a little off far away from you.
 - Some things that look odd are the pack's own look: Photon's and MakeUp's water is so clear that far seas show their floor, and Sildur's shafts of light tint dark woods red.
 
 ## Distant Horizons and Voxy
@@ -97,6 +101,10 @@ Limits:
 ## Structure mods
 
 Mods' and data packs' structures (Dungeons and Taverns, for example) are placed like the game's own: spread over each face, spaced for the faces' small size. Each is built only where the whole of it fits on one face, as rooms cut off at an edge would break it.
+
+## What other mods draw in the world
+
+With Round Worlds on, the ground is drawn bent, but what another mod draws in the world by itself (beams, outlines, holograms) is not. Close to you that can't be seen; far off, such a thing stands a little beside its place.
 
 ## For mod authors
 

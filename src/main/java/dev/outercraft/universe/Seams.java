@@ -192,6 +192,17 @@ public final class Seams {
 		public Rot90 rotation() {
 			return from.rotationTo(to);
 		}
+
+		/** Whether both are faces' maps. */
+		public boolean isOfFaces() {
+			return isFaces(from) && isFaces(to);
+		}
+
+		/** (Space's map, and an orbiting plot's, calls itself a face's too, but lies elsewhere.) */
+		private boolean isFaces(FaceTransform map) {
+			FaceTransform faces = body.faceTransform(map.face());
+			return map.originX() == faces.originX() && map.originZ() == faces.originZ();
+		}
 	}
 
 	/**

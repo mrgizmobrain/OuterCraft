@@ -14,7 +14,7 @@ public final class SettingsScreen extends OptionsSubScreen {
 	@Override
 	protected void addOptions() {
 		list.addHeader(Component.translatable("outercraft.settings.sight"));
-		list.addSmall(ClientSettings.CLOUDS, ClientSettings.FAR_GROUND, ClientSettings.STAR_GLARE, ClientSettings.FLIGHT_READOUT);
+		list.addSmall(ClientSettings.ROUND_WORLDS, ClientSettings.CLOUDS, ClientSettings.FAR_GROUND, ClientSettings.STAR_GLARE, ClientSettings.FLIGHT_READOUT);
 		list.addHeader(Component.translatable("outercraft.settings.sound"));
 		list.addSmall(ClientSettings.ENGINES, ClientSettings.SPACE_HUM);
 	}

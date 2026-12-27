@@ -162,6 +162,11 @@ public final class CloudShell {
 		return Math.min(half, (body.ceilingRadius() - CEILING_GAP) / (stretch * (1 + THICK / half)));
 	}
 
+	/** How much farther than its cube's half-width a place of the layer may be from the center before it comes lower there (see {@link #bottomToward}): what puts it back for a planet drawn as a ball, whose layer is as high everywhere. */
+	public double lowersFrom() {
+		return (body.ceilingRadius() - CEILING_GAP) / (half + THICK);
+	}
+
 	/** The lowest the layer's bottom comes, at the cube's corners (see {@link #bottomToward}). */
 	public double lowest() {
 		return bottomToward(1, 1, 1);

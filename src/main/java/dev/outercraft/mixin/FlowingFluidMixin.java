@@ -37,6 +37,14 @@ abstract class FlowingFluidMixin {
 		}
 	}
 
+	/** (On top of an edge the map has one more cell, and nothing under it: with a drop there, all water near ran only that way.) */
+	@Inject(method = "isWaterHole", at = @At("HEAD"), cancellable = true)
+	private void outercraft$noDropPastCubeEdge(BlockGetter level, BlockPos topPos, BlockState topState, BlockPos bottomPos, BlockState bottomState, CallbackInfoReturnable<Boolean> cir) {
+		if (level instanceof Level real && UniverseDimension.is(real) && !Seams.holdsCell(bottomPos.getX(), bottomPos.getY(), bottomPos.getZ())) {
+			cir.setReturnValue(false);
+		}
+	}
+
 	@Inject(method = "tick", at = @At("HEAD"), cancellable = true)
 	private void outercraft$freezeUnderOpenSky(ServerLevel level, BlockPos pos, BlockState blockState, FluidState fluidState, CallbackInfo ci) {
 		BlockState frozen = OpenSkyFreeze.frozen(level, pos, blockState, fluidState);

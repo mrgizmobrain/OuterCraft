@@ -3,6 +3,9 @@ package dev.outercraft.client.compat.iris;
 import org.joml.FrustumIntersection;
 import org.joml.Matrix4f;
 import org.joml.Matrix4fc;
+import org.joml.Vector3d;
+import org.joml.Vector3dc;
+import org.joml.Vector3f;
 import org.jspecify.annotations.Nullable;
 
 import net.caffeinemc.mods.sodium.client.render.viewport.frustum.Frustum;
@@ -10,6 +13,12 @@ import net.caffeinemc.mods.sodium.client.render.viewport.frustum.SimpleFrustum;
 import net.irisshaders.iris.mixinterface.ShadowRenderListAccess;
 import net.irisshaders.iris.shadows.ShadowRenderer;
 import net.irisshaders.iris.shadows.ShadowRenderingState;
+import net.irisshaders.iris.shadows.frustum.advanced.AdvancedShadowCullingFrustum;
+
+import dev.outercraft.client.mixin.iris.ShadowFrustumAccessor;
+import dev.outercraft.client.round.RoundBounds;
+import dev.outercraft.client.round.RoundShadow;
+import dev.outercraft.client.round.RoundView;
 
 /**
  * Iris's shadow pass, for the neighboring faces drawn folded with Sodium. Iris culls and draws the
@@ -37,6 +46,11 @@ public final class IrisShadows {
 		return !(caster() instanceof Frustum caster) || caster.testAab(minX, minY, minZ, maxX, maxY, maxZ);
 	}
 
+	/** Whether what can't shade anything in the picture need not be in the map: not if the pack takes the blocks round the camera from it too, for its colored light. */
+	private static boolean shadesOnly() {
+		return !allItSees && ShadowRenderer.FRUSTUM != null && ShadowRenderer.FRUSTUM.getClass() == AdvancedShadowCullingFrustum.class;
+	}
+
 	private static @Nullable Frustum caster() {
 		return !allItSees && ShadowRenderer.FRUSTUM instanceof Frustum caster ? caster : null;
 	}
@@ -49,7 +63,88 @@ public final class IrisShadows {
 	 * @param turn from the face's axes to the camera's map's, by quarter turns
 	 */
 	public static Frustum casting(Matrix4fc turn) {
-		return new Turned(turn, new SimpleFrustum(new FrustumIntersection(new Matrix4f(ShadowRenderer.PROJECTION).mul(ShadowRenderer.MODELVIEW))), caster());
+		return new Turned(turn, itSees(), caster());
+	}
+
+	/** What the shadow map sees, along the camera's map's axes. */
+	private static Frustum itSees() {
+		return new SimpleFrustum(new FrustumIntersection(new Matrix4f(ShadowRenderer.PROJECTION).mul(ShadowRenderer.MODELVIEW)));
+	}
+
+	/**
+	 * What goes into the shadow map of a planet drawn as a ball, by where it is drawn: what the map sees that can shade something in the picture, as with one drawn as a
+	 * cube, but by how far each thing goes all round (as a box round that it would be nearly twice as big).
+	 *
+	 * @param own whether it is the camera's own face, of which Iris takes all that it finds, seen by the map or not
+	 */
+	public static RoundShadow castingOnABall(RoundView round, boolean own) {
+		Frustum caster = caster();
+		FrustumIntersection map = new FrustumIntersection(new Matrix4f(ShadowRenderer.PROJECTION).mul(ShadowRenderer.MODELVIEW));
+
+		if (!shadesOnly()) {
+			return new RoundShadow(round, (x, y, z, out) -> {
+				int seen = own ? RoundBounds.Test.ALL : in(map.intersectSphere(x, y, z, out));
+				return seen == RoundBounds.Test.NONE || caster == null ? seen : Math.min(seen, in(caster.intersectAab(x - out, y - out, z - out, x + out, y + out, z + out)));
+			});
+		}
+
+		ShadowFrustumAccessor frustum = (ShadowFrustumAccessor) ShadowRenderer.FRUSTUM;
+		float[][] planes = new float[frustum.outercraft$planeCount()][];
+
+		for (int i = 0; i < planes.length; i++) {
+			float[] plane = frustum.outercraft$planes()[i];
+			float length = Vector3f.length(plane[0], plane[1], plane[2]);
+			planes[i] = new float[] {plane[0] / length, plane[1] / length, plane[2] / length, plane[3] / length};
+		}
+
+		return new RoundShadow(round, (x, y, z, out) -> {
+			int casts = RoundBounds.Test.ALL;
+
+			for (float[] plane : planes) {
+				float inside = plane[0] * x + plane[1] * y + plane[2] * z + plane[3];
+
+				if (inside < -out) {
+					return RoundBounds.Test.NONE;
+				}
+
+				casts = inside < out ? RoundBounds.Test.SOME : casts;
+			}
+
+			return Math.min(casts, in(map.intersectSphere(x, y, z, out)));
+		});
+	}
+
+	/** How much of something is in, by what a test of it against the sides of a view says. */
+	private static int in(int intersection) {
+		return intersection == FrustumIntersection.INSIDE ? RoundBounds.Test.ALL : intersection == FrustumIntersection.INTERSECT ? RoundBounds.Test.SOME : RoundBounds.Test.NONE;
+	}
+
+	/** How many blocks of the ball go by one place that the shadow map's squares are kept by (see {@link #snapped}). */
+	private static final double ANCHORS = 32;
+
+	/**
+	 * How far the shadow map is moved, in the camera's map's axes, for its squares to stay where they are on a planet drawn as a ball while that turns under who walks
+	 * on it (Iris does it by the camera's place in the map, for ground that stays put): else the edges of shadows crawl. Null where there is none.
+	 *
+	 * @param interval the pack's: the map moves on by steps this big
+	 */
+	public static @Nullable Vector3f snapped(float interval) {
+		RoundView round = RoundView.now();
+
+		if (round == null || !(interval > 0)) {
+			return null;
+		}
+
+		// From a place on the ball near the player: how big the ball is drawn changes a little on the way, which far from there would move them after all.
+		Vector3dc feet = round.picture().drawnFeet(), eye = round.eyeOnBall();
+		double size = round.picture().size();
+		Vector3d moved = new Vector3d(step(eye.x(), feet.x(), size, interval), step(eye.y(), feet.y(), size, interval), step(eye.z(), feet.z(), size, interval));
+		return new Vector3f(round.mapToBall().transpose().transform(moved));
+	}
+
+	private static double step(double eye, double feet, double size, float interval) {
+		double from = (eye - Math.rint(feet / ANCHORS) * ANCHORS) / size;
+		return from - Math.floor(from / interval) * interval - interval / 2;
 	}
 
 	/** Two tests of boxes along the camera's map's axes (the second may be none), for boxes along the axes of a face turned to them. */

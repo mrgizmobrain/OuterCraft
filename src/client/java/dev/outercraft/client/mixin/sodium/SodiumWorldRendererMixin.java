@@ -10,8 +10,11 @@ import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.ModifyVariable;
 import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+
+import com.llamalad7.mixinextras.sugar.Local;
 
 import com.mojang.renderpearl.api.commands.RenderPass;
 import com.mojang.renderpearl.api.textures.GpuSampler;
@@ -45,6 +48,7 @@ import dev.outercraft.client.compat.sodium.FoldedSodium;
 import dev.outercraft.client.render.seam.FaceLightmaps;
 import dev.outercraft.client.render.seam.FoldedBlockEntities;
 import dev.outercraft.client.render.seam.SeamMeshing;
+import dev.outercraft.client.round.RoundUniforms;
 import dev.outercraft.universe.Frame;
 
 /**
@@ -118,17 +122,13 @@ abstract class SodiumWorldRendererMixin {
 	@Redirect(method = "scheduleRebuildForChunk", at = @At(value = "INVOKE",
 			target = "Lnet/caffeinemc/mods/sodium/client/render/chunk/RenderSectionManager;scheduleRebuild(IIIZ)V"))
 	private void outercraft$rebuildInItsOwnFace(RenderSectionManager main, int x, int y, int z, boolean playerChanged) {
-		outercraft$managerOf(main, x, z).scheduleRebuild(x, y, z, playerChanged);
-	}
+		FoldedSodium.FaceTerrain terrain = FoldedSodium.ACTIVE ? FoldedSodium.existing(FoldedSodium.keyOf(x, z)) : null;
 
-	@Unique
-	private RenderSectionManager outercraft$managerOf(RenderSectionManager main, int chunkX, int chunkZ) {
-		if (!FoldedSodium.ACTIVE) {
-			return main;
+		if (terrain != null) {
+			FoldedSodium.forgetCopies(terrain, x, y, z);
 		}
 
-		FoldedSodium.FaceTerrain terrain = FoldedSodium.existing(FoldedSodium.keyOf(chunkX, chunkZ));
-		return terrain != null ? terrain.manager : main;
+		(terrain != null ? terrain.manager : main).scheduleRebuild(x, y, z, playerChanged);
 	}
 
 	@Unique
@@ -190,6 +190,11 @@ abstract class SodiumWorldRendererMixin {
 		}
 	}
 
+	@ModifyVariable(method = "setupTerrain", at = @At("HEAD"), argsOnly = true)
+	private Viewport outercraft$roundWorlds(Viewport usual, @Local(argsOnly = true) Camera camera, @Local(argsOnly = true) Matrix4f cullMatrix) {
+		return FoldedSodium.ownViewport(usual, camera.position(), cullMatrix);
+	}
+
 	/** Each frame, before Sodium uses it: the camera's face's manager is made Sodium's own (at a crossing, the one swap). */
 	@Inject(method = "setupTerrain", at = @At(value = "INVOKE",
 			target = "Lnet/caffeinemc/mods/sodium/client/render/SodiumWorldRenderer;processChunkEvents()V", shift = At.Shift.AFTER))
@@ -212,6 +217,11 @@ abstract class SodiumWorldRendererMixin {
 			renderSectionManager.notifyChangedCamera();
 			renderSectionManager.markGraphDirty();
 			FoldedSodium.swaps++;
+		}
+
+		if (FoldedSodium.roundChanged()) {
+			renderSectionManager.notifyChangedCamera();
+			renderSectionManager.markGraphDirty();
 		}
 	}
 
@@ -268,6 +278,13 @@ abstract class SodiumWorldRendererMixin {
 		}
 	}
 
+	@Inject(method = "prepareChunkRendering", at = @At("HEAD"))
+	private void outercraft$listSidesAnew(ChunkRenderMatrices matrices, double x, double y, double z, CallbackInfo ci) {
+		if (FoldedSodium.ACTIVE) {
+			FoldedSodium.listSidesAnew();
+		}
+	}
+
 	@Inject(method = "prepareChunkRendering", at = @At("TAIL"))
 	private void outercraft$prepareFoldedFaces(ChunkRenderMatrices matrices, double x, double y, double z, CallbackInfo ci) {
 		if (!FoldedSodium.ACTIVE) {
@@ -279,8 +296,10 @@ abstract class SodiumWorldRendererMixin {
 
 		for (FoldedSodium.FaceTerrain terrain : FoldedSodium.folded()) {
 			FoldedSodium.matchShadowPass(terrain);
+			FoldedSodium.preparing(terrain.key.face());
 			terrain.manager.prepareChunkRendering(new ChunkRenderMatrices(matrices.projection(), FoldedSodium.modelView(terrain, matrices.modelView())),
 					terrain.there.x, terrain.there.y, terrain.there.z, useTranslucencySorting);
+			FoldedSodium.preparing(null);
 			drawn += terrain.manager.getVisibleChunkCount();
 
 			if (!shadow) {
@@ -328,11 +347,19 @@ abstract class SodiumWorldRendererMixin {
 		}
 	}
 
+	/** The camera's face's blocks where a planet drawn as a ball has them (in a shader pack's shadow map, too, whose passes are Iris's own). */
+	@Inject(method = "drawChunkLayer", at = @At("HEAD"))
+	private void outercraft$bendOwnFace(RenderPass pass, ChunkSectionLayerGroup group, ChunkRenderMatrices matrices, double x, double y, double z,
+			GpuSampler terrainSampler, @Nullable OitStage stage, CallbackInfo ci) {
+		RoundUniforms.ownFace(pass);
+	}
+
 	/** After Sodium draws a layer of the camera's face, the neighboring faces' same layer, turned into place. */
 	@Inject(method = "drawChunkLayer", at = @At("TAIL"))
 	private void outercraft$drawFoldedFaces(RenderPass pass, ChunkSectionLayerGroup group, ChunkRenderMatrices matrices, double x, double y, double z,
 			GpuSampler terrainSampler, @Nullable OitStage stage, CallbackInfo ci) {
 		if (!FoldedSodium.ACTIVE || FoldedSodium.folded().isEmpty()) {
+			RoundUniforms.blocksDone(pass);
 			return;
 		}
 
@@ -345,6 +372,7 @@ abstract class SodiumWorldRendererMixin {
 				renderSectionManager = terrain.manager;
 				uniformBufferManager = terrain.uniforms;
 				FaceLightmaps.drawing(terrain.key.face());
+				RoundUniforms.otherFace(pass, terrain.key.face(), terrain.rotation);
 				ChunkRenderMatrices turned = new ChunkRenderMatrices(matrices.projection(), FoldedSodium.modelView(terrain, matrices.modelView()));
 				Vector3d at = terrain.there;
 				FogParameters fog = terrain.key.layer() != null ? FoldedSodium.netherFog(lastFogParameters, terrain, renderDistance)
@@ -361,6 +389,7 @@ abstract class SodiumWorldRendererMixin {
 			renderSectionManager = main;
 			uniformBufferManager = mainUniforms;
 			FaceLightmaps.drawing(null);
+			RoundUniforms.blocksDone(pass);
 		}
 	}
 

@@ -25,6 +25,8 @@ import dev.outercraft.client.ClientSystem;
 import dev.outercraft.client.render.ClientSky;
 import dev.outercraft.client.render.DistantBodies;
 import dev.outercraft.client.render.PackTargets;
+import dev.outercraft.client.round.RoundView;
+import dev.outercraft.client.round.RoundWalk;
 import dev.outercraft.client.view.CameraRoll;
 import dev.outercraft.client.view.PlayerOrientation;
 import dev.outercraft.handoff.CrossingFit;
@@ -89,14 +91,25 @@ public final class ClientHandoff {
 			return;
 		}
 
+		boolean round = from.equals(RoundWalk.on(player));
+
+		if (round) {
+			RoundWalk.Over over = RoundWalk.over(player, from);
+
+			if (over != null) {
+				overRound(player, level, from, over);
+				return;
+			}
+		}
+
 		double t = UniverseClock.time(level);
 		Vec3 v = player.getDeltaMovement();
 		// Fast through space, the crossing is wherever on this tick's path it happened, not where the tick ended.
 		Handoff.Arrival arrival = Handoff.arrive(universe, from, player.xo, player.yo, player.zo, player.getX(), player.getY(), player.getZ(), v.length(), t);
 		Frame to = arrival.to();
 
-		if (to.id() == from.id() && to.body() == from.body() || sticks(player, level, universe, from, to, arrival)) {
-			if (!rehearsed && from.isFace()) {
+		if (to.id() == from.id() && to.body() == from.body() || round && to.isFace() || sticks(player, level, universe, from, to, arrival)) {
+			if (!rehearsed && from.isFace() && !round) {
 				rehearse(player, universe, from, t);
 			}
 
@@ -121,7 +134,7 @@ public final class ClientHandoff {
 		Quaternionf turn = new Quaternionf().setFromNormalized(ClientSky.toFloat(turned));
 		// Where the tick began, from where the crossing is, turned into the new map (see below).
 		Vector3d sinceStart = turned.transform(new Vector3d(arrival.x() - player.xo, arrival.y() - player.yo, arrival.z() - player.zo));
-		PackTargets.mapChanged.changed(turned, new Vector3d(arrival.x(), arrival.y(), arrival.z()), new Vector3d(r.x(), r.y(), r.z()));
+		tellPacks(from, to, turned, new Vector3d(arrival.x(), arrival.y(), arrival.z()), new Vector3d(r.x(), r.y(), r.z()));
 		Vector3f upThere = Orientation.targetUp(to, r.x(), r.y(), r.z(), player.onGround(), new Vector3f());
 		// Over an edge the view is kept exactly as it is, walking or flying (see PlayerOrientation.held).
 		boolean holds = PlayerOrientation.isUpright() && upThere.y > 0.99999f && from.isFace() && to.isFace() && from.body() == to.body() && !player.isPassenger();
@@ -199,6 +212,45 @@ public final class ClientHandoff {
 					: Component.translatable("outercraft.plot.leave", from.plot().name());
 			announce(player, notice);
 		}
+	}
+
+	/** Tells shader packs how the one map lies against the other, for the last picture that they take into the next. (On a planet drawn as a ball RoundView does, from frame to frame.) */
+	private static void tellPacks(Frame from, Frame to, Matrix3d turned, Vector3d here, Vector3d there) {
+		if (!RoundView.goesOn(from, to)) {
+			PackTargets.mapChanged.changed(turned, here, there);
+		}
+	}
+
+	/** Over an edge of a planet drawn as a ball: on as if there were none (see {@link RoundWalk}). */
+	private static void overRound(LocalPlayer player, ClientLevel level, Frame from, RoundWalk.Over over) {
+		long began = System.nanoTime();
+		Vec3 v = RoundWalk.turn(over.turn(), player.getDeltaMovement());
+		goOver(player, over);
+		player.setDeltaMovement(v);
+		PlayerOrientation.goOver(player, RoundWalk.forView(over.turn()), over.level());
+
+		if (!over.walked() && !player.isSpectator()) {
+			CrossingFit.Placement found = CrossingFit.find(player, player.position());
+
+			if (found != null) {
+				CrossingFit.apply(player, found);
+			}
+		}
+
+		lastCrossingMillis = System.currentTimeMillis();
+		long reorganizeStart = System.nanoTime();
+		level.getChunkSource().updateViewCenter(player.chunkPosition().x(), player.chunkPosition().z());
+		lastChunkReorganizeNanos = System.nanoTime() - reorganizeStart;
+		ClientPlayNetworking.send(new HandoffPayload(from.body().number(), over.to().id(), player.getX(), player.getY(), player.getZ(), v.x, v.y, v.z, player.getYRot(), player.getXRot()));
+		lastCrossingNanos = System.nanoTime() - began;
+	}
+
+	/** Puts something in the map it has gone over into, where its tick began too, so that it is seen going on. */
+	private static void goOver(Entity entity, RoundWalk.Over over) {
+		entity.setPos(over.at());
+		entity.xo = entity.xOld = over.from().x;
+		entity.yo = entity.yOld = over.from().y;
+		entity.zo = entity.zOld = over.from().z;
 	}
 
 	/** Whether a crossing has been gone through already, for real or not (see {@link #rehearse}). */
@@ -328,12 +380,21 @@ public final class ClientHandoff {
 			return;
 		}
 
+		if (from.equals(RoundWalk.on(vehicle))) {
+			RoundWalk.Over over = RoundWalk.over(vehicle, from);
+
+			if (over != null) {
+				overRound(player, vehicle, level, from, over);
+				return;
+			}
+		}
+
 		double t = UniverseClock.time(level);
 		Vec3 v = vehicle.getDeltaMovement();
 		Handoff.Arrival arrival = Handoff.arrive(universe, from, vehicle.xo, vehicle.yo, vehicle.zo, vehicle.getX(), vehicle.getY(), vehicle.getZ(), v.length(), t);
 		Frame to = arrival.to();
 
-		if (to.id() == from.id() && to.body() == from.body()) {
+		if (to.id() == from.id() && to.body() == from.body() || to.isFace() && from.equals(RoundWalk.on(vehicle))) {
 			return;
 		}
 
@@ -349,7 +410,7 @@ public final class ClientHandoff {
 		Matrix3d turned = Handoff.turn(from, to, t, new Matrix3d());
 		Quaternionf turn = new Quaternionf().setFromNormalized(ClientSky.toFloat(turned));
 		// (Where the vehicle is: over an edge only its heading is folded, its place goes over as anything's does.)
-		PackTargets.mapChanged.changed(turned, new Vector3d(arrival.x(), arrival.y(), arrival.z()), new Vector3d(r.x(), r.y(), r.z()));
+		tellPacks(from, to, turned, new Vector3d(arrival.x(), arrival.y(), arrival.z()), new Vector3d(r.x(), r.y(), r.z()));
 		boolean upright = PlayerOrientation.isUpright();
 
 		vehicle.snapTo(r.x(), r.y(), r.z(), r.yaw(), vehicle.getXRot());
@@ -381,6 +442,31 @@ public final class ClientHandoff {
 		lastCrossingMillis = System.currentTimeMillis();
 		level.getChunkSource().updateViewCenter(player.chunkPosition().x(), player.chunkPosition().z());
 		ClientPlayNetworking.send(new HandoffPayload(to.body().number(), to.id(), vehicle.getX(), vehicle.getY(), vehicle.getZ(), r.vx(), r.vy(), r.vz(), yaw, pitch, true, r.yaw()));
+	}
+
+	/** Over an edge of a planet drawn as a ball, steering something: it goes on as if there were none, with everyone on it. */
+	private static void overRound(LocalPlayer player, Entity vehicle, ClientLevel level, Frame from, RoundWalk.Over over) {
+		Vec3 v = RoundWalk.turn(over.turn(), vehicle.getDeltaMovement());
+		Vector3d ahead = over.turn().transform(new Vector3d(0, 0, 1));
+		float turned = Handoff.yawOf(ahead);
+		goOver(vehicle, over);
+		vehicle.setDeltaMovement(v);
+		vehicle.setYRot(vehicle.getYRot() + turned);
+		vehicle.yRotO += turned;
+
+		for (Entity rider : vehicle.getIndirectPassengers()) {
+			rider.getVehicle().positionRider(rider);
+			Vec3 on = rider.position().subtract(over.at());
+			rider.xo = rider.xOld = over.from().x + on.x;
+			rider.yo = rider.yOld = over.from().y + on.y;
+			rider.zo = rider.zOld = over.from().z + on.z;
+		}
+
+		PlayerOrientation.goOver(player, RoundWalk.forView(over.turn()), over.level());
+		lastCrossingMillis = System.currentTimeMillis();
+		level.getChunkSource().updateViewCenter(player.chunkPosition().x(), player.chunkPosition().z());
+		ClientPlayNetworking.send(new HandoffPayload(from.body().number(), over.to().id(), vehicle.getX(), vehicle.getY(), vehicle.getZ(), v.x, v.y, v.z, player.getYRot(), player.getXRot(), true,
+				vehicle.getYRot()));
 	}
 
 	/** For tests: the last gravity notice shown (whose gravity, or entering or leaving a weightless cluster), as text. */

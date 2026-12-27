@@ -40,12 +40,12 @@ class WorldMemoryTest {
 			"measurements, begun anew by command", List.of("Costs.METERS", "Costs.TRAFFIC", "Costs.PAYLOAD_NAMES"),
 			"gone with what they are kept by (weak)", List.of("BlackHole.OWED", "BlackHole.FLYING", "ForeignViews.GROUND", "FoldedFaces.BUILT_FOR"),
 			"gathered anew every frame, or every tick", List.of("GatewaysOverPicture.GATES", "DistantBodies.COVERS", "DistantBodies.GLOWS_WAITING", "EclipseLight.taken",
-					"FoldedBlockEntities.states", "FarGroundRenderer.folded", "FarGroundRenderer.BY_FACE", "FarGroundRenderer.shadowPieces", "ShootingStars.STREAKS", "EngineSound.GOING"),
+					"FoldedBlockEntities.states", "FoldedBlockEntities.shadowStates", "FarGroundRenderer.folded", "FarGroundRenderer.BY_FACE", "FarGroundRenderer.shadowPieces", "ShootingStars.STREAKS", "EngineSound.GOING"),
 			"let go with the game's renderer, which is told of each level", List.of("FoldedSodium.terrains", "FoldedSodium.folded", "DrawnSections.COLUMNS", "DrawnSections.AREAS",
-					"FoldedFaces.chunks", "FoldedFaces.pendingChunks", "FoldedFaces.sections", "FoldedFaces.dirty", "FoldedFaces.frameDraws", "FoldedFaces.frameDrawFaces",
+					"FoldedFaces.chunks", "FoldedFaces.pendingChunks", "FoldedFaces.sections", "FoldedFaces.dirty", "FoldedFaces.frameDraws", "FoldedFaces.frameDrawFaces", "FoldedFaces.frameDrawFolds",
 					"FoldedFaces.shown"),
 			"of the resource packs or the shader pack in use, not of a world", List.of("SeamMeshing.TURNED", "SeamMeshing.TURNED_KEEPING_SHADE", "IrisTargets.MARKS", "IrisTargets.marksOf",
-					"PackPrograms.chosen"),
+					"PackPrograms.chosen", "PackPrograms.CUBES"),
 			"what forgets", List.of("WorldMemory.SERVER", "WorldMemory.CLIENT", "WorldMemory.WORLD", "WorldMemory.PLAYERS"),
 			"buffers used again and again", List.of("FarAir.SETTINGS"));
 

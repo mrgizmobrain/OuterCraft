@@ -88,6 +88,7 @@ abstract class CelestialUniformsMixin {
 		uniforms.uniform3f(UniformUpdateFrequency.PER_FRAME, PackSourcePatches.DAY_MINUS, IrisSky::dayMinus);
 		uniforms.uniform1f(UniformUpdateFrequency.PER_FRAME, PackSourcePatches.DAY_HERE, IrisSky::dayHere);
 		uniforms.uniform1f(UniformUpdateFrequency.PER_FRAME, PackSourcePatches.DAY_REACH, IrisSky::dayReach);
+		uniforms.uniform4f(UniformUpdateFrequency.PER_FRAME, PackSourcePatches.BALL_SUN, IrisSky::ballSun);
 		// For their cloud programs, which light all clouds alike.
 		uniforms.uniform4f(UniformUpdateFrequency.PER_FRAME, PackSourcePatches.CLOUD_SUN, IrisSky::cloudSun);
 		uniforms.uniform3f(UniformUpdateFrequency.PER_FRAME, PackSourcePatches.CLOUD_LIGHT, IrisSky::cloudLight);

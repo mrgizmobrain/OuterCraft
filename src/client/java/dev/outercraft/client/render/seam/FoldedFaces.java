@@ -6,7 +6,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.WeakHashMap;
 import java.util.concurrent.atomic.LongAdder;
+import java.util.function.Consumer;
 
+import com.mojang.renderpearl.api.commands.RenderPass;
 import org.joml.Matrix4f;
 import org.joml.Matrix4fc;
 import org.joml.Vector3d;
@@ -41,6 +43,9 @@ import net.minecraft.world.phys.Vec3;
 import dev.outercraft.client.ClientSystem;
 import dev.outercraft.client.mixin.LevelExtractorAccess;
 import dev.outercraft.client.mixin.RenderSectionAccess;
+import dev.outercraft.client.round.RoundSight;
+import dev.outercraft.client.round.RoundUniforms;
+import dev.outercraft.client.round.SeesRound;
 import dev.outercraft.math.CubeFace;
 import dev.outercraft.math.FaceTransform;
 import dev.outercraft.math.Rot90;
@@ -104,8 +109,9 @@ public final class FoldedFaces {
 
 	/** This frame's draws of folded faces, one per face with sections showing. */
 	public static final List<ChunkSectionsToRender> frameDraws = new ArrayList<>();
-	/** The face of each of {@link #frameDraws}. */
-	public static final List<CubeFace> frameDrawFaces = new ArrayList<>();
+	/** The face of each of {@link #frameDraws} (none in the Nether), and how it is turned into place. */
+	private static final List<@Nullable CubeFace> frameDrawFaces = new ArrayList<>();
+	private static final List<Matrix4fc> frameDrawFolds = new ArrayList<>();
 	/** The folded sections shown this frame (for their block entities, gathered before the next frame is drawn). */
 	private static final List<FoldSection> shown = new ArrayList<>();
 
@@ -413,6 +419,7 @@ public final class FoldedFaces {
 	public static void prepareFrame(LevelRenderer renderer, Matrix4fc modelView, Vec3 camera, Frustum frustum, Preparer prepare) {
 		frameDraws.clear();
 		frameDrawFaces.clear();
+		frameDrawFolds.clear();
 		drawnLastFrame = 0;
 		shown.clear();
 		ClientLevel level = Minecraft.getInstance().level;
@@ -468,10 +475,11 @@ public final class FoldedFaces {
 		lastSortBlock = cameraBlock;
 		int resortsLeft = RESORTS_PER_FRAME;
 		TranslucencyPointOfView pointOfView = new TranslucencyPointOfView();
+		RoundSight sight = ((SeesRound) frustum).outercraft$sight();
 
 		try {
 			for (CubeFace face : CubeFace.ALL) {
-				if (face == view.face()) {
+				if (face == view.face() || sight != null && face == view.face().opposite()) {
 					continue;
 				}
 
@@ -483,7 +491,8 @@ public final class FoldedFaces {
 						continue;
 					}
 
-					if (frustum.isVisible(fold.shown(section.storageOrigin))) {
+					if (sight != null ? sight.seesSection(face, section.storageOrigin.getX() >> 4, section.storageOrigin.getY() >> 4, section.storageOrigin.getZ() >> 4)
+							: frustum.isVisible(fold.shown(section.storageOrigin))) {
 						section.drawnAt = section.storageOrigin.subtract(fold.cameraThere).offset(cameraBlock);
 						visible.add(section);
 						shown.add(section);
@@ -504,6 +513,7 @@ public final class FoldedFaces {
 					drawn += visible.size();
 					frameDraws.add(prepare.prepare(new Matrix4f(modelView).mul(fold.matrix)));
 					frameDrawFaces.add(face);
+					frameDrawFolds.add(fold.matrix);
 				}
 			}
 		} finally {
@@ -512,6 +522,20 @@ public final class FoldedFaces {
 		}
 
 		drawnLastFrame = drawn;
+	}
+
+	/** Draws each of {@link #frameDraws} in this pass (or, without one, in those opened for it), with its own face's light and shape. */
+	public static void drawEach(@Nullable RenderPass pass, Consumer<ChunkSectionsToRender> draw) {
+		try {
+			for (int i = 0; i < frameDraws.size(); i++) {
+				FaceLightmaps.drawing(frameDrawFaces.get(i));
+				RoundUniforms.otherFace(pass, frameDrawFaces.get(i), frameDrawFolds.get(i));
+				draw.accept(frameDraws.get(i));
+			}
+		} finally {
+			FaceLightmaps.drawing(null);
+			RoundUniforms.blocksDone(pass);
+		}
 	}
 
 	/**
@@ -586,6 +610,7 @@ public final class FoldedFaces {
 					drawn += visible.size();
 					frameDraws.add(prepare.prepare(new Matrix4f(modelView).mul(fold.matrix)));
 					frameDrawFaces.add(null);
+					frameDrawFolds.add(fold.matrix);
 				}
 			}
 		} finally {

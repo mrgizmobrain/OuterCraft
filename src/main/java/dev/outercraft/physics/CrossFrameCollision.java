@@ -3,8 +3,10 @@ package dev.outercraft.physics;
 import java.util.List;
 
 import org.joml.Vector3d;
+import org.jspecify.annotations.Nullable;
 
 import net.minecraft.core.BlockPos;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
@@ -26,6 +28,14 @@ import dev.outercraft.universe.Universe;
  * boxes stay axis-aligned and vanilla needs no other changes.
  */
 public final class CrossFrameCollision {
+	/** What may be in the way of something within a box instead, for who goes about otherwise; null for all else. */
+	public interface Flat {
+		@Nullable List<VoxelShape> blocks(@Nullable Entity entity, AABB box);
+	}
+
+	/** Set by the client: the player who has planets drawn as balls (Phase 10). */
+	public static volatile Flat flat = (entity, box) -> null;
+
 	private CrossFrameCollision() {
 	}
 

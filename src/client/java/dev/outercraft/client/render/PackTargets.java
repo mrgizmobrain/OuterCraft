@@ -38,6 +38,8 @@ public final class PackTargets {
 	 * them now, into the game's target as the game's own drawing does, for the pack to light and fog.
 	 */
 	public static volatile BooleanSupplier throughPack = () -> false;
+	/** Whether planets can be drawn as balls now: a shader pack's own programs draw the ground, and OuterCraft can't make every pack's bend it. */
+	public static volatile BooleanSupplier drawsBalls = () -> true;
 	/**
 	 * Runs the making of a vertex buffer laid out as blocks are, for a shader pack's drawing: the pack wants
 	 * more of each vertex (its normal, the middle of its texture, ...), which it adds itself as the buffer is
