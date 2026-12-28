@@ -61,6 +61,7 @@ GitHub runs the unit tests and the dedicated server on every push (`.github/work
 **Known limits:**
 - Water, lava and redstone stop at a planet's edges. A piston that would push a block over one stays put.
 - Over an edge, buckets don't fill or empty (with Round Worlds on they do), and nothing keeps you from placing a block where you stand.
+- Underground a player keeps the gravity they came with past the boundary to the next face, until they are out in the open. What lives and grows there stands by that face's gravity, so they see it lying on its side. And who digs straight down near an edge ends up going along under the next face's ground, not deeper.
 - With Round Worlds on, a few blocks on steep hills or tall buildings right on an edge look squeezed, and far shots with a bow need aiming a little higher. With a shader pack, colored light and water patterns are a little off far away. What other mods draw in the world isn't bent. Stations, asteroids, the Nether and the End look as they do without it.
 - Only players travel between stars. Anything else, or anyone riding something, is held at the system's edge.
 - All planets share one weather cycle (on desert worlds it brings dust storms).
@@ -69,6 +70,7 @@ GitHub runs the unit tests and the dedicated server on every push (`.github/work
 
 **Decided, not to be changed without asking the project's owner:**
 - Over an edge, the view keeps its direction in space, and leans over within a block either side of the boundary. With Round Worlds on it stays level instead.
+- Underground the floor one stands on stays the floor, on whichever side of a boundary. The next face's gravity only catches who falls far.
 - With Round Worlds on, day and night follow the ball, while the game's rules (monsters, sleeping, crops) go by cube side. It is off until a player turns it on, each for themselves.
 - Far ground and real chunks are all there is, with nothing in between.
 - Twin planets are as near each other as they can be, and nothing passes between them.

@@ -137,7 +137,7 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 	 * {@code gradlew runClientGameTest -Ptests=survival,fixes}. With no {@code -Ptests}, all of them.
 	 * Starting the game and making the world (about a minute) happens either way.
 	 */
-	static final String[] SECTIONS = {"advancements", "faces", "edges", "round", "climb", "terrain", "space", "speed", "system", "belt", "pack", "day", "eclipses", "fixes", "survival", "planets", "performance", "moon", "impacts", "clouds", "settings", "types", "frozen", "giants", "moons", "terraform", "structures", "rooms", "aliens", "core", "far", "seaedges", "stations", "reach", "server", "caverns", "hot", "oceans", "sizes", "memory", "bigworld", "mods", "orbit", "lod", "galaxy", "systems", "interstellar", "nether", "galaxies", "ground", "worlds", "twins", "harsh", "lookpacks", "lookedges", "lookfar", "looklab"};
+	static final String[] SECTIONS = {"advancements", "faces", "edges", "digging", "round", "climb", "terrain", "space", "speed", "system", "belt", "pack", "day", "eclipses", "fixes", "survival", "planets", "performance", "moon", "impacts", "clouds", "settings", "types", "frozen", "giants", "moons", "terraform", "structures", "rooms", "aliens", "core", "far", "seaedges", "stations", "reach", "server", "caverns", "hot", "oceans", "sizes", "memory", "bigworld", "mods", "orbit", "lod", "galaxy", "systems", "interstellar", "nether", "galaxies", "ground", "worlds", "twins", "harsh", "lookpacks", "lookedges", "lookfar", "looklab"};
 
 	/** Sections too slow for every run, or only for judging by eye ({@link LookChecks}): only when asked for by name. */
 	static final Set<String> ONLY_WHEN_ASKED = Set.of("bigworld", "lookpacks", "lookedges", "lookfar", "looklab");
@@ -304,6 +304,10 @@ public class OuterCraftClientGameTest implements FabricClientGameTest {
 				SeamChecks.checkDaylightOverAnEdge(context, server, connection, universe.home());
 				SeamChecks.checkLightOverAnEdge(context, server, universe.home());
 				TetherChecks.checkOverAnEdge(context, server, universe.home(), "cube");
+			}
+
+			if (wanted("digging")) {
+				DigChecks.run(context, server, connection, universe);
 			}
 
 			// Phase 10: planets drawn as balls.

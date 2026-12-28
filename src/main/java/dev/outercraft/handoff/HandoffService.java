@@ -208,7 +208,8 @@ public final class HandoffService {
 			Handoff.Arrival arrival = Handoff.arrive(universe, from, entity.xo, entity.yo, entity.zo, entity.getX(), entity.getY(), entity.getZ(), v.length(), t);
 			Frame to = thrown != null ? thrown.to() : arrival.to();
 
-			if (to.id() == from.id() && to.body() == from.body()) {
+			if (to.id() == from.id() && to.body() == from.body()
+					|| thrown == null && from.isFace() && to.isFace() && Footing.liesByAPlayer(level, universe, from, to.face(), entity)) {
 				continue;
 			}
 

@@ -6,24 +6,31 @@ import java.util.List;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Coerce;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
+import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+import com.llamalad7.mixinextras.sugar.Local;
 
+import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.InsideBlockEffectApplier;
 import net.minecraft.world.entity.Leashable;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.VoxelShape;
 
 import dev.outercraft.interact.Tethers;
 import dev.outercraft.physics.CrossFrameCollision;
+import dev.outercraft.physics.ForeignCells;
 import dev.outercraft.physics.SpacePhysics;
 import dev.outercraft.universe.Interstellar;
 import dev.outercraft.universe.Universe;
@@ -85,6 +92,27 @@ abstract class EntityMixin {
 	/** Moves longer than this, in blocks, are long. */
 	@Unique
 	private static final double LONG_MOVE = 4;
+
+	/** Steps on the next face's ground, past the boundary with it but still in this one's map, sound as on any. */
+	@WrapOperation(method = "move", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/Entity;applyMovementEmissionAndPlaySound(Lnet/minecraft/world/entity/Entity$MovementEmission;Lnet/minecraft/world/phys/Vec3;Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/block/state/BlockState;)V"))
+	private void outercraft$stepOnTheNextFace(Entity self, @Coerce Object emission, Vec3 movement, BlockPos pos, BlockState state, Operation<Void> original) {
+		original.call(self, emission, movement, pos, ForeignCells.state(self.level(), pos, state));
+	}
+
+	@ModifyExpressionValue(method = "applyMovementEmissionAndPlaySound", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/level/Level;getBlockState(Lnet/minecraft/core/BlockPos;)Lnet/minecraft/world/level/block/state/BlockState;"))
+	private BlockState outercraft$standOnTheNextFace(BlockState own, @Local(ordinal = 1) BlockPos on) {
+		return ForeignCells.state(((Entity) (Object) this).level(), on, own);
+	}
+
+	/** Lava, water, fire and webs of the next face's, past the boundary with it but still in this one's map. */
+	@Inject(method = "checkInsideBlocks(Ljava/util/List;Lnet/minecraft/world/entity/InsideBlockEffectApplier$StepBasedCollector;)V", at = @At("TAIL"))
+	private void outercraft$inTheNextFacesBlocks(List<?> movements, InsideBlockEffectApplier.StepBasedCollector effects, CallbackInfo ci) {
+		Entity self = (Entity) (Object) this;
+
+		if (!self.noPhysics) {
+			ForeignCells.inside(self.level(), self, effects);
+		}
+	}
 
 	@Inject(
 			method = "collectCollidersIgnoringWorldBorder(Lnet/minecraft/world/entity/Entity;Lnet/minecraft/world/level/Level;Ljava/util/List;Lnet/minecraft/world/phys/AABB;)Ljava/util/List;",

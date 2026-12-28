@@ -57,8 +57,8 @@ public final class RoundView {
 
 	static {
 		DayLayers.pictured = RoundView::ticksAt;
-		RoundPlayers.onClient = player -> on && player == Minecraft.getInstance().player;
-		RoundAim.onClient = (frame, feet) -> RoundPictures.of(frame, feet, under);
+		RoundPlayers.onClient = player -> on && !RoundDeep.is() && player == Minecraft.getInstance().player;
+		RoundAim.onClient = (frame, feet) -> RoundPictures.of(frame, feet, under, 1);
 		WorldMemory.ofClient(() -> {
 			now = null;
 			underIn = null;
@@ -171,7 +171,7 @@ public final class RoundView {
 		// (Space's axes to the map's undone, after the body's turn in space.)
 		Matrix3d mapToBody = frame.fromSpace(t, new Matrix3d()).mul(body.spin().toSpace(t, new Matrix3d())).transpose();
 		Vector3d eye = inBody(frame, t, camera), feet = inBody(frame, t, feetAt);
-		RoundPicture picture = RoundPictures.of(frame, feet, frame.face() == null ? 0 : under(frame, feetAt));
+		RoundPicture picture = RoundPictures.of(frame, feet, frame.face() == null ? 0 : under(frame, feetAt), RoundDeep.ball());
 		return picture == null ? null : new RoundView(frame, t, picture, mapToBody, eye, camera, SolarTime.sunInBody(ClientSystem.current(), body, t, new Vector3d()));
 	}
 
@@ -192,7 +192,8 @@ public final class RoundView {
 			underZ = z;
 		}
 
-		double there = RoundPictures.under(body, underGround, feet.y - frame.transform().originY());
+		double there = RoundPictures.under(body, frame.face(), underGround,
+				new Vector3d(feet.x - frame.transform().originX(), feet.y - frame.transform().originY(), feet.z - frame.transform().originZ()));
 		long time = Util.getNanos();
 		// (Over an edge the ground is the same: only from somewhere else altogether is it there at once.)
 		boolean before = underIn != null && underIn.body() == body && underIn.isFace() && time - underAt < 1_000_000_000L;

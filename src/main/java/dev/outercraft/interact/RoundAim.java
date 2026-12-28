@@ -105,7 +105,7 @@ public final class RoundAim {
 	private static @Nullable RoundPicture onServer(Frame frame, Vector3dc local, Vector3dc inBody) {
 		BodySpec body = frame.body();
 		int ground = body.hasSurface() ? PlanetTerrain.of(body).groundOffset(frame.face(), Mth.floor(local.x()), Mth.floor(local.z())) : PlanetTerrain.NO_GROUND;
-		return RoundPictures.of(frame, inBody, RoundPictures.under(body, ground, local.y()));
+		return RoundPictures.of(frame, inBody, RoundPictures.under(body, frame.face(), ground, local), 1);
 	}
 
 	/**

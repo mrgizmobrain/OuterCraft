@@ -56,6 +56,8 @@ public final class RoundWalk {
 	private static FlatFaces flat;
 	private static Frame in;
 	private static double feet;
+	/** How far down it fits between the walls by the edge, if not all the way it goes; else not a number. */
+	private static double ledge = Double.NaN;
 	/** Where something was last moved to near an edge. */
 	private static Vec3 movedTo = Vec3.ZERO;
 
@@ -123,7 +125,7 @@ public final class RoundWalk {
 		RoundView view = RoundView.now();
 		LocalPlayer player = Minecraft.getInstance().player;
 
-		if (view == null || player == null || entity != player && (entity != player.getRootVehicle() || entity.getControllingPassenger() != player)) {
+		if (view == null || player == null || RoundDeep.is() || entity != player && (entity != player.getRootVehicle() || entity.getControllingPassenger() != player)) {
 			return null;
 		}
 
@@ -136,7 +138,8 @@ public final class RoundWalk {
 		static Place of(Frame frame, Vec3 where) {
 			Vector3d at = local(frame, where), inBody = frame.face().localToBody().apply(at, new Vector3d());
 			RoundPicture picture = RoundView.now().picture();
-			RoundShape.Spot spot = picture.shape().findPast(frame.face(), inBody.x, inBody.y, inBody.z, new RoundShape.Spot());
+			// (The picture may be a moment old: falling down a shaft, one is lower by now.)
+			RoundShape.Spot spot = picture.shape().at(at.y).findPast(frame.face(), inBody.x, inBody.y, inBody.z, new RoundShape.Spot());
 			return new Place(frame, at, inBody, picture, spot, new FlatFaces(frame.face(), spot.width()));
 		}
 
@@ -184,6 +187,13 @@ public final class RoundWalk {
 			return;
 		}
 
+		ledge = way.y < 0 ? ledge(entity, start, way.y) : Double.NaN;
+
+		if (RoundDeep.is()) {
+			move.accept(way);
+			return;
+		}
+
 		FlatFaces faces = start.faces;
 		Vector3d from = faces.toFlat(start.at, new Vector3d());
 		Vec3 began = inMap(frame, from);
@@ -208,6 +218,7 @@ public final class RoundWalk {
 			move.accept(way);
 		} finally {
 			moving = null;
+			ledge = Double.NaN;
 		}
 
 		if (entity.position().distanceTo(began) > way.length() + 4) {
@@ -215,14 +226,224 @@ public final class RoundWalk {
 		}
 
 		Vector3d end = local(frame, entity.position()), to = faces.fromFlat(end, new Vector3d());
+
+		if (from.y < faces.width() && end.y < faces.width()) {
+			// Under the height the picture goes by columns lean, by an edge: who falls down a shaft stays in it.
+			to.set(faces.fromFlat(end.x, from.y), end.y, faces.fromFlat(end.z, from.y));
+		}
+
 		double far = to.distance(start.at), most = Math.max(MOST, way.length());
 
 		if (far > most) {
 			faces.fromFlat(from.lerp(end, most / far), to);
 		}
 
+		intoTheClear(entity, start, to);
+
 		movedTo = inMap(frame, to);
 		entity.setPos(movedTo);
+	}
+
+	/** Into how many steps a fall by an edge is divided, and by how much, in blocks, the walls may push one aside on the way. */
+	private static final int FALL_STEPS = 8;
+	private static final double ASIDE = 0.5;
+
+	/**
+	 * How far down something fits that falls by an edge. On a ball the ground gets smaller the deeper it lies: in a hole dug there the walls come
+	 * together. They push one aside, if there is room; between two of them one stands, as on a ledge. (Not deep down: {@link RoundDeep}.)
+	 *
+	 * @return the height over the body's middle, or not a number if it fits all the way, or comes to a floor
+	 */
+	private static double ledge(Entity entity, Place start, double down) {
+		if (start.at.y - Math.max(Math.abs(start.at.x), Math.abs(start.at.z)) > 1.5 - down) {
+			return Double.NaN;
+		}
+
+		double last = start.at.y;
+
+		for (int i = 1; i <= FALL_STEPS; i++) {
+			Vector3d at = new Vector3d(start.at.x, start.at.y + down * i / FALL_STEPS, start.at.z), fits = fits(entity, start, at, last, true);
+
+			if (fits == FLOOR || !at.equals(fits) && entity instanceof LocalPlayer player && RoundDeep.begins(player, start.frame, at)) {
+				return Double.NaN;
+			}
+
+			if (fits == null) {
+				return last;
+			}
+
+			last = at.y;
+		}
+
+		return Double.NaN;
+	}
+
+	/**
+	 * Come to a place by an edge: pushed aside by the walls there, or where there is no room for that, not let in between them. Over the ground
+	 * it is run into as it is drawn anyway, on the way: there only what its map has says more.
+	 */
+	private static void intoTheClear(Entity entity, Place start, Vector3d at) {
+		boolean drawn = at.y < start.faces.width();
+		Vector3d fits = fits(entity, start, at, at.y, drawn);
+
+		if (fits == null) {
+			// Straight down at least, or up.
+			at.set(start.at.x, at.y, start.at.z);
+			fits = fits(entity, start, at, at.y, drawn);
+		}
+
+		if (fits != FLOOR) {
+			at.set(fits == null ? start.at : fits);
+		}
+	}
+
+	/**
+	 * The nearest place, at that height, where something fits between the walls by an edge: both as they are drawn, and in its map, by which
+	 * the server judges it. That put a player back time and again who fell into a hole there, or down beside a fence: they hung in the air
+	 * trembling, by a wall that is drawn a hair farther off (found on 2026-12-27).
+	 *
+	 * @param above what reaches no higher than this over the body's middle is a {@link #FLOOR}
+	 * @param asDrawn whether to go by how they are drawn, too
+	 * @return null if there is none within {@link #ASIDE}
+	 */
+	private static @Nullable Vector3d fits(Entity entity, Place start, Vector3d at, double above, boolean asDrawn) {
+		Vector3d place = new Vector3d(at);
+
+		for (int i = 0; i < 3; i++) {
+			Vector3d inMap = asideInMap(entity, start, place);
+
+			if (inMap == null) {
+				return null;
+			}
+
+			place.add(inMap);
+
+			if (!asDrawn) {
+				return place;
+			}
+
+			moving = entity;
+			in = start.frame;
+			Vector3d drawn;
+
+			try {
+				drawn = aside(entity, start, place, above);
+
+				if (drawn != null && drawn != FLOOR && drawn != CLEAR) {
+					flat.fromFlat(flat.toFlat(place, new Vector3d()).add(drawn), place);
+				}
+			} finally {
+				moving = null;
+			}
+
+			if (drawn == null || drawn == FLOOR) {
+				return drawn;
+			}
+
+			if (drawn == CLEAR) {
+				return place.distance(at) > ASIDE ? null : place;
+			}
+		}
+
+		return null;
+	}
+
+	/** How far something has to go aside to be clear of the walls in its own map, but for those it is in already; null if it doesn't fit between them. */
+	private static @Nullable Vector3d asideInMap(Entity entity, Place start, Vector3d at) {
+		AABB box = entity.getDimensions(entity.getPose()).makeBoundingBox(inMap(start.frame, at)), was = box.move(start.at.x - at.x, start.at.y - at.y, start.at.z - at.z);
+		Push push = new Push(box);
+		newInMap(entity, box, was).forEach(push::by);
+		Vector3d out = push.out();
+		return out == null || out != CLEAR && !newInMap(entity, box.move(out.x, 0, out.z), was).isEmpty() ? null : out;
+	}
+
+	/** The blocks of its own map that something would be in there, and was not in before. */
+	private static List<AABB> newInMap(Entity entity, AABB box, AABB was) {
+		AABB in = box.deflate(TOUCH), before = was.deflate(TOUCH);
+		List<AABB> parts = new ArrayList<>();
+
+		for (VoxelShape shape : entity.level().getBlockCollisions(entity, in)) {
+			for (AABB part : shape.toAabbs()) {
+				if (part.intersects(in) && !part.intersects(before)) {
+					parts.add(part);
+				}
+			}
+		}
+
+		return parts;
+	}
+
+	/** Walls this near, in blocks, are only touched. */
+	private static final double TOUCH = 1e-4;
+
+	/** Nothing in the way; and a floor. */
+	private static final Vector3d CLEAR = new Vector3d(), FLOOR = new Vector3d();
+
+	/**
+	 * How far something has to go aside, as the faces lie flat for that height, to be at a place clear of the walls by an edge.
+	 *
+	 * @param above blocks that reach no higher than this over the body's middle are a {@link #FLOOR}
+	 * @return null if it doesn't fit between them
+	 */
+	private static @Nullable Vector3d aside(Entity entity, Place start, Vector3d at, double above) {
+		Vector3d on = start.frame.face().localToBody().apply(at, new Vector3d());
+		flat = new FlatFaces(start.frame.face(), start.picture.shape().at(at.y).findPast(start.frame.face(), on.x, on.y, on.z, new RoundShape.Spot()).width());
+		feet = at.y;
+		Vector3d lies = flat.toFlat(at, new Vector3d());
+		double half = entity.getBbWidth() / 2, x = half * flat.wider(lies.x, at.y), z = half * flat.wider(lies.z, at.y);
+		Vec3 foot = inMap(start.frame, lies);
+		AABB box = new AABB(foot.x - x, foot.y, foot.z - z, foot.x + x, foot.y + entity.getBbHeight(), foot.z + z), tight = box.deflate(TOUCH);
+		Push push = new Push(box);
+		double floor = above + start.frame.transform().originY() + 1e-6;
+
+		for (VoxelShape shape : blocks(entity, box)) {
+			AABB part = shape.bounds();
+
+			if (!part.intersects(tight)) {
+				continue;
+			}
+
+			if (part.maxY <= floor) {
+				return FLOOR;
+			}
+
+			push.by(part);
+		}
+
+		Vector3d out = push.out();
+		return out == null || out != CLEAR && !isFree(entity, tight.move(out.x, 0, out.z)) ? null : out;
+	}
+
+	/** What pushes something aside: each block it is in the shorter way out. */
+	private static final class Push {
+		private final AABB box;
+		private double west, east, north, south;
+
+		Push(AABB box) {
+			this.box = box;
+		}
+
+		void by(AABB part) {
+			double toWest = box.maxX - part.minX, toEast = part.maxX - box.minX, toNorth = box.maxZ - part.minZ, toSouth = part.maxZ - box.minZ;
+
+			if (Math.min(toWest, toEast) <= Math.min(toNorth, toSouth)) {
+				west = toWest <= toEast ? Math.max(west, toWest) : west;
+				east = toWest <= toEast ? east : Math.max(east, toEast);
+			} else {
+				north = toNorth <= toSouth ? Math.max(north, toNorth) : north;
+				south = toNorth <= toSouth ? south : Math.max(south, toSouth);
+			}
+		}
+
+		/** How far, all told; null between two of them, or if it is too far. */
+		@Nullable Vector3d out() {
+			if (west == 0 && east == 0 && north == 0 && south == 0) {
+				return CLEAR;
+			}
+
+			boolean between = west > 0 && east > 0 || north > 0 && south > 0 || Math.max(Math.max(west, east), Math.max(north, south)) > ASIDE;
+			return between ? null : new Vector3d(east - west, 0, south - north);
+		}
 	}
 
 	/** Blocks something is in by no more than this (in blocks) push it out. */
@@ -304,6 +525,12 @@ public final class RoundWalk {
 				Vector3d a = flat.over(face, low, new Vector3d()), b = flat.over(face, high, new Vector3d());
 				blocks(entity, flat.from(face), a.min(b, new Vector3d()), a.max(b, new Vector3d()), out);
 			}
+		}
+
+		if (!Double.isNaN(ledge)) {
+			AABB stands = entity.getBoundingBox();
+			double top = ledge + in.transform().originY();
+			out.add(Shapes.create(stands.minX, top - 0.5, stands.minZ, stands.maxX, top, stands.maxZ));
 		}
 
 		return out;

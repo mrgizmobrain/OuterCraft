@@ -1,8 +1,5 @@
 package dev.outercraft.client.handoff;
 
-import java.util.ArrayList;
-import java.util.List;
-
 import org.joml.Matrix3d;
 import org.joml.Quaternionf;
 import org.joml.Vector3d;
@@ -16,24 +13,24 @@ import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Pose;
-import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
-import net.minecraft.world.phys.shapes.VoxelShape;
 
 import dev.outercraft.client.ClientSystem;
 import dev.outercraft.client.render.ClientSky;
 import dev.outercraft.client.render.DistantBodies;
 import dev.outercraft.client.render.PackTargets;
+import dev.outercraft.client.round.RoundDeep;
 import dev.outercraft.client.round.RoundView;
 import dev.outercraft.client.round.RoundWalk;
 import dev.outercraft.client.view.CameraRoll;
 import dev.outercraft.client.view.PlayerOrientation;
 import dev.outercraft.handoff.CrossingFit;
+import dev.outercraft.handoff.Footing;
 import dev.outercraft.handoff.Handoff;
 import dev.outercraft.handoff.HandoffPayload;
 import dev.outercraft.math.CubeFace;
-import dev.outercraft.physics.CrossFrameCollision;
 import dev.outercraft.physics.EdgeClimbing;
 import dev.outercraft.physics.Orientation;
 import dev.outercraft.universe.BodySpec;
@@ -91,12 +88,15 @@ public final class ClientHandoff {
 			return;
 		}
 
+		RoundDeep.tick(player, level, from);
 		boolean round = from.equals(RoundWalk.on(player));
 
 		if (round) {
 			RoundWalk.Over over = RoundWalk.over(player, from);
+			round = over == null || !RoundDeep.begins(player, from);
+			RoundDeep.stands(player, from);
 
-			if (over != null) {
+			if (over != null && round) {
 				overRound(player, level, from, over);
 				return;
 			}
@@ -303,21 +303,29 @@ public final class ClientHandoff {
 		CubeFace past = nearestFace(from, player.position());
 		double on = Math.max(0, WHOLLY_PAST - Handoff.pastBoundary(from, past, player.getX(), player.getY(), player.getZ()));
 		Vector3d way = from.transform().directionToPlot(new Vector3d(past.normalX(), past.normalY(), past.normalZ()), new Vector3d()).mul(on);
-		return floorBelow(player, (ClientLevel) player.level(), ClientSystem.current(), player.getBoundingBox().move(way.x, way.y, way.z));
+		return Footing.floorBelow(player, player.level(), ClientSystem.current(), player.getBoundingBox().move(way.x, way.y, way.z), Footing.LANDING);
 	}
-
-	/** Sticky frames: how far below the feet (blocks) ground counts as about to be landed on. */
-	private static final double LANDING = 2.5;
 
 	/**
 	 * Sticky frames (see {@link Handoff#STICKY_LIMIT}): whether a player past the boundary with a neighboring
 	 * face keeps the gravity of the face they are on for now, because they stand on something there, or are
 	 * about to land on something just below (jumping, stepping down), and are not too far past it. Not
 	 * flying, swimming or climbing, where nothing is underfoot to keep to.
+	 *
+	 * <p>Underground (see {@link Footing}) they keep it however far they go, on their feet, in water or flying: the rooms someone
+	 * digs down there are not to turn over. Only who falls far is caught by the next face's, if that sets them down at once ({@link #caught}).
 	 */
 	private static boolean sticks(LocalPlayer player, ClientLevel level, Universe universe, Frame from, Frame to, Handoff.Arrival arrival) {
-		if (!from.isFace() || !to.isFace() || from.body() != to.body() || player.isSpectator() || PlayerOrientation.flying(player) || player.isInWater()
-				|| player.onClimbable() || Handoff.pastBoundary(from, to.face(), arrival.x(), arrival.y(), arrival.z()) >= Handoff.STICKY_LIMIT) {
+		underground = false;
+
+		if (!from.isFace() || !to.isFace() || from.body() != to.body() || player.isSpectator()) {
+			return false;
+		}
+
+		underground = Footing.underground(level, from, to.face(), arrival.x(), arrival.y(), arrival.z());
+		boolean floats = PlayerOrientation.flying(player) || player.isInWater();
+
+		if (!underground && (floats || player.onClimbable() || Handoff.pastBoundary(from, to.face(), arrival.x(), arrival.y(), arrival.z()) >= Handoff.STICKY_LIMIT)) {
 			return false;
 		}
 
@@ -325,11 +333,12 @@ public final class ClientHandoff {
 		// gravity): taken hold of as before, not walked over (a ladder up a pillar from the edge lay underfoot as a floor).
 		Handoff.Result there = Handoff.compute(from, to, arrival.x(), arrival.y(), arrival.z(), 0, 0, 0, 0, 0);
 
-		if (EdgeClimbing.near(level, there.x(), there.y(), there.z())) {
+		// (Underground it is climbed as it hangs, by the gravity they came with: see Footing.climbs.)
+		if (!underground && EdgeClimbing.near(level, there.x(), there.y(), there.z())) {
 			return false;
 		}
 
-		if (player.onGround() || floorBelow(player, level, universe, player.getBoundingBox())) {
+		if (floats || player.onGround() || player.onClimbable() || Footing.floorBelow(player, level, universe, player.getBoundingBox(), underground ? Footing.LANDING_UNDERGROUND : Footing.LANDING)) {
 			stuck++;
 			return true;
 		}
@@ -337,25 +346,15 @@ public final class ClientHandoff {
 		return false;
 	}
 
-	/** Whether there is anything to stand on under a box, no farther down than {@link #LANDING}. */
-	private static boolean floorBelow(LocalPlayer player, ClientLevel level, Universe universe, AABB box) {
-		AABB below = new AABB(box.minX, box.minY - LANDING, box.minZ, box.maxX, box.minY, box.maxZ);
+	/** Whether the player was found to be underground, this tick, past a boundary (see {@link Footing#underground}). */
+	private static boolean underground;
+	/** Underground, the next face's gravity catches someone falling if that leaves them no farther to fall than this, in blocks. */
+	private static final double CAUGHT_WITHIN = 3;
 
-		if (!level.noBlockCollision(player, below)) {
-			return true;
-		}
-
-		// The ground below may be a neighboring face's blocks.
-		List<VoxelShape> theirs = new ArrayList<>();
-		CrossFrameCollision.collect(level, universe, below, theirs);
-
-		for (VoxelShape shape : theirs) {
-			if (!shape.isEmpty() && shape.bounds().intersects(below)) {
-				return true;
-			}
-		}
-
-		return false;
+	/** Whether the next face's gravity would set someone falling underground down close by, on their feet. */
+	private static boolean caught(LocalPlayer player, Rest there) {
+		CrossingFit.Placement stands = CrossingFit.find(player, there.at(), Pose.STANDING);
+		return there.placement().position().y - there.at().y <= CAUGHT_WITHIN && stands != null && stands.pose() != Pose.SWIMMING && stands.position().distanceTo(there.at()) < 0.1;
 	}
 
 	/** For tests: how many ticks a player past a boundary has kept their face's gravity (see {@link #sticks}). */
@@ -380,6 +379,8 @@ public final class ClientHandoff {
 			return;
 		}
 
+		RoundDeep.tick(player, level, from);
+
 		if (from.equals(RoundWalk.on(vehicle))) {
 			RoundWalk.Over over = RoundWalk.over(vehicle, from);
 
@@ -395,6 +396,12 @@ public final class ClientHandoff {
 		Frame to = arrival.to();
 
 		if (to.id() == from.id() && to.body() == from.body() || to.isFace() && from.equals(RoundWalk.on(vehicle))) {
+			return;
+		}
+
+		// A horse in a tunnel keeps to its floor, as on foot. (Not a boat: past the boundary there is no water for it.)
+		if (vehicle instanceof LivingEntity && from.isFace() && to.isFace() && from.body() == to.body() && Footing.underground(level, from, to.face(), arrival.x(), arrival.y(), arrival.z())
+				&& (vehicle.onGround() || Footing.floorBelow(vehicle, level, universe, vehicle.getBoundingBox(), Footing.LANDING_UNDERGROUND))) {
 			return;
 		}
 
@@ -491,16 +498,9 @@ public final class ClientHandoff {
 	 * Where to put a player crossing from one face to the next, or null to keep them where they are for
 	 * now. Works out where they would fit on the far side (standing, crouching or crawling, nudged as
 	 * little as possible) and where its gravity would then let them come to rest. Usually that is on
-	 * the far side, and they cross. If it is back over the boundary, it looks one step further:
-	 * <ul>
-	 * <li>Crawling back out of a tunnel into the upright shaft it was dug from, you stand up in the
-	 * shaft, drop back down and lie in the tunnel again, and stay there. That is fine, so you cross.</li>
-	 * <li>At the bottom of a shaft dug just past an edge, lying down on the far side would put you back
-	 * on this side, and standing up here would put you back on the far side, over and over. That loop
-	 * is never entered: you keep standing where you are, on the far face's block, until it is dug out
-	 * and there is room to lie in the tunnel.</li>
-	 * </ul>
-	 * Also null if there is nowhere to be on the far side at all.
+	 * the far side, and they cross. Not if it is back over the boundary, down the tunnel they came by, say: they would be
+	 * turned back there, and go to and fro. Underground only to be caught ({@link #caught}). Also null if
+	 * there is nowhere to be on the far side at all.
 	 */
 	private static CrossingFit.@Nullable Placement faceCrossing(LocalPlayer player, Frame to, Handoff.Result r) {
 		boolean free = player.getAbilities().flying || player.isFallFlying();
@@ -508,7 +508,7 @@ public final class ClientHandoff {
 		// Taking hold of a ladder or vine on the far side (it is not in this map, so it is looked for
 		// there): standing beside it, they hang on rather than come to rest anywhere, so they only need
 		// to be clear of being handed straight back.
-		if (!free && EdgeClimbing.near(player.level(), r.x(), r.y(), r.z())) {
+		if (!free && !underground && EdgeClimbing.near(player.level(), r.x(), r.y(), r.z())) {
 			CrossingFit.Placement holding = CrossingFit.find(player, new Vec3(r.x(), r.y(), r.z()), player.getPose(), true);
 
 			if (holding != null) {
@@ -527,17 +527,8 @@ public final class ClientHandoff {
 			return null;
 		}
 
-		CubeFace back = Handoff.turnsBackTo(to, there.at().x, there.at().y, there.at().z);
-
-		if (back == null) {
-			return there.placement();
-		}
-
-		Frame next = to.body().frame(back);
-		Handoff.Result again = Handoff.compute(to, next, there.at().x, there.at().y, there.at().z, 0, 0, 0, 0, 0);
-		Rest thenThere = rest(player, new Vec3(again.x(), again.y(), again.z()), there.placement().pose(), falls);
-		boolean loops = thenThere != null && Handoff.turnsBackTo(next, thenThere.at().x, thenThere.at().y, thenThere.at().z) == to.face();
-		return loops ? null : there.placement();
+		boolean stays = Handoff.turnsBackTo(to, there.at().x, there.at().y, there.at().z) == null;
+		return stays && (!underground || caught(player, there)) ? there.placement() : null;
 	}
 
 	/** Where a player would fit, and where they would then come to rest (their feet), in one frame's map. */

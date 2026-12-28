@@ -23,8 +23,10 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.material.FluidState;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
 
@@ -34,6 +36,7 @@ import dev.outercraft.client.round.RoundWalk;
 import dev.outercraft.client.round.SeesRound;
 import dev.outercraft.client.view.CameraRoll;
 import dev.outercraft.client.view.PlayerOrientation;
+import dev.outercraft.physics.ForeignCells;
 
 /**
  * Applies the player's tilt ({@link PlayerOrientation}) and the edge-crossing {@link CameraRoll} on
@@ -66,6 +69,18 @@ abstract class CameraMixin {
 
 	@Shadow
 	private float eyeHeightOld;
+
+	/** Under water, or in lava, of the next face's past the boundary underground (see {@link ForeignCells}). On a ball the camera is past no boundary by the map it is in. */
+	@WrapOperation(method = "getFluidInCamera", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/level/Level;getFluidState(Lnet/minecraft/core/BlockPos;)Lnet/minecraft/world/level/material/FluidState;"))
+	private FluidState outercraft$theNextFacesFluid(Level level, BlockPos pos, Operation<FluidState> original) {
+		FluidState own = original.call(level, pos);
+		return own.isEmpty() && RoundView.now() == null ? ForeignCells.fluid(level, pos) : own;
+	}
+
+	@WrapOperation(method = "getFluidInCamera", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/level/material/FluidState;getHeightForCamera(Lnet/minecraft/world/level/BlockGetter;Lnet/minecraft/core/BlockPos;)F"))
+	private float outercraft$fromItsSide(FluidState fluid, BlockGetter level, BlockPos pos, Operation<Float> original) {
+		return !fluid.isEmpty() && level.getFluidState(pos).isEmpty() ? 1 : original.call(fluid, level, pos);
+	}
 
 	@Shadow
 	private float depthFar;

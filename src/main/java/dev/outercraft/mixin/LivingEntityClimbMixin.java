@@ -10,10 +10,12 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.player.Player;
 
+import dev.outercraft.handoff.Footing;
 import dev.outercraft.physics.EdgeClimbing;
 
-/** Ladders and vines that start one block up, right at a cube edge, can be taken hold of (see {@link EdgeClimbing}). */
+/** Ladders and vines that start one block up, right at a cube edge, can be taken hold of (see {@link EdgeClimbing}), and the next face's down in a shaft ({@link Footing#climbs}). */
 @Mixin(LivingEntity.class)
 abstract class LivingEntityClimbMixin {
 	@Shadow
@@ -28,6 +30,10 @@ abstract class LivingEntityClimbMixin {
 		}
 
 		BlockPos held = EdgeClimbing.heldAbove(self.level(), self.blockPosition());
+
+		if (held == null && self instanceof Player player) {
+			held = Footing.climbs(player);
+		}
 
 		if (held != null) {
 			lastClimbablePos = Optional.of(held);

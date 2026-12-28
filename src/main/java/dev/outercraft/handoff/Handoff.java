@@ -435,7 +435,8 @@ public final class Handoff {
 	 * Sticky frames (2026-12-02): a player standing on something, or about to land on something close
 	 * below, keeps the gravity of the face whose map they are in past the boundary, up to this many blocks
 	 * past it, so a cave, a pit or a corner of three faces that the boundary runs through can be walked
-	 * without "down" turning underfoot. (See the client's handoff.)
+	 * without "down" turning underfoot. (See the client's handoff.) Underground there is no
+	 * such limit (since 2026-12-27, see {@link Footing}).
 	 */
 	public static final double STICKY_LIMIT = 8;
 

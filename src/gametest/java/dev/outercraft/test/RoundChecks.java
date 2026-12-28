@@ -508,6 +508,9 @@ final class RoundChecks {
 
 	/** How far off an even pace over the whole way a frame was at most, in blocks, and how far the camera turned in one, in degrees. */
 	private record Pace(int frames, double seconds, int crossed, double speed, double off, int offAt, double turned, int turnedAt) {
+		/** So long before and after a frame, in ticks, makes the pace it should keep. */
+		private static final double AROUND = 2;
+
 		static Pace of(List<Seen> seen) {
 			double off = 0, turned = 0, went = 0, seconds = (seen.getLast().time - seen.getFirst().time) / 20;
 			int crossed = -1, offAt = 0, turnedAt = 0;
@@ -517,11 +520,23 @@ final class RoundChecks {
 				crossed = crossed < 0 && seen.get(i).face != seen.get(i - 1).face ? i : crossed;
 			}
 
-			double speed = went / seconds;
+			double speed = went / seconds, near = 0;
+			int from = 1, to = 1;
 
 			for (int i = 1; i < seen.size(); i++) {
 				Seen now = seen.get(i), before = seen.get(i - 1);
-				double wrong = Math.abs(now.at.distance(before.at) - speed * (now.time - before.time) / 20), turn = now.turned(before);
+
+				// (By the pace just before and after: the player may still be getting faster, which makes one long frame look uneven.)
+				for (; to < seen.size() && seen.get(to).time <= now.time + AROUND; to++) {
+					near += seen.get(to).at.distance(seen.get(to - 1).at);
+				}
+
+				for (; seen.get(from).time < before.time - AROUND; from++) {
+					near -= seen.get(from).at.distance(seen.get(from - 1).at);
+				}
+
+				double pace = near / (seen.get(to - 1).time - seen.get(from - 1).time);
+				double wrong = Math.abs(now.at.distance(before.at) - pace * (now.time - before.time)), turn = now.turned(before);
 
 				if (wrong > off) {
 					off = wrong;
@@ -557,7 +572,11 @@ final class RoundChecks {
 		for (double from : new double[] {-3.5, -0.6, 0.6}) {
 			FaceTransform map = from < 0 ? top : east;
 			teleport(server, column(home, (int) Math.floor(from)) + from - Math.floor(from), PlotLayout.SURFACE_Y + 5, map.originZ() + 40.5, -90, 30);
-			context.waitTicks(20);
+			context.waitTicks(30);
+			Vec3 rests = context.computeOnClient(mc -> mc.player.onGround() ? mc.player.position() : Vec3.ZERO);
+			context.waitTicks(5);
+			Vec3 later = context.computeOnClient(mc -> mc.player.position());
+			check(rests.distanceTo(later) < 1e-6, "someone falling by an edge, " + from + " from it, should come down and stand: " + rests + ", then " + later);
 			RoundAimChecks.Aim aim = RoundAimChecks.of(context, 400);
 			OuterCraft.LOGGER.info("Round worlds, the crosshair {} from an edge: {}", from, aim);
 			over += aim.over();

@@ -7,6 +7,7 @@ import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
@@ -39,6 +40,7 @@ import dev.outercraft.environment.LocalWeather;
 import dev.outercraft.environment.NightSkip;
 import dev.outercraft.environment.OpenSkyFreeze;
 import dev.outercraft.environment.SkyContext;
+import dev.outercraft.handoff.Footing;
 import dev.outercraft.nether.BlackHole;
 import dev.outercraft.universe.Seams;
 import dev.outercraft.universe.UniverseDimension;
@@ -178,6 +180,11 @@ abstract class ServerLevelMixin {
 		if (!copy(pos)) {
 			original.call(state, level, pos, random);
 		}
+	}
+
+	@Inject(method = "addFreshEntity", at = @At("HEAD"))
+	private void outercraft$dropsByTheDigger(Entity entity, CallbackInfoReturnable<Boolean> cir) {
+		Footing.drops(entity);
 	}
 
 	@Unique

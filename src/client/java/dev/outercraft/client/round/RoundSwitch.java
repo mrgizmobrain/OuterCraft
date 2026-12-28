@@ -58,8 +58,10 @@ public final class RoundSwitch {
 			player.sendOverlayMessage(CommonComponents.optionStatus(Component.translatable("outercraft.settings.round_worlds"), wanted));
 		}
 
-		if (told != isOn() && ClientPlayNetworking.canSend(RoundPayload.TYPE)) {
-			told = isOn();
+		boolean ball = isOn() && !RoundDeep.is();
+
+		if (told != ball && ClientPlayNetworking.canSend(RoundPayload.TYPE)) {
+			told = ball;
 			ClientPlayNetworking.send(new RoundPayload(told));
 		}
 

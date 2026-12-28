@@ -23,7 +23,7 @@ import dev.outercraft.universe.Seams;
 abstract class ParticleEngineMixin {
 	@Inject(method = "add", at = @At("HEAD"))
 	private void outercraft$moveToPlayersFace(Particle particle, CallbackInfo ci) {
-		Seams.Pair pair = RoundView.isOn() ? null : ClientSeams.toPlayer(particle.x, particle.z);
+		Seams.Pair pair = RoundView.now() != null ? null : ClientSeams.toPlayer(particle.x, particle.z);
 
 		if (pair == null) {
 			return;

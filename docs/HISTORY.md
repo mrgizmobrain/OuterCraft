@@ -722,6 +722,29 @@ Asked for: advancements for the key aspects of the game, and the recipes of all 
 
 **Checked:** 600 unit tests: the way there and back from the core to space, no gap or kink at any edge or corner, the shaders' own text against the same shape in Java, no jump from one planet's space to another's, and two faces' far ground meeting on every edge at any level of detail. In the game a section of its own, `round`, with Sodium and without: turned on and off without building the ground again; walking and flying over an edge at most 0.02 blocks off an even pace in a frame, and turning at most 0.05 degrees; the crosshair on what is drawn under it, on both sides of an edge; blocks broken and set past one, snowballs, leads, rain and flames; up into space and down; two players who see it differently; and a dedicated server. With it off, as cubes: `edges`, `faces`, `far`, `lod`, `seaedges`, `frozen`, `oceans`, `giants`, `hot`, `twins`, `orbit`, `space`, `planets`, `clouds`, `day`, `settings`, `reach`, `performance` and `server` with Sodium, `edges` and `faces` without it, and `mods` with Iris. By eye with twelve shader pack versions: edges, hills, dusk, corners, shadows and from space. Then the full suite in one go, with Sodium (2026-12-27): all passed.
 
+### Digging and caving over an edge (2026-12-27)
+
+**Asked for:** "Make sure edge transitions while caving and digging are smooth and not annoying for the player."
+
+**What was wrong.** The boundary between two faces leans in through the rock at 45 degrees: 20 blocks down it lies 20 blocks short of the edge, with nothing to see of it. Up to 8 blocks past it a player kept the gravity they came with. Then it turned, their own tunnel was a shaft to it, and they fell all the way back down over the boundary, were turned back, walked on and fell again. A scripted player digging a tunnel 20 deep did so until it killed them, and kept none of what they dug: that slid off down the tunnel too.
+
+- **Underground the floor stays the floor** (`Footing`, `ClientHandoff.sticks`). With rock overhead, by either face's up, a player keeps their gravity however far past a boundary they go: digging, walking, swimming or flying. So a room dug down there never turns over. It turns where they come out in the open, at the mouth of the tunnel, and they walk on over the next face's ground.
+- **The next face's gravity catches who falls far,** if it sets them down on their feet close by. It never takes someone where they would fall back over the boundary.
+- **What is dug out stays by the player.** Items and experience near someone down there keep to the floor they lie on, and what drops from a block of the next face's falls the way the player does.
+- **The next face's water, lava, fire and webs are felt** (`ForeignCells`, `EntityFluidInteractionMixin`). By the map a player is in there is nothing past the boundary: now that they stay in it, they would have walked through a lake of lava unharmed. For the same reason the view is under water there with one's head in it, and steps on that ground sound.
+- **Ladders hung in such a shaft** are climbed as anywhere (`Footing.climbs`), instead of handing one over to the next face's gravity.
+- **A horse** keeps to the tunnel's floor as well. A boat goes by the old rule.
+
+**With Round Worlds on**
+- **A level tunnel runs on level** under the next face, at the same depth, with nothing to notice at the boundary. The blocks there used to be drawn stretched and leaning, as the picture went by the ground far overhead: falling into a hole one slid along into its wall, and the server kept pulling one back. Now it goes by the player's own depth from the first blocks down (`RoundPictures.under`).
+- **A shaft goes on straight down** (`RoundDeep`). On a ball each layer is smaller than the one above, so the walls by an edge closed in on the way down and squeezed the player to and fro. With 4 blocks of rock over the boundary they now keep to the column they dig, and see it as it is, not as a ball: down there it looks nearly the same. Back up, or out on the next face, the planet is a ball again.
+- **In a hole at the very edge** the walls still come together. They push one gently aside, and between two of them one stands still (`RoundWalk.ledge`).
+- **No more hanging in the air beside blocks at an edge.** Above ground too, who fell close by a fence there could stay in the air trembling: it was clear of them as drawn, but not by the world's own blocks, so the server put them back each time. That was so since Round Worlds came. Now a place by an edge has to fit both ways (`RoundWalk.fits`), and they slip past.
+
+**Left as it is:** going straight down from near an edge, one ends up going along under the next face's ground, not deeper. What lives and grows there stands by that face's gravity, so it is seen lying on its side.
+
+**Checked:** in the game by a section of its own, `digging`. A scripted player digs a tunnel 30 deep out to the next face, crosses a cave with a pool and one with lava, goes about in a room past the boundary, falls down a shaft, rides a horse through a tunnel and back, digs a shaft, climbs a ladder in it and digs out of it: up turns once where they come out or are caught, never otherwise, they lose no health but in the lava, and nearly all they dug is in their pockets. On a ball the same for the tunnel, the shaft and the ladder, and four holes right at an edge. Going over an edge on a ball is judged by the pace just before and after now: at most 0.004 blocks off it in a frame. Then the full suite with Sodium (593 unit tests, every in-game section, the dedicated server's too, 54 minutes), and `faces`, `edges`, `digging` and `round` without. Not tried: underground with a shader pack, and two real players.
+
 ## Main risks
 
 | Risk | Mitigation |

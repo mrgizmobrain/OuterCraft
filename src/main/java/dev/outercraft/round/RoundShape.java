@@ -45,6 +45,7 @@ public final class RoundShape {
 	private final EdgeHeights edges;
 	/** Underground: how far ({@code under}, 0 to 1) the ball is that of the shell this far from the middle ({@code level}), where the player is, and how big it is for that. */
 	private final double level, under, shell;
+	private final double alone;
 	/** Over how much places go to where they really are, in half-widths. */
 	private final double highOver;
 
@@ -68,8 +69,14 @@ public final class RoundShape {
 		this.edges = edges;
 		this.level = level;
 		this.under = under;
+		this.alone = alone;
 		this.shell = halfWidth + (Math.min(halfWidth, level) - halfWidth) * under;
 		this.highOver = Math.clamp(alone / halfWidth - HIGH_FROM, HIGH_LEAST, HIGH_OVER);
+	}
+
+	/** The same for a player this far from the middle, if they are under the ground. */
+	public RoundShape at(double height) {
+		return under == 0 || height == level ? this : new RoundShape(r, edges, height, under, alone);
 	}
 
 	public double halfWidth() {

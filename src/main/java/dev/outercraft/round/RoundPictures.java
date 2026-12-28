@@ -22,7 +22,9 @@ import dev.outercraft.worldgen.PlanetTerrain;
  */
 public final class RoundPictures {
 	/** From so many blocks under the ground on, the picture goes by the viewer's own depth: fully after so many more. */
-	private static final double UNDER_FROM = 4, UNDER_OVER = 20;
+	private static final double UNDER_FROM = 0.5, UNDER_OVER = 2;
+	/** Within this many blocks of the boundary with another face, fully from this many less, the ground at the edge counts as what is overhead too, but for the first few blocks of it. */
+	private static final double EDGE_FROM = 16, EDGE_OVER = 8, EDGE_LESS = 2.5;
 
 	/** The ground along the edges of the bodies that have been asked for: a kilobyte each. (By the body itself: in each galaxy they are numbered from 0.) */
 	private static final Map<BodySpec, CompletableFuture<EdgeHeights>> EDGES = WorldMemory.ofWorld(new ConcurrentHashMap<>());
@@ -55,20 +57,21 @@ public final class RoundPictures {
 	 *
 	 * @param frame the frame they are in, and {@code feet} where their feet are, from the body's middle, in its own coordinates
 	 * @param under how far the picture goes by their depth ({@link #under})
+	 * @param ball how much of the ball there is to be over a face, 0 to 1
 	 * @return null if all is drawn where it is
 	 */
-	public static @Nullable RoundPicture of(Frame frame, Vector3dc feet, double under) {
+	public static @Nullable RoundPicture of(Frame frame, Vector3dc feet, double under, double ball) {
 		BodySpec body = frame.body();
 		CubeFace face = frame.face();
-		double fade = face == null ? 1 : GravityField.blend(body, feet.x(), feet.y(), feet.z()), amount = 1;
+		double fade = face == null ? 1 : GravityField.blend(body, feet.x(), feet.y(), feet.z()), amount = face == null ? 1 : ball;
 
 		if (face != null && body.hasSurface()) {
 			// The hollow core is a ball as it is, with no up in it: there everything is drawn where it is.
-			amount = RoundShape.smooth((feet.length() / body.coreHalfWidth() - 1) * 2);
+			amount *= RoundShape.smooth((feet.length() / body.coreHalfWidth() - 1) * 2);
+		}
 
-			if (amount == 0) {
-				return null;
-			}
+		if (amount == 0) {
+			return null;
 		}
 
 		double height = face == null ? body.halfWidth() : feet.dot(face.normalX(), face.normalY(), face.normalZ());
@@ -77,13 +80,25 @@ public final class RoundPictures {
 	}
 
 	/**
-	 * How far the picture goes by the depth of someone under the ground, 0 to 1.
+	 * How far the picture goes by the depth of someone under the ground, 0 to 1. Soon all the way: by an edge what lies under the height it
+	 * goes by is drawn wider than it is, and leaning, so that who dug down there slid along into the wall of their own shaft.
 	 *
 	 * @param ground how high the ground over them is ({@link PlanetTerrain#groundOffset})
-	 * @param height how high their feet are over the body's middle, along their face's axis
+	 * @param feet where their feet are from the body's middle, in the axes of their face's map
 	 */
-	public static double under(BodySpec body, int ground, double height) {
-		return ground == PlanetTerrain.NO_GROUND ? 0 : RoundShape.smooth((body.halfWidth() + ground - height - UNDER_FROM) / UNDER_OVER);
+	public static double under(BodySpec body, CubeFace face, int ground, Vector3dc feet) {
+		if (ground == PlanetTerrain.NO_GROUND) {
+			return 0;
+		}
+
+		double over = body.halfWidth() + ground - feet.y(), inside = feet.y() - Math.max(Math.abs(feet.x()), Math.abs(feet.z()));
+
+		if (inside < EDGE_FROM) {
+			double edge = spot(body, face, feet).width() - EDGE_LESS - feet.y();
+			over += Math.max(edge - over, 0) * RoundShape.smooth((EDGE_FROM - inside) / EDGE_OVER);
+		}
+
+		return RoundShape.smooth((over - UNDER_FROM) / UNDER_OVER);
 	}
 
 	/** The faces round an edge as they lie flat, by the ground there nearest a place on one of them, given from the body's middle in its map's axes. */
