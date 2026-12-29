@@ -105,7 +105,7 @@ float hazeOver(vec3 mapDir, float depth) {
     }
 
     vec3 place = placeAt(depth), at = Eye.xyz + mat3(MapToBody) * place, off = abs(at);
-    bool over = isSky(texCoord0) > 0.5 || mapDir.y > 0.0 && (isBall() ? length(at) : max(off.x, max(off.y, off.z))) > Eye.w + HazeReach.w;
+    bool over = isSky(texCoord0) > 0.5 || mapDir.y > 0.0 && (LevelsAt.w > 0.0 ? Eye.w + overGround(at) : max(off.x, max(off.y, off.z))) > Eye.w + HazeReach.w;
     return smoothstep(HazeReach.x, HazeReach.y, over ? HazeReach.z / max(mapDir.y, 0.05) : length(place));
 }
 

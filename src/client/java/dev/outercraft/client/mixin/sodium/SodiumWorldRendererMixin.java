@@ -351,7 +351,7 @@ abstract class SodiumWorldRendererMixin {
 	@Inject(method = "drawChunkLayer", at = @At("HEAD"))
 	private void outercraft$bendOwnFace(RenderPass pass, ChunkSectionLayerGroup group, ChunkRenderMatrices matrices, double x, double y, double z,
 			GpuSampler terrainSampler, @Nullable OitStage stage, CallbackInfo ci) {
-		RoundUniforms.ownFace(pass);
+		RoundUniforms.ownFace(pass, group == ChunkSectionLayerGroup.TRANSLUCENT);
 	}
 
 	/** After Sodium draws a layer of the camera's face, the neighboring faces' same layer, turned into place. */

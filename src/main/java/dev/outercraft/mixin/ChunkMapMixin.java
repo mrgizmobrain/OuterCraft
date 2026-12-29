@@ -153,7 +153,7 @@ abstract class ChunkMapMixin {
 		boolean ahead = moving.lengthSqr() < 1000 * 1000 && (body == null || moving.lengthSqr() > Handoff.SWEEP_FROM * Handoff.SWEEP_FROM);
 		// (In a body's space the ground turns under them, however still they are. Another map is always far off.)
 		// (With planets drawn as balls the ground goes on over an edge as it does anywhere, and is seen as far.)
-		int simulated = RoundPlayers.has(player) ? Integer.MAX_VALUE : 16 * level.getServer().getPlayerList().getSimulationDistance();
+		int simulated = RoundPlayers.wants(player) ? Integer.MAX_VALUE : 16 * level.getServer().getPlayerList().getSimulationDistance();
 		boolean same = body != null && !ahead && last != null && last.view == view && last.simulated == simulated && last.built == version
 				&& last.at.distanceToSqr(at) < SEEN_AFRESH * SEEN_AFRESH;
 		LongSet chunks = same ? last.chunks : ForeignViews.compute(universe, at.x, at.y, at.z, 0, 0, 0, view, simulated, t, built);

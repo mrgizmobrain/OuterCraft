@@ -31,9 +31,14 @@ public final class CrossingFit {
 	private static final double MOST_DOWN = 1, MOST_UP = 3, MOST_SIDEWAYS = 0.5;
 
 	static {
+		NUDGES = nudges(MOST_DOWN, MOST_UP);
+	}
+
+	/** Those up to so many blocks down and up. */
+	static Vec3[] nudges(double down, double up) {
 		List<Vec3> nudges = new ArrayList<>();
 
-		for (int y = (int) (-MOST_DOWN * 4); y <= MOST_UP * 4; y++) {
+		for (int y = (int) (-down * 4); y <= up * 4; y++) {
 			for (int x = -5; x <= 5; x++) {
 				for (int z = -5; z <= 5; z++) {
 					nudges.add(new Vec3(x * MOST_SIDEWAYS / 5, y * 0.25, z * MOST_SIDEWAYS / 5));
@@ -42,7 +47,7 @@ public final class CrossingFit {
 		}
 
 		nudges.sort(Comparator.<Vec3>comparingDouble(Vec3::lengthSqr).thenComparing(v -> -v.y));
-		NUDGES = nudges.toArray(Vec3[]::new);
+		return nudges.toArray(Vec3[]::new);
 	}
 
 	/** Where, and in which pose, a player fits. */
@@ -104,9 +109,14 @@ public final class CrossingFit {
 	/** How far the player would drop straight down (their map's -y) from a placement before landing, up to {@code most}. */
 	public static double drop(Player player, Placement placement, double most) {
 		AABB box = box(player, placement.pose(), placement.position());
+		return drop(solidsAround(player, box.expandTowards(0, -most, 0)), box, most);
+	}
+
+	/** The same for a box, among these solids. */
+	static double drop(List<AABB> solids, AABB box, double most) {
 		double drop = most;
 
-		for (AABB solid : solidsAround(player, box.expandTowards(0, -most, 0))) {
+		for (AABB solid : solids) {
 			boolean below = solid.maxY <= box.minY + 1e-7;
 			boolean underneath = solid.maxX > box.minX && solid.minX < box.maxX && solid.maxZ > box.minZ && solid.minZ < box.maxZ;
 
@@ -180,17 +190,17 @@ public final class CrossingFit {
 	}
 
 	/** Every solid box in a region: this map's blocks, neighboring faces' blocks, and solid entities such as boats. */
-	private static List<AABB> solidsAround(Player player, AABB region) {
+	static List<AABB> solidsAround(Entity entity, AABB region) {
 		List<AABB> solids = new ArrayList<>();
 
-		for (VoxelShape shape : Entity.collectAllColliders(player, player.level(), region)) {
+		for (VoxelShape shape : Entity.collectAllColliders(entity, entity.level(), region)) {
 			solids.addAll(shape.toAabbs());
 		}
 
 		return solids;
 	}
 
-	private static boolean clear(List<AABB> solids, AABB box) {
+	static boolean clear(List<AABB> solids, AABB box) {
 		for (AABB solid : solids) {
 			if (solid.intersects(box)) {
 				return false;

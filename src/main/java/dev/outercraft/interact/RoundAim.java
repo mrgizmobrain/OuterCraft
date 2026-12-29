@@ -14,13 +14,18 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntitySelector;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.component.AttackRange;
+import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.material.FluidState;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.phys.shapes.Shapes;
+import net.minecraft.world.phys.shapes.VoxelShape;
 
 import dev.outercraft.math.CubeFace;
 import dev.outercraft.math.FaceTransform;
@@ -33,7 +38,6 @@ import dev.outercraft.universe.BodySpec;
 import dev.outercraft.universe.Frame;
 import dev.outercraft.universe.Universe;
 import dev.outercraft.universe.UniverseDimension;
-import dev.outercraft.worldgen.PlanetTerrain;
 
 /**
  * What a player who has planets drawn as balls (Phase 10) points at: what is drawn under their crosshair. Blocks lean and lie a little
@@ -42,14 +46,14 @@ import dev.outercraft.worldgen.PlanetTerrain;
  * looks along a player's sight by itself (a bucket at water).
  */
 public final class RoundAim {
-	/** How the planet a client's own player is on is drawn, to who has their feet at a place of it. */
+	/** How the planet a client's own player is on is drawn, to who has their feet at a place of it and their eyes so high over them ({@link RoundPictures#of}). */
 	@FunctionalInterface
 	public interface Pictures {
-		@Nullable RoundPicture of(Frame frame, Vector3dc feet);
+		@Nullable RoundPicture of(Frame frame, Vector3dc feet, double eyes);
 	}
 
-	/** On a client: set by it, as it follows its player down under the ground little by little. */
-	public static Pictures onClient = (frame, feet) -> null;
+	/** On a client: set by it, whose player may have less than all of it. */
+	public static Pictures onClient = (frame, feet, eyes) -> null;
 
 	/** Creatures whose boxes a line of sight comes no nearer to than this (in blocks), going by the faces as they lie flat, are not looked at closer. */
 	private static final double BESIDE = 1.5;
@@ -69,8 +73,9 @@ public final class RoundAim {
 	/** How far away the nearest creature is. */
 	private double creatureAt;
 
-	private RoundAim(Player viewer, RoundPicture picture, Frame frame, Vector3dc feet, Vec3 from, Vec3 toward) {
+	private RoundAim(Player viewer, RoundPicture picture, Frame frame, Vec3 from, Vec3 toward) {
 		FaceTransform map = frame.transform();
+		Vector3d feet = frame.face().bodyToLocal().apply(picture.feet(), new Vector3d()), atFeet = frame.face().bodyToLocal().apply(picture.atFeet(), new Vector3d());
 		this.viewer = viewer;
 		this.level = viewer.level();
 		this.picture = picture;
@@ -79,8 +84,8 @@ public final class RoundAim {
 		this.end = from;
 		this.eye = map.plotToBody(new Vector3d(from.x, from.y, from.z), new Vector3d());
 		this.way = map.directionToBody(new Vector3d(toward.x, toward.y, toward.z), new Vector3d()).normalize();
-		this.flat = RoundPictures.flat(body, face, feet);
-		this.flatEye = flat.toFlat(feet, new Vector3d()).add(RoundReach.local(map, from)).sub(feet);
+		this.flat = RoundPictures.flat(body, face, atFeet);
+		this.flatEye = flat.toFlat(atFeet, new Vector3d()).add(RoundReach.local(map, from)).sub(feet);
 	}
 
 	/**
@@ -98,14 +103,8 @@ public final class RoundAim {
 		}
 
 		Vector3d local = RoundReach.local(frame.transform(), feet), inBody = frame.face().localToBody().apply(local, new Vector3d());
-		RoundPicture picture = viewer.level().isClientSide() ? onClient.of(frame, inBody) : onServer(frame, local, inBody);
-		return picture == null || picture.amount() < 1 ? null : new RoundAim(viewer, picture, frame, local, eye, way);
-	}
-
-	private static @Nullable RoundPicture onServer(Frame frame, Vector3dc local, Vector3dc inBody) {
-		BodySpec body = frame.body();
-		int ground = body.hasSurface() ? PlanetTerrain.of(body).groundOffset(frame.face(), Mth.floor(local.x()), Mth.floor(local.z())) : PlanetTerrain.NO_GROUND;
-		return RoundPictures.of(frame, inBody, RoundPictures.under(body, frame.face(), ground, local), 1);
+		RoundPicture picture = viewer.level().isClientSide() ? onClient.of(frame, inBody, eye.y - feet.y) : RoundPictures.of(frame, inBody, eye.y - feet.y, 1);
+		return picture == null || picture.amount() < 1 ? null : new RoundAim(viewer, picture, frame, eye, way);
 	}
 
 	/**
@@ -159,20 +158,71 @@ public final class RoundAim {
 
 	private void look(double range, ClipContext.Block shapes, ClipContext.Fluid fluids) {
 		RoundRay.follow(picture, face, eye, way, range, (on, from, to, at, until) -> {
-			FaceTransform map = body.faceTransform(on);
-			Vec3 a = RoundReach.inMap(map, from), b = RoundReach.inMap(map, to);
-			// From a hair before where the last piece ended, for a side that is just there not to be missed between the two.
-			BlockHitResult hit = level.clip(new ClipContext(at == 0 ? a : a.lerp(b, -0.02), b, shapes, fluids, viewer));
+			clip(on, from, to, at, until, shapes, fluids, false);
+			overhead(on, from, to, at, until, shapes, fluids);
+			end = RoundReach.inMap(body.faceTransform(on), to);
+			return block == null;
+		});
+	}
 
-			if (hit.getType() != HitResult.Type.MISS) {
-				block = hit;
-				blockAt = at + (until - at) * Math.clamp(hit.getLocation().distanceTo(a) / Math.max(a.distanceTo(b), 1e-9), 0, 1);
-				return false;
+	/** Looks along the same piece for what the next faces have standing out over this one, where it is drawn. */
+	private void overhead(CubeFace on, Vector3dc from, Vector3dc to, double at, double until, ClipContext.Block shapes, ClipContext.Fluid fluids) {
+		FlatFaces faces = RoundPictures.flat(body, on, from);
+		double out = faces.standsOut(Math.min(from.y(), to.y())) + 1;
+
+		if (out <= 1 || faces.inside(from) > out) {
+			return;
+		}
+
+		for (CubeFace other : CubeFace.ALL) {
+			if (other == on || other == on.opposite()) {
+				continue;
 			}
 
-			end = b;
-			return true;
-		});
+			if (faces.from(other).inside(faces.over(other, faces.toFlat(from, new Vector3d()), new Vector3d())) > -out) {
+				Vector3d begin = FlatFaces.drawnThere(picture.shape(), on, from, other, new Vector3d()), end = FlatFaces.drawnThere(picture.shape(), on, to, other, new Vector3d());
+				clip(other, begin, end, at, until, shapes, fluids, true);
+			}
+		}
+	}
+
+	/**
+	 * Looks along one piece of it in a face's map, for something nearer than what has been found.
+	 *
+	 * @param own only for what is that face's own, not what its map has of the next one's blocks on the boundary: they don't stand out over an edge from there
+	 */
+	private void clip(CubeFace on, Vector3dc from, Vector3dc to, double at, double until, ClipContext.Block shapes, ClipContext.Fluid fluids, boolean own) {
+		FaceTransform map = body.faceTransform(on);
+		Vec3 a = RoundReach.inMap(map, from), b = RoundReach.inMap(map, to);
+		// From a hair before where the last piece ended, for a side that is just there not to be missed between the two.
+		Vec3 begin = at == 0 ? a : a.lerp(b, -0.02);
+		BlockHitResult hit = level.clip(own ? new OwnBlocks(map, begin, b, shapes, fluids, viewer) : new ClipContext(begin, b, shapes, fluids, viewer));
+		double far = at + (until - at) * Math.clamp(hit.getLocation().distanceTo(a) / Math.max(a.distanceTo(b), 1e-9), 0, 1);
+
+		if (hit.getType() != HitResult.Type.MISS && far < blockAt) {
+			block = hit;
+			blockAt = far;
+		}
+	}
+
+	/** A look at what is a face's own only. */
+	private static final class OwnBlocks extends ClipContext {
+		private final FaceTransform map;
+
+		OwnBlocks(FaceTransform map, Vec3 from, Vec3 to, ClipContext.Block shapes, ClipContext.Fluid fluids, Player viewer) {
+			super(from, to, shapes, fluids, viewer);
+			this.map = map;
+		}
+
+		@Override
+		public VoxelShape getBlockShape(BlockState state, BlockGetter level, BlockPos pos) {
+			return map.ownsPlotCell(pos.getX(), pos.getY(), pos.getZ()) ? super.getBlockShape(state, level, pos) : Shapes.empty();
+		}
+
+		@Override
+		public VoxelShape getFluidShape(FluidState state, BlockGetter level, BlockPos pos) {
+			return map.ownsPlotCell(pos.getX(), pos.getY(), pos.getZ()) ? super.getFluidShape(state, level, pos) : Shapes.empty();
+		}
 	}
 
 	/** The nearest creature between two distances, each drawn as it stands where it is; for a weapon with a reach of its own, as the game has it for those. */

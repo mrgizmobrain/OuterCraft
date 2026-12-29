@@ -8,7 +8,7 @@ import dev.outercraft.math.CubeFace;
 
 /**
  * A planet's faces round one of its edges as they are to who walks there while the planet is drawn as a ball ({@link RoundShape}): laid
- * out flat, one beside the other, with the room over the edge between them closed up as it is drawn. There one goes over the edge as if
+ * out flat, one beside the other, with the room over the edge between them left out as it is drawn. There one goes over the edge as if
  * there were none, up a hill that lies across it, past a wall built on it or through the air.
  *
  * <p>Places are those of a face's own map, from the body's middle: x and z along the ground, y up. A place past the edge is as far past
@@ -45,12 +45,18 @@ public final class FlatFaces {
 
 	/** Along the ground, one way: at this height. */
 	public double toFlat(double along, double height) {
-		return Math.copySign(width - RoundShape.pastEdge(width - Math.abs(along), height - width), along);
+		return Math.copySign(width - RoundShape.pastEdge(width - Math.abs(along), height - width, width), along);
 	}
 
-	/** The same, but no farther than the edge. */
-	public double upToEdge(double along, double height) {
-		return Math.clamp(toFlat(along, height), -width, width);
+	/** The same of a block's side: under the edge's height no farther than that, over it as far out as it stands ({@link #standsOut}). */
+	public double sideToFlat(double along, double height) {
+		double flat = toFlat(along, height);
+		return height < width ? Math.clamp(flat, -width, width) : flat;
+	}
+
+	/** How far past the edge, at most, the face has blocks at a height: out over the next one's, where they are drawn. */
+	public double standsOut(double height) {
+		return Math.max(height - width, 0);
 	}
 
 	/** The place of the map that lies here flat. */
@@ -60,7 +66,7 @@ public final class FlatFaces {
 
 	/** Along the ground, one way: at this height. */
 	public double fromFlat(double along, double height) {
-		return Math.copySign(width - RoundShape.toEdge(width - Math.abs(along), height - width), along);
+		return Math.copySign(width - RoundShape.toEdge(width - Math.abs(along), height - width, width), along);
 	}
 
 	/** How far from the nearest edge what lies here flat is; less than nothing past it. */
@@ -70,13 +76,12 @@ public final class FlatFaces {
 
 	/** How far from an edge, at a height, the map is not as it lies flat. */
 	public double band(double height) {
-		return RoundShape.band(height - width);
+		return RoundShape.band(height - width, width);
 	}
 
 	/** How much wider than it is what stands here is to be taken for what it runs into: where the map lies stretched, as much as that. */
 	public double wider(double along, double height) {
-		double from = band(height);
-		return height < width && width - Math.abs(along) < from ? from / (from + height - width) : 1;
+		return height < width ? RoundShape.wider(RoundShape.toEdge(Math.abs(width - Math.abs(along)), height - width, width), width - height, width) : 1;
 	}
 
 	/** The face what lies here flat is over, by more than so much past the edge between them; null for this one. */
@@ -90,6 +95,31 @@ public final class FlatFaces {
 		Vector3d way = x >= z ? new Vector3d(Math.signum(flat.x()), 0, 0) : new Vector3d(0, 0, Math.signum(flat.z()));
 		face.localToBody().apply(way, way);
 		return CubeFace.owner(way.x, way.y, way.z);
+	}
+
+	/**
+	 * Where in another face's map, also out past its edge, what is drawn in the same place is as a place of this one's: exactly, by how high the ground at the
+	 * edges is taken to be in either. (That goes up and down along the ground. By one height for both, what stands out over an edge was up to a third of a
+	 * block from where it is drawn.)
+	 */
+	public static Vector3d drawnThere(RoundShape shape, CubeFace face, Vector3dc place, CubeFace there, Vector3d out) {
+		RoundShape.Spot spot = new RoundShape.Spot();
+		Vector3d inBody = face.localToBody().apply(place, new Vector3d());
+		FlatFaces faces = new FlatFaces(face, shape.findPast(face, inBody.x, inBody.y, inBody.z, spot).width());
+		Vector3d flat = faces.over(there, faces.toFlat(place, new Vector3d()), new Vector3d());
+		double width = faces.width;
+
+		for (int i = 0;; i++) {
+			double wide = width / faces.width;
+			new FlatFaces(there, width).fromFlat(out.set(flat.x * wide, flat.y, flat.z * wide), out);
+
+			if (i == 3) {
+				return out;
+			}
+
+			there.localToBody().apply(out, inBody);
+			width = shape.findPast(there, inBody.x, inBody.y, inBody.z, spot).width();
+		}
 	}
 
 	/** Where what lies here flat lies as the next face has it, flat too. */

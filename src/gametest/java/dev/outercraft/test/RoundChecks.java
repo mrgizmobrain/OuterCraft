@@ -39,12 +39,16 @@ import dev.outercraft.client.compat.sodium.FoldedSodium;
 import dev.outercraft.client.debug.FrameProbe;
 import dev.outercraft.client.round.RoundSwitch;
 import dev.outercraft.client.round.RoundView;
+import dev.outercraft.client.settings.ClientSettings;
+import dev.outercraft.client.settings.ClientSettings.RoundWorlds;
 import dev.outercraft.math.CubeFace;
 import dev.outercraft.math.FaceTransform;
 import dev.outercraft.players.RoundPlayers;
 import dev.outercraft.round.FlatFaces;
 import dev.outercraft.round.RoundPictures;
+import dev.outercraft.round.RoundShape;
 import dev.outercraft.universe.BodySpec;
+import dev.outercraft.universe.Frame;
 import dev.outercraft.universe.PlanetType;
 import dev.outercraft.universe.PlotLayout;
 import dev.outercraft.universe.Universe;
@@ -72,7 +76,7 @@ final class RoundChecks {
 		checkSwitching(context, server, connection);
 
 		// On for all of these.
-		press(context);
+		turnTo(context, RoundWorlds.SURFACE);
 		checkGoingOver(context, server, connection, home);
 		checkCrosshair(context, server, home);
 		checkEachTheirOwn(context, server, home);
@@ -82,6 +86,9 @@ final class RoundChecks {
 		BeyondChecks.checkPastAnEdge(context, server, home);
 		TetherChecks.checkOverAnEdge(context, server, home, "ball");
 		OuterCraft.LOGGER.info("Round worlds, up into space and down:{}", climb(context, server));
+		turnTo(context, RoundWorlds.SPACE);
+		OuterCraft.LOGGER.info("Round worlds in space only, up from the ground's cube to the ball and down:{}", turnRound(context, server));
+		turnTo(context, RoundWorlds.SURFACE);
 		takePictures(context, server, connection, universe);
 		check(!context.computeOnClient(mc -> RoundView.isOn()), "planets should be cubes again");
 	}
@@ -94,6 +101,7 @@ final class RoundChecks {
 			case "flying" -> over(context, server, 12, true, 60).toString();
 			case "steps" -> steps(context, server, -3, -2, -1, 0, 1);
 			case "climb" -> climb(context, server);
+			case "turn" -> turnRound(context, server);
 			case "horse" -> ride(context, server, HORSE);
 			case "boat" -> ride(context, server, BOAT);
 			case "crosshair" -> {
@@ -113,6 +121,13 @@ final class RoundChecks {
 	}
 
 	// ---- On and off ----
+
+	/** Presses the key for it until it is so. */
+	private static void turnTo(ClientGameTestContext context, RoundWorlds to) {
+		for (int i = 0; i < RoundWorlds.values().length && context.computeOnClient(mc -> ClientSettings.ROUND_WORLDS.get()) != to; i++) {
+			press(context);
+		}
+	}
 
 	/** Presses the key for it, which a player has to choose first. */
 	private static void press(ClientGameTestContext context) {
@@ -137,7 +152,7 @@ final class RoundChecks {
 		return FabricLoader.getInstance().isModLoaded("sodium") ? Built.now() : 0;
 	}
 
-	/** The key turns it on and off at once: none of the ground is built again for that, and the server is told each time. */
+	/** The key goes from each of the choices to the next at once: none of the ground is built again for that, and the server is told each time. */
 	private static void checkSwitching(ClientGameTestContext context, TestServerContext server, TestServerConnection connection) {
 		command(server, "execute as @p run oc tp cradle top");
 		command(server, "execute as @p at @s run oc time until noon");
@@ -146,16 +161,32 @@ final class RoundChecks {
 		check(!context.computeOnClient(mc -> RoundView.isOn()), "planets should be cubes until a player wants them as balls");
 		check(context.computeOnClient(mc -> RoundSwitch.KEY.isUnbound()), "the key for round worlds should be none until a player chooses one");
 		long before = built();
+		int quiet = 0;
 
-		for (int i = 0; i < 6; i++) {
-			boolean on = i % 2 == 0;
-			press(context);
-			check(context.computeOnClient(mc -> RoundView.isOn()) == on, "the key should turn round worlds " + (on ? "on" : "off"));
-			check(server.computeOnServer(s -> RoundPlayers.has(player(s))) == on, "the server should be told that round worlds are " + (on ? "on" : "off"));
+		// (After another section the ground here is still coming in and being built for a while, now and then with a second's rest.)
+		for (int i = 0; i < 60 && quiet < 5; i++) {
+			long last = before;
+			context.waitTicks(20);
+			before = built();
+			quiet = before - last <= 30 ? quiet + 1 : 0;
+		}
+
+		check(quiet == 5, "the ground should have been built long since");
+
+		for (int i = 0; i < 2; i++) {
+			for (RoundWorlds is : new RoundWorlds[] {RoundWorlds.SPACE, RoundWorlds.SURFACE, RoundWorlds.ALWAYS, RoundWorlds.OFF}) {
+				// (On the ground a planet is only one with two of them.)
+				boolean here = is == RoundWorlds.SURFACE || is == RoundWorlds.ALWAYS;
+				press(context);
+				check(context.computeOnClient(mc -> ClientSettings.ROUND_WORLDS.get()) == is, "the key should go on to round worlds " + is);
+				check(context.computeOnClient(mc -> RoundView.isOn()) == (is != RoundWorlds.OFF), "planets in the sky should go by round worlds being " + is);
+				check(context.computeOnClient(mc -> RoundView.now() != null) == here, "the ground should go by round worlds being " + is);
+				check(server.computeOnServer(s -> RoundPlayers.has(player(s))) == here, "the server should be told that round worlds are " + is);
+			}
 		}
 
 		long after = built();
-		OuterCraft.LOGGER.info("Round worlds turned on and off three times: {} sections of ground built meanwhile", after - before);
+		OuterCraft.LOGGER.info("Round worlds, twice through all of its choices: {} sections of ground built meanwhile", after - before);
 		// (A few are always built, for what goes on in them meanwhile: some ten at most. All of the ground are thousands.)
 		check(after - before < 100, "turning round worlds on and off should build none of the ground again: " + (after - before));
 	}
@@ -164,7 +195,7 @@ final class RoundChecks {
 	static void checkOnAServer(ClientGameTestContext context, TestServerContext server, BodySpec body) {
 		int r = body.halfWidth();
 		FaceTransform top = body.faceTransform(CubeFace.POS_Y);
-		press(context);
+		turnTo(context, RoundWorlds.SURFACE);
 		check(server.computeOnServer(s -> RoundPlayers.has(player(s))), "a dedicated server should be told of round worlds");
 		server.runOnServer(OuterCraftClientGameTest::stopFlying);
 		teleport(server, top.originX() + r - 3.5, PlotLayout.SURFACE_Y, top.originZ() + 0.5, -90, 0);
@@ -174,7 +205,7 @@ final class RoundChecks {
 		Vec3 here = context.computeOnClient(mc -> mc.player.position()), there = server.computeOnServer(s -> player(s).position());
 		OuterCraft.LOGGER.info("On a dedicated server, with round worlds: walked over {}'s edge to {} past it; the server has them {} from there", body.name(), fromEdge(body, here), here.distanceTo(there));
 		check(fromEdge(body, here) > 2 && here.distanceTo(there) < 0.5, "with round worlds a dedicated server should let a player walk over an edge: " + here + ", there " + there);
-		press(context);
+		turnTo(context, RoundWorlds.OFF);
 		check(!server.computeOnServer(s -> RoundPlayers.has(player(s))), "a dedicated server should be told that round worlds are off again");
 	}
 
@@ -223,18 +254,51 @@ final class RoundChecks {
 		command(server, String.format(Locale.ROOT, "fill %d %d %d %d %d %d %s", x, y, z, x, y + high - 1, z + 8, block));
 	}
 
-	/** Takes away, or fills, a column of the ground beside the edge two deep. */
+	/** Takes away, or fills, a column of the ground beside the edge two deep; and those of the other face's that are drawn in the same place, where the ground stands over the edge's height. */
 	private static void pit(TestServerContext server, BodySpec home, int past, String block) {
+		column(server, home, past, block);
+
+		for (int other = past < 0 ? 0 : -16; other < (past < 0 ? 16 : 0); other++) {
+			if (Math.min(drawnFromEdge(home, other, 1, 0), drawnFromEdge(home, past, 1, 0)) - Math.max(drawnFromEdge(home, other, 0, 0), drawnFromEdge(home, past, 0, 0)) > 0.01) {
+				column(server, home, other, block);
+			}
+		}
+	}
+
+	private static void column(TestServerContext server, BodySpec home, int past, String block) {
 		FaceTransform map = home.faceTransform(past < 0 ? CubeFace.POS_Y : CubeFace.POS_X);
 		int x = column(home, past), z = map.originZ(), y = PlotLayout.SURFACE_Y;
 		command(server, String.format(Locale.ROOT, "fill %d %d %d %d %d %d %s", x, y - 2, z, x, y - 1, z + 8, block));
 	}
 
-	/** Puts the player so far from the edge, on one side or the other, looking toward it. */
+	/** Puts the player so far from the edge as it is drawn, on one side or the other, looking toward it. */
 	private static void stand(ClientGameTestContext context, TestServerContext server, BodySpec home, double from) {
-		FaceTransform map = home.faceTransform(from < 0 ? CubeFace.POS_Y : CubeFace.POS_X);
-		teleport(server, column(home, (int) Math.floor(from)) + from - Math.floor(from), PlotLayout.SURFACE_Y, map.originZ() + ALONG, from < 0 ? -90 : 90, 10);
+		stand(context, server, home, from, from < 0);
+	}
+
+	/** @param out whether they look the way that goes from the top over the edge, or the other way */
+	private static void stand(ClientGameTestContext context, TestServerContext server, BodySpec home, double from, boolean out) {
+		teleport(server, onTheGround(home, from), PlotLayout.SURFACE_Y, home.faceTransform(from < 0 ? CubeFace.POS_Y : CubeFace.POS_X).originZ() + ALONG, out ? -90 : 90, 10);
 		context.waitTicks(15);
+	}
+
+	/** The x on the ground, in its face's map, of what is so far past the edge as it is drawn (less than nothing: on the top). */
+	static double onTheGround(BodySpec home, double from) {
+		CubeFace face = from < 0 ? CubeFace.POS_Y : CubeFace.POS_X;
+		double r = home.halfWidth(), side = from < 0 ? 1 : -1;
+		FlatFaces faces = RoundPictures.flat(home, face, new Vector3d(side * r, r, ALONG));
+		return home.faceTransform(face).originX() + faces.fromFlat(side * (faces.width() - Math.abs(from)), r);
+	}
+
+	/** The first column of the east face that is all of it at least so far past the edge as it is drawn. */
+	static int columnPast(BodySpec home, double from) {
+		int past = 0;
+
+		while (drawnFromEdge(home, past, 0, 0) < from - 0.05) {
+			past++;
+		}
+
+		return past;
 	}
 
 	/** Where the player is, or what they ride, tick by tick, with the key to go on held. */
@@ -266,7 +330,7 @@ final class RoundChecks {
 			context.waitTicks(10);
 
 			for (int side = 0; side < 2; side++) {
-				stand(context, server, home, past + (side == 0 ? -3.5 : 4.5));
+				stand(context, server, home, drawnFromEdge(home, past, side, 0) + (side == 0 ? -3.5 : 3.5), side == 0);
 				held(context, 25);
 				// Between the wall's side and theirs, half as wide as they are from their middle, as both are drawn. (The block at their feet stops them where
 				// it is there, and the one at their head where that begins.) And how far their eyes are from it.
@@ -291,36 +355,39 @@ final class RoundChecks {
 		server.runOnServer(OuterCraftClientGameTest::stopFlying);
 
 		for (int past : columns) {
-			for (double from : new double[] {past - 3, past + 4}) {
-				boolean onto = from < past;
+			for (boolean onto : new boolean[] {true, false}) {
+				// All of it as it is drawn: the side of the column that is toward the player, and the other. (The ground here stands over the height the planet
+				// is folded together at, so its last blocks on either side are drawn in the same places.)
+				double near = drawnFromEdge(home, past, onto ? 0 : 1, 0), far = drawnFromEdge(home, past, onto ? 1 : 0, 0), from = near + (onto ? -3 : 3);
 				told.append(String.format(Locale.ROOT, "%n%d past the edge, from the %s:", past, onto ? "top" : "east"));
 				wall(server, home, past, 1, "smooth_stone_slab");
-				stand(context, server, home, from);
+				stand(context, server, home, from, onto);
 				List<Vec3> path = held(context, 25);
-				double up = highest(path), end = fromEdge(home, path.getLast());
+				double up = highest(path), end = drawnFromEdge(home, path.getLast());
 				told.append(String.format(Locale.ROOT, " a slab: %.2f high, ends at %.2f;", up, end));
-				check(Math.abs(up - 0.5) < 0.05 && (onto ? end > past + 1 : end < past), "a slab by an edge should be stepped up, and gone over:" + told);
+				check(Math.abs(up - 0.5) < 0.05 && (onto ? end > far : end < far), "a slab by an edge should be stepped up, and gone over:" + told);
 
 				wall(server, home, past, 1, "stone");
-				stand(context, server, home, from);
+				stand(context, server, home, from, onto);
 				context.getInput().holdKey(options -> options.keyJump);
-				path = held(context, 30);
+				// (Long enough for a second jump, if the first ends just before it.)
+				path = held(context, 40);
 				context.getInput().releaseKey(options -> options.keyJump);
 				up = highest(path);
-				end = fromEdge(home, path.getLast());
-				told.append(String.format(Locale.ROOT, " a block, jumping: %.2f high, ends at %.2f;", up, end));
-				check(up > 1.1 && up < 2.4 && (onto ? end > past + 1 : end < past), "a block by an edge should be jumped onto, and gone over:" + told);
+				end = drawnFromEdge(home, path.getLast());
+				told.append(String.format(Locale.ROOT, " a block from %.2f to %.2f, jumping: %.2f high, ends at %.2f;", near, far, up, end));
+				check(up > 1.1 && up < 2.4 && (onto ? end > far : end < far), "a block by an edge should be jumped onto, and gone over:" + told);
 
 				wall(server, home, past, 1, "air");
 				pit(server, home, past, "air");
-				stand(context, server, home, from);
+				stand(context, server, home, from, onto);
 				context.getInput().holdKey(options -> options.keyShift);
 				path = held(context, 70);
 				context.getInput().releaseKey(options -> options.keyShift);
 				up = path.getLast().y - PlotLayout.SURFACE_Y;
-				end = fromEdge(home, path.getLast());
+				end = drawnFromEdge(home, path.getLast());
 				told.append(String.format(Locale.ROOT, " a drop, sneaking: %.2f high, ends at %.2f", up, end));
-				check(Math.abs(up) < 0.05 && Math.abs(end - (onto ? past : past + 1)) < 0.75, "sneaking, a player should stop at a drop by an edge:" + told);
+				check(Math.abs(up) < 0.05 && Math.abs(end - near) < 0.75, "sneaking, a player should stop at a drop by an edge:" + told);
 				pit(server, home, past, "dirt");
 			}
 		}
@@ -358,8 +425,8 @@ final class RoundChecks {
 	// ---- Frame by frame ----
 
 	/**
-	 * A frame: when, in the game's ticks, which everything goes by; the camera on the ball as it is drawn, which way it looks there and which way its
-	 * own up points, and the face whose map it is in (null: the space round it).
+	 * A frame: when, in the game's ticks, which everything goes by; the camera on the ball as it is drawn (or on the cube, or between the two), which way
+	 * it looks there and which way its own up points, and the face whose map it is in (null: the space round it).
 	 */
 	private record Seen(double time, Vector3d at, Vector3d forward, Vector3d up, @Nullable CubeFace face) {
 		/** How far it is turned from another, in degrees. */
@@ -372,16 +439,26 @@ final class RoundChecks {
 
 	private static void note() {
 		RoundView view = RoundView.now();
+		Minecraft mc = Minecraft.getInstance();
+		Camera camera = mc.gameRenderer.mainCamera();
+		Vec3 at = camera.position();
+		Frame frame = Universe.layout().frameAt(at.x, at.y, at.z);
 
-		if (view == null) {
+		if (view == null && !frame.isFace()) {
 			return;
 		}
 
-		Minecraft mc = Minecraft.getInstance();
-		Camera camera = mc.gameRenderer.mainCamera();
 		Vector3f forward = new Vector3f(0, 0, -1).rotate(camera.rotation()), up = new Vector3f(0, 1, 0).rotate(camera.rotation());
-		Matrix3d toBall = new Matrix3d(view.picture().turn()).transpose().mul(view.mapToBody());
-		SEEN.add(new Seen(mc.player.tickCount + (double) mc.getDeltaTracker().getGameTimeDeltaPartialTick(true), new Vector3d(view.eyeOnBall()), toBall.transform(new Vector3d(forward)), toBall.transform(new Vector3d(up)), view.frame().face()));
+		double time = mc.player.tickCount + (double) mc.getDeltaTracker().getGameTimeDeltaPartialTick(true);
+
+		if (view == null) {
+			FaceTransform map = frame.transform();
+			SEEN.add(new Seen(time, map.plotToBody(new Vector3d(at.x, at.y, at.z), new Vector3d()), map.directionToBody(new Vector3d(forward), new Vector3d()), map.directionToBody(new Vector3d(up), new Vector3d()), frame.face()));
+			return;
+		}
+
+		Matrix3d toBall = view.mapToBall();
+		SEEN.add(new Seen(time, new Vector3d(view.skyEye()), toBall.transform(new Vector3d(forward)), toBall.transform(new Vector3d(up)), view.frame().face()));
 	}
 
 	/** Every frame from some ticks after a key is held down on. */
@@ -411,7 +488,9 @@ final class RoundChecks {
 		BodySpec home = Universe.layout().home();
 		FaceTransform top = home.faceTransform(CubeFace.POS_Y);
 		server.runOnServer(OuterCraftClientGameTest::letPlayerHover);
-		teleport(server, column(home, -1) - (flying ? 13.5 : 3.5), PlotLayout.SURFACE_Y + up, top.originZ() + ALONG, -90, 12);
+		// (Where one goes over it as it is drawn: here a sea was filled up, and it is folded at that one's bed, so that is some blocks before where the ground ends.)
+		double r = home.halfWidth(), over = RoundPictures.shape(home).findPast(CubeFace.POS_Y, r, r, ALONG, new RoundShape.Spot()).width();
+		teleport(server, top.originX() + over - (flying ? 14.5 : 4.5), PlotLayout.SURFACE_Y + up, top.originZ() + ALONG, -90, 12);
 		context.waitTicks(20);
 
 		if (!flying) {
@@ -456,8 +535,36 @@ final class RoundChecks {
 
 			for (Jolts way : new Jolts[] {up, down}) {
 				check(way.crossed > 0 && way.there < 0.05 && way.turnedThere < 0.1, "between the ground's map and space's the picture should go on without a jump:" + told);
-				check(way.off < 0.2 && way.turned < 0.3, "on the way into space and back the picture should go on evenly:" + told);
+				check(way.off < 0.2 && way.turned < 0.1, "on the way into space and back the picture should go on evenly:" + told);
 			}
+		}
+
+		return told.toString();
+	}
+
+	/** For who has planets as balls from space only: up from where the one they are on is a cube, over the side of it, to where it is a ball, and down again. It turns round evenly. */
+	private static String turnRound(ClientGameTestContext context, TestServerContext server) {
+		BodySpec home = Universe.layout().home();
+		FaceTransform top = home.faceTransform(CubeFace.POS_Y);
+		StringBuilder told = new StringBuilder();
+		double r = home.halfWidth(), over = 0.8 * r, up = r;
+		server.runOnServer(OuterCraftClientGameTest::letPlayerHover);
+
+		while (RoundPictures.fromHighUp(home, new Vector3d(over, up, 4.5)) == 0) {
+			up++;
+		}
+
+		teleport(server, top.originX() + over, PlotLayout.SURFACE_Y + up - r - 8, top.originZ() + 4.5, -90, 50);
+		context.waitTicks(20);
+		check(context.computeOnClient(mc -> RoundView.now() == null && RoundView.isOn()), "with planets balls from space only, the one a player is on should be a cube");
+		int ticks = (int) ((Math.sqrt(home.ceilingRadius() * home.ceilingRadius() - over * over) - up + 20) / 0.375);
+
+		for (boolean rising : new boolean[] {true, false}) {
+			Jolts way = Jolts.of(noted(context, options -> rising ? options.keyJump : options.keyShift, 0, ticks));
+			told.append(rising ? "\n   up: " : "\n   down: ").append(way);
+			check(way.crossed > 0 && way.there < 0.05 && way.turnedThere < 0.1, "between the ground's map and space's the picture should go on without a jump:" + told);
+			check(way.off < 0.2 && way.turned < 0.1, "a planet should turn round evenly on the way into space and back:" + told);
+			check(context.computeOnClient(mc -> rising ? RoundView.now() != null && RoundView.now().picture().amount() == 1 : RoundView.now() == null), "it should be a " + (rising ? "ball" : "cube") + " by then");
 		}
 
 		return told.toString();
@@ -476,6 +583,8 @@ final class RoundChecks {
 				Seen now = seen.get(i), before = seen.get(i - 1), first = seen.get(i - 2);
 				double on = (now.time - before.time) / Math.max(1e-6, before.time - first.time);
 				double jump = new Vector3d(before.at).sub(first.at).mul(on).add(before.at).distance(now.at), turn = now.turned(before);
+				// (Right after going from one map to another it is measured from the turn of that, which has a limit of its own.)
+				double uneven = crossed == i - 1 ? 0 : Math.abs(turn - before.turned(first) * on);
 
 				// (After a hiccup of the game some ticks long it need not go on as before.)
 				if (jump > off && now.time - before.time < 2) {
@@ -484,8 +593,8 @@ final class RoundChecks {
 					offOver = now.time - before.time;
 				}
 
-				if (turn > turned) {
-					turned = turn;
+				if (uneven > turned && now.time - before.time < 2) {
+					turned = uneven;
 					turnedAt = i;
 				}
 
@@ -591,9 +700,12 @@ final class RoundChecks {
 		command(server, String.format(Locale.ROOT, "fill %d %d %d %d %d %d air", column(home, 0) - 6, PlotLayout.SURFACE_Y, top.originZ() + 33, column(home, 9), PlotLayout.SURFACE_Y + 6, top.originZ() + 47));
 
 		// A piston set there from before the edge faces them, as anywhere. (Looking more than half down it would face up.)
-		wall(server, home, 1, 1, "stone");
+		// (On the first column that is all of a block past the edge as it is drawn; without the top's ground that stands out over it, on which one would set it else.)
+		int past = columnPast(home, 1);
+		standingOut(server, home, "air");
+		wall(server, home, past, 1, "stone");
 		stand(context, server, home, -2.5);
-		BlockPos stone = new BlockPos(column(home, 1), PlotLayout.SURFACE_Y, (int) Math.floor(top.originZ() + ALONG));
+		BlockPos stone = new BlockPos(column(home, past), PlotLayout.SURFACE_Y, (int) Math.floor(top.originZ() + ALONG));
 		float at = lookDownAt(context, stone);
 		context.getInput().pressKey(options -> options.keyAttack);
 		context.waitTicks(5);
@@ -608,7 +720,15 @@ final class RoundChecks {
 		check(at >= 0 && broken, "a block past an edge should be pointed at and broken from before it: looking " + at + " down, broken " + broken);
 		check(set.is(Blocks.PISTON) && set.getValue(PistonBaseBlock.FACING) == Direction.WEST, "a piston set past an edge should face who sets it: " + set);
 		server.runOnServer(s -> player(s).getInventory().clearContent());
-		wall(server, home, 1, 1, "air");
+		wall(server, home, past, 1, "air");
+		standingOut(server, home, "dirt");
+	}
+
+	/** Takes away, or fills, what of the top's ground is drawn past the edge. */
+	private static void standingOut(TestServerContext server, BodySpec home, String block) {
+		for (int past = -1; drawnFromEdge(home, past, 1, 0) > 0.05; past--) {
+			column(server, home, past, block);
+		}
 	}
 
 	/** Has the player look down as far as it takes for the crosshair to come on a block; how far that is, or -1 if it doesn't. */
@@ -727,15 +847,13 @@ final class RoundChecks {
 				context.takeScreenshot("phase10-" + place + (ball ? "-ball" : "-cube"));
 
 				if (i == 0) {
-					press(context);
 					ball = !ball;
+					turnTo(context, ball ? RoundWorlds.SURFACE : RoundWorlds.OFF);
 				}
 			}
 		}
 
-		if (ball) {
-			press(context);
-		}
+		turnTo(context, RoundWorlds.OFF);
 	}
 
 	/** Puts the player over a place on a body's top face, so high over the ground there. */

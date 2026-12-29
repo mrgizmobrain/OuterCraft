@@ -29,19 +29,20 @@ public final class PackBend {
 	/**
 	 * How what is at the place outercraft_round has just moved is turned there: from the draw's axes to the same as it is drawn in. As
 	 * RoundShape.frame has it, but told from which way out the place is alone, within a degree: by the edge of a face the axis along that is right and
-	 * the other one square to it, and from one edge over to the next around a corner in between. (Which face it is on goes by the place too, just off
-	 * the side of the block it is on: of the blocks in the very edge the outer side is the next face's ground.)
+	 * the other one square to it, and from one edge over to the next around a corner in between. On the plane between two faces a block has a side on top of
+	 * each of them, and water there is folded over the edge: such a side is turned as the face it is on top of is.
 	 */
 	private static final String TURNED = """
-			mat3 outercraft_turned(vec3 pos, vec3 normal) {
+			mat3 outercraft_turned() {
 			    if (ocr_body.x <= 0.0) {
 			        return mat3(1.0);
 			    }
 
-			    vec3 place = (ocr_toBody * vec4(pos + normal * 0.01, 1.0)).xyz;
-			    vec3 along = abs(place);
-			    vec3 up = along.y >= along.x && along.y >= along.z ? vec3(0.0, sign(place.y), 0.0) : along.x >= along.z ? vec3(sign(place.x), 0.0, 0.0) : vec3(0.0, 0.0, sign(place.z));
 			    vec3 way = vec3(ocr_wayX, ocr_wayY, ocr_wayZ);
+			    vec3 side = abs(mat3(ocr_toBody[0].xyz, ocr_toBody[1].xyz, ocr_toBody[2].xyz) * gl_Normal);
+			    float as = ocr_other == 0.0 ? ocr_as : side[int(abs(ocr_other) - 0.5)] > side[int(abs(ocr_face) - 0.5)] ? ocr_other : ocr_face;
+			    float face = abs(as);
+			    vec3 up = sign(as) * vec3(face == 1.0 ? 1.0 : 0.0, face == 2.0 ? 1.0 : 0.0, face == 3.0 ? 1.0 : 0.0);
 			    vec3 next = up.yzx;
 			    vec3 after = up.zxy;
 			    float high = dot(way, up);
@@ -95,7 +96,7 @@ public final class PackBend {
 
 		String whole = turned.substring(0, main.start()) + "void outercraft_unbent()" + turned.substring(main.end()) + "\nvoid main() {\n\toutercraft_vertex = vec4("
 				+ (clouds ? "outercraft_roundCloud(gl_Vertex.xyz, gl_TextureMatrix[0][1].z)" : "outercraft_round(gl_Vertex.xyz)") + ", 1.0);\n"
-				+ (ways ? "\toutercraft_turn = outercraft_turned(gl_Vertex.xyz, gl_Normal);\n\toutercraft_normals = gl_NormalMatrix * outercraft_turn;\n" : "") + "\toutercraft_unbent();\n}\n";
+				+ (ways ? "\toutercraft_turn = outercraft_turned();\n\toutercraft_normals = gl_NormalMatrix * outercraft_turn;\n" : "") + "\toutercraft_unbent();\n}\n";
 		return PackSourcePatches.afterVersion(whole, library(clouds) + (ways ? TURNED : "") + "vec4 outercraft_vertex;\n" + (ways ? "mat3 outercraft_turn;\nmat3 outercraft_normals;\n" : ""));
 	}
 

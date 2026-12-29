@@ -88,9 +88,9 @@ final class RoundAimChecks {
 
 							for (int i = 0; i < 8; i++) {
 								Vector3d corner = new Vector3d(x + ((i & 1) == 0 ? box.minX : box.maxX), y + ((i & 2) == 0 ? box.minY : box.maxY), z + ((i & 4) == 0 ? box.minZ : box.maxZ));
-								// (By its own face's side of an edge: the corners it shares with the next one's blocks are the same place.)
+								// (By its own face, whole, also where it stands out over the next one.)
 								face.localToBody().apply(corner, corner);
-								corners[i] = picture.place(corner.x, corner.y, corner.z, new Vector3d());
+								corners[i] = picture.placeOfBlock(face, corner.x, corner.y, corner.z, new Vector3d());
 								near |= corners[i].distance(eye) < reach + 2;
 							}
 
@@ -190,11 +190,11 @@ final class RoundAimChecks {
 				continue;
 			}
 
-			over += frame.body().geometry().faceAt(pos.getX()) != frame.face() ? 1 : 0;
+			CubeFace of = frame.body().geometry().faceAt(pos.getX());
+			over += of != frame.face() ? 1 : 0;
 			// Where it was hit, as that is drawn.
-			Frame there = ClientSystem.current().frameAt(found.getLocation().x, found.getLocation().y, found.getLocation().z);
-			Vector3d hit = there.transform().plotToBody(new Vector3d(found.getLocation().x, found.getLocation().y, found.getLocation().z), new Vector3d());
-			double off = picture.place(hit.x, hit.y, hit.z, new Vector3d()).distance(new Vector3d(way).mul(distance).add(eye));
+			Vector3d hit = frame.body().faceTransform(of).plotToBody(new Vector3d(found.getLocation().x, found.getLocation().y, found.getLocation().z), new Vector3d());
+			double off = picture.placeOfBlock(of, hit.x, hit.y, hit.z, new Vector3d()).distance(new Vector3d(way).mul(distance).add(eye));
 			BlockPos owner = ((BlockHitResult) SeamInteraction.toOwner(new BlockHitResult(found.getLocation(), ((BlockHitResult) found).getDirection(), nearest.block, false))).getBlockPos();
 
 			if (!pos.equals(owner)) {
@@ -251,7 +251,7 @@ final class RoundAimChecks {
 		return told.toString();
 	}
 
-	/** Blocks here and there round a place by the edge, on both faces and in the air over them. */
+	/** Blocks here and there round a place by the edge, on both faces and in the air over them; but none where a player stands who looks at them, 4 to 3 and 1 before the edge and just past it. */
 	static String scatter(TestServerContext server, int z) {
 		return server.computeOnServer(s -> {
 			Level level = s.overworld();
@@ -263,13 +263,15 @@ final class RoundAimChecks {
 				CubeFace face = random.nextInt(3) == 0 ? CubeFace.POS_X : CubeFace.POS_Y;
 				FaceTransform map = body.faceTransform(face);
 				int out = body.halfWidth() - 6 + random.nextInt(8), up = body.halfWidth() + random.nextInt(5);
-				BlockPos pos = new BlockPos(map.originX() + (face == CubeFace.POS_X ? -out : out), map.originY() + up, map.originZ() + z - 6 + random.nextInt(12));
+				int along = z - 6 + random.nextInt(12), past = face == CubeFace.POS_X ? body.halfWidth() - out : out - body.halfWidth();
+				BlockPos pos = new BlockPos(map.originX() + (face == CubeFace.POS_X ? -out : out), map.originY() + up, map.originZ() + along);
 				BlockState state = switch (random.nextInt(4)) {
 					case 0 -> Blocks.OAK_FENCE.defaultBlockState();
 					case 1 -> Blocks.STONE_SLAB.defaultBlockState();
 					default -> Blocks.STONE.defaultBlockState();
 				};
-				set += level.getBlockState(pos).isAir() && level.setBlock(pos, state, 2) ? 1 : 0;
+				boolean stoodIn = along == z && (past == -4 || past == -1 || past == 0);
+				set += !stoodIn && level.getBlockState(pos).isAir() && level.setBlock(pos, state, 2) ? 1 : 0;
 			}
 
 			return set + " set";

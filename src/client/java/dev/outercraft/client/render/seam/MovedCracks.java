@@ -7,6 +7,7 @@ import org.joml.Matrix4f;
 import org.joml.Matrix4fc;
 import org.joml.Vector3d;
 import org.joml.Vector3f;
+import org.jspecify.annotations.Nullable;
 
 import net.fabricmc.fabric.api.client.renderer.v1.Renderer;
 import net.fabricmc.fabric.api.client.renderer.v1.mesh.MutableMesh;
@@ -25,6 +26,7 @@ import net.minecraft.world.phys.Vec3;
 import dev.outercraft.client.ClientSeams;
 import dev.outercraft.client.round.RoundThings;
 import dev.outercraft.client.round.RoundView;
+import dev.outercraft.math.CubeFace;
 import dev.outercraft.universe.Seams;
 
 /**
@@ -59,7 +61,8 @@ public final class MovedCracks {
 	private static boolean submit(PoseStack poseStack, SubmitNodeCollector collector, Vec3 camera, RoundView round, BlockBreakingRenderState cracks) {
 		BlockPos pos = cracks.blockPos();
 		Vec3 center = Vec3.atCenterOf(pos);
-		Vector3d middle = round == null ? null : round.fromCamera(center.x, center.y, center.z);
+		CubeFace face = round == null ? null : round.faceAt(pos);
+		Vector3d middle = face == null ? null : round.fromCamera(center.x, center.y, center.z);
 		Seams.Pair pair = middle == null ? ClientSeams.toPlayer(pos.getX(), pos.getZ()) : null;
 
 		if (middle == null && pair == null) {
@@ -73,7 +76,7 @@ public final class MovedCracks {
 		poseStack.pushPose();
 
 		if (middle != null) {
-			RoundThings.block(round, poseStack, middle, round.axesAt(center.x, center.y, center.z));
+			RoundThings.block(round, face, poseStack, middle, round.axesAt(center.x, center.y, center.z));
 		} else {
 			Vec3 corner = pair.map(Vec3.atLowerCornerOf(pos)).subtract(camera);
 			float[] m = pair.rotation().toColumnMajor3x3();
@@ -83,14 +86,14 @@ public final class MovedCracks {
 
 		// In the block's own axes as it lies, by which the picture of the cracks is spread over it.
 		BlockStateModel model = Minecraft.getInstance().getModelManager().getBlockStateModelSet().get(cracks.blockState());
-		collector.submitBreakingBlockModel(poseStack, List.of(), mesh(cracks.blockState(), pos, model, middle != null, poseStack.last().pose()).immutableCopy(), cracks.progress(),
+		collector.submitBreakingBlockModel(poseStack, List.of(), mesh(cracks.blockState(), pos, model, middle == null ? null : face, poseStack.last().pose()).immutableCopy(), cracks.progress(),
 				model.hasMaterialFlag(SEE_THROUGH));
 		poseStack.popPose();
 		return true;
 	}
 
-	/** The block's surfaces with their corners where they are drawn, still in its own axes as {@code lies} has them. */
-	private static MutableMesh mesh(BlockState state, BlockPos pos, BlockStateModel model, boolean round, Matrix4fc lies) {
+	/** The block's surfaces with their corners where they are drawn, still in its own axes as {@code lies} has them. On a planet drawn as a ball {@code round} is its face. */
+	private static MutableMesh mesh(BlockState state, BlockPos pos, BlockStateModel model, @Nullable CubeFace round, Matrix4fc lies) {
 		MutableMesh mesh = Renderer.get().mutableMesh();
 		RandomSource random = RandomSource.createThreadLocalInstance();
 		random.setSeed(state.getSeed(pos));
@@ -102,7 +105,7 @@ public final class MovedCracks {
 		mesh.forEachMutable(quad -> {
 			for (int i = 0; i < 4; i++) {
 				corner.set((float) (quad.x(i) + offset.x), (float) (quad.y(i) + offset.y), (float) (quad.z(i) + offset.z));
-				Vector3d drawn = round ? RoundThings.drawn(pos.getX() + (double) corner.x, pos.getY() + (double) corner.y, pos.getZ() + (double) corner.z) : null;
+				Vector3d drawn = round != null ? RoundThings.drawnOfBlock(round, pos.getX() + (double) corner.x, pos.getY() + (double) corner.y, pos.getZ() + (double) corner.z) : null;
 
 				if (drawn == null) {
 					lies.transformPosition(corner);

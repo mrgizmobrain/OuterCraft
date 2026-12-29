@@ -78,11 +78,11 @@ public final class RoundReach {
 		return place.add(off.x, off.y, off.z);
 	}
 
-	/** Whether such a player is in the room over an edge, or right by it: they may stand on what is drawn under them, but is not there in the world's maps. */
+	/** Whether such a player is where the next face may have something standing out over theirs, or right by the edge: they may stand on what is drawn under them, but is not there in their map. */
 	public static boolean isByAnEdge(Player player) {
 		Universe universe = universe(player);
 		Place at = universe == null ? null : Place.of(universe, player.position());
-		return at != null && at.faces().inside(at.at()) < 1;
+		return at != null && at.faces().inside(at.at()) < at.faces().standsOut(at.at().y()) + 1;
 	}
 
 	/**

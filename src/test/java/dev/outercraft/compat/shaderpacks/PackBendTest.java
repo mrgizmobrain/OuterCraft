@@ -37,8 +37,8 @@ class PackBendTest {
 		// Which side of the block it is, which some packs ask, stays that.
 		assertTrue(bent.contains("vec3 flat_normal = gl_Normal;\n\tvec3 seen = mat3(gl_ModelViewMatrix) * (outercraft_turn * gl_Normal);\n"), bent);
 		assertTrue(bent.contains("attribute vec3 at_midBlock;\n"), bent);
-		assertTrue(bent.contains("mat3 outercraft_turned(vec3 pos, vec3 normal) {"), bent);
-		assertTrue(bent.endsWith("\toutercraft_turn = outercraft_turned(gl_Vertex.xyz, gl_Normal);\n\toutercraft_normals = gl_NormalMatrix * outercraft_turn;\n\toutercraft_unbent();\n}\n"), bent);
+		assertTrue(bent.contains("mat3 outercraft_turned() {"), bent);
+		assertTrue(bent.endsWith("\toutercraft_turn = outercraft_turned();\n\toutercraft_normals = gl_NormalMatrix * outercraft_turn;\n\toutercraft_unbent();\n}\n"), bent);
 	}
 
 	@Test

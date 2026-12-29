@@ -40,6 +40,9 @@ final class TetherChecks {
 		int r = home.halfWidth();
 		FaceTransform top = home.faceTransform(CubeFace.POS_Y), east = home.faceTransform(CubeFace.POS_X);
 		double along = top.originZ() + 8.5;
+		boolean cube = look.equals("cube");
+		// (Before the edge and past it as either look has it.)
+		double before3 = cube ? top.originX() + r - 3.5 : RoundChecks.onTheGround(home, -3.5), past3 = cube ? east.originX() - r + 3.5 : RoundChecks.onTheGround(home, 3.5);
 		server.runOnServer(s -> {
 			player(s).getAbilities().flying = false;
 			player(s).onUpdateAbilities();
@@ -47,11 +50,11 @@ final class TetherChecks {
 		});
 
 		// Three blocks past the edge, looking back over it at the cow three before it.
-		teleport(server, east.originX() - r + 3.5, PlotLayout.SURFACE_Y, along, 90, 25);
+		teleport(server, past3, PlotLayout.SURFACE_Y, along, 90, 25);
 		context.waitTicks(40);
 		server.runOnServer(s -> {
 			Cow cow = EntityTypes.COW.create(s.overworld(), EntitySpawnReason.COMMAND);
-			cow.snapTo(top.originX() + r - 3.5, PlotLayout.SURFACE_Y, along, 0, 0);
+			cow.snapTo(before3, PlotLayout.SURFACE_Y, along, 0, 0);
 			cow.addTag(TAG);
 			s.overworld().addFreshEntity(cow);
 			cow.setLeashedTo(player(s), true);
@@ -61,7 +64,7 @@ final class TetherChecks {
 		String before = server.computeOnServer(s -> told(cow(s)));
 
 		// On, away from the edge.
-		teleport(server, east.originX() - r + 3.5, PlotLayout.SURFACE_Y, along, -90, 10);
+		teleport(server, past3, PlotLayout.SURFACE_Y, along, -90, 10);
 		context.getInput().holdKeyFor(options -> options.keyUp, 40);
 		context.waitTicks(60);
 		String after = server.computeOnServer(s -> told(cow(s)));
@@ -79,9 +82,8 @@ final class TetherChecks {
 		});
 		// (Over a cube's edge the line flies out from the next side, and falls back to the ground there: cast a little down, it comes down some
 		// four blocks on, and level less than one. Any steeper it lands on the last block before the edge, as on any ledge.)
-		boolean cube = look.equals("cube");
 		int comingDown = cube ? 60 : 35;
-		teleport(server, top.originX() + r - (cube ? 2.5 : 4.5), PlotLayout.SURFACE_Y, along, -90, cube ? 20 : 0);
+		teleport(server, cube ? top.originX() + r - 2.5 : RoundChecks.onTheGround(home, -4.5), PlotLayout.SURFACE_Y, along, -90, cube ? 20 : 0);
 		context.waitTicks(30);
 		context.getInput().pressKey(options -> options.keyUse);
 		context.waitTicks(comingDown);

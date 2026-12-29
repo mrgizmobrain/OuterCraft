@@ -14,21 +14,24 @@ import dev.outercraft.WorldMemory;
 import dev.outercraft.client.pack.ThrusterPackControl;
 import dev.outercraft.client.render.PackTargets;
 import dev.outercraft.client.settings.ClientSettings;
+import dev.outercraft.client.settings.ClientSettings.RoundWorlds;
 import dev.outercraft.players.RoundPayload;
 import dev.outercraft.universe.UniverseDimension;
 
 /**
- * Round Worlds, on and off: in OuterCraft's settings, and by a key, which is none until the player sets one in Controls. Only the picture changes, so
+ * Round Worlds, and where: in OuterCraft's settings, and by a key, which is none until the player sets one in Controls. Only the picture changes, so
  * it can be turned at any time, and each player has their own. The server is told of it, for what it does by how its player sees things.
  */
 public final class RoundSwitch {
 	public static final KeyMapping KEY = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.outercraft.round_worlds", InputConstants.UNKNOWN.getValue(), ThrusterPackControl.CATEGORY));
 
-	/** What the server has last been told; and whether the player has been told that their shader pack can't have it. */
-	private static boolean told, saidWhy;
+	/** What the server has last been told. */
+	private static RoundPayload told = new RoundPayload(false, false);
+	/** Whether the player has been told that their shader pack can't have it. */
+	private static boolean saidWhy;
 
 	static {
-		WorldMemory.ofClient(() -> told = false);
+		WorldMemory.ofClient(() -> told = new RoundPayload(false, false));
 	}
 
 	private RoundSwitch() {
@@ -38,9 +41,9 @@ public final class RoundSwitch {
 	public static void init() {
 	}
 
-	/** Whether planets are to be drawn as balls: if the player wants them so, and their shader pack can. */
-	static boolean isOn() {
-		return ClientSettings.ROUND_WORLDS.get() && PackTargets.drawsBalls.getAsBoolean();
+	/** Where planets are to be drawn as balls: where the player wants them so, if their shader pack can. */
+	static RoundWorlds where() {
+		return PackTargets.drawsBalls.getAsBoolean() ? ClientSettings.ROUND_WORLDS.get() : RoundWorlds.OFF;
 	}
 
 	/** Called every tick. */
@@ -52,20 +55,21 @@ public final class RoundSwitch {
 		}
 
 		while (KEY.consumeClick()) {
-			boolean wanted = !ClientSettings.ROUND_WORLDS.get();
-			ClientSettings.ROUND_WORLDS.set(wanted);
+			RoundWorlds next = ClientSettings.ROUND_WORLDS.get().next();
+			ClientSettings.ROUND_WORLDS.set(next);
 			ClientSettings.save();
-			player.sendOverlayMessage(CommonComponents.optionStatus(Component.translatable("outercraft.settings.round_worlds"), wanted));
+			player.sendOverlayMessage(CommonComponents.optionNameValue(Component.translatable("outercraft.settings.round_worlds"),
+					Component.translatable("outercraft.settings.round_worlds." + next.getSerializedName())));
 		}
 
-		boolean ball = isOn() && !RoundDeep.is();
+		RoundPayload is = new RoundPayload(RoundView.isUnderfoot(), RoundView.goesAbout());
 
-		if (told != ball && ClientPlayNetworking.canSend(RoundPayload.TYPE)) {
-			told = ball;
-			ClientPlayNetworking.send(new RoundPayload(told));
+		if (!told.equals(is) && ClientPlayNetworking.canSend(RoundPayload.TYPE)) {
+			told = is;
+			ClientPlayNetworking.send(told);
 		}
 
-		boolean can = PackTargets.drawsBalls.getAsBoolean(), wanted = ClientSettings.ROUND_WORLDS.get(), cannot = wanted && !can && UniverseDimension.is(player.level());
+		boolean can = PackTargets.drawsBalls.getAsBoolean(), wanted = ClientSettings.ROUND_WORLDS.get() != RoundWorlds.OFF, cannot = wanted && !can && UniverseDimension.is(player.level());
 
 		if (cannot && !saidWhy) {
 			player.sendSystemMessage(Component.translatable("outercraft.round_worlds.pack"));

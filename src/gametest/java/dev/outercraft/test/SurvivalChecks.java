@@ -5,6 +5,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.function.Function;
 import java.util.function.IntFunction;
@@ -55,6 +56,7 @@ import dev.outercraft.universe.PlotLayout;
 import dev.outercraft.universe.Universe;
 import dev.outercraft.universe.UniverseDimension;
 import dev.outercraft.worldgen.PlanetTerrain;
+import dev.outercraft.worldgen.StarGround;
 
 import static dev.outercraft.test.OuterCraftClientGameTest.*;
 
@@ -535,9 +537,8 @@ final class SurvivalChecks {
 		context.takeScreenshot("phase6c21-system-list");
 		context.runOnClient(mc -> mc.gui.hud.getChat().clearMessages(false));
 
-		// The star's heat: what you can bear rises with Fire Resistance and Fire Protection.
+		// The star's heat: what you can bear rises with Fire Protection, and with Fire Resistance it is any.
 		double bare = server.computeOnServer(s -> StarHeat.tolerance(s.getPlayerList().getPlayers().get(0)));
-		command(server, "effect give @p minecraft:fire_resistance 60 0 true");
 		for (String slot : new String[] {"head", "chest", "legs", "feet"}) {
 			String item = switch (slot) {
 				case "head" -> "diamond_helmet";
@@ -549,13 +550,47 @@ final class SurvivalChecks {
 		}
 		double protectedFully = server.computeOnServer(s -> StarHeat.tolerance(s.getPlayerList().getPlayers().get(0)));
 		BodySpec lantern = Universe.layout().star();
-		OuterCraft.LOGGER.info("Heat that can be borne: bare {}, with Fire Resistance and Fire Protection IV everywhere {}; the surface is heat {}", bare, protectedFully,
+		OuterCraft.LOGGER.info("Heat that can be borne: bare {}, with Fire Protection IV everywhere {}; the surface is heat {}", bare, protectedFully,
 				StarHeat.heat(lantern, lantern.halfWidth()));
-		check(Math.abs(bare - 0.2) < 1e-9 && Math.abs(protectedFully - 1.3) < 1e-9, "heat tolerance is wrong: " + bare + ", " + protectedFully);
+		check(Math.abs(bare - 0.2) < 1e-9 && Math.abs(protectedFully - 1) < 1e-9, "heat tolerance is wrong: " + bare + ", " + protectedFully);
 		command(server, "clear @p");
+		checkFireResistance(context, server, connection, lantern);
 		command(server, "effect clear @p");
 		command(server, "gamemode creative @p");
 		server.runOnServer(OuterCraftClientGameTest::letPlayerHover);
+	}
+
+	/** Bare of armor, a player with Fire Resistance takes no harm on a star, and without it they burn at once. */
+	private static void checkFireResistance(ClientGameTestContext context, TestServerContext server, TestServerConnection connection, BodySpec star) {
+		// (With air to breathe, and on a rock of their own over the lava.)
+		FaceTransform top = star.faceTransform(CubeFace.POS_Y);
+		int x = top.originX() + 8, y = StarGround.SEA + 3, z = top.originZ() + 8;
+		command(server, "gamemode creative @p");
+		command(server, "effect give @p minecraft:fire_resistance 600 0 true");
+		command(server, "effect give @p minecraft:water_breathing 600 0 true");
+		teleport(server, x + 0.5, y + 1, z + 0.5, 0, 10);
+		context.waitTicks(10);
+		command(server, String.format(Locale.ROOT, "fill %d %d %d %d %d %d obsidian", x - 2, y, z - 2, x + 2, y, z + 2));
+		command(server, String.format(Locale.ROOT, "fill %d %d %d %d %d %d air", x - 2, y + 1, z - 2, x + 2, y + 4, z + 2));
+		settle(context, connection);
+		teleport(server, x + 0.5, y + 1, z + 0.5, 0, 10);
+		server.runOnServer(OuterCraftClientGameTest::stopFlying);
+		command(server, "effect give @p minecraft:instant_health 1 10 true");
+		command(server, "gamemode survival @p");
+		context.waitTicks(5);
+		float before = server.computeOnServer(s -> s.getPlayerList().getPlayers().get(0).getHealth());
+		context.waitTicks(60);
+		float safe = server.computeOnServer(s -> s.getPlayerList().getPlayers().get(0).getHealth());
+		context.takeScreenshot("star-with-fire-resistance");
+		command(server, "effect clear @p minecraft:fire_resistance");
+		context.waitTicks(11);
+		float burned = server.computeOnServer(s -> s.getPlayerList().getPlayers().get(0).getHealth());
+		OuterCraft.LOGGER.info("On {} with Fire Resistance: health {}, 3 seconds later {}; half a second after it wore off {}", star.name(), before, safe, burned);
+		command(server, "gamemode creative @p");
+		command(server, "execute as @p run oc tp cradle top");
+		settle(context, connection);
+		check(safe >= before, "Fire Resistance should keep a star's heat off: health " + before + ", then " + safe);
+		check(burned < safe, "without Fire Resistance a star should burn who is on it");
 	}
 
 	/**

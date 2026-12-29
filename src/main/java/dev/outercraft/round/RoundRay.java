@@ -72,7 +72,7 @@ public final class RoundRay {
 
 	/** Finds the eye in the maps, from where the feet are. */
 	private boolean start() {
-		place = face.bodyToLocal().apply(picture.feet(), new Vector3d());
+		place = face.bodyToLocal().apply(picture.atFeet(), new Vector3d());
 		drawn(place);
 		width = spot.width();
 		FlatFaces faces = new FlatFaces(face, width);

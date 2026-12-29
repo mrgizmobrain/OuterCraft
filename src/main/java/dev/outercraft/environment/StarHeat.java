@@ -27,20 +27,19 @@ import dev.outercraft.universe.Frame;
 
 /**
  * The star's heat. It rises from nothing at {@link BodySpec#scorchRadius()} to 1 at the star's
- * surface (1.5 at its center). Anything inside catches fire, which Fire Resistance shrugs off as
- * usual. Beyond what a creature can bear, the star's fire itself does harm, more the further past.
- * Armor does not stop it; Fire Resistance and Fire Protection raise what can be borne:
+ * surface (1.5 at its center). Anything inside catches fire. Beyond what a creature can bear, the
+ * star's fire itself does harm, more the further past. Fire Resistance keeps both off for as long as it
+ * lasts (asked for on 2026-12-28; before, it only helped a little). Without it, armor does not stop the
+ * star's fire, but Fire Protection raises what can be borne:
  * <ul>
  *   <li>nothing: 0.2 (the outer fringe only);</li>
- *   <li>Fire Resistance: +0.3;</li>
- *   <li>each level of Fire Protection on worn armor: +0.05 (four pieces of IV: +0.8).</li>
+ *   <li>each level of Fire Protection on worn armor: +0.05 (four pieces of IV: 1, a star's ground).</li>
  * </ul>
- * With everything (1.3) a player can pass through the surface.
  */
 public final class StarHeat {
 	public static final ResourceKey<DamageType> STARFIRE = ResourceKey.create(Registries.DAMAGE_TYPE, Identifier.fromNamespaceAndPath(OuterCraft.MOD_ID, "starfire"));
 
-	private static final double BARE = 0.2, FIRE_RESISTANCE = 0.3, PER_FIRE_PROTECTION_LEVEL = 0.05;
+	private static final double BARE = 0.2, PER_FIRE_PROTECTION_LEVEL = 0.05;
 	/** Faster than this, in blocks a tick, the star burns every tick rather than every half second. */
 	private static final double FAST = 4;
 	private static final EquipmentSlot[] ARMOR = {EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET};
@@ -54,13 +53,17 @@ public final class StarHeat {
 		return (outer - distance) / (outer - surface);
 	}
 
-	/** How much heat an entity can bear. */
+	/** How much heat an entity can bear: with Fire Resistance, any. */
 	public static double tolerance(Entity entity) {
 		if (!(entity instanceof LivingEntity living)) {
 			return BARE;
 		}
 
-		double tolerance = BARE + (living.hasEffect(MobEffects.FIRE_RESISTANCE) ? FIRE_RESISTANCE : 0);
+		if (living.hasEffect(MobEffects.FIRE_RESISTANCE)) {
+			return Double.POSITIVE_INFINITY;
+		}
+
+		double tolerance = BARE;
 		Holder<Enchantment> fireProtection = living.level().registryAccess().lookupOrThrow(Registries.ENCHANTMENT).getOrThrow(Enchantments.FIRE_PROTECTION);
 
 		for (EquipmentSlot slot : ARMOR) {
@@ -99,8 +102,9 @@ public final class StarHeat {
 		}
 
 		if (entity instanceof ServerPlayer player && time % 20 == 0) {
-			player.sendOverlayMessage(Component.translatable("outercraft.heat", star.name(), Math.round(heat * 100), Math.round(tolerance * 100))
-					.withStyle(heat > tolerance ? ChatFormatting.RED : ChatFormatting.GOLD));
+			long percent = Math.round(heat * 100);
+			player.sendOverlayMessage((Double.isInfinite(tolerance) ? Component.translatable("outercraft.heat.safe", star.name(), percent)
+					: Component.translatable("outercraft.heat", star.name(), percent, Math.round(tolerance * 100))).withStyle(heat > tolerance ? ChatFormatting.RED : ChatFormatting.GOLD));
 		}
 	}
 }

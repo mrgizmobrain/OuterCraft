@@ -41,16 +41,30 @@ final class BeyondChecks {
 	/** With round worlds on, and the ground by the edge between the top and the east face flat. */
 	static void checkPastAnEdge(ClientGameTestContext context, TestServerContext server, BodySpec home) {
 		FaceTransform top = home.faceTransform(CubeFace.POS_Y), east = home.faceTransform(CubeFace.POS_X);
-		int r = home.halfWidth(), over = top.originX() + r, past = east.originX() - r, y = PlotLayout.SURFACE_Y, z = top.originZ();
+		// (The edge as it is drawn: here that is some blocks before the top's ground ends, and the east's begins as much before its own edge.)
+		int r = home.halfWidth(), over = top.originX() + r, past = east.originX() - r, two = past + RoundChecks.columnPast(home, 2), y = PlotLayout.SURFACE_Y, z = top.originZ();
+
+		// (Other sections leave things standing here.)
+		for (int from : new int[] {over - FAR, past}) {
+			command(server, String.format(Locale.ROOT, "fill %d %d %d %d %d %d air", from, y, z - FAR / 2, from + FAR - 1, y + ROOF - 1, z + FAR / 2));
+		}
+
 		roof(server, over - FAR, over - 1, z, "oak_planks");
 		roof(server, past, past + FAR - 1, z, "oak_planks");
-		command(server, String.format(Locale.ROOT, "setblock %d %d %d torch", past + 2, y, z + 2));
+		command(server, String.format(Locale.ROOT, "setblock %d %d %d torch", two, y, z + 2));
 		command(server, "weather rain");
-		teleport(server, over - 2.5, y, z + 0.5, -90, 10);
+		teleport(server, RoundChecks.onTheGround(home, -2.5), y, z + 0.5, -90, 10);
 		context.waitTicks(80);
-		int[] rain = context.computeOnClient(mc -> rainPast(mc, over));
-		Vec3 torch = new Vec3(past + 2.5, y + 0.7, z + 2.5);
-		int flames = context.computeOnClient(mc -> (int) particles(mc).stream().filter(p -> p instanceof FlameParticle && new Vec3(p.x, p.y, p.z).distanceTo(torch) < 1).count());
+		int[] rain = context.computeOnClient(mc -> rainPast(mc, (int) Math.ceil(RoundChecks.onTheGround(home, -1e-3))));
+		Vec3 torch = new Vec3(two + 0.5, y + 0.7, z + 2.5);
+		int flames = 0;
+
+		// (A flame lasts less than a second, and the next one comes when it happens to.)
+		for (int i = 0; i < 40 && flames == 0; i++) {
+			context.waitTicks(5);
+			flames = context.computeOnClient(mc -> (int) particles(mc).stream().filter(p -> p instanceof FlameParticle && new Vec3(p.x, p.y, p.z).distanceTo(torch) < 1).count());
+		}
+
 		context.takeScreenshot("phase10-under-a-roof-over-an-edge");
 		roof(server, over - FAR, over - 1, z, "air");
 		roof(server, past, past + FAR - 1, z, "air");
@@ -58,26 +72,27 @@ final class BeyondChecks {
 		OuterCraft.LOGGER.info("Round worlds, under a roof over an edge in the rain: {} columns of it past the edge, down to {} over the ground; {} flames at a torch there", rain[0], rain[1] - y, flames);
 		check(rain[0] > 50 && rain[1] > y + ROOF, "rain past an edge should end on the roof there: " + rain[0] + " columns, down to " + (rain[1] - y));
 		check(flames > 0, "a torch past an edge should have a flame");
-		command(server, String.format(Locale.ROOT, "setblock %d %d %d air", past + 2, y, z + 2));
+		command(server, String.format(Locale.ROOT, "setblock %d %d %d air", two, y, z + 2));
 
 		// Behind the player, who has the edge at their back: the ground there, and a wall two blocks past the edge.
 		context.runOnClient(mc -> mc.options.setCameraType(CameraType.THIRD_PERSON_BACK));
-		teleport(server, over - 1.5, y, z + 0.5, 90, -30);
+		teleport(server, RoundChecks.onTheGround(home, -1.5), y, z + 0.5, 90, -30);
 		context.waitTicks(20);
 		Vec3 low = behind(context);
-		command(server, String.format(Locale.ROOT, "fill %d %d %d %d %d %d stone", past + 2, y, z - 4, past + 2, y + 3, z + 4));
-		teleport(server, over - 1.5, y, z + 0.5, 90, 0);
+		command(server, String.format(Locale.ROOT, "fill %d %d %d %d %d %d stone", two, y, z - 4, two, y + 3, z + 4));
+		teleport(server, RoundChecks.onTheGround(home, -1.5), y, z + 0.5, 90, 0);
 		context.waitTicks(20);
 		Vec3 wall = behind(context);
 		Vec3 eyes = context.computeOnClient(mc -> mc.player.getEyePosition());
-		double off = RoundChecks.drawnFromEdge(home, 2, 0, eyes.y - y) - RoundChecks.drawnFromEdge(home, eyes);
+		double off = RoundChecks.drawnFromEdge(home, two - past, 0, eyes.y - y) - RoundChecks.drawnFromEdge(home, eyes);
 		context.takeScreenshot("phase10-from-behind-by-an-edge");
 		context.runOnClient(mc -> mc.options.setCameraType(CameraType.FIRST_PERSON));
-		command(server, String.format(Locale.ROOT, "fill %d %d %d %d %d %d air", past + 2, y, z - 4, past + 2, y + 3, z + 4));
+		command(server, String.format(Locale.ROOT, "fill %d %d %d %d %d %d air", two, y, z - 4, two, y + 3, z + 4));
 		OuterCraft.LOGGER.info("Round worlds, from behind a player with an edge at their back: looking up from {} off, {} over the ground; with a wall there, drawn {} off, from {} off", low.x, low.y, off, wall.x);
 		check(low.y > 0 && low.x > 2, "the camera behind a player should stay over the ground past an edge: " + low);
-		// (The game has the camera a tenth of a block out of what is behind it.)
-		check(wall.x < off && wall.x > off - 0.3, "the camera behind a player should stay this side of a wall past an edge: " + wall.x + " of " + off);
+		// (The game has the camera right at a wall squarely behind it: as far off as a tenth of a block to either side of the line there. And columns
+		// spread a little with the height, on a ball.)
+		check(wall.x < Math.sqrt(off * off + 0.02) * 1.01 && wall.x > off - 0.3, "the camera behind a player should stay this side of a wall past an edge: " + wall.x + " of " + off);
 	}
 
 	private static void roof(TestServerContext server, int from, int to, int z, String block) {

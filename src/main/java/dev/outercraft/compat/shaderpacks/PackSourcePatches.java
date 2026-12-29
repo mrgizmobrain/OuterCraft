@@ -90,8 +90,9 @@ public final class PackSourcePatches {
 	/** A float uniform: how far from the body's middle its faces' daylight goes. */
 	public static final String DAY_REACH = "outercraft_dayReach";
 	/**
-	 * A vec4 uniform, for planets drawn as balls (see {@link PackBend}): which way the star is in the planet's axes, and 1 to 2 the farther up it is
-	 * seen from; 0 for cubes. The light then goes by how high the star stands over each place instead of by its face.
+	 * A vec4 uniform, for planets drawn as balls (see {@link PackBend}): which way the star is in the planet's axes, 1 long, or shorter while it is only
+	 * partly a ball, and 1 to 2 the farther up it is seen from; 0 for cubes. The light then goes by how high the star stands over each place instead of
+	 * by its face.
 	 */
 	public static final String BALL_SUN = "outercraft_ballSun";
 	/** A vec3 uniform: the sky's color where the camera is as it is from the ground, however black the sky is up there. */
@@ -135,7 +136,15 @@ public final class PackSourcePatches {
 			uniform vec4 outercraft_ballSun;
 
 			float outercraft_ballDay(vec3 q) {
-			    float height = dot(normalize(q), outercraft_ballSun.xyz);
+			    float ball = max(length(outercraft_ballSun.xyz), 1.0e-4);
+			    vec3 up = normalize(q);
+
+			    if (ball < 0.999) {
+			        vec3 squared = up * up;
+			        up = normalize(mix(normalize(squared * squared * squared * up * abs(up)), up, ball));
+			    }
+
+			    float height = dot(up, outercraft_ballSun.xyz) / ball;
 			    float ticks = 6000.0 + acos(clamp(height / 0.81649658, -1.0, 1.0)) * 3819.7186;
 			    return mix(1.0 - 0.76 * clamp((ticks - 11270.0) / 1870.0, 0.0, 1.0), 0.01 + 0.99 * smoothstep(-0.1, 0.4, height), outercraft_ballSun.w - 1.0);
 			}
@@ -314,7 +323,12 @@ public final class PackSourcePatches {
 
 			    vec3 along = abs(place);
 			    float most = max(max(along.x, along.y), along.z);
-			    vec3 up = outercraft_ballSun.w > 0.5 ? normalize(place) : normalize(smoothstep(vec3(most - outercraft_cloudSun.w), vec3(most), along) * sign(place));
+			    vec3 up = normalize(smoothstep(vec3(most - outercraft_cloudSun.w), vec3(most), along) * sign(place));
+
+			    if (outercraft_ballSun.w > 0.5) {
+			        up = normalize(mix(up, normalize(place), length(outercraft_ballSun.xyz)));
+			    }
+
 			    float height = dot(up, outercraft_cloudSun.xyz);
 			    return min(outercraft_cloudLight.x + outercraft_cloudLight.y * clamp((height + 0.42) / 0.455, 0.0, 1.0) + outercraft_cloudLight.z * max(height, 0.0), 3.0);
 			}

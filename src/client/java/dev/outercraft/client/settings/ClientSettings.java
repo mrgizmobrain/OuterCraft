@@ -13,6 +13,7 @@ import com.google.gson.GsonBuilder;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParseException;
+import com.google.gson.JsonPrimitive;
 import com.mojang.serialization.JsonOps;
 import org.jspecify.annotations.Nullable;
 
@@ -36,6 +37,33 @@ import dev.outercraft.OuterCraft;
  * needs its line here, one in the screen, and its texts: {@code outercraft.settings.<name>}, and what the pointer shows over it.
  */
 public final class ClientSettings {
+	/** Where planets, moons and stars are drawn as balls. */
+	public enum RoundWorlds implements StringRepresentable {
+		OFF("off"),
+		/** Those in the sky, and the one the player is at while they are high over it. */
+		SPACE("space"),
+		/** That one all the way down to its ground too, but not from under that. */
+		SURFACE("surface"),
+		/** From there as well. */
+		ALWAYS("always");
+
+		private final String name;
+
+		RoundWorlds(String name) {
+			this.name = name;
+		}
+
+		@Override
+		public String getSerializedName() {
+			return name;
+		}
+
+		/** The next one, for who goes through them by a key. */
+		public RoundWorlds next() {
+			return values()[(ordinal() + 1) % values().length];
+		}
+	}
+
 	/** How planets' clouds are drawn. */
 	public enum Clouds implements StringRepresentable {
 		AS_THE_GAMES("as_the_games"), FANCY("fancy"), FAST("fast"), OFF("off");
@@ -80,8 +108,8 @@ public final class ClientSettings {
 	/** What the file says. */
 	private static @Nullable JsonObject written;
 
-	/** Whether planets are drawn as balls (see {@link dev.outercraft.client.round.RoundSwitch}). */
-	public static final OptionInstance<Boolean> ROUND_WORLDS = onOff("round_worlds", false);
+	/** Where planets are drawn as balls (see {@link dev.outercraft.client.round.RoundSwitch}). */
+	public static final OptionInstance<RoundWorlds> ROUND_WORLDS = choice("round_worlds", RoundWorlds.OFF, RoundWorlds.values());
 	public static final OptionInstance<Clouds> CLOUDS = choice("clouds", Clouds.AS_THE_GAMES, Clouds.values());
 	public static final OptionInstance<GroundDetail> FAR_GROUND = choice("far_ground", GroundDetail.NORMAL, GroundDetail.values());
 	/** How strongly a star's light washes over the view close to it. */
@@ -165,7 +193,10 @@ public final class ClientSettings {
 	}
 
 	private static <T> void set(OptionInstance<T> option, String name, @Nullable JsonElement value) {
-		if (value != null) {
+		// (On or off until 2026-12-28, which was what is now one of its choices.)
+		if (option == ROUND_WORLDS && value instanceof JsonPrimitive old && old.isBoolean()) {
+			ROUND_WORLDS.set(old.getAsBoolean() ? RoundWorlds.SURFACE : RoundWorlds.OFF);
+		} else if (value != null) {
 			option.codec().parse(JsonOps.INSTANCE, value).resultOrPartial(problem -> OuterCraft.LOGGER.warn("OuterCraft's setting {} is as it comes: {}", name, problem))
 					.ifPresent(option::set);
 		}

@@ -6,29 +6,36 @@ import java.util.Locale;
 
 import org.joml.Vector3d;
 import org.joml.Vector3i;
+import org.jspecify.annotations.Nullable;
 
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestServerConnection;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestServerContext;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Pose;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.LadderBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
+import net.minecraft.world.phys.Vec3;
 
 import dev.outercraft.OuterCraft;
 import dev.outercraft.client.round.RoundDeep;
 import dev.outercraft.client.round.RoundView;
 import dev.outercraft.client.settings.ClientSettings;
+import dev.outercraft.client.settings.ClientSettings.RoundWorlds;
+import dev.outercraft.interact.RoundAim;
 import dev.outercraft.math.CubeFace;
 import dev.outercraft.round.EdgeHeights;
+import dev.outercraft.round.RoundPicture;
 import dev.outercraft.round.RoundPictures;
 import dev.outercraft.universe.BodySpec;
 import dev.outercraft.universe.Frame;
@@ -51,27 +58,33 @@ final class DigChecks {
 		command(server, "kill @e[type=!player]");
 
 		for (boolean ball : new boolean[] {false, true}) {
-			context.runOnClient(mc -> ClientSettings.ROUND_WORLDS.set(ball));
+			context.runOnClient(mc -> ClientSettings.ROUND_WORLDS.set(ball ? RoundWorlds.SURFACE : RoundWorlds.OFF));
 
 			if (ball) {
-				onward(context, server, connection, home, 20, -60);
-
 				for (int i = 0; i < 4; i++) {
 					hole(context, server, connection, home, 0.35 + 0.1 * i, 4 + i);
 				}
-
 			} else {
-				tunnel(context, server, connection, home, 30, -70);
 				cave(context, server, connection, home, 30, -100);
-				room(context, server, connection, home, 30, -130);
 				fall(context, server, connection, home, 30, -50);
 				ride(context, server, connection, home, 30, -10);
 			}
 
-			shaft(context, server, connection, home, 6, 24, hill(home), ball);
+			// Under the ground it is all the same, however the planet is drawn. (Where the ground is about where its seed has it: how a ball is drawn from
+			// under it goes by that.)
+			int z = hill(home);
+			tunnel(context, server, connection, home, 30, ball ? z : -70, ball);
+			room(context, server, connection, home, 30, ball ? z : -130);
+			intoARoom(context, server, connection, home, 30, ball ? z : 60);
+			shaft(context, server, connection, home, 6, 24, z, ball);
 		}
 
-		context.runOnClient(mc -> ClientSettings.ROUND_WORLDS.set(false));
+		// And for who has it a ball under the ground as well.
+		context.runOnClient(mc -> ClientSettings.ROUND_WORLDS.set(RoundWorlds.ALWAYS));
+		onward(context, server, connection, home, 20, hill(home));
+		down(context, server, connection, home, 12, 11, hill(home));
+
+		context.runOnClient(mc -> ClientSettings.ROUND_WORLDS.set(RoundWorlds.OFF));
 		command(server, "gamemode creative @p");
 		command(server, "execute as @p run oc tp cradle top");
 		settle(context, connection);
@@ -187,7 +200,7 @@ final class DigChecks {
 	}
 
 	/** Digs a tunnel two high from under the top face straight out to the east face's ground, walking on in it. */
-	static void tunnel(ClientGameTestContext context, TestServerContext server, TestServerConnection connection, BodySpec home, int depth, int z) {
+	static void tunnel(ClientGameTestContext context, TestServerContext server, TestServerConnection connection, BodySpec home, int depth, int z, boolean ball) {
 		int r = home.halfWidth(), y = r - depth, x0 = r - depth - 8;
 		Frame top = home.frame(CubeFace.POS_Y);
 		box(server, home, x0 - 2, y - 3, z - 3, r - 1, y + 4, z + 3, Blocks.STONE.defaultBlockState());
@@ -215,43 +228,128 @@ final class DigChecks {
 		}
 
 		context.takeScreenshot("digging-tunnel-" + depth);
-		trip.check("a tunnel out to the next face", 1, dug[0], stone(server), 3);
+		trip.check("a tunnel out to the next face" + (ball ? " of a ball" : ""), 1, dug[0], stone(server), 3);
 	}
 
 	private static boolean grounded(ClientGameTestContext context) {
 		return context.computeOnClient(mc -> mc.player.onGround());
 	}
 
-	/** Digs out what the player points at, unless that is lower than so many blocks from the body's middle, as its face has it. */
-	private static boolean digSeen(ClientGameTestContext context, TestServerContext server, int lowest) {
-		BlockPos seen = context.computeOnClient(mc -> mc.hitResult instanceof BlockHitResult hit && hit.getType() == HitResult.Type.BLOCK ? hit.getBlockPos() : null);
-		return seen != null && seen.getY() - Universe.layout().frameAt(seen.getX(), seen.getY(), seen.getZ()).transform().originY() >= lowest && server.computeOnServer(s -> player(s).gameMode.destroyBlock(seen));
-	}
-
-	/** On a ball: digs a level tunnel by the crosshair, two high, which goes on under the next face as if there were no edge. */
+	/** On a ball under the ground too: digs a level tunnel, two high, pointing at each block in the way, which goes on under the next face as if there were no edge. */
 	static void onward(ClientGameTestContext context, TestServerContext server, TestServerConnection connection, BodySpec home, int depth, int z) {
 		int r = home.halfWidth(), y = r - depth, x0 = r - depth - 12;
 		box(server, home, x0 - 2, y - 14, z - 4, r - 1, y + 4, z + 4, Blocks.STONE.defaultBlockState());
 		box(server, home, x0, y, z, x0 + 2, y + 1, z, Blocks.AIR.defaultBlockState());
 		start(context, server, connection, home.frame(CubeFace.POS_Y), x0 + 0.5, y, z + 0.5, 10);
+		outOfABlock(context, server, home, x0, y, z);
 		Trip trip = new Trip(home.frame(CubeFace.POS_Y));
-		int dug = 0;
+		// All that is in the way: out to the plane between the faces, and from there on down under the next one's ground.
+		List<Vector3i> way = new ArrayList<>();
+
+		for (int x = x0; x <= y; x++) {
+			way.add(new Vector3i(x, y + 1, z));
+			way.add(new Vector3i(x, y, z));
+		}
+
+		for (int down = y + 1; down > y - 14; down--) {
+			way.add(new Vector3i(y + 1, down, z));
+			way.add(new Vector3i(y, down, z));
+		}
+
+		int dug = 0, beside = 0;
 		context.getInput().holdKey(options -> options.keyUp);
 
 		for (int i = 0; i < 400 && (trip.crossings == 0 || trip.at.y > y - 10); i++) {
-			boolean low = i / 3 % 2 == 0;
-			context.runOnClient(mc -> mc.player.setXRot(low ? 50 : 5));
 			trip.tick(context, server);
-			dug += i % 3 == 2 && digSeen(context, server, y) ? 1 : 0;
+
+			if (i % 3 == 2) {
+				Vector3i next = server.computeOnServer(s -> way.stream().filter(cell -> !s.overworld().getBlockState(plot(home, cell)).isAir()).findFirst().orElseThrow());
+				BlockPos wanted = plot(home, next);
+				BlockHitResult seen = context.computeOnClient(mc -> pointAt(mc, home, next));
+
+				if (seen != null && !seen.getBlockPos().equals(wanted)) {
+					OuterCraft.LOGGER.info("Pointing at {} in the way from {} one sees {} instead", next, trip.at, seen.getBlockPos());
+					beside++;
+				} else if (seen != null) {
+					dug += server.computeOnServer(s -> player(s).gameMode.destroyBlock(wanted)) ? 1 : 0;
+				}
+			}
 		}
 
 		context.getInput().releaseKey(options -> options.keyUp);
 		context.takeScreenshot("digging-onward");
 		trip.check("a tunnel on under the next face of a ball", 1, dug, stone(server), 8);
 
-		if (trip.airborne > 3 || Math.abs(trip.at.x - y) > 0.01) {
-			throw new AssertionError("a level tunnel should go on level under the next face: " + trip);
+		if (trip.airborne > 3 || Math.abs(trip.at.x - y) > 0.01 || trip.at.y > y - 9 || beside > 3) {
+			throw new AssertionError("a level tunnel should go on level under the next face, " + beside + " times pointing at a block beside: " + trip);
 		}
+	}
+
+	private static BlockPos plot(BodySpec body, Vector3i cell) {
+		Vector3i plot = body.faceTransform(CubeFace.ownerOfCell(cell.x, cell.y, cell.z)).bodyCellToPlot(cell.x, cell.y, cell.z, new Vector3i());
+		return new BlockPos(plot.x, plot.y, plot.z);
+	}
+
+	/** What a player sees who points at the middle of a block as it is drawn; null if that is out of reach. */
+	private static @Nullable BlockHitResult pointAt(Minecraft mc, BodySpec body, Vector3i cell) {
+		LocalPlayer player = mc.player;
+		Frame frame = Universe.layout().frameAt(player.getX(), player.getY(), player.getZ());
+		Vector3d feet = frame.transform().plotToBody(new Vector3d(player.getX(), player.getY(), player.getZ()), new Vector3d());
+		RoundPicture picture = RoundPictures.of(frame, feet, player.getEyeHeight(), 1);
+		Vector3d drawn = picture.placeOfBlock(CubeFace.ownerOfCell(cell.x, cell.y, cell.z), cell.x + 0.5, cell.y + 0.5, cell.z + 0.5, new Vector3d());
+		Vector3d way = drawn.sub(frame.transform().plotToBody(new Vector3d(player.getX(), player.getEyeY(), player.getZ()), new Vector3d()));
+
+		if (way.length() > player.blockInteractionRange()) {
+			return null;
+		}
+
+		frame.transform().directionToPlot(way, way);
+		RoundAim aim = RoundAim.of(player, player.position(), player.getEyePosition(), new Vec3(way.x, way.y, way.z));
+		return aim.block(player.blockInteractionRange(), ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE);
+	}
+
+	/** A block set where the player's feet are pushes them out to the side that is free. */
+	private static void outOfABlock(ClientGameTestContext context, TestServerContext server, BodySpec home, int x, int y, int z) {
+		box(server, home, x, y, z, x, y, z, Blocks.STONE.defaultBlockState());
+		context.waitTicks(30);
+		double at = context.computeOnClient(mc -> home.frame(CubeFace.POS_Y).transform().plotToBody(new Vector3d(mc.player.getX(), mc.player.getY(), mc.player.getZ()), new Vector3d()).x);
+		box(server, home, x, y, z, x, y, z, Blocks.AIR.defaultBlockState());
+		OuterCraft.LOGGER.info("Digging: a block set where one stands by an edge pushes one out of it, by {}", at - x - 0.5);
+
+		if (at < x + 1.2) {
+			throw new AssertionError("one should come out of a block by an edge: " + (at - x));
+		}
+	}
+
+	/** Likewise: digs down from the top face some blocks from its edge, by what is seen straight down, falling into each hole: as far as to the plane between the faces. */
+	static void down(ClientGameTestContext context, TestServerContext server, TestServerConnection connection, BodySpec home, int fromEdge, int deep, int z) {
+		int r = home.halfWidth() + PlanetTerrain.of(home).groundOffset(CubeFace.POS_Y, home.halfWidth() - fromEdge, z), x = r - fromEdge;
+		box(server, home, x - 3, r - deep - 4, z - 3, r - 1, r - 1, z + 3, Blocks.STONE.defaultBlockState());
+		box(server, home, x - 3, r, z - 3, r - 1, r + 4, z + 3, Blocks.AIR.defaultBlockState());
+		start(context, server, connection, home.frame(CubeFace.POS_Y), x + 0.5, r, z + 0.5, 90);
+		Trip trip = new Trip(home.frame(CubeFace.POS_Y));
+		int dug = 0;
+
+		for (int i = 0; i < 12 * deep + 30 && trip.at.y > r - deep; i++) {
+			trip.tick(context, server);
+			dug += i % 6 == 0 && digSeen(context, server, 0) ? 1 : 0;
+
+			if (i % 60 == 30) {
+				context.takeScreenshot("digging-down-" + i);
+			}
+		}
+
+		trip.check("down by an edge of a ball", 0, dug, stone(server), 6);
+
+		if (trip.at.y > r - deep + 0.01 || Math.abs(trip.at.x - x - 0.5) > 0.3) {
+			throw new AssertionError("one should dig straight down by an edge as deep as to the plane between the faces: " + trip);
+		}
+	}
+
+	/** Digs out what the player points at, unless that is lower than so many blocks from the body's middle, as its face has it. */
+	private static boolean digSeen(ClientGameTestContext context, TestServerContext server, int lowest) {
+		BlockPos seen = context.computeOnClient(mc -> mc.hitResult instanceof BlockHitResult hit && hit.getType() == HitResult.Type.BLOCK ? hit.getBlockPos() : null);
+		return seen != null && seen.getY() - Universe.layout().frameAt(seen.getX(), seen.getY(), seen.getZ()).transform().originY() >= lowest && server.computeOnServer(s -> player(s).gameMode.destroyBlock(seen));
 	}
 
 	/**
@@ -287,8 +385,10 @@ final class DigChecks {
 			throw new AssertionError("a pool past the boundary should be water to swim in");
 		}
 
-		context.waitTicks(10);
-		Vector3d at = new Vector3d(trip.at);
+		// (Down from the last jump.)
+		context.waitTicks(20);
+		trip.tick(context, server);
+		Vector3d at = new Vector3d(trip.at.x, trip.at.y + 1e-3, trip.at.z);
 		box(server, home, (int) Math.floor(at.x), (int) Math.floor(at.y), z, (int) Math.floor(at.x), (int) Math.floor(at.y), z, Blocks.LAVA.defaultBlockState());
 		float before = trip.lost;
 
@@ -321,7 +421,7 @@ final class DigChecks {
 		throw new AssertionError("no such ground along the edge");
 	}
 
-	/** A room far past the boundary, wide and high enough to stand in either way up: walked about in, it doesn't turn over. */
+	/** A long hall across the boundary, ridden along and back. */
 	static void ride(ClientGameTestContext context, TestServerContext server, TestServerConnection connection, BodySpec home, int depth, int z) {
 		int y = home.halfWidth() - depth;
 		box(server, home, y - 10, y - 2, z - 4, y + 16, y + 7, z + 4, Blocks.STONE.defaultBlockState());
@@ -359,6 +459,7 @@ final class DigChecks {
 		}
 	}
 
+	/** A room far past the boundary, wide and high enough to stand in either way up: it is the next face's at once, and doesn't turn over again however one walks about in it. */
 	static void room(ClientGameTestContext context, TestServerContext server, TestServerConnection connection, BodySpec home, int depth, int z) {
 		int y = home.halfWidth() - depth, x0 = y + 12;
 		box(server, home, x0 - 2, y - 2, z - 6, x0 + 8, y + 7, z + 6, Blocks.STONE.defaultBlockState());
@@ -381,7 +482,76 @@ final class DigChecks {
 
 		context.getInput().releaseKey(options -> options.keyJump);
 		context.getInput().releaseKey(options -> options.keyUp);
-		trip.check("a room past the boundary", 0, 0, 0, 0);
+		trip.check("a room past the boundary", 1, 0, 0, 0);
+	}
+
+	/**
+	 * Out of a tunnel into a room past the boundary: there the wall one came by is the floor. Then down that tunnel again, which is a shaft from there:
+	 * caught at the boundary; and into the room again, which is left as it is now, or one would never get on in it.
+	 */
+	static void intoARoom(ClientGameTestContext context, TestServerContext server, TestServerConnection connection, BodySpec home, int depth, int z) {
+		int y = home.halfWidth() - depth, x0 = y + 10;
+		Frame top = home.frame(CubeFace.POS_Y), east = home.frame(CubeFace.POS_X);
+		box(server, home, y - 10, y - 6, z - 6, x0 + 9, y + 8, z + 6, Blocks.STONE.defaultBlockState());
+		box(server, home, y - 7, y, z, x0 - 1, y + 1, z, Blocks.AIR.defaultBlockState());
+		box(server, home, x0, y - 3, z - 3, x0 + 6, y + 4, z + 3, Blocks.AIR.defaultBlockState());
+		start(context, server, connection, top, y - 4.5, y, z + 0.5, 10);
+		Trip trip = new Trip(top);
+		walk(context, server, trip, 70, x0 + 0.8);
+		trip.check("into a room past the boundary", 1, 0, 0, 0);
+
+		if (Math.abs(trip.at.x - x0) > 0.01) {
+			throw new AssertionError("the wall one came by should be the floor of a room past the boundary: " + trip);
+		}
+
+		// Up to the tunnel's mouth in that floor, and down it.
+		Vector3d at = east.transform().bodyToPlot(new Vector3d(x0, y - 1.5, z + 0.5), new Vector3d()), toward = east.transform().directionToPlot(new Vector3d(0, 1, 0), new Vector3d());
+		teleport(server, at.x, at.y + 0.05, at.z, lookYaw(toward), 10);
+		context.waitTicks(5);
+		Trip back = new Trip(east);
+		context.getInput().holdKey(options -> options.keyUp);
+
+		for (int i = 0; i < 60 && back.crossings == 0; i++) {
+			back.tick(context, server);
+
+			if (back.at.x < x0 - 0.5) {
+				context.getInput().releaseKey(options -> options.keyUp);
+			}
+		}
+
+		context.getInput().releaseKey(options -> options.keyUp);
+
+		for (int i = 0; i < 20; i++) {
+			back.tick(context, server);
+		}
+
+		back.check("back down the tunnel", 1, 0, 0, 0);
+		at = top.transform().bodyToPlot(new Vector3d(y - 2.5, y, z + 0.5), new Vector3d());
+		toward = top.transform().directionToPlot(new Vector3d(1, 0, 0), new Vector3d());
+		teleport(server, at.x, at.y + 0.05, at.z, lookYaw(toward), 10);
+		context.waitTicks(5);
+		Trip again = new Trip(top);
+		walk(context, server, again, 70, x0 + 4);
+		again.check("into the room again", 0, 0, 0, 0);
+
+		if (Math.abs(again.at.y - (y - 3)) > 0.01) {
+			throw new AssertionError("a room come back to should be left as it is: " + again);
+		}
+	}
+
+	/** Walks on for so many ticks, or until so far along x, and stands a while. */
+	private static void walk(ClientGameTestContext context, TestServerContext server, Trip trip, int ticks, double to) {
+		context.getInput().holdKey(options -> options.keyUp);
+
+		for (int i = 0; i < ticks && trip.at.x < to && trip.crossings == 0; i++) {
+			trip.tick(context, server);
+		}
+
+		context.getInput().releaseKey(options -> options.keyUp);
+
+		for (int i = 0; i < 20; i++) {
+			trip.tick(context, server);
+		}
 	}
 
 	/** A wide shaft too deep to fall down unharmed: past the boundary the next face's gravity catches who does, on its wall. */
@@ -426,8 +596,8 @@ final class DigChecks {
 		// (Measured in the background, once.)
 		context.waitFor(mc -> RoundPictures.edges(home) != EdgeHeights.LEVEL, 400);
 
-		// (Ground as high as the picture takes it to be there: what stands out over that is drawn squeezed.)
-		while (Math.abs(rim(home, z) - Math.rint(rim(home, z))) > 0.1) {
+		// (Ground as high as the picture takes it to be there, and out of the sea, which would carry one about.)
+		while (rim(home, z) < home.halfWidth() || Math.abs(rim(home, z) - Math.rint(rim(home, z))) > 0.1) {
 			z++;
 		}
 
@@ -457,9 +627,11 @@ final class DigChecks {
 		}
 	}
 
-	/** Digs straight down from the top face, some blocks from its edge, falling into each hole; and then out to the next face's ground. */
+	/**
+	 * Digs straight down from the top face, some blocks from its edge, falling into each hole: past the boundary, where there is nowhere to go
+	 * on foot, it is a tunnel to crawl along. Then down ladders hung in it, which stay ladders, and up them out into the open.
+	 */
 	static void shaft(ClientGameTestContext context, TestServerContext server, TestServerConnection connection, BodySpec home, int fromEdge, int deep, int z, boolean ball) {
-		// (Where the ground is where its seed has it: how a ball is drawn from under it goes by that.)
 		int r = home.halfWidth() + PlanetTerrain.of(home).groundOffset(CubeFace.POS_Y, home.halfWidth() - fromEdge, z), x = r - fromEdge;
 		Frame top = home.frame(CubeFace.POS_Y);
 		box(server, home, x - 3, r - deep - 4, z - 3, r - 1, r - 1, z + 3, Blocks.STONE.defaultBlockState());
@@ -468,15 +640,10 @@ final class DigChecks {
 		Trip trip = new Trip(top);
 		int[] dug = {0};
 
-		for (int i = 0; i < 12 * deep + 30 && trip.at.y > r - deep && trip.crossings < 9; i++) {
+		for (int i = 0; i < 12 * deep + 30 && trip.at.y > r - deep && trip.crossings == 0; i++) {
 			trip.tick(context, server);
 
 			if (i % 6 == 0) {
-				if (context.computeOnClient(mc -> RoundView.isOn())) {
-					dug[0] += digSeen(context, server, 0) ? 1 : 0;
-					continue;
-				}
-
 				int from = (int) Math.floor(trip.at.y + 1e-3);
 				server.runOnServer(s -> {
 					for (int y = from; y > from - 3; y--) {
@@ -494,72 +661,52 @@ final class DigChecks {
 		}
 
 		context.takeScreenshot("digging-shaft");
-		trip.check("a shaft past the boundary" + (ball ? " on a ball" : ""), 0, dug[0], stone(server), 2);
+		OuterCraft.LOGGER.info("Digging, a shaft past the boundary{}: {}", ball ? " of a ball" : "", trip);
 
-		if (ball && context.computeOnClient(mc -> !RoundDeep.is() || RoundView.now() != null)) {
-			throw new AssertionError("down in a shaft past the boundary all should be drawn as it is");
+		if (trip.crossings != 1 || trip.turns.size() != 2 || trip.pose != Pose.SWIMMING || trip.inWall > 0 || trip.lost > 0 || stone(server) < dug[0] - 2) {
+			throw new AssertionError("a shaft should be one to crawl along past the boundary: " + trip + "; dug " + dug[0] + ", has " + stone(server));
 		}
 
-		// Up ladders hung in it, and down again.
-		int bottom = (int) Math.floor(trip.at.y + 1e-3);
+		if (ball && context.computeOnClient(mc -> !RoundDeep.is() || RoundView.now() != null)) {
+			throw new AssertionError("down in a shaft all should be drawn as it is");
+		}
+
+		// Down ladders hung in all of it, and up again.
 		server.runOnServer(s -> {
-			for (int y = bottom; y < bottom + 8; y++) {
+			for (int y = r - deep; y < r; y++) {
 				CubeFace owner = CubeFace.ownerOfCell(x, y, z);
 				Vector3d away = home.faceTransform(owner).directionToPlot(new Vector3d(0, 0, 1), new Vector3d());
 				set(s.overworld(), home, x, y, z, Blocks.LADDER.defaultBlockState().setValue(LadderBlock.FACING, Direction.getApproximateNearest(away.x, away.y, away.z)));
 			}
 		});
-		context.waitTicks(3);
+		start(context, server, connection, top, x + 0.5, r - 2, z + 0.5, 10);
 		Trip climb = new Trip(top);
+
+		for (int i = 0; i < 12 * deep && climb.at.y > r - deep + 0.01; i++) {
+			climb.tick(context, server);
+		}
+
+		double lowest = climb.at.y;
 		context.getInput().holdKey(options -> options.keyJump);
 
-		for (int i = 0; i < 45; i++) {
+		for (int i = 0; i < 15 * deep && climb.at.y < r + 0.2; i++) {
 			climb.tick(context, server);
 		}
 
 		context.getInput().releaseKey(options -> options.keyJump);
-		double climbed = climb.at.y - bottom;
+		climb.check("down and up ladders" + (ball ? " on a ball" : ""), 0, 0, 0, 0);
 
-		for (int i = 0; i < 60 && !grounded(context); i++) {
-			climb.tick(context, server);
+		if (lowest > r - deep + 0.1 || climb.at.y < r) {
+			throw new AssertionError("ladders hung in a shaft past the boundary should be climbed all the way, not from " + lowest + " to " + climb.at.y);
 		}
 
-		climb.check("up and down a ladder " + climbed + " high" + (ball ? " on a ball" : ""), 0, 0, 0, 0);
-
-		if (climbed < 4) {
-			throw new AssertionError("ladders hung in a shaft past the boundary should be climbed: " + climbed + " up");
-		}
-
-		// Out to the next face's ground, where a ball is one again.
-		int half = home.halfWidth(), floor = (int) Math.floor(trip.at.y + 1e-3);
-		box(server, home, half, floor - 6, z - 4, half + 8, floor + 6, z + 4, Blocks.AIR.defaultBlockState());
-		Trip out = new Trip(top);
-		context.runOnClient(mc -> mc.player.setXRot(10));
-		context.getInput().holdKey(options -> options.keyUp);
-
-		for (int i = 0; i < 120 && (out.crossings == 0 || !grounded(context)); i++) {
-			out.tick(context, server);
-			int ahead = (int) Math.floor(out.at.x) + 1;
-
-			if (out.crossings == 0 && ahead < half) {
-				server.runOnServer(s -> {
-					dig(player(s), home, ahead, floor, z);
-					dig(player(s), home, ahead, floor + 1, z);
-				});
-			}
-		}
-
-		context.getInput().releaseKey(options -> options.keyUp);
-
-		for (int i = 0; i < 15; i++) {
-			out.tick(context, server);
-		}
-
-		context.takeScreenshot("digging-shaft-out");
-		out.check("out of the shaft" + (ball ? " on a ball" : ""), 1, 0, 0, 0);
+		// (Out in the open a ball is one again.)
+		Vector3d outside = top.transform().bodyToPlot(new Vector3d(x - 1.5, r + 0.1, z + 0.5), new Vector3d());
+		teleport(server, outside.x, outside.y, outside.z, 0, 10);
+		context.waitTicks(30);
 
 		if (ball && context.computeOnClient(mc -> RoundDeep.is() || RoundView.now() == null || RoundView.now().picture().amount() < 1)) {
-			throw new AssertionError("out on the next face the planet should be a ball again");
+			throw new AssertionError("up on the ground the planet should be a ball again");
 		}
 	}
 }

@@ -9,6 +9,7 @@ import net.minecraft.world.phys.Vec3;
 import dev.outercraft.math.CubeFace;
 import dev.outercraft.round.RoundPicture;
 import dev.outercraft.round.RoundShape;
+import dev.outercraft.round.Upright;
 
 /**
  * What can be seen, in one view of one frame, of a planet drawn as a ball: by the balls round its sections and the like
@@ -21,6 +22,8 @@ public final class RoundSight implements RoundBounds.Test {
 	private final float[] sides = new float[16], flat = new float[16];
 	/** How much of the ball there is, and how much bigger things are drawn than on the ball in its own size. */
 	private final float amount, bigger;
+	/** How far from where the ball has them things are drawn, at most ({@link Upright}): as they are drawn, and in the ball's own size. */
+	private final float aside, asideOnBall;
 	private final RoundHorizon horizon;
 	private final RoundShape.Spot spot = new RoundShape.Spot();
 
@@ -31,6 +34,8 @@ public final class RoundSight implements RoundBounds.Test {
 		RoundPicture picture = view.picture();
 		this.amount = (float) picture.amount();
 		this.bigger = (float) (1 / picture.size());
+		this.aside = picture.upright() == null ? 0 : (float) picture.upright().most();
+		this.asideOnBall = aside / bigger;
 		Matrix3d mapToBody = new Matrix3d(view.mapToBody());
 		// Where the ball's middle is drawn from the eye, in the body's axes.
 		Vector3d middle = picture.laid().transform(new Vector3d(picture.drawnFeet()).negate()).add(picture.feet()).sub(view.eye()), way = new Vector3d();
@@ -61,7 +66,7 @@ public final class RoundSight implements RoundBounds.Test {
 	/** How much of a ball as it is drawn is in view. */
 	@Override
 	public int seen(float x, float y, float z, float out, float fromX, float fromY, float fromZ, float flatOut) {
-		float reach = out * bigger;
+		float reach = out * bigger + aside, onBall = out + asideOnBall;
 		boolean all = true;
 
 		if (amount < 1) {
@@ -82,7 +87,7 @@ public final class RoundSight implements RoundBounds.Test {
 			all &= in >= reach;
 		}
 
-		return horizon.hides(x, y, z, out) ? NONE : all && horizon.clears(x, y, z, out) ? ALL : SOME;
+		return horizon.hides(x, y, z, onBall) ? NONE : all && horizon.clears(x, y, z, onBall) ? ALL : SOME;
 	}
 
 	/** Whether a section of a face's map may be in view. */

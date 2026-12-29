@@ -84,7 +84,7 @@ public final class RoundThrow {
 		Frame over = frame.body().frame(next);
 		double out = faces.inside(from), gone = out - faces.inside(to);
 		Vector3d edge = from.lerp(to, gone < 1e-9 ? 0 : Math.clamp(out / gone, 0, 1), new Vector3d());
-		Vec3 edgeHere = inMap(map, faces.fromFlat(edge, new Vector3d())), stopped = faces.inside(at) < -(at.y - faces.width()) ? edgeHere : upTo(entity, now, edgeHere);
+		Vec3 edgeHere = inMap(map, faces.fromFlat(edge, new Vector3d())), stopped = Math.max(Math.abs(at.x), Math.abs(at.z)) >= Math.max(Math.abs(edgeHere.x - map.originX()), Math.abs(edgeHere.z - map.originZ())) ? edgeHere : upTo(entity, now, edgeHere);
 
 		if (stopped != edgeHere) {
 			return new Handoff.Result(frame, stopped.x, stopped.y, stopped.z, velocity.x, velocity.y, velocity.z, entity.getYRot(), entity.getXRot());

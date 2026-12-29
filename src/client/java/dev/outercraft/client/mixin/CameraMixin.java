@@ -112,7 +112,8 @@ abstract class CameraMixin {
 	@Inject(method = "update", at = @At("TAIL"))
 	private void outercraft$roundWorlds(DeltaTracker deltaTracker, CallbackInfo ci) {
 		if (level instanceof ClientLevel client && entity != null) {
-			RoundView.update(client, position, entity, getCameraEntityPartialTicks(deltaTracker));
+			float partialTicks = getCameraEntityPartialTicks(deltaTracker);
+			RoundView.update(client, position, entity, partialTicks, Mth.lerp(partialTicks, eyeHeightOld, eyeHeight));
 			((SeesRound) cullFrustum).outercraft$drawnBy(RoundView.now());
 		}
 	}

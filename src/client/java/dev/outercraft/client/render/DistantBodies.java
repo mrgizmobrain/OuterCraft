@@ -955,7 +955,8 @@ public final class DistantBodies {
 		float dark = scene.dark(), air = here || shown.lightInBody() == null ? 0 : FarAir.strength(body, draw.distance());
 		RoundView round = here && !scene.remote() ? RoundView.now() : null;
 		// (Round a ball, not as far out as a cube's corners reach.)
-		drawHalo(scene.target(), round == null ? draw.center() : round.middle(), shown.mesh().boundingRadius() * (RoundView.isOn() ? RoundShape.BALL / Math.sqrt(3) : 1), body.isStar(), lightFrom == null ? null : scene.spaceToMap().transform(new Vector3d(lightFrom)),
+		double ball = round != null ? round.picture().amount() : RoundView.isBall(body) ? 1 : 0;
+		drawHalo(scene.target(), round == null ? draw.center() : new Vector3d(draw.center()).lerp(round.middle(), ball), shown.mesh().boundingRadius() * Mth.lerp(ball, 1, RoundShape.BALL / Math.sqrt(3)), body.isStar(), lightFrom == null ? null : scene.spaceToMap().transform(new Vector3d(lightFrom)),
 				dark * (1 - air), body.isStar() ? scene.starHidden() : shown.shadow().hidden());
 
 		if (air > 0) {
@@ -1052,7 +1053,7 @@ public final class DistantBodies {
 		// ground's bounds coming out from behind its shine as it does): its blocky outline, a square or a six-sided
 		// one with mountains along its edges, flat with shine, showed from afar until 2026-12-20 ("still show the
 		// surface of the sun from far away", from other systems' planets, whose stars are nearer than Lantern is).
-		double round = shine < 0.05f ? 0 : ROUND * (RoundView.isOn() ? RoundShape.BALL : 1) * halfWidth / (shine * shine);
+		double round = shine < 0.05f ? 0 : ROUND * (RoundView.isBall(draw.body()) ? RoundShape.BALL : 1) * halfWidth / (shine * shine);
 		drawBody(scene.target(), shown.mesh(), draw.center(), shown.bodyToMap(), null, new Vector3f(1), 0, glow, 1, null, 0, true, 0, round, ball(scene, draw.body()));
 
 		if (!scene.remote()) {
@@ -1078,7 +1079,7 @@ public final class DistantBodies {
 
 	/** What a body's places are moved by to be drawn as a ball, if they are: laid as it is on the one the camera is at. */
 	private static GpuBufferSlice ball(Scene scene, BodySpec body) {
-		return !RoundView.isOn() ? RoundUniforms.none() : body == scene.frame().body() && !scene.remote() ? RoundUniforms.ofBody() : RoundUniforms.ofBody(RoundPictures.shape(body));
+		return !RoundView.isBall(body) ? RoundUniforms.none() : body == scene.frame().body() && !scene.remote() ? RoundUniforms.ofBody() : RoundUniforms.ofBody(RoundPictures.shape(body));
 	}
 
 	/** A body's clouds over it, lit as it is; at their true size over the ground of the one the camera is above. */

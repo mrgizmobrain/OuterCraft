@@ -32,7 +32,8 @@ class RoundRayTest {
 			Vector3d starts = on.localToBody().apply(from, new Vector3d()), ends = on.localToBody().apply(to, new Vector3d());
 			assertEquals(found.until, at, 1e-9, "it goes on where it was");
 
-			if (found.last != null) {
+			// (Over an edge it goes on where the next face's ground is, not where the last one's would.)
+			if (found.on == on) {
 				assertTrue(starts.distance(found.last) < 1e-6, "from " + found.last + " on at " + starts);
 			}
 
@@ -79,6 +80,36 @@ class RoundRayTest {
 
 		assertTrue(over > 500, "only " + over + " went over an edge");
 		assertTrue(pieces / 8000 < 60, pieces / 8000 + " pieces each");
+	}
+
+	/** Where the ground at an edge goes up and down, or lies lower than what stands there, what the next face has standing out over it is where the line comes to it, too. */
+	@Test
+	void whatStandsOutOverAnEdgeIsWhereItIsDrawn() {
+		Random random = new Random(2);
+		int looked = 0;
+
+		for (double[] kind : new double[][] {{0, 0}, {-3, 0}, {-6, 0}, {-3, 6}}) {
+			float[][] ground = new float[EdgeHeights.EDGES][EdgeHeights.STEPS * 4 + 1];
+
+			for (float[] edge : ground) {
+				for (int k = 0; k < edge.length; k++) {
+					edge[k] = (float) (kind[0] + kind[1] * Math.sin(k * 0.35));
+				}
+			}
+
+			RoundShape shape = new RoundShape(R, EdgeHeights.smoothed(ground));
+
+			for (int n = 0; n < 3000; n++) {
+				double along = random.nextDouble() * 200 - 100, up = R + random.nextDouble() * 6;
+				Vector3d place = new Vector3d(R - 14 + random.nextDouble() * 14, up, along), there = FlatFaces.drawnThere(shape, CubeFace.POS_Y, place, CubeFace.POS_X, new Vector3d());
+				Vector3d here = CubeFace.POS_Y.localToBody().apply(place, new Vector3d()), theirs = CubeFace.POS_X.localToBody().apply(there, new Vector3d());
+				double off = shape.findPast(CubeFace.POS_Y, here.x, here.y, here.z, new RoundShape.Spot()).at.distance(shape.findPast(CubeFace.POS_X, theirs.x, theirs.y, theirs.z, new RoundShape.Spot()).at);
+				assertTrue(off < 0.003, place + " is " + off + " from " + there + " on the next face, by ground " + kind[0] + " high");
+				looked++;
+			}
+		}
+
+		assertEquals(12000, looked);
 	}
 
 	@Test

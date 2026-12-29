@@ -7,7 +7,8 @@ import dev.outercraft.worldgen.PlanetTerrain;
 /**
  * How high the ground stands along each of a cube planet's twelve edges, smoothed: what a planet drawn as a ball is folded
  * together at (see {@link RoundShape}), so that hills run over an edge unbroken. By the ground as its seed has it, so everyone
- * sees the same, whatever is built or dug there.
+ * sees the same, whatever is built or dug there. In a sea by its bed, but no deeper than {@link #IN_A_SEA}: the water is drawn no farther than the
+ * edge, and what lies in the shallows is as it is, too.
  *
  * <p>An edge is named by the axis it runs along (0 to 2) and which way it lies along the next two, in the body's own coordinates;
  * its heights go from one end to the other along that axis, in blocks over the body's half-width.
@@ -20,6 +21,9 @@ public final class EdgeHeights {
 	private static final int FINER = 8;
 	/** And smoothed over this share of the way from one to the next (a normal distribution's spread). */
 	private static final double SMOOTHED = 0.625;
+
+	/** How deep down in a sea, in blocks: with more of it an island by an edge would stand far out over the other side, in what is there. */
+	private static final int IN_A_SEA = 6;
 
 	/** Level ground, or none to go by. */
 	public static final EdgeHeights LEVEL = new EdgeHeights(new float[EDGES * (STEPS + 1)]);
@@ -78,7 +82,8 @@ public final class EdgeHeights {
 	/** How high the ground stands at a place on an edge: the biggest cube that has ground just inside its edge there, against the body's own. */
 	private static double ground(PlanetTerrain terrain, CubeFace face, int r, double[] way) {
 		double lx = face.bodyToLocal().applyX(way[0], way[1], way[2]), lz = face.bodyToLocal().applyZ(way[0], way[1], way[2]);
-		int lowest = terrain.hasSeas() ? PlanetTerrain.SEA_LEVEL_OFFSET : -terrain.maxDepth(), up = terrain.maxRise();
+		// (Into lava one does not see.)
+		int lowest = Math.max(terrain.hasSeas() ? PlanetTerrain.SEA_LEVEL_OFFSET - (terrain.seasAreLava() ? 0 : IN_A_SEA) : Integer.MIN_VALUE, -terrain.maxDepth()), up = terrain.maxRise();
 
 		// From the top down, by big steps and then by single ones.
 		for (int step : new int[] {4, 1}) {

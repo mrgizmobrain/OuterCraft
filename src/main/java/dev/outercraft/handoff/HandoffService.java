@@ -10,12 +10,17 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.Vec3;
 
+import org.joml.Vector3d;
+
 import dev.outercraft.OuterCraft;
 import dev.outercraft.advancement.Milestones;
 import dev.outercraft.environment.LocalAir;
 import dev.outercraft.environment.StarHeat;
 import dev.outercraft.mixin.ServerGamePacketListenerAccessor;
 import dev.outercraft.nether.StarCrossings;
+import dev.outercraft.players.RoundPlayers;
+import dev.outercraft.round.FlatFaces;
+import dev.outercraft.round.RoundPictures;
 import dev.outercraft.physics.SpacePhysics;
 import dev.outercraft.universe.BodySpec;
 import dev.outercraft.universe.Frame;
@@ -64,7 +69,7 @@ public final class HandoffService {
 			double speed = Math.max(new Vec3(payload.vx(), payload.vy(), payload.vz()).length(), player.getKnownMovement().length());
 			double tolerance = (from.isSpace() || to.isSpace() ? SPACE_TOLERANCE : PLAYER_TOLERANCE) + LAG_TICKS * speed;
 
-			if (dx * dx + dy * dy + dz * dz <= tolerance * tolerance) {
+			if (dx * dx + dy * dy + dz * dz <= tolerance * tolerance || overRound(player, player, from, to, payload, tolerance)) {
 				player.absSnapTo(payload.x(), payload.y(), payload.z(), payload.yaw(), payload.pitch());
 				player.setYHeadRot(payload.yaw());
 				player.setDeltaMovement(payload.vx(), payload.vy(), payload.vz());
@@ -81,6 +86,18 @@ public final class HandoffService {
 
 		OuterCraft.LOGGER.warn("Rejected frame handoff from {}: claimed {} {} {}", player.getPlainTextName(), payload.x(), payload.y(), payload.z());
 		player.connection.teleport(player.getX(), player.getY(), player.getZ(), player.getYRot(), player.getXRot());
+	}
+
+	/** Whether a player who has planets drawn as balls has gone over an edge as it looks to them: level, with none of the room over it on the way ({@link FlatFaces}). */
+	private static boolean overRound(ServerPlayer player, Entity mover, Frame from, Frame to, HandoffPayload payload, double tolerance) {
+		if (!RoundPlayers.wants(player) || !from.isFace() || !to.isFace() || from.body() != to.body()) {
+			return false;
+		}
+
+		Vector3d at = new Vector3d(mover.getX() - from.transform().originX(), mover.getY() - from.transform().originY(), mover.getZ() - from.transform().originZ());
+		FlatFaces faces = RoundPictures.flat(from.body(), from.face(), at);
+		faces.from(to.face()).fromFlat(faces.over(to.face(), faces.toFlat(at, at), at), at);
+		return at.distance(payload.x() - to.transform().originX(), payload.y() - to.transform().originY(), payload.z() - to.transform().originZ()) <= tolerance;
 	}
 
 	/**
@@ -106,7 +123,7 @@ public final class HandoffService {
 			double speed = Math.max(new Vec3(payload.vx(), payload.vy(), payload.vz()).length(), vehicle.getDeltaMovement().length());
 			double tolerance = (from.isSpace() || to.isSpace() ? SPACE_TOLERANCE : PLAYER_TOLERANCE) + LAG_TICKS * speed;
 
-			if (dx * dx + dy * dy + dz * dz <= tolerance * tolerance) {
+			if (dx * dx + dy * dy + dz * dz <= tolerance * tolerance || overRound(player, vehicle, from, to, payload, tolerance)) {
 				vehicle.absSnapTo(payload.x(), payload.y(), payload.z(), payload.vehicleYaw(), vehicle.getXRot());
 				vehicle.setDeltaMovement(payload.vx(), payload.vy(), payload.vz());
 				vehicle.resetFallDistance();

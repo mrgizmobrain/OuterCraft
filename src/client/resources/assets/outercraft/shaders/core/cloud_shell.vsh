@@ -26,7 +26,12 @@ float starlight(vec3 place) {
 
     vec3 along = abs(place);
     float most = max(max(along.x, along.y), along.z);
-    vec3 up = ocr_body.x > 0.0 ? vec3(ocr_wayX, ocr_wayY, ocr_wayZ) : normalize(smoothstep(vec3(most - reach), vec3(most), along) * sign(place));
+    vec3 up = normalize(smoothstep(vec3(most - reach), vec3(most), along) * sign(place));
+
+    if (ocr_body.x > 0.0) {
+        up = normalize(mix(up, vec3(ocr_wayX, ocr_wayY, ocr_wayZ), ocr_amount.x));
+    }
+
     float height = dot(up, TextureMat[2].xyz);
     return min(TextureMat[3].x + TextureMat[3].y * clamp((height + 0.42) / 0.455, 0.0, 1.0) + TextureMat[3].z * max(height, 0.0), 3.0);
 }
@@ -38,6 +43,6 @@ void main() {
     gl_Position = ProjMat * view;
     vertexColor = vec4(Color.rgb * starlight(Position), Color.a);
     // (From the middle of the ball, if it is one.)
-    bodyPosition = ocr_body.x > 0.0 ? place - (ocr_drawn * vec4(0.0, 0.0, 0.0, 1.0)).xyz : Position;
+    bodyPosition = ocr_body.x > 0.0 ? place - (ocr_drawn * vec4(0.0, 0.0, 0.0, 1.0)).xyz * ocr_amount.x : Position;
     viewDistance = length(view.xyz);
 }

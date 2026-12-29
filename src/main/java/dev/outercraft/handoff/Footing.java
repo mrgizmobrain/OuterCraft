@@ -26,7 +26,6 @@ import dev.outercraft.math.CubeFace;
 import dev.outercraft.math.FaceTransform;
 import dev.outercraft.physics.CrossFrameCollision;
 import dev.outercraft.physics.ForeignCells;
-import dev.outercraft.players.RoundPlayers;
 import dev.outercraft.universe.BodySpec;
 import dev.outercraft.universe.Frame;
 import dev.outercraft.universe.Universe;
@@ -38,7 +37,7 @@ import dev.outercraft.universe.UniverseDimension;
  * <p>Underground the boundary leans through the rock at 45 degrees, far inside the planet at mining depth, with nothing to see of it.
  * Taking on the next face's gravity there makes a tunnel a shaft: a player fell all the way back down their own tunnel, over the
  * boundary, was turned back, walked on and fell again, until it killed them (found on 2026-12-27). So in the rock what one stands on
- * stays the floor, however far one digs.
+ * stays the floor, however far one digs, until there is room on the other side ({@link Room}).
  */
 public final class Footing {
 	/** How far below the feet (blocks) ground counts as about to be landed on, in the open and underground. */
@@ -139,8 +138,8 @@ public final class Footing {
 	}
 
 	/**
-	 * Whether something lying about past a boundary keeps to the floor it is on, or about to land on: underground, by a player who does. By its
-	 * own map it would slide off down their tunnel, back to the boundary.
+	 * Whether something lying about past a boundary keeps to the floor it is on, or about to land on: underground, by a player who does, not
+	 * one who has switched sides. By its own map it would slide off down their tunnel, back to the boundary.
 	 */
 	static boolean liesByAPlayer(ServerLevel level, Universe universe, Frame from, CubeFace to, Entity entity) {
 		if (!isLoose(entity)) {
@@ -148,8 +147,7 @@ public final class Footing {
 		}
 
 		for (ServerPlayer player : level.players()) {
-			// (With planets drawn as balls they go over to the next face there, level, and it is that one's down.)
-			if (!player.isSpectator() && !RoundPlayers.has(player) && player.distanceToSqr(entity) < NEAR * NEAR) {
+			if (!player.isSpectator() && player.distanceToSqr(entity) < NEAR * NEAR && from.equals(universe.frameAt(player.getX(), player.getY(), player.getZ()))) {
 				return floorBelow(entity, level, universe, entity.getBoundingBox(), LANDING) && underground(level, from, to, entity.getX(), entity.getY(), entity.getZ());
 			}
 		}
@@ -180,7 +178,7 @@ public final class Footing {
 	public static void drops(Entity entity) {
 		Player player = digger;
 
-		if (player == null || !isLoose(entity) || RoundPlayers.has(player) || entity.level() != player.level() || !UniverseDimension.is(entity.level())) {
+		if (player == null || !isLoose(entity) || entity.level() != player.level() || !UniverseDimension.is(entity.level())) {
 			return;
 		}
 

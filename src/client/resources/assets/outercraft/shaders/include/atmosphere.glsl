@@ -14,7 +14,8 @@
 // runs long and low through it. A line of sight into the body ends at the ground, and is the horizon's
 // color there (whatever is drawn there hides it).
 //
-// Round a planet drawn as a ball (Phase 10) the same air lies round that ball, each bit of it as lit as the star stands high over it.
+// Round a planet drawn as a ball (Phase 10) the same air lies round that ball, each bit of it as lit as the star stands high over it. While the
+// one turns into the other (going up, for who has planets as balls from space only), round a cube with round edges and corners.
 //
 // All set up by AtmosphereSky.java, in the body's axes; and once more for each other planet near enough for its air to be
 // seen (FarAir.java, far_air.fsh), in that one's.
@@ -52,7 +53,7 @@ layout(std140) uniform AtmosphereInfo {
     vec4 HazeReach;
     // Likewise in an eclipse (EclipseLight.java): what it leaves of what the open sky lights, by color, and in w how much of the
     // daylight is gone (0 to 1); and where the camera is among the light levels kept of the blocks round it. (And in the last one's w
-    // 1 if the body is drawn as a ball: Eye is where the camera is on that then, and its w the ball's radius.)
+    // how much of a ball the body is drawn as, 0 to 1: Eye is where the camera is on that then, and its w the ball's radius.)
     vec4 Daylight;
     vec4 LevelsAt;
     // Through the day (step i at day tick 24000 i / DAY_STEPS): the sky's color overhead and how bright the
@@ -87,17 +88,22 @@ const int STEPS = 40;
 // A line of sight this far below the cube's surface is in the ground.
 const float GROUND = 2.0;
 
-bool isBall() {
-    return LevelsAt.w > 0.5;
+// Half as wide as the cube whose places the body's ground is all as far from: the body itself, or for a ball its very middle. (A ball
+// is RoundShape.BALL times as big as its cube.)
+float cubeWithin() {
+    return Eye.w * (1.0 - LevelsAt.w) / (1.0 + 0.2294585 * LevelsAt.w);
 }
 
-// Which way is up at a point: away from the nearest point of the cube (over a face, its own up; over an edge, between the two).
-vec3 upAt(vec3 p) {
-    if (isBall()) {
-        return normalize(p);
-    }
+// How far a point is over the ground; less than nothing in it.
+float overGround(vec3 p) {
+    float cube = cubeWithin();
+    vec3 q = abs(p) - vec3(cube);
+    return length(max(q, 0.0)) + min(max(q.x, max(q.y, q.z)), 0.0) - (Eye.w - cube);
+}
 
-    vec3 q = abs(p) - vec3(Eye.w);
+// Which way is up at a point: away from the nearest point of the cube (over a face, its own up; over an edge, between the two), or of the ball.
+vec3 upAt(vec3 p) {
+    vec3 q = abs(p) - vec3(cubeWithin());
     vec3 out_ = max(q, 0.0);
 
     if (dot(out_, out_) > 1.0e-6) {
@@ -121,8 +127,8 @@ float dayTicks(vec3 up) {
     float angle = atan(-dot(k, cross(u, s)), dot(u, s));
 
     // (On a ball, by how high the star stands there: see RoundLight.java.)
-    if (isBall()) {
-        angle = (angle < 0.0 ? -1.0 : 1.0) * acos(clamp(dot(up, Sun.xyz) / 0.81649658, -1.0, 1.0));
+    if (LevelsAt.w > 0.0) {
+        angle = mix(angle, (angle < 0.0 ? -1.0 : 1.0) * acos(clamp(dot(up, Sun.xyz) / 0.81649658, -1.0, 1.0)), LevelsAt.w);
     }
 
     return mod(6000.0 + angle / 6.2831853 * 24000.0, 24000.0);
@@ -160,25 +166,22 @@ void alongSight(vec3 eye, vec3 dir, out vec3 sky, out vec3 horizon, out vec4 glo
         return;
     }
 
-    bool ball = isBall();
-    float enter, leave;
+    vec3 safe = mix(dir, sign(dir + 1.0e-12) * 1.0e-6, lessThan(abs(dir), vec3(1.0e-6)));
+    vec3 t1 = (vec3(-(r + top)) - eye) / safe, t2 = (vec3(r + top) - eye) / safe;
+    vec3 near = min(t1, t2), far = max(t1, t2);
+    float enter = max(max(max(near.x, near.y), near.z), 0.0), leave = min(min(far.x, far.y), far.z);
 
-    if (ball) {
-        // (Where it is nearest to the middle, and half of what of it is in the ball the air fills.)
-        float nearest = -dot(eye, dir), half_ = (r + top) * (r + top) - dot(eye + dir * nearest, eye + dir * nearest);
+    if (LevelsAt.w > 0.0) {
+        // (On a ball the air fills one too: where the line is nearest to the middle, and half of what of it is in that.)
+        float cube = cubeWithin(), out_ = r - cube + top * LevelsAt.w + 1.7320508 * (cube + top * (1.0 - LevelsAt.w));
+        float nearest = -dot(eye, dir), half_ = out_ * out_ - dot(eye + dir * nearest, eye + dir * nearest);
 
         if (half_ <= 0.0) {
             return;
         }
 
-        enter = max(nearest - sqrt(half_), 0.0);
-        leave = nearest + sqrt(half_);
-    } else {
-        vec3 safe = mix(dir, sign(dir + 1.0e-12) * 1.0e-6, lessThan(abs(dir), vec3(1.0e-6)));
-        vec3 t1 = (vec3(-(r + top)) - eye) / safe, t2 = (vec3(r + top) - eye) / safe;
-        vec3 near = min(t1, t2), far = max(t1, t2);
-        enter = max(max(max(near.x, near.y), near.z), 0.0);
-        leave = min(min(far.x, far.y), far.z);
+        enter = max(enter, nearest - sqrt(half_));
+        leave = min(leave, nearest + sqrt(half_));
     }
 
     if (leave <= enter) {
@@ -193,10 +196,8 @@ void alongSight(vec3 eye, vec3 dir, out vec3 sky, out vec3 horizon, out vec4 glo
         float f = float(i) / float(STEPS);
         float t = enter + span * f * f;
         vec3 p = eye + dir * (0.5 * (before + t));
-        vec3 q = abs(p) - vec3(r);
-        float over = ball ? length(p) - r : max(q.x, max(q.y, q.z));
+        float over = overGround(p), height = max(over, 0.0), ds = t - before;
         bool ground = over < -GROUND;
-        float height = ball ? max(over, 0.0) : length(max(q, 0.0)), ds = t - before;
         float thick = ground ? 1.0e9 : airAt(height) * ds / unit;
         before = t;
 

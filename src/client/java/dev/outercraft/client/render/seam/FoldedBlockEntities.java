@@ -123,7 +123,7 @@ public final class FoldedBlockEntities {
 
 			if (round != null) {
 				Matrix3d turn = new Matrix3d(folding.rotation());
-				RoundThings.block(round, poseStack, turn.transform(new Vector3d(pos.getX() + 0.5 - there.x, pos.getY() + 0.5 - there.y, pos.getZ() + 0.5 - there.z)), turn);
+				RoundThings.block(round, folded.face(), poseStack, turn.transform(new Vector3d(pos.getX() + 0.5 - there.x, pos.getY() + 0.5 - there.y, pos.getZ() + 0.5 - there.z)), turn);
 			} else {
 				poseStack.mulPose(folding.rotation());
 				poseStack.translate(pos.getX() - there.x, pos.getY() - there.y, pos.getZ() - there.z);

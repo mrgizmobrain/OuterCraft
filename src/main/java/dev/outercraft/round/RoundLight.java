@@ -1,5 +1,6 @@
 package dev.outercraft.round;
 
+import org.joml.Vector3d;
 import org.joml.Vector3dc;
 
 import dev.outercraft.universe.SolarTime;
@@ -25,6 +26,20 @@ public final class RoundLight {
 	/** The time of day of one of those lightmaps, the first by day. */
 	public static long hour(int lightmap) {
 		return DUSK + (long) (DARK - DUSK) * lightmap / (HOURS - 1);
+	}
+
+	/**
+	 * Which way is up for that, where this is the way out of the ball and there is so much of it, 0 to 1 (its picture's amount): with none of it that of
+	 * the cube's face, and near an edge between the two ones'. ({@code ocr_upThere} in the shaders' {@code round_light.glsl}.)
+	 */
+	public static Vector3d up(Vector3dc way, double amount) {
+		Vector3d up = new Vector3d(way);
+		return amount == 1 ? up : up.set(eighth(way.x()), eighth(way.y()), eighth(way.z())).normalize().lerp(way, amount).normalize();
+	}
+
+	private static double eighth(double x) {
+		double squared = x * x;
+		return squared * squared * squared * x * Math.abs(x);
 	}
 
 	/** The time of day (ticks from sunrise) it looks like where the star stands this high (a sine), in the evening or in the morning. */

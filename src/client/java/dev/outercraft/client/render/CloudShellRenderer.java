@@ -38,6 +38,7 @@ import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.BindGroupLayouts;
 import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.util.ARGB;
+import net.minecraft.util.Mth;
 import net.minecraft.world.attribute.EnvironmentAttributes;
 import net.minecraft.world.phys.Vec3;
 
@@ -511,8 +512,10 @@ public final class CloudShellRenderer {
 		// With a pack, its cloud program works out the star's light on them itself, or if it isn't understood, they get it face by face.
 		boolean byFace = throughPack && !PackSourcePatches.lightsClouds();
 		CloudLight starlight = DistantBodies.cloudLight();
-		Vector3d seenFrom = round == null ? eye : new Vector3d(eye).sub(round.picture().middle(new Vector3d()));
-		Matrix4f extra = extra(shell.clouds, seenFrom, round == null ? planet : -RoundView.radius(round.picture().shape(), -UNDERGROUND) / round.picture().size(),
+		double ball = round == null ? 0 : round.picture().amount();
+		Vector3d seenFrom = round == null ? eye : new Vector3d(eye).sub(round.picture().middle(new Vector3d()).mul(ball));
+		// (While it is only partly a ball, by the one that is in all of it.)
+		Matrix4f extra = extra(shell.clouds, seenFrom, round == null ? planet : -Mth.lerp(ball, planet, RoundView.radius(round.picture().shape(), -UNDERGROUND) / round.picture().size()),
 				haze == null ? from : Math.min(from, haze[0]), haze == null ? to : Math.min(to, haze[1]), throughPack ? null : starlight);
 		int longest = puffs == null ? 0 : puffs.longest(), drawn = 0;
 
@@ -751,7 +754,7 @@ public final class CloudShellRenderer {
 		int[] first = mesh.tops.first, count = mesh.tops.count;
 
 		Vector4f light = new Vector4f((sun == null ? new Vector3f(1) : new Vector3f(sunlight).mul(exposure)).mul(shell.tint), FAR_OPACITY);
-		boolean ball = RoundView.isOn();
+		boolean ball = RoundView.isBall(body);
 		RoundShape shape = ball ? RoundPictures.shape(body) : null;
 		Matrix4f extra = extra(shell.clouds, eye, ball ? -RoundView.radius(shape, -UNDERGROUND) : body.halfWidth() - UNDERGROUND, 0, 0, sun == null ? CloudLight.EVEN : CloudLight.fromSpace(sun, body.halfWidth(), nightSide, day));
 

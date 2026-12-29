@@ -19,29 +19,39 @@ import dev.outercraft.WorldMemory;
  * how what they throw goes over a planet's edges, follows what they see. Each player's client says it of its own.
  */
 public final class RoundPlayers {
-	private static final Set<UUID> ROUND = WorldMemory.ofPlayers(ConcurrentHashMap.newKeySet());
+	private static final Set<UUID> ROUND = WorldMemory.ofPlayers(ConcurrentHashMap.newKeySet()), NOW = WorldMemory.ofPlayers(ConcurrentHashMap.newKeySet());
 
-	/** On a client: whether its own player has them so, which is all it knows of. */
+	/** On a client: whether its own player goes about by that now, which is all it knows of. */
 	public static Predicate<Player> onClient = player -> false;
 
 	private RoundPlayers() {
 	}
 
-	/** Whether this is a player who has planets drawn as balls. */
+	/** Whether this is a player who goes about on planets drawn as balls: not while they are under the ground, where all is as it is. */
 	public static boolean has(@Nullable Entity entity) {
-		return entity instanceof Player player && (player.level().isClientSide() ? onClient.test(player) : ROUND.contains(player.getUUID()));
+		return entity instanceof Player player && (player.level().isClientSide() ? onClient.test(player) : NOW.contains(player.getUUID()));
+	}
+
+	/** On the server: whether a player has planets drawn as balls, wherever they are now. */
+	public static boolean wants(ServerPlayer player) {
+		return ROUND.contains(player.getUUID());
 	}
 
 	/** Whether there may be one. */
 	public static boolean any(Level level) {
-		return level.isClientSide() || !ROUND.isEmpty();
+		return level.isClientSide() || !NOW.isEmpty();
 	}
 
 	static void heard(ServerPlayer player, RoundPayload round) {
-		if (round.round()) {
-			ROUND.add(player.getUUID());
+		set(ROUND, player, round.wanted());
+		set(NOW, player, round.now());
+	}
+
+	private static void set(Set<UUID> of, ServerPlayer player, boolean in) {
+		if (in) {
+			of.add(player.getUUID());
 		} else {
-			ROUND.remove(player.getUUID());
+			of.remove(player.getUUID());
 		}
 	}
 

@@ -22,13 +22,11 @@ import dev.outercraft.universe.BodySpec;
 /**
  * How much room a planet's sections take up as they are drawn on its ball, and which way the sides of their blocks face there: what
  * tells which of them are in view ({@link RoundSight}). Worked out once for each section and kept, as neither changes while the
- * planet turns under a player (but for one deep under the ground, whose depth the ball goes by: then roughly, with room to spare).
+ * planet turns under a player.
  *
  * <p>All from the ball's middle, in its own axes and its own size ({@link RoundShape.Spot#at}).
  */
 public final class RoundBounds {
-	/** How deep a player is goes by steps of so many blocks and how far the ball has followed them down by so many parts, and how much room is left for the rest. */
-	private static final double DEPTH_STEP = 8, UNDER_PARTS = 8, UNDER_ROOM = 8;
 	/** The biggest cubes of sections that are measured as one: 2 to this sections across. */
 	public static final int LEVELS = 3;
 	/** Regions of 4 sections each way are kept together; and how many of them at most. */
@@ -40,7 +38,7 @@ public final class RoundBounds {
 
 	private final BodySpec body;
 	private final RoundShape shape;
-	private final double room, unit;
+	private final double unit;
 	/** By region, for each of its sections and the cubes of 2 and 4 sections that begin at it: the ball round it, all in one number (0: not worked out). The same whoever works it out, on whatever thread. */
 	private final Map<Long, Region> regions = new ConcurrentHashMap<>();
 	/** Of them, those asked for last, by a part of their keys: nearly all that a frame asks for. */
@@ -69,21 +67,18 @@ public final class RoundBounds {
 		}
 	}
 
-	private RoundBounds(BodySpec body, RoundShape shape, double room) {
+	private RoundBounds(BodySpec body, RoundShape shape) {
 		this.body = body;
 		this.shape = shape;
-		this.room = room;
 		this.unit = body.halfWidth() * UNIT;
 	}
 
 	/** For a body as it is drawn now. Render thread. */
 	static RoundBounds of(BodySpec body, RoundShape shape) {
-		double level = shape.under() > 0 ? Math.round(shape.level() / DEPTH_STEP) * DEPTH_STEP : shape.halfWidth(), under = Math.ceil(shape.under() * UNDER_PARTS) / UNDER_PARTS;
-
 		for (int i = 0; i < KEPT.size(); i++) {
 			RoundBounds kept = KEPT.get(i);
 
-			if (kept.body.equals(body) && kept.shape.edges() == shape.edges() && kept.shape.level() == level && kept.shape.under() == under) {
+			if (kept.body.equals(body) && kept.shape.edges() == shape.edges()) {
 				KEPT.add(0, KEPT.remove(i));
 				return kept;
 			}
@@ -93,7 +88,7 @@ public final class RoundBounds {
 			KEPT.remove(KEPT.size() - 1);
 		}
 
-		RoundBounds made = new RoundBounds(body, new RoundShape(shape.halfWidth(), shape.edges(), level, under), under > 0 ? UNDER_ROOM : 0);
+		RoundBounds made = new RoundBounds(body, new RoundShape(shape.halfWidth(), shape.edges()));
 		KEPT.add(0, made);
 		return made;
 	}
@@ -168,7 +163,7 @@ public final class RoundBounds {
 
 		// Between the places measured it bulges out by as much as the ball does over half the way from one to the next.
 		double half = 8 << size, bulge = half * half / (4 * shape.halfWidth());
-		long far = Math.min((long) Math.ceil((Math.sqrt(out) * 1.05 + 0.5 + bulge + room) / OUT_UNIT), 0x1FFF);
+		long far = Math.min((long) Math.ceil((Math.sqrt(out) * 1.05 + 0.5 + bulge) / OUT_UNIT), 0x1FFF);
 		return (cx & 0x1FFFF) << 47 | (cy & 0x1FFFF) << 30 | (cz & 0x1FFFF) << 13 | far;
 	}
 
@@ -206,7 +201,7 @@ public final class RoundBounds {
 		}
 
 		double half = Math.max(box[3 + (up + 1) % 3] - box[(up + 1) % 3], box[3 + (up + 2) % 3] - box[(up + 2) % 3]) / (across - 1) / 2;
-		return new float[] {(float) middle.x, (float) middle.y, (float) middle.z, (float) (Math.sqrt(out) * 1.05 + 1 + half * half / shape.halfWidth() + room)};
+		return new float[] {(float) middle.x, (float) middle.y, (float) middle.z, (float) (Math.sqrt(out) * 1.05 + 1 + half * half / shape.halfWidth())};
 	}
 
 	/**
@@ -264,7 +259,7 @@ public final class RoundBounds {
 			for (int j = 0; j < across; j++) {
 				for (int k = 0; k < across; k++) {
 					map.plotToBody(at.set(x * 16 + i * step, y * 16 + j * step, z * 16 + k * step), at);
-					shape.find(at.x, at.y, at.z, spot);
+					shape.findOfBlock(face, at.x, at.y, at.z, spot);
 					places[p++] = spot.at.x;
 					places[p++] = spot.at.y;
 					places[p++] = spot.at.z;
@@ -337,9 +332,9 @@ public final class RoundBounds {
 			found[WAY + axis * 3] = any ? 0 : (float) mean.x;
 			found[WAY + axis * 3 + 1] = any ? 0 : (float) mean.y;
 			found[WAY + axis * 3 + 2] = any ? 0 : (float) mean.z;
-			found[CHANGES + axis] = any ? 2 : (float) (changes * 1.1 + 0.01 + (room > 0 ? 0.05 : 0));
+			found[CHANGES + axis] = any ? 2 : (float) (changes * 1.1 + 0.01);
 			// (Blocks' shapes may stand out of them a little: Sodium, too, leaves room for three blocks.)
-			found[REACHES + axis] = (float) (reaches + 3 + room);
+			found[REACHES + axis] = (float) (reaches + 3);
 		}
 
 		return found;

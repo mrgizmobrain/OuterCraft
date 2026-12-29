@@ -116,7 +116,7 @@ public final class FaceLightmaps {
 		Vec3 at = minecraft.gameRenderer.mainCamera().position();
 		Frame frame = level == null || !UniverseDimension.is(level) ? null : ClientSystem.current().frameAt(at.x, at.y, at.z);
 
-		if (RoundView.isOn() && frame != null && !PackTargets.throughPack.getAsBoolean()) {
+		if (RoundView.now() != null && frame != null && !PackTargets.throughPack.getAsBoolean()) {
 			if (state.needsUpdate || !hoursFilled) {
 				fillHours(state, level, at);
 			}
@@ -136,7 +136,7 @@ public final class FaceLightmaps {
 			atlasFace = null;
 
 			// (On a planet drawn as a ball the pack's own light goes by the place, whatever face that is on: see IrisSky.)
-			if (state.needsUpdate && !RoundView.isOn()) {
+			if (state.needsUpdate && RoundView.now() == null) {
 				foldedMixes(state, level, at, frame.face());
 			}
 

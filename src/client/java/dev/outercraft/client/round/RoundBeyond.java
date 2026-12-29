@@ -26,9 +26,9 @@ public final class RoundBeyond {
 
 	RoundBeyond(RoundView view) {
 		frame = view.frame();
-		Vector3d feet = frame.face().bodyToLocal().apply(view.picture().feet(), new Vector3d());
-		faces = RoundPictures.flat(frame.body(), frame.face(), feet);
-		toFlat = faces.toFlat(feet, new Vector3d()).sub(feet);
+		Vector3d feet = frame.face().bodyToLocal().apply(view.picture().feet(), new Vector3d()), atFeet = frame.face().bodyToLocal().apply(view.picture().atFeet(), new Vector3d());
+		faces = RoundPictures.flat(frame.body(), frame.face(), atFeet);
+		toFlat = faces.toFlat(atFeet, new Vector3d()).sub(feet);
 	}
 
 	/** For where the camera is now; null where the world's maps tell. */

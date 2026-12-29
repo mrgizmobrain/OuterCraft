@@ -10,7 +10,7 @@ The mod was inspired by the game Outer Wilds, hence the name OuterCraft.
 ## Features
 
 - **Cube planets.** Six faces per planet, with gravity turning over the edges. Caves, ores, biomes and villages, and far-off ground drawn in detail out to the horizon.
-- **Round worlds, if you like.** Turn on [Round Worlds](#settings) and planets, moons and stars are balls, from space and under your feet, still made of the same blocks. Only the picture changes, so you can switch at any moment.
+- **Round worlds, if you like.** Turn on [Round Worlds](#settings) and planets, moons and stars are balls, from space only or under your feet too, still made of the same blocks. Only the picture changes, so you can switch at any moment.
 - **A whole system.** A star, several planets (temperate, ocean, desert, frozen, hot and gas giants), moons and asteroid clusters, all moving in their orbits with eclipses. In a new world, other stars' systems are laid out to suit their star: tight rows of small worlds, systems like home's, ones ruled by giants, near-empty ones, or ones that are mostly asteroid belts.
 - **Twin planets.** In a new world the next planet out from Cradle is really two, circling each other with one side always turned to the other: a green world and a smaller one, often a desert. They are so near that from those sides the twin never sets and fills a good part of the sky, its pull makes you lighter under it (and heavier on the far side), and a day lasts only about 6 minutes. In two seasons of their year it hides the star at midday. About one other system in five has a pair too.
 - **Every planet its own.** In a new world, every planet but Cradle is made from its star, how far it is from it and how big it is, so most fall between the familiar kinds: a half-frozen ocean world, a parched temperate one. Their land can be in 3D, with arches, floating rocks, overhanging cliffs and sinkholes, or have terraced mesas, canyons, spires of rock and salt plains. Many have a landform few others share: a rift a third of the way round the world, one mountain over all others, karst towers, atolls, a maze of valleys, basalt columns, or plains of ice broken into cells. Frozen worlds may be snow, glacier, dark tar or soot. Their plants, water and skies take the color of their star's light (dark round red dwarfs, blue-green round hot stars), and some have rock of other colors. Some are locked to their star, with endless day on one side and endless night on the other; some have fields of crystal, some are hollow, with lit green caverns under a thin crust, and some grow giant fungi in place of trees. Cradle itself keeps its size, orbit and day, and gets the game's own land (plains, hills, rivers, beaches and jagged peaks) wrapped round its cube.
@@ -74,7 +74,13 @@ You can also fly there. Keep going past the edge of a system, beyond its star's 
 
 **Options**, then **OuterCraft Settings...** at the bottom:
 
-- **Round Worlds.** Planets, moons and stars are balls instead of cubes: the ground curves away on all sides, and you walk around a planet without ever coming to an edge. Only the picture changes, and only for you, so turn it on and off whenever you like. To do that with a key, set one for "Round Worlds on/off" in Controls.
+- **Round Worlds.** Planets, moons and stars are balls instead of cubes. You choose where:
+  - **OFF:** nowhere. This is how it starts.
+  - **In Space:** in the sky and from space. The planet you are on is a cube, with its edges, and turns round as you fly up to space.
+  - **Space and Surface:** on the ground too. It curves away on all sides, and you walk around a planet without ever coming to an edge. Down in a cave or a tunnel everything is drawn as it is built.
+  - **Always:** underground as well. Near a planet's edges, cave walls lean, and shift a little as you climb up and down.
+
+  Only the picture changes, and only for you, so change it whenever you like. To do that with a key, set one for "Change Round Worlds" in Controls.
 - **Clouds.** Planets' clouds follow Clouds in Video Settings, so with those off there are none. Here you can have them fancy, fast or off whatever is set there.
 - **Far Ground.** How far off the ground past your render distance is still drawn block by block, with its grass and shrubs. High Detail takes more memory; Low Detail has no shrubs.
 - **Star Glare.** How strongly a star's light washes over the view close to it.
@@ -89,7 +95,7 @@ The Nether is reached only through the stars; Nether portals no longer light, an
 
 Every star's ground is a sea of lava with outcrops of netherrack, where magma cubes and striders live, running on round its edges as a planet's ground does; its glare washes out most of the view there, and from space you can see its lava and outcrops under its corona and flares. Swim or dig 8 blocks down into the lava and you come out of that star's gateway in the Nether.
 
-**Dress for it: a star kills in a second or two.** Wear Fire Protection IV on all four pieces of armor. A potion of Fire Resistance alone does not save you; it stands in for six of those sixteen levels, and keeps the lava itself from hurting.
+**Dress for it: a star kills in a second or two.** Drink a potion of Fire Resistance: while it lasts, neither the heat nor the lava harms you. Or wear Fire Protection IV on all four pieces of armor, which bears the heat of the ground, but not a swim in the lava.
 
 The Nether has three layers: its floor is the Nether as you know it, but with no ceiling; above it is a band 110 blocks thick with no gravity and no up or down, full of floating Nether islands; above that is the roof, another Nether floor turned upside down with its own gravity. The floor and the roof slide slowly in opposite directions, a block a second, with a deep rumble heard all through the Nether, and you can fly from one to the other through the band.
 

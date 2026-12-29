@@ -50,6 +50,8 @@ public final class RoundWalk {
 	private static final double MOST = 8;
 	/** How far past an edge one is on the next face, so that who stands on it does not go to and fro. */
 	private static final double PAST = 0.05;
+	/** What stands so high over their feet (blocks) is in the way of who goes about. */
+	private static final double TALL = 2;
 
 	/** While something is being moved: that, the faces round it as they lie flat, the face whose map it is in, and how high its feet are over the body's middle. */
 	private static @Nullable Entity moving;
@@ -138,14 +140,14 @@ public final class RoundWalk {
 		static Place of(Frame frame, Vec3 where) {
 			Vector3d at = local(frame, where), inBody = frame.face().localToBody().apply(at, new Vector3d());
 			RoundPicture picture = RoundView.now().picture();
-			// (The picture may be a moment old: falling down a shaft, one is lower by now.)
-			RoundShape.Spot spot = picture.shape().at(at.y).findPast(frame.face(), inBody.x, inBody.y, inBody.z, new RoundShape.Spot());
+			RoundShape.Spot spot = picture.shape().findPast(frame.face(), inBody.x, inBody.y, inBody.z, new RoundShape.Spot());
 			return new Place(frame, at, inBody, picture, spot, new FlatFaces(frame.face(), spot.width()));
 		}
 
-		/** Whether an edge matters to something that goes so far from here. */
+		/** Whether an edge matters to something that goes so far from here: also for what the next face has standing out over this one. */
 		boolean byEdge(double far, double down) {
-			return faces.inside(faces.toFlat(at, new Vector3d())) < Math.max(faces.band(at.y), faces.band(at.y + down)) + far;
+			double near = Math.max(Math.max(faces.band(at.y), faces.band(at.y + down)), faces.standsOut(Math.max(at.y, at.y + down) + TALL));
+			return faces.inside(faces.toFlat(at, new Vector3d())) < near + far;
 		}
 
 		/** How far, 0 to 1, up has turned there from the map's to straight away from the body's middle. */
@@ -229,7 +231,7 @@ public final class RoundWalk {
 
 		if (from.y < faces.width() && end.y < faces.width()) {
 			// Under the height the picture goes by columns lean, by an edge: who falls down a shaft stays in it.
-			to.set(faces.fromFlat(end.x, from.y), end.y, faces.fromFlat(end.z, from.y));
+			to.set(besideTheEdge(faces.fromFlat(end.x, from.y), from.y, end.y), end.y, besideTheEdge(faces.fromFlat(end.z, from.y), from.y, end.y));
 		}
 
 		double far = to.distance(start.at), most = Math.max(MOST, way.length());
@@ -244,13 +246,21 @@ public final class RoundWalk {
 		entity.setPos(movedTo);
 	}
 
+	/** So near the plane between two faces, in blocks, who falls stays beside it: down in the ground that goes in under them, and they would be on the one face and the other by turns. */
+	private static final double BESIDE = 0.45;
+
+	/** How far out along one way of the map someone is who comes from one height over the body's middle to another, straight down but for that. */
+	private static double besideTheEdge(double along, double from, double to) {
+		return Math.copySign(Math.min(Math.abs(along), to - Math.min(from - Math.abs(along), BESIDE)), along);
+	}
+
 	/** Into how many steps a fall by an edge is divided, and by how much, in blocks, the walls may push one aside on the way. */
 	private static final int FALL_STEPS = 8;
 	private static final double ASIDE = 0.5;
 
 	/**
 	 * How far down something fits that falls by an edge. On a ball the ground gets smaller the deeper it lies: in a hole dug there the walls come
-	 * together. They push one aside, if there is room; between two of them one stands, as on a ledge. (Not deep down: {@link RoundDeep}.)
+	 * together. They push one aside, if there is room; between two of them one stands, as on a ledge. (Not under the ground: {@link RoundDeep}.)
 	 *
 	 * @return the height over the body's middle, or not a number if it fits all the way, or comes to a floor
 	 */
@@ -264,7 +274,7 @@ public final class RoundWalk {
 		for (int i = 1; i <= FALL_STEPS; i++) {
 			Vector3d at = new Vector3d(start.at.x, start.at.y + down * i / FALL_STEPS, start.at.z), fits = fits(entity, start, at, last, true);
 
-			if (fits == FLOOR || !at.equals(fits) && entity instanceof LocalPlayer player && RoundDeep.begins(player, start.frame, at)) {
+			if (fits == FLOOR || !at.equals(fits) && RoundDeep.begins(start.frame, at)) {
 				return Double.NaN;
 			}
 
@@ -279,17 +289,24 @@ public final class RoundWalk {
 	}
 
 	/**
-	 * Come to a place by an edge: pushed aside by the walls there, or where there is no room for that, not let in between them. Over the ground
-	 * it is run into as it is drawn anyway, on the way: there only what its map has says more.
+	 * Come to a place by an edge: pushed aside by the walls there. Over the ground it is run into as it is drawn anyway, on the way: there only what
+	 * its map has says more. And where the walls are drawn too near each other for it, but are not: in a shaft dug where the ground is lower than along
+	 * the edge, one hung in the air (found on 2026-12-28). Who is in a block already, by sand that fell on them, say, goes by the map alone: that lets
+	 * them out of it, as anywhere.
 	 */
 	private static void intoTheClear(Entity entity, Place start, Vector3d at) {
-		boolean drawn = at.y < start.faces.width();
+		boolean drawn = at.y < start.faces.width() && !isInOne(entity, start);
 		Vector3d fits = fits(entity, start, at, at.y, drawn);
 
 		if (fits == null) {
 			// Straight down at least, or up.
 			at.set(start.at.x, at.y, start.at.z);
 			fits = fits(entity, start, at, at.y, drawn);
+		}
+
+		if (fits == null && drawn) {
+			RoundDeep.begins(start.frame, at);
+			fits = fits(entity, start, at, at.y, false);
 		}
 
 		if (fits != FLOOR) {
@@ -357,6 +374,19 @@ public final class RoundWalk {
 		return out == null || out != CLEAR && !newInMap(entity, box.move(out.x, 0, out.z), was).isEmpty() ? null : out;
 	}
 
+	/** Whether something is in a block of its own map, by more than a {@link #HAIR}. */
+	private static boolean isInOne(Entity entity, Place start) {
+		AABB box = entity.getDimensions(entity.getPose()).makeBoundingBox(inMap(start.frame, start.at)).deflate(HAIR);
+
+		for (VoxelShape shape : entity.level().getBlockCollisions(entity, box)) {
+			if (shape.toAabbs().stream().anyMatch(box::intersects)) {
+				return true;
+			}
+		}
+
+		return false;
+	}
+
 	/** The blocks of its own map that something would be in there, and was not in before. */
 	private static List<AABB> newInMap(Entity entity, AABB box, AABB was) {
 		AABB in = box.deflate(TOUCH), before = was.deflate(TOUCH);
@@ -387,7 +417,7 @@ public final class RoundWalk {
 	 */
 	private static @Nullable Vector3d aside(Entity entity, Place start, Vector3d at, double above) {
 		Vector3d on = start.frame.face().localToBody().apply(at, new Vector3d());
-		flat = new FlatFaces(start.frame.face(), start.picture.shape().at(at.y).findPast(start.frame.face(), on.x, on.y, on.z, new RoundShape.Spot()).width());
+		flat = new FlatFaces(start.frame.face(), start.picture.shape().findPast(start.frame.face(), on.x, on.y, on.z, new RoundShape.Spot()).width());
 		feet = at.y;
 		Vector3d lies = flat.toFlat(at, new Vector3d());
 		double half = entity.getBbWidth() / 2, x = half * flat.wider(lies.x, at.y), z = half * flat.wider(lies.z, at.y);
@@ -536,9 +566,17 @@ public final class RoundWalk {
 		return out;
 	}
 
-	/** Those of one of the faces, by the box as that has it. */
+	/**
+	 * Those of one of the faces, by the box as that has it.
+	 *
+	 * <p>What the next face has at the ground's height or over it is where it is drawn, by how high the ground is at the edges there. By how high it is
+	 * where they are, those blocks would shift a little with every step: one crept to a drop, stood there and fell (found on 2026-12-28).
+	 *
+	 * <p>Under the height the ground has at an edge columns lean as they are drawn, but one falls straight down in the map, and stands so. There all of
+	 * them are taken as they lie at the height of the feet, whatever their own: so a shaft is as wide to who is in it as it was dug, all the way.
+	 */
 	private static void blocks(Entity entity, FlatFaces faces, Vector3d low, Vector3d high, List<VoxelShape> out) {
-		if (faces.inside(new Vector3d(Mth.clamp(0, low.x, high.x), 0, Mth.clamp(0, low.z, high.z))) <= 0) {
+		if (faces.inside(new Vector3d(Mth.clamp(0, low.x, high.x), 0, Mth.clamp(0, low.z, high.z))) <= -faces.standsOut(high.y)) {
 			return;
 		}
 
@@ -550,14 +588,16 @@ public final class RoundWalk {
 		LevelChunk chunk = null;
 
 		for (int y = Mth.floor(low.y); y <= Mth.floor(high.y); y++) {
-			double at = Mth.clamp(feet, y, y + 1);
-			int maxX = Mth.floor(faces.fromFlat(high.x, at)), maxZ = Mth.floor(faces.fromFlat(high.z, at));
+			double at = feet < faces.width() ? feet : Mth.clamp(feet, y, y + 1);
+			// (A block kept in two faces' maps stands out over an edge from its own only.)
+			boolean over = y + 1 > faces.width();
+			int more = !own && at >= faces.width() ? 1 : 0, maxX = cell(faces, high.x, at, y) + more, maxZ = cell(faces, high.z, at, y) + more;
 
-			for (int x = Mth.floor(faces.fromFlat(low.x, at)); x <= maxX; x++) {
-				for (int z = Mth.floor(faces.fromFlat(low.z, at)); z <= maxZ; z++) {
+			for (int x = cell(faces, low.x, at, y) - more; x <= maxX; x++) {
+				for (int z = cell(faces, low.z, at, y) - more; z <= maxZ; z++) {
 					pos.set(x + map.originX(), y + map.originY(), z + map.originZ());
 
-					if (level.isOutsideBuildHeight(pos) || !map.holdsPlotCell(pos.getX(), pos.getY(), pos.getZ())) {
+					if (level.isOutsideBuildHeight(pos) || !(over ? map.ownsPlotCell(pos.getX(), pos.getY(), pos.getZ()) : map.holdsPlotCell(pos.getX(), pos.getY(), pos.getZ()))) {
 						continue;
 					}
 
@@ -573,7 +613,7 @@ public final class RoundWalk {
 
 					if (!state.isAir()) {
 						for (AABB part : state.getCollisionShape(level, pos, context).toAabbs()) {
-							block(faces, part.move(x, y, z), own, out);
+							block(faces, part.move(x, y, z), y + 1, own, out);
 						}
 					}
 				}
@@ -581,11 +621,28 @@ public final class RoundWalk {
 		}
 	}
 
-	/** A part of a block, given in its face's map, as it lies flat: by the height of the feet, or as near to it as it comes. */
-	private static void block(FlatFaces faces, AABB part, boolean own, List<VoxelShape> out) {
-		double at = Mth.clamp(feet, part.minY, part.maxY);
-		Vector3d a = new Vector3d(faces.upToEdge(part.minX, at), part.minY, faces.upToEdge(part.minZ, at));
-		Vector3d b = new Vector3d(faces.upToEdge(part.maxX, at), part.maxY, faces.upToEdge(part.maxZ, at));
+	/** Which of a face's cells, in this layer of them, what lies flat here at that height is in: down in the ground the last there is, at the most. */
+	private static int cell(FlatFaces faces, double along, double at, int y) {
+		double there = faces.fromFlat(along, at);
+		return Mth.floor(feet < faces.width() ? Mth.clamp(there, -y - 0.5, y + 0.5) : there);
+	}
+
+	/** A part of a block, given in its face's map, as it lies flat: over the ground's height at the edge by the height of the feet, or as near to it as it comes. */
+	private static void block(FlatFaces faces, AABB part, int top, boolean own, List<VoxelShape> out) {
+		double at = feet < faces.width() ? feet : Mth.clamp(feet, part.minY, part.maxY);
+
+		if (!own && at >= faces.width()) {
+			RoundShape shape = RoundView.now().picture().shape();
+			Vector3d a = FlatFaces.drawnThere(shape, faces.face(), new Vector3d(part.minX, at, part.minZ), flat.face(), new Vector3d());
+			Vector3d b = FlatFaces.drawnThere(shape, faces.face(), new Vector3d(part.maxX, at, part.maxZ), flat.face(), new Vector3d());
+			flat.toFlat(a, a).y = part.minY;
+			flat.toFlat(b, b).y = part.maxY;
+			add(a, b, out);
+			return;
+		}
+
+		Vector3d a = new Vector3d(side(faces, part.minX, at, top), part.minY, side(faces, part.minZ, at, top));
+		Vector3d b = new Vector3d(side(faces, part.maxX, at, top), part.maxY, side(faces, part.maxZ, at, top));
 
 		if (b.x - a.x < 1e-6 || b.z - a.z < 1e-6) {
 			return; // (All of it past an edge: there it is the next face's.)
@@ -596,8 +653,17 @@ public final class RoundWalk {
 			faces.over(flat.face(), b, b);
 		}
 
+		add(a, b, out);
+	}
+
+	private static void add(Vector3d a, Vector3d b, List<VoxelShape> out) {
 		Vec3 low = inMap(in, a.min(b, new Vector3d())), high = inMap(in, a.max(b, new Vector3d()));
 		out.add(Shapes.create(low.x, low.y, low.z, high.x, high.y, high.z));
+	}
+
+	/** Where a block's side lies flat: that of the last one in its layer, which reaches up to there, at the edge, also from farther up. */
+	private static double side(FlatFaces faces, double along, double at, int top) {
+		return feet < faces.width() && Math.abs(along) >= top ? Math.copySign(faces.width(), along) : faces.sideToFlat(along, at);
 	}
 
 	/** Whether something is being moved so right now. */

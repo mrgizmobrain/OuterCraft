@@ -294,18 +294,21 @@ public final class AtmosphereSky {
 		double spaceness = between ? 1 : spaceness(body, eye, thin), radius = between ? 1 : body.halfWidth(), top = between ? 0 : airTop(body);
 		float[] haze = overPack ? Haze.overPack(level, minecraft.gameRenderer.mainCamera()) : null;
 
+		double ball = round == null ? 0 : round.picture().amount();
+
 		if (round != null) {
 			RoundShape shape = round.picture().shape();
-			radius = RoundView.radius(shape, 0);
-			top = RoundView.radius(shape, top) - radius;
+			double whole = RoundView.radius(shape, 0);
+			radius = Mth.lerp(ball, radius, whole);
+			top = Mth.lerp(ball, top, RoundView.radius(shape, top) - whole);
 			eye.set(round.skyEye());
 
 			if (haze != null && haze[3] < 1e6f) {
-				haze[3] = (float) (RoundView.radius(shape, haze[3]) - radius);
+				haze[3] = (float) Mth.lerp(ball, haze[3], RoundView.radius(shape, haze[3]) - whole);
 			}
 		}
 
-		fill(buffer, state, mapToBody, mapToGalaxy, eye, radius, round != null, top, thin, spaceness, sun, overPack, skyDepth, FRAME_DAY, haze);
+		fill(buffer, state, mapToBody, mapToGalaxy, eye, radius, ball, top, thin, spaceness, sun, overPack, skyDepth, FRAME_DAY, haze);
 		return buffer;
 	}
 
@@ -316,14 +319,15 @@ public final class AtmosphereSky {
 	 * @param eye the camera, in the body's axes, from its center
 	 * @param sun which way the star is, in the body's axes
 	 * @param radius the body's half-width; if it is drawn as a ball, the radius of that
+	 * @param ball 1 if it is, 0 if not
 	 * @param top how high its air reaches over that
 	 */
-	static void writeFar(GpuBuffer buffer, CameraRenderState state, ClientLevel level, BodySpec body, Vector3d eye, Matrix3d mapToBody, Vector3d sun, double radius, boolean ball, double top) {
+	static void writeFar(GpuBuffer buffer, CameraRenderState state, ClientLevel level, BodySpec body, Vector3d eye, Matrix3d mapToBody, Vector3d sun, double radius, double ball, double top) {
 		fill(buffer, state, mapToBody, new Matrix3d(), eye, radius, ball, top, DistantBodies.thinSky(LocalAir.density(body)), 1, sun, false, 0, clearDay(level), null);
 	}
 
 	/** Writes the shader's settings (atmosphere.glsl's AtmosphereInfo): for the body's air as seen from {@code eye}, its sky through the day as in {@code day}. */
-	private static void fill(GpuBuffer buffer, CameraRenderState state, Matrix3d mapToBody, Matrix3d mapToGalaxy, Vector3d eye, double halfWidth, boolean ball, double top, double thin,
+	private static void fill(GpuBuffer buffer, CameraRenderState state, Matrix3d mapToBody, Matrix3d mapToGalaxy, Vector3d eye, double halfWidth, double ball, double top, double thin,
 			double spaceness, Vector3d sun, boolean overPack, float skyDepth, float[] day, float @Nullable [] haze) {
 		try (GpuBufferSlice.MappedView view = buffer.map(false, true)) {
 			Std140Builder into = Std140Builder.intoBuffer(view.data());
@@ -341,7 +345,7 @@ public final class AtmosphereSky {
 					.putVec4(haze == null ? 0 : haze[0], haze == null ? 0 : haze[1], haze == null ? 0 : haze[2], haze == null ? 0 : haze[3])
 					.putVec4(EclipseLight.left().x, EclipseLight.left().y, EclipseLight.left().z, overPack ? EclipseLight.dark() : 0)
 					.putVec4((float) Mth.positiveModulo(state.pos.x, EclipseLight.SIZE), (float) Mth.positiveModulo(state.pos.y, EclipseLight.SIZE),
-							(float) Mth.positiveModulo(state.pos.z, EclipseLight.SIZE), ball ? 1 : 0);
+							(float) Mth.positiveModulo(state.pos.z, EclipseLight.SIZE), (float) ball);
 
 			for (int at = 0; at < day.length; at += 4) {
 				into.putVec4(day[at], day[at + 1], day[at + 2], day[at + 3]);

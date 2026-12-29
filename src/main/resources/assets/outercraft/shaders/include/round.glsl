@@ -5,12 +5,12 @@
 // vectors, what a function finds left in the values below. Whoever includes it gives it the heights along the planet's edges:
 //     float outercraft_edge(int edge, int step)
 
-// What it goes by: the planet's half-width, and the player's depth (how far from the middle they are, how far under the ground, 0 to 1,
-// and how big a shell the ball is taken to be for that).
+// What it goes by: the planet's half-width, and which face the block belongs to that a place is one of: the number of its axis (1 to 3), less than
+// nothing for the one on its negative side; 0 to go by the place itself. And how high up, from the middle, nothing is drawn out over an edge: the
+// sea's level, for its water (0: everything is).
 float ocr_r;
-float ocr_level;
-float ocr_under;
-float ocr_shell;
+float ocr_face;
+float ocr_sea;
 
 // What it finds: where a place is drawn, from the ball's middle, which way out is there, and how much of it is where it really is.
 float ocr_x;
@@ -21,7 +21,23 @@ float ocr_wayY;
 float ocr_wayZ;
 float ocr_high;
 
-// Within itself.
+// And how far out over the next face it is, in blocks. Which face's place it was drawn as, told as ocr_face is; and which other one's it is as much,
+// if any: on the plane between the two, or past it, under the height of the edge.
+float ocr_over;
+float ocr_as;
+float ocr_other;
+
+// How deep it is under the height of its face's edge.
+float ocr_deep;
+
+// For who is down there: how deep, how high the edges are there from the middle, and how much smaller the ball gets with each block down.
+float ocr_layer;
+float ocr_layerWidth;
+float ocr_thinner;
+
+// Within itself: whether a place past the edge is drawn past it, 1 or 0, and how far from the middle the edges are taken to be.
+float ocr_past;
+float ocr_width;
 float ocr_zr;
 float ocr_zi;
 float ocr_wr;
@@ -42,9 +58,44 @@ float ocr_along(int edge, float t) {
     return from + (outercraft_edge(edge, i + 1) - from) * (x - float(i));
 }
 
-float ocr_fromEdge(float s, float t) {
-    float from = t >= 0.0 ? t * t / (4.0 + t * 3.3333333) : -t + min(-t * 2.0, 8.0);
-    return s >= from ? s : max(0.0, s + t) * from / max(from + t, 1.0e-9);
+// From how far from the middle on places go to where they really are, in half-widths.
+float ocr_highFrom(float halfWidth) {
+    return max(0.82 * (1.7320508 + (32.0 + clamp(halfWidth, 64.0, 128.0)) / halfWidth), 2.1);
+}
+
+float ocr_left(float t, float w) {
+    if (t <= 0.28125 * w) {
+        return min(t, 0.0);
+    }
+
+    float high = (ocr_highFrom(w) * 0.70710678 - 1.0) * w;
+    return t * ocr_smooth((t - 0.58 * high) / (0.42 * high));
+}
+
+float ocr_pastEdge(float s, float t, float w) {
+    float out0 = ocr_left(t, w);
+
+    if (out0 == 0.0) {
+        return s;
+    }
+
+    float side = s + out0 >= 0.0 ? s : -s - 2.0 * out0;
+    float drawn = side;
+
+    if (t > 0.0) {
+        float from = t * t / (4.0 + t * 3.3333333);
+        drawn = side >= from ? side : (side + out0) * from / max(from + out0, 1.0e-9);
+    } else {
+        float over = max(min(-4.0 * t, w + t), 1.0e-6);
+        float left0 = clamp(1.0 - (side + t) / over, 0.0, 1.0);
+        drawn = side + t * left0 * left0;
+    }
+
+    return s + out0 >= 0.0 ? drawn : -drawn;
+}
+
+float ocr_from(float across, float height, float w) {
+    return clamp(ocr_pastEdge(w - across, height - w, w), -w * ocr_past, w) / w;
 }
 
 void ocr_term(float k) {
@@ -54,7 +105,9 @@ void ocr_term(float k) {
 }
 
 // Lays a face on the ball.
-void ocr_lay(float p, float q) {
+void ocr_lay(float p0, float q0) {
+    float p = abs(p0);
+    float q = abs(q0);
     float near = min(p, q);
     float far = max(p, q);
     float corner = sqrt(p * p + q * q);
@@ -96,6 +149,15 @@ void ocr_lay(float p, float q) {
     ocr_a = p <= q ? x : y;
     ocr_up = h - 1.0;
     ocr_b = p <= q ? y : x;
+
+    // Past an edge the ball goes on as on this side of it, mirrored.
+    if (p0 < 0.0) {
+        ocr_up = ocr_a;
+        ocr_a = h - 1.0;
+    } else if (q0 < 0.0) {
+        ocr_up = ocr_b;
+        ocr_b = h - 1.0;
+    }
 }
 
 float ocr_off(float along) {
@@ -116,47 +178,54 @@ float ocr_size(float p, float q) {
 
 // How far from the ball's middle what is this far out along its face's axis is drawn, where blocks are drawn this big.
 float ocr_out(float height, float size) {
-    float over = (height - ocr_shell) / ocr_shell;
+    float over = (height - ocr_r) / ocr_r;
     float tall = ocr_smooth((over - 0.1) * 1.6666667);
-    return 1.2294585 * ocr_shell * exp(size * 0.81336625 * (over * (1.0 - tall) + log(max(1.0 + over, 1.0e-6)) * tall));
+    return 1.2294585 * ocr_r * exp(size * 0.81336625 * (over * (1.0 - tall) + log(max(1.0 + over, 1.0e-6)) * tall));
 }
 
-// Where a place of the planet (from its middle, in its own axes) is drawn.
-void ocr_find(float x, float y, float z) {
-    float ax = abs(x);
-    float ay = abs(y);
-    float az = abs(z);
-    int up = ay >= ax && ay >= az ? 1 : ax >= az ? 0 : 2;
+// Where a place is drawn as one of the face whose axis this is.
+void ocr_on(int up, float sign0, float x, float y, float z) {
     float h = up == 0 ? x : up == 1 ? y : z;
     float p = up == 0 ? y : up == 1 ? z : x;
     float q = up == 0 ? z : up == 1 ? x : y;
-    float height = max(abs(h), 1.0e-6);
+    float height = max(h * sign0, 1.0e-6);
     float across = abs(p);
     float beside = abs(q);
-    float sign0 = h >= 0.0 ? 1.0 : -1.0;
     float sign1 = p >= 0.0 ? 1.0 : -1.0;
     float sign2 = q >= 0.0 ? 1.0 : -1.0;
     int afterUp = up == 2 ? 0 : up + 1;
     int beforeUp = up == 0 ? 2 : up - 1;
-    int first = beforeUp * 4 + (h >= 0.0 ? 1 : 0) + (p >= 0.0 ? 2 : 0);
-    int second = afterUp * 4 + (q >= 0.0 ? 1 : 0) + (h >= 0.0 ? 2 : 0);
-    float cornerHeight = ocr_along(first, sign2);
-    float a = across / height;
-    float b = beside / height;
-    float w = ocr_r;
-    float fromP = 0.0;
-    float fromQ = 0.0;
+    int first = beforeUp * 4 + (sign0 > 0.0 ? 1 : 0) + (p >= 0.0 ? 2 : 0);
+    int second = afterUp * 4 + (q >= 0.0 ? 1 : 0) + (sign0 > 0.0 ? 2 : 0);
+    float one = ocr_along(first, clamp(1.0 - abs(1.0 - beside / ocr_r), 0.0, 1.0) * sign2);
+    float other = ocr_along(second, clamp(1.0 - abs(1.0 - across / ocr_r), 0.0, 1.0) * sign1);
 
     for (int k = 0; k < 2; k++) {
-        float fa = a * a;
-        float fb = b * b;
-        w = ocr_r + ocr_along(first, b * sign2) * fa + ocr_along(second, a * sign1) * fb - cornerHeight * fa * fb;
-        w += (min(w, ocr_level) - w) * ocr_under;
-        fromP = min(ocr_fromEdge(w - across, height - w) / w, 1.0);
-        fromQ = min(ocr_fromEdge(w - beside, height - w) / w, 1.0);
-        a = 1.0 - fromP;
-        b = 1.0 - fromQ;
+        one = ocr_along(first, (1.0 - abs(ocr_from(beside, height, ocr_r + one))) * sign2);
+        other = ocr_along(second, (1.0 - abs(ocr_from(across, height, ocr_r + other))) * sign1);
     }
+
+    float a = 1.0 - abs(ocr_from(across, height, ocr_r + one));
+    float b = 1.0 - abs(ocr_from(beside, height, ocr_r + other));
+    float offA = 1.0 - a * a;
+    float offB = 1.0 - b * b;
+    float byOne = a * a * offB;
+    float byOther = b * b * offA;
+    float all0 = byOne + byOther + offA * offB;
+    float w = ocr_r + (all0 > 0.0 ? (one * byOne + other * byOther) / all0 : across >= beside ? one : other);
+    float fromP = ocr_from(across, height, w);
+    float fromQ = ocr_from(beside, height, w);
+
+    if (fromP < 0.0 && fromQ < 0.0) {
+        float less = fromP - fromQ;
+        fromP = min(less, 0.0);
+        fromQ = min(-less, 0.0);
+    }
+
+    ocr_as = (float(up) + 1.0) * sign0;
+    ocr_width = w;
+    ocr_deep = max(w - height, 0.0);
+    ocr_over = max(-min(fromP, fromQ), 0.0) * w;
 
     ocr_lay(fromP, fromQ);
     float far = ocr_out(height, ocr_size(fromP, fromQ));
@@ -166,8 +235,55 @@ void ocr_find(float x, float y, float z) {
     ocr_wayX = up == 0 ? alongUp : up == 1 ? alongAfter : alongNext;
     ocr_wayY = up == 0 ? alongNext : up == 1 ? alongUp : alongAfter;
     ocr_wayZ = up == 0 ? alongAfter : up == 1 ? alongNext : alongUp;
-    ocr_high = ocr_smooth((sqrt(x * x + y * y + z * z) / ocr_r - 2.0) * 0.90909091);
+    ocr_high = ocr_smooth(sqrt(x * x + y * y + z * z) / ocr_r - ocr_highFrom(ocr_r));
     ocr_x = ocr_wayX * far + (x - ocr_wayX * far) * ocr_high;
     ocr_y = ocr_wayY * far + (y - ocr_wayY * far) * ocr_high;
     ocr_z = ocr_wayZ * far + (z - ocr_wayZ * far) * ocr_high;
+}
+
+float ocr_leans(float from, float layer) {
+    return ocr_pastEdge(max(from, layer), -layer, ocr_layerWidth);
+}
+
+// How far toward the edge they are so far from the place just found is moved, for their own column to be drawn upright: see
+// dev.outercraft.round.Upright.
+float ocr_aside(float from, float away) {
+    float layer = clamp(ocr_deep, max(ocr_layer - 16.0, 0.0), ocr_layer + 16.0);
+    return (ocr_leans(from, layer) - ocr_leans(from, ocr_layer)) * (1.0 - (layer - ocr_layer) * ocr_thinner) * (1.0 - ocr_smooth((away - 24.0) * 0.025));
+}
+
+// Where a place of the planet (from its middle, in its own axes) is drawn.
+void ocr_find(float x, float y, float z) {
+    float ax = abs(x);
+    float ay = abs(y);
+    float az = abs(z);
+    int over = ay >= ax && ay >= az ? 1 : ax >= az ? 0 : 2;
+    float sign0 = (over == 0 ? x : over == 1 ? y : z) >= 0.0 ? 1.0 : -1.0;
+    ocr_other = 0.0;
+
+    if (ocr_face == 0.0) {
+        ocr_past = 0.0;
+        ocr_on(over, sign0, x, y, z);
+        return;
+    }
+
+    int up = int(abs(ocr_face) - 0.5);
+    float sign1 = ocr_face > 0.0 ? 1.0 : -1.0;
+    float height = (up == 0 ? x : up == 1 ? y : z) * sign1;
+    ocr_past = height > ocr_sea ? 1.0 : 0.0;
+    ocr_on(up, sign1, x, y, z);
+
+    int other = up == 0 ? (ay >= az ? 1 : 2) : up == 1 ? (ax >= az ? 0 : 2) : (ax >= ay ? 0 : 1);
+    float along = other == 0 ? x : other == 1 ? y : z;
+    float sign2 = along >= 0.0 ? 1.0 : -1.0;
+
+    if (height < ocr_width && along * sign2 > height - 0.001) {
+        ocr_other = (float(other) + 1.0) * sign2;
+
+        // (Under the edge's height what is past the plane between two faces is the next one's place, whosever block it is.)
+        if (along * sign2 > height) {
+            ocr_past = 0.0;
+            ocr_on(other, sign2, x, y, z);
+        }
+    }
 }

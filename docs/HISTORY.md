@@ -745,6 +745,80 @@ Asked for: advancements for the key aspects of the game, and the recipes of all 
 
 **Checked:** in the game by a section of its own, `digging`. A scripted player digs a tunnel 30 deep out to the next face, crosses a cave with a pool and one with lava, goes about in a room past the boundary, falls down a shaft, rides a horse through a tunnel and back, digs a shaft, climbs a ladder in it and digs out of it: up turns once where they come out or are caught, never otherwise, they lose no health but in the lava, and nearly all they dug is in their pockets. On a ball the same for the tunnel, the shaft and the ladder, and four holes right at an edge. Going over an edge on a ball is judged by the pace just before and after now: at most 0.004 blocks off it in a frame. Then the full suite with Sodium (593 unit tests, every in-game section, the dedicated server's too, 54 minutes), and `faces`, `edges`, `digging` and `round` without. Not tried: underground with a shader pack, and two real players.
 
+### Play-test fixes, round 5: whole blocks at round edges, still caves, switching sides underground (2026-12-28)
+
+**Asked for,** after a play-test with Round Worlds on: a new name for an advancement; Fire Resistance to keep one safe on stars; "a little too sticky tunneling and caving over and around edges [...] if there is room to stand or crawl in a space without falling back over an edge the player should switch sides"; things standing at the edges of a ball that don't look squished; and caves whose blocks don't "shift around" as one goes up and down.
+
+- **"One Small Step On Pebble" is now "Skipping Stones".**
+- **Fire Resistance bears any star's heat** (`StarHeat`), the lava's too, as long as it lasts. It used to stand in for six levels of Fire Protection.
+
+**Things at the edges of a ball are drawn whole** (`RoundShape`)
+- **Before,** what stood over an edge had to share the room there: the two faces' columns lean toward each other, so everything was squeezed the more, the taller and the nearer to the edge it was. Ice spikes became thin blades.
+- **Now each face's blocks keep their width,** also where that takes them over the edge into the next face's. What the two have there overlaps. The picture tells which face's block it is drawing (`ocr_face`), and those standing out over the other's are pushed a hair farther off, so that nothing flickers.
+- **High up** the room over an edge still has to close, or there would be a gap on the way to space. That begins 44 blocks up on a planet 192 wide, 55 on Cradle and 33 on small moons, so only the top of the tallest things gets thinner.
+- **The ground at an edge is measured for each edge by itself,** so that both sides agree to the last bit on hills and at corners.
+- **What the picture says goes for all else:** the crosshair, the outline, creatures standing out there, thrown things, what is in view, and where one walks. Blocks that lie on the boundary itself are kept in both faces' maps: only the one that owns them has them stand out, or one ran into, and pointed at, what isn't there.
+- **The price:** where the ground is higher than the edge's smoothed height, both faces have a block in the same place for a column or two. Who digs one away finds the other.
+
+**What else was thought of:** spreading the squeeze over a wider strip (more things a little thin instead of a few very thin); letting things lean apart with a gap between; cutting off what hangs over; and the ball only from space, with the cube near the ground.
+
+**Caves stay still** (`RoundDeep`)
+- On a ball each layer of blocks is a little smaller than the one over it, and the picture is laid by where one stands. So with every block up or down all walls moved a bit.
+- **Under the ground all is drawn as it is built,** as with Round Worlds off. It begins 3 blocks down where it is dark or near an edge, 10 blocks down anywhere else, or sooner where walls close in, and ends on the way up less than a block below the ground. The picture goes over from one to the other in half a second. The server is told, for thrown things and reach.
+- **No more hanging in a shaft.** Where the ground is lower than along the edge near it, the walls of a hole lean together as drawn, and one hung between them, as deep as three blocks down. Where the blocks themselves leave room one falls now.
+
+**Switching sides underground** (`Room`, `ClientHandoff.room`)
+- Past a boundary down there a player used to keep their gravity for good. Now it is looked at whether there is **room on the other side:** a place within a block or so where they come to rest, standing or crouching, with at least as much floor round it as on their side, or plenty, and from which a step doesn't send them back down over the boundary. Only floor on the new side counts.
+- **A long tunnel straight out has none:** by the next face's gravity it is a shaft. There they walk on as before, until it opens into a room or comes out.
+- **A shaft straight down** near an edge leaves nowhere to go on foot, so from two blocks past the boundary on it is one to crawl along. Elsewhere nobody is made to crawl.
+- **Who comes straight back** over the boundary, mostly by falling down the way they came, is left as they are round there for a minute, so as not to go round in circles at a ledge.
+- **Ladders** keep to whom they were put up for: one that goes up by the gravity one has is climbed on, one that goes up by the next face's is taken hold of.
+- **A horse** switches in the same way. What is dug out stays by who digs it, on whichever side they are.
+
+**Checked:** in the game, `digging` with the new rule, on a cube and on a ball: a tunnel 30 deep walked and dug out to the next face, a cave with a ledge, a pool and lava across the boundary, a fall, a ride; a room and a tunnel into one, where one switches sides at once and once only; back down that tunnel and in again; a shaft, which turns into a crawl; ladders down and up all of it. `round`: walls, steps, drops and rides by an edge where they are drawn, going over one as evenly as before (at most 0.002 blocks off in a frame), the way into space without a jump, and the crosshair in 1,200 looks round an edge full of blocks never on another one than is drawn there. `survival`: three seconds on Lantern without armor and without harm, and burning half a second after the potion wears off. With Sodium also `advancements`, `faces`, `edges`, `climb`, `core`, `seaedges`, `caverns` and `server`; without it `faces`, `edges`, `digging` and `round`. All unit tests. By eye on a copy of the user's world, at the spot of their screenshot, with BSL, Complementary Unbound, Bliss, Solas and Photon, and in a cave from two heights with BSL. Then the full suite in one go, for rounds 5 and 6 together. Not done yet: two real players.
+
+### Play-test fixes, round 6: no holes at round edges, the seabed there, and where Round Worlds go (2026-12-28)
+
+**Asked for,** with three screenshots from an edge with Round Worlds on: "Sometimes I can see through the world and blocks get warped a ton especially when underwater", and a setting for whether planets are round in space, on the surface too, or always.
+
+**Holes in the ground** (`RoundShape`)
+- **Where:** along an edge, wherever the ground was lower than the edge's smoothed height: a ditch, a pit, a seabed. That came with round 5, which drew each face's blocks at their full width.
+- **Why:** a cube's faces get narrower farther down, so there a face ends before it comes to where the edge is drawn. Nothing was drawn between the two.
+- **Now what there is of a face is spread out to the edge** (`fromEdgeUnder`), over 4 blocks for each block down. Blocks there are half as wide again at most.
+- **A block that reaches past the plane between two faces** down there counts as the next face's from there on (`findOfBlock`), for the crosshair and what is in view too.
+
+**The seabed** (`EdgeHeights`)
+- **The picture used to be folded at sea level,** so everything on the seabed was below the edge's height and leaned, the more the deeper. Now it is folded at the seabed, down to 6 blocks under the sea; deeper seas have their floor spread as above.
+- **Water ends at the edge.** It was drawn out over it like blocks are, so there were two surfaces over each other, or a strip with none. Blocks one sees through now have numbers of their own (`RoundUniforms.layers`).
+- **With shader packs** the water right on an edge was lit as if it stood on its side, a bright strip along the shore with BSL. Each half of such a block is now turned as the face it lies on (`PackBend`).
+
+**Round Worlds has four choices** (`ClientSettings.RoundWorlds`): OFF, In Space, Space and Surface, Always. The key goes from each to the next. Who had it on before has Space and Surface, which is the same.
+- **In Space:** planets in the sky are balls, and the one a player is on is a cube. It turns into a ball on the way up (`RoundPictures.fromHighUp`), from about 210 blocks over Cradle's ground until just under where its space begins. The haze, the clouds' and the ground's light go over from the one to the other as the shape does, with a shader pack too: a cube with round edges and corners has haze of its own (`atmosphere.glsl`). The server takes the player for one who sees a cube until it is all a ball.
+- **Always:** the ground is never drawn as it is built. A level tunnel goes on level under the next face, and one digs straight down near an edge.
+
+**Upright underground** (`Upright`)
+- **The trouble with Always:** under an edge's height columns of blocks lean toward it as they are drawn, by 45 degrees and more. Looking straight down one dug out the block beside the one one stood on, and in a tunnel the lower block at its end leaned back out of reach.
+- **Now the column someone is in is drawn upright:** each layer of blocks is moved aside by as much as it leans there, the same on the graphics card and for the crosshair. Within 5 degrees, where it was up to 55.
+- **One's feet stay straight under one's eyes** (`Upright.over`). The picture is laid by the place at eye level, and by that plane this was up to a block off from the feet: in a tunnel one was held back just before going over.
+- **Less and less within 6 blocks of the plane between two faces:** there the columns of both end, which run square to each other, and the picture would jump as one goes over. It was 4 blocks at first, and a tunnel's ceiling went by at 13 times walking speed a block before the plane; over 6 it is 2.4 times.
+- One stands and falls by the blocks as they were dug (`RoundWalk.side`).
+
+**The crosshair on uneven edges** (`FlatFaces.drawnThere`), found by the tests on the way: what the next face has standing out over an edge was looked for by the height the ground has at the edge where a piece of the line begins, for both of its ends. Where that height goes up and down it was up to 0.3 blocks off, so that now and then a block was missed or the one beside it hit. Now it is exact.
+
+**One's own body from outside** (third person) stood as high as one's eyes in a ditch by an edge. It stands on the floor.
+
+**Sneaking at a drop by an uneven edge:** what the next face has standing out over it was laid out by the edge's height at the player's own place, and shifted by a hair with each step. One stopped at the rim, stood there and fell. Those blocks are where they are drawn now, too (`RoundWalk.blocks`).
+
+**Leads and fishing lines over a sunken edge:** they were measured by the fold as drawn, on the server and so for everyone. With that at the sea's bed, up to six blocks lower, the ends lay past each other: a boat would be towed away from who went ahead of it. What is tied moves by its map, so it is pulled the way the ground runs there. The ground that isn't seen between them counts for ten blocks at the most, so it doesn't break a lead (`Tethers.way`).
+
+**In a block by an edge** (sand that fell on one, or a teleport into rock) one stayed, below the ground's height there: the walls as drawn were asked whether there was room, and one's own block said no. Who is in one goes by the map alone, and is pushed out as anywhere (`RoundWalk.intoTheClear`).
+
+**A twitch on every way down from space,** with Round Worlds off as well: some 210 blocks over Cradle's ground the view turned by a quarter of a degree at once. It leans there toward where up points in space, and counted as upright from a quarter of a degree on. Now it leans until that is really gone, and the last step is drawn in between like any (`PlayerOrientation`).
+
+**Tests that had to change:** the test world's paved edge lies over a sea and is folded some six blocks lower now, so checks that placed things by the map measure as drawn. One counted ground still being built after another section as built by the switch. One took Cradle's clouds seen from its own space for far-off ones, and passed only when some other planet was in view.
+
+**Checked:** in the game, `digging` with Always too: a level tunnel dug by the crosshair on under the next face, straight down by an edge, and out of a block set where one stands. `round` on ground laid over a sea at an edge: walls stop one within 0.024 blocks of where they are drawn (0.077 before), steps, jumps and drops from both sides, horse and boat, the crosshair on 664 lines that come to a block (none wrong or missed), camera, rain, a cow on a lead and a fishing line; the way into space with each choice, and that the choices build none of the ground again. With Sodium also `faces`, `edges`, `climb`, `space`, `speed`, `seaedges`, `caverns`, `far`, `core`, `planets`, `clouds`, `settings`, `nether`, `moon`, `survival` and `server`, and with Iris `mods`; without Sodium `faces`, `edges`, `digging` and `round`. All unit tests. By eye on a copy of the user's world: the trench and the shore of their screenshots from the same places as before, with BSL too, and a tunnel by an edge with Always. Then the full suite in one go, for rounds 5 and 6 together. Not done yet: two real players.
+
 ## Main risks
 
 | Risk | Mitigation |

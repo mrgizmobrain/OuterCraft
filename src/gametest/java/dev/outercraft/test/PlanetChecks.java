@@ -1011,6 +1011,21 @@ final class PlanetChecks {
 		context.waitTicks(10);
 		int onPebble = context.computeOnClient(mc -> CloudShellRenderer.nearQuadsDrawn);
 
+		// Over it, in its space, Cradle is one of the far-off planets, somewhere round about.
+		BodySpec pebble = universe.body(1);
+		FaceTransform overPebble = pebble.spaceTransform();
+		launch(server, overPebble.originX() + 0.5, overPebble.originY() + pebble.ceilingRadius() + 100, overPebble.originZ() + 0.5, 0, 0, 0);
+		server.runOnServer(OuterCraftClientGameTest::letPlayerHover);
+		context.waitFor(mc -> isIn(mc.player.getX(), mc.player.getY(), mc.player.getZ(), pebble.spaceFrame()), 100);
+		context.waitTicks(60);
+		int farShells = 0;
+
+		for (Direction way : Direction.values()) {
+			context.runOnClient(mc -> aim(mc, Vec3.atLowerCornerOf(way.getUnitVec3i())));
+			context.waitTicks(5);
+			farShells = Math.max(farShells, context.computeOnClient(mc -> CloudShellRenderer.farShellsDrawn));
+		}
+
 		// From space, over Cradle's top face, high above its ceiling.
 		FaceTransform space = cradle.spaceTransform();
 		Vector3d up = cradle.frame(CubeFace.POS_Y).plotToSpace(new Vector3d(top.originX() + 0.5, top.originY() + cradle.halfWidth(), top.originZ() + 0.5),
@@ -1026,7 +1041,7 @@ final class PlanetChecks {
 			mc.gui.hud.getChat().clearMessages(false);
 		});
 		context.waitTicks(10);
-		int farShells = context.computeOnClient(mc -> CloudShellRenderer.farShellsDrawn);
+		int fromSpace = context.computeOnClient(mc -> CloudShellRenderer.nearQuadsDrawn);
 		context.takeScreenshot("phase6c3-clouds-from-space");
 
 		// With the game's clouds off in its settings, none of these either: overhead (as over Cradle here, in its space) or far off.
@@ -1037,13 +1052,14 @@ final class PlanetChecks {
 		context.waitTicks(10);
 		int whenOnAgain = context.computeOnClient(mc -> CloudShellRenderer.nearQuadsDrawn);
 
-		OuterCraft.LOGGER.info("Clouds: {} quads overhead on Cradle in clear weather, {} in rain; the game's own cloud color kept (alpha {}); {} over Pebble; {} shells drawn from space",
-				dryQuads, wetQuads, flatColor, onPebble, farShells);
+		OuterCraft.LOGGER.info("Clouds: {} quads overhead on Cradle in clear weather, {} in rain; the game's own cloud color kept (alpha {}); {} over Pebble; {} quads from Cradle's space, {} planets' from Pebble's",
+				dryQuads, wetQuads, flatColor, onPebble, fromSpace, farShells);
 		check(dryQuads > 1000, "Cradle's cloud shell should be drawn overhead");
 		check(flatColor > 100, "the clouds should be drawn in a color that shows (the game's cloud color, alpha " + flatColor + ")");
 		check(wetQuads > dryQuads * 1.2, "rain should thicken the clouds: " + dryQuads + " -> " + wetQuads);
 		check(onPebble == 0, "airless Pebble should have no clouds");
-		check(farShells >= 1, "from space, Cradle's clouds should be drawn over it");
+		check(fromSpace > 1000, "from space, Cradle's clouds should be drawn over it: " + fromSpace);
+		check(farShells >= 1, "from Pebble's space, Cradle's clouds should be drawn over it, far off");
 		check(whenOff == 0 && whenOnAgain > 0, "with the game's clouds off, OuterCraft's should be too: " + whenOff + " drawn, and " + whenOnAgain + " with them on again");
 
 		command(server, "execute as @p run oc tp cradle top");

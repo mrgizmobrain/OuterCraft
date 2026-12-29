@@ -25,6 +25,9 @@ import dev.outercraft.math.CubeFace;
 import dev.outercraft.round.EdgeHeights;
 import dev.outercraft.round.RoundPicture;
 import dev.outercraft.round.RoundShape;
+import dev.outercraft.round.Upright;
+import dev.outercraft.universe.BodySpec;
+import dev.outercraft.worldgen.PlanetTerrain;
 
 /**
  * What the vertex shaders of blocks, of the far ground and of whole planets go by to draw a planet as a ball (Phase 10): one block of
@@ -38,21 +41,26 @@ public final class RoundUniforms {
 	public static final String NAME = "OuterCraftRound";
 	public static final BindGroupLayout LAYOUT = BindGroupLayout.builder().withUniform(NAME, UniformType.UNIFORM_BUFFER).build();
 
-	private static final int HEIGHTS = EdgeHeights.EDGES * (EdgeHeights.STEPS + 1), SIZE = HEIGHTS * 4 + 16 + 3 * 64 + 2 * 16;
+	private static final int HEIGHTS = EdgeHeights.EDGES * (EdgeHeights.STEPS + 1), SIZE = HEIGHTS * 4 + 16 + 3 * 64 + 5 * 16;
 	private static final int USAGE = GpuBuffer.USAGE_UNIFORM;
 
 	private static @Nullable DynamicGpuDataStorageMapped<Numbers> storage;
 	private static @Nullable GpuBuffer nothing;
 	private static boolean written;
-	/** This frame's numbers for the blocks of each face, once worked out, and those of the face being drawn (null: the camera's own). */
-	private static final @Nullable GpuBufferSlice[] faces = new GpuBufferSlice[CubeFace.ALL.length];
-	private static @Nullable GpuBufferSlice drawing, body;
+	/** This frame's numbers for the blocks of each face, once worked out, then those for its water. */
+	private static final @Nullable GpuBufferSlice[] faces = new GpuBufferSlice[CubeFace.ALL.length * 2];
+	private static @Nullable GpuBufferSlice body;
+	/** Another face than the camera's, being drawn (null: none), and by what. */
+	private static @Nullable CubeFace other;
+	private static Matrix4fc otherDraw = new Matrix4f();
+	/** Whether blocks one sees through are: a sea is drawn no farther than a planet's edge, or there would be two over each other there. */
+	private static boolean water;
 
 	private RoundUniforms() {
 	}
 
 	/** The numbers for one draw, in single precision as the graphics card has them. */
-	private record Numbers(RoundShape shape, Matrix4f toBody, Matrix4f drawn, Matrix4f nearby, Vector3d feet, double near, double amount, Vector3dc light) implements DynamicGpuDataStorage.DynamicGpuData {
+	private record Numbers(RoundShape shape, @Nullable CubeFace face, double sea, Matrix4f toBody, Matrix4f drawn, Matrix4f nearby, Vector3d feet, double near, double amount, Vector3dc light, @Nullable Upright upright, Vector3d next, Vector3d after) implements DynamicGpuDataStorage.DynamicGpuData {
 		@Override
 		public void write(ByteBuffer into) {
 			EdgeHeights edges = shape.edges();
@@ -63,15 +71,20 @@ public final class RoundUniforms {
 				}
 			}
 
-			Std140Builder.intoBuffer(into).putVec4((float) shape.halfWidth(), (float) shape.level(), (float) shape.under(), (float) shape.shell())
+			Std140Builder.intoBuffer(into).putVec4((float) shape.halfWidth(), face == null ? 0 : face.sign() * (face.axis() + 1), (float) sea, 0)
 					.putMat4f(toBody).putMat4f(drawn).putMat4f(nearby).putVec4((float) feet.x, (float) feet.y, (float) feet.z, (float) near)
-					.putVec4((float) amount, (float) light.x(), (float) light.y(), (float) light.z());
+					.putVec4((float) amount, (float) light.x(), (float) light.y(), (float) light.z())
+					.putVec4((float) next.x, (float) next.y, (float) next.z, upright == null ? 0 : (float) upright.fromNext())
+					.putVec4((float) after.x, (float) after.y, (float) after.z, upright == null ? 0 : (float) upright.fromAfter())
+					.putVec4(upright == null ? 0 : (float) upright.deep(), upright == null ? 0 : (float) upright.width(), upright == null ? 0 : (float) upright.thinner(), 0);
 		}
 	}
 
 	/** Called at the start of each frame, once it is known what it is drawn by. */
 	static void startFrame() {
-		drawing = body = null;
+		body = null;
+		other = null;
+		water = false;
 		Arrays.fill(faces, null);
 
 		if (storage != null && written) {
@@ -95,12 +108,20 @@ public final class RoundUniforms {
 	 * (blocks on the move).
 	 */
 	public static GpuBufferSlice bound() {
-		return drawing != null ? drawing : PackTargets.throughPack.getAsBoolean() ? none() : ofOwnFace();
+		return other != null ? ofFace(other, otherDraw) : PackTargets.throughPack.getAsBoolean() ? none() : ofOwnFace();
 	}
 
 	private static GpuBufferSlice ofOwnFace() {
 		RoundView view = RoundView.now();
-		return view == null || view.frame().face() == null ? none() : ofFace(view, view.frame().face(), new Matrix4f());
+		return view == null ? none() : ofFace(view.frame().face(), new Matrix4f());
+	}
+
+	/** From here on layers of blocks of the game's own drawing are drawn in this pass: whether of such as one sees through. Until the next ones, or {@link #blocksDone}. */
+	public static void layers(RenderPass pass, boolean seenThrough) {
+		if (water != seenThrough) {
+			water = seenThrough;
+			pass.setUniform(NAME, bound());
+		}
 	}
 
 	/**
@@ -109,38 +130,52 @@ public final class RoundUniforms {
 	 *
 	 * @param draw turns places as its renderer has them, before the view's own turn, to those of the camera's map round the camera
 	 */
-	public static void otherFace(@Nullable RenderPass pass, @Nullable CubeFace face, Matrix4fc draw) {
-		RoundView view = RoundView.now();
-		drawing = view == null || face == null || view.frame().face() == null ? none() : ofFace(view, face, draw);
-
-		if (pass != null) {
-			pass.setUniform(NAME, drawing);
-		}
-	}
-
-	/** From here on the blocks of the camera's own face are drawn in this pass, until {@link #blocksDone}. */
-	public static void ownFace(RenderPass pass) {
-		pass.setUniform(NAME, ofOwnFace());
-	}
-
-	/** And again whatever else there is. */
-	public static void blocksDone(@Nullable RenderPass pass) {
-		drawing = null;
+	public static void otherFace(@Nullable RenderPass pass, CubeFace face, Matrix4fc draw) {
+		other = face;
+		otherDraw = draw;
 
 		if (pass != null) {
 			pass.setUniform(NAME, bound());
 		}
 	}
 
-	private static GpuBufferSlice ofFace(RoundView view, CubeFace face, Matrix4fc draw) {
-		GpuBufferSlice slice = faces[face.ordinal()];
+	/** From here on the blocks of the camera's own face are drawn in this pass, until {@link #blocksDone}, and of another one from {@link #otherFace} on: whether such as one sees through. */
+	public static void ownFace(RenderPass pass, boolean seenThrough) {
+		water = seenThrough;
+		pass.setUniform(NAME, ofOwnFace());
+	}
+
+	/** And again whatever else there is. */
+	public static void blocksDone(@Nullable RenderPass pass) {
+		other = null;
+		water = false;
+
+		if (pass != null) {
+			pass.setUniform(NAME, bound());
+		}
+	}
+
+	private static GpuBufferSlice ofFace(@Nullable CubeFace face, Matrix4fc draw) {
+		RoundView view = RoundView.now();
+
+		if (view == null || face == null || view.frame().face() == null) {
+			return none();
+		}
+
+		int at = face.ordinal() + (water ? CubeFace.ALL.length : 0);
+		GpuBufferSlice slice = faces[at];
 
 		if (slice == null) {
-			slice = write(view, view.mapToBody(new Matrix4d()).mul(new Matrix4d(draw)));
-			faces[face.ordinal()] = slice;
+			slice = write(view, face, water ? sea(view.body()) : 0, view.mapToBody(new Matrix4d()).mul(new Matrix4d(draw)));
+			faces[at] = slice;
 		}
 
 		return slice;
+	}
+
+	/** How high the planet's seas reach, from its middle (a hair higher, for what few digits there are); 0 if it has none. */
+	private static double sea(BodySpec body) {
+		return body.hasSurface() && PlanetTerrain.of(body).hasSeas() ? body.halfWidth() + PlanetTerrain.SEA_LEVEL_OFFSET + 0.01 : 0;
 	}
 
 	/** The numbers for what is drawn by its places in the body the camera is at ({@link RoundPicture}): in the body's own coordinates still. */
@@ -148,7 +183,7 @@ public final class RoundUniforms {
 		RoundView view = RoundView.now();
 
 		if (body == null) {
-			body = view == null ? none() : write(view, new Matrix4d());
+			body = view == null ? none() : write(view, null, 0, new Matrix4d());
 		}
 
 		return body;
@@ -157,18 +192,20 @@ public final class RoundUniforms {
 	/** The numbers for a body seen from somewhere else, by its places in it: as its ball lies, about its middle. (Its light its shaders are told otherwise.) */
 	public static GpuBufferSlice ofBody(RoundShape shape) {
 		Matrix4f same = new Matrix4f();
-		return write(new Numbers(shape, same, same, same, new Vector3d(), 0, 1, new Vector3d()));
+		return write(new Numbers(shape, null, 0, same, same, same, new Vector3d(), 0, 1, new Vector3d(), null, new Vector3d(), new Vector3d()));
 	}
 
-	/** {@code toBody} takes places as the draw has them to the body's own coordinates: a turn and a move. */
-	private static GpuBufferSlice write(RoundView view, Matrix4d toBody) {
+	/** For one face's blocks, or any places of the body; {@code toBody} takes places as the draw has them to the body's own coordinates: a turn and a move. */
+	private static GpuBufferSlice write(RoundView view, @Nullable CubeFace face, double sea, Matrix4d toBody) {
 		RoundPicture picture = view.picture();
 		Matrix4d fromBody = toBody.invertAffine(new Matrix4d());
 		Vector3dc feet = picture.feet(), drawnFeet = picture.drawnFeet();
+		Upright upright = picture.upright();
 		Matrix4d drawn = new Matrix4d(fromBody).translate(feet).mul(new Matrix4d(picture.laid())).translate(-drawnFeet.x(), -drawnFeet.y(), -drawnFeet.z());
 		Matrix4d nearby = new Matrix4d(fromBody).translate(feet).mul(new Matrix4d(picture.nearby())).translate(-feet.x(), -feet.y(), -feet.z()).mul(toBody);
-		return write(new Numbers(picture.shape(), new Matrix4f(toBody), new Matrix4f(drawn), new Matrix4f(nearby), fromBody.transformPosition(new Vector3d(feet)), picture.near(), picture.amount(),
-				new Vector3d(view.sun()).mul(1 + view.fromAfar())));
+		return write(new Numbers(picture.shape(), face, sea, new Matrix4f(toBody), new Matrix4f(drawn), new Matrix4f(nearby), fromBody.transformPosition(new Vector3d(feet)), picture.near(), picture.amount(),
+				new Vector3d(view.sun()).mul(1 + view.fromAfar()), upright, upright == null ? new Vector3d() : fromBody.transformDirection(new Vector3d(upright.next())),
+				upright == null ? new Vector3d() : fromBody.transformDirection(new Vector3d(upright.after()))));
 	}
 
 	private static GpuBufferSlice write(Numbers numbers) {

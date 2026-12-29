@@ -11,6 +11,7 @@ import java.util.List;
 import org.joml.Vector3d;
 import org.junit.jupiter.api.Test;
 
+import dev.outercraft.math.CubeFace;
 import dev.outercraft.universe.BodySpec;
 import dev.outercraft.universe.SystemGenerator;
 import dev.outercraft.universe.Universe;
@@ -72,9 +73,61 @@ class RoundPicturesTest {
 		assertFalse(isWhereItIs(new RoundShape(tightest.halfWidth(), EdgeHeights.LEVEL), tightest.aloneRadius()), tightest.name());
 	}
 
+	/** For who sees planets as balls from space only: the one they are on is a cube to them while they go about on it by its map, and all a ball before they leave its air. */
+	@Test
+	void aPlanetTurnsRoundOnTheWayUp() {
+		for (double scale : new double[] {1, 4, WorldScale.MAX}) {
+			for (BodySpec body : SystemGenerator.generate(7, scale)) {
+				double r = body.halfWidth(), before = 0;
+
+				for (Vector3d way : List.of(new Vector3d(0, 1, 0), new Vector3d(0.6, 1, 0), new Vector3d(0.95, 1, 0.95))) {
+					assertEquals(0, RoundPictures.fromHighUp(body, new Vector3d(way).mul(r + 20)), body.name() + " at " + scale + "x");
+					assertEquals(1, RoundPictures.fromHighUp(body, new Vector3d(way).normalize(body.ceilingRadius() - 2)), body.name() + " at " + scale + "x");
+				}
+
+				for (double up = r; up < body.ceilingRadius(); up += 0.25) {
+					double now = RoundPictures.fromHighUp(body, new Vector3d(0, up, 0));
+					assertTrue(now >= before && now - before < 0.03, body.name() + " at " + scale + "x, " + up + " up: from " + before + " to " + now);
+					before = now;
+				}
+			}
+		}
+	}
+
+	/** In a ditch along an edge the picture is laid where one's eyes are, but no higher than the ground there; over the ground at one's feet. */
+	@Test
+	void itIsLaidByTheEyesUnderTheHeightOfAnEdge() throws InterruptedException {
+		BodySpec body = inGalaxy(0).stream().filter(BodySpec::hasSurface).findFirst().orElseThrow();
+		measured(body);
+		double w = RoundPictures.shape(body).findPast(CubeFace.POS_X, body.halfWidth(), 10, body.halfWidth() - 0.5, new RoundShape.Spot()).width();
+
+		for (double[] ditch : new double[][] {{-3, 1.62}, {-1, 1}, {0.5, 0}}) {
+			Vector3d feet = new Vector3d(w + ditch[0], 10, w - 4), at = new Vector3d(RoundPictures.laidAt(RoundPictures.shape(body), CubeFace.POS_X, feet, 1.62));
+			assertEquals(ditch[1], at.x - feet.x, 0.3, "at " + ditch[0] + " over an edge " + w + " up");
+			assertEquals(feet.y, at.y);
+			assertEquals(feet.z, at.z);
+		}
+	}
+
+	/** Where up is for the light: that of the cube's faces with none of the ball, that of the ball with all of it, and from the one to the other without a jump. */
+	@Test
+	void upForTheLightTurnsWithIt() {
+		assertEquals(0, RoundLight.up(new Vector3d(0.3, 0.9, 0.1).normalize(), 0).distance(0, 1, 0), 1e-3);
+		assertEquals(0, RoundLight.up(new Vector3d(0.3, -0.2, -0.8).normalize(), 0).distance(0, 0, -1), 1e-3);
+		Vector3d way = new Vector3d(-0.7, 0.5, 0.4).normalize(), before = RoundLight.up(way, 0);
+		assertEquals(0, RoundLight.up(way, 1).distance(way));
+
+		for (double amount = 0.01; amount <= 1; amount += 0.01) {
+			Vector3d now = RoundLight.up(way, amount);
+			assertEquals(1, now.length(), 1e-9);
+			assertTrue(now.distance(before) < 0.02);
+			before = now;
+		}
+	}
+
 	/** (Without its hills measured: up there they make no difference.) */
 	private static RoundShape level(BodySpec body) {
-		return new RoundShape(body.halfWidth(), EdgeHeights.LEVEL, body.halfWidth(), 0, body.aloneRadius());
+		return new RoundShape(body.halfWidth(), EdgeHeights.LEVEL, body.aloneRadius());
 	}
 
 	/** Whether what is drawn this far out is where it really is, over the middles of the faces and over edges and corners. */

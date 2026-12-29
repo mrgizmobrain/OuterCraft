@@ -9,6 +9,7 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.LadderBlock;
 import net.minecraft.world.level.block.VineBlock;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.Vec3;
 
 import dev.outercraft.math.FaceTransform;
 import dev.outercraft.universe.Frame;
@@ -59,6 +60,16 @@ public final class EdgeClimbing {
 	public static boolean climbableAt(Level level, double x, double y, double z) {
 		BlockPos feet = BlockPos.containing(x, y, z);
 		return level.getBlockState(feet).is(BlockTags.CLIMBABLE) || heldAbove(level, feet) != null;
+	}
+
+	/** Whether feet at this spot of a map are in a ladder or the like that goes on up or down there, not only across: one put up to be climbed by that map's up. */
+	public static boolean runsUp(Level level, Vec3 at) {
+		BlockPos feet = BlockPos.containing(at);
+		return isClimbable(level, feet) && (isClimbable(level, feet.above()) || isClimbable(level, feet.below()));
+	}
+
+	private static boolean isClimbable(Level level, BlockPos pos) {
+		return ForeignCells.state(level, pos, level.getBlockState(pos)).is(BlockTags.CLIMBABLE);
 	}
 
 	/**

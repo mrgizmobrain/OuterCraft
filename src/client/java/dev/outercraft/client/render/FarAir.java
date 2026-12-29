@@ -120,7 +120,7 @@ final class FarAir {
 	 */
 	static void draw(RenderTarget target, ClientLevel level, BodySpec body, Vector3d center, Matrix3d bodyToMap, Vector3d sun, float strength, float lit, float dark, Vector3f haze) {
 		CameraRenderState camera = AtmosphereSky.camera;
-		boolean ball = RoundView.isOn();
+		boolean ball = RoundView.isBall(body);
 		RoundShape shape = ball ? RoundPictures.shape(body) : null;
 		double radius = ball ? RoundView.radius(shape, 0) : body.halfWidth(), half = ball ? RoundView.radius(shape, AtmosphereSky.airTop(body)) : radius + AtmosphereSky.airTop(body);
 		double bound = half * Math.sqrt(3), distance = center.length();
@@ -137,7 +137,7 @@ final class FarAir {
 		MappableRingBuffer settings = SETTINGS.get(used++);
 		GpuBuffer buffer = settings.currentBuffer();
 		Matrix3d mapToBody = new Matrix3d(bodyToMap).transpose();
-		AtmosphereSky.writeFar(buffer, camera, level, body, mapToBody.transform(new Vector3d(center).negate()), mapToBody, sun, radius, ball, half - radius);
+		AtmosphereSky.writeFar(buffer, camera, level, body, mapToBody.transform(new Vector3d(center).negate()), mapToBody, sun, radius, ball ? 1 : 0, half - radius);
 		// Shrunk to be near the camera, as the bodies are (see DistantBodies.drawBody): where it is on the screen is unchanged.
 		float shrink = (float) Math.min(1, DistantBodies.DRAW_DISTANCE / (distance + bound));
 		Matrix4f modelView = RenderSystem.getModelViewMatrixCopy()

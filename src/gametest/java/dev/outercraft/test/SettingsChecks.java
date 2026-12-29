@@ -41,6 +41,7 @@ import dev.outercraft.client.render.StarGlare;
 import dev.outercraft.client.settings.ClientSettings;
 import dev.outercraft.client.settings.ClientSettings.Clouds;
 import dev.outercraft.client.settings.ClientSettings.GroundDetail;
+import dev.outercraft.client.settings.ClientSettings.RoundWorlds;
 import dev.outercraft.client.settings.SettingsScreen;
 import dev.outercraft.pack.FlightReadout;
 import dev.outercraft.universe.BodySpec;
@@ -98,6 +99,19 @@ final class SettingsChecks {
 			ClientSettings.load();
 		});
 		check(context.computeOnClient(mc -> ClientSettings.CLOUDS.get()) == Clouds.FANCY, "the settings should be read as they were written");
+
+		// Round Worlds was only on or off once: who had them on has them as they were.
+		check(kept.contains("\"round_worlds\": \"off\""), "Round Worlds should be off until a player wants them: " + kept);
+
+		try {
+			Files.writeString(file, kept.replace("\"round_worlds\": \"off\"", "\"round_worlds\": true"));
+			context.runOnClient(mc -> ClientSettings.load());
+			check(context.computeOnClient(mc -> ClientSettings.ROUND_WORLDS.get()) == RoundWorlds.SURFACE, "Round Worlds turned on by an earlier version should stay so");
+			Files.writeString(file, kept);
+			context.runOnClient(mc -> ClientSettings.load());
+		} catch (IOException e) {
+			throw new UncheckedIOException(e);
+		}
 	}
 
 	/** Clicks a setting's button on their page. (It is in the page's list, where the framework's own search for a button does not look.) */

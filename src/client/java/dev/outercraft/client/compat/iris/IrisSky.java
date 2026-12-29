@@ -205,7 +205,7 @@ public final class IrisSky {
 		return dayReach;
 	}
 
-	/** For planets drawn as balls: which way the star is, in the planet's axes, and how far up it is lit as from (1 to 2); zero for cubes. */
+	/** For planets drawn as balls: which way the star is, in the planet's axes, as long as there is of the ball, and how far up it is lit as from (1 to 2); zero for cubes. */
 	public static Vector4f ballSun() {
 		edgeLight();
 		return new Vector4f(ballSun);
@@ -286,14 +286,16 @@ public final class IrisSky {
 	/** The same on a planet drawn as a ball: by the places on that, in its own size, and by how high the star stands over each. */
 	private static void lightOnABall(RoundView round, float here) {
 		RoundPicture picture = round.picture();
-		Matrix4d toBall = new Matrix4d().translation(round.eyeOnBall()).mul(new Matrix4d(round.mapToBall())).scale(picture.size());
+		double ball = picture.amount();
+		Matrix4d toBall = new Matrix4d().translation(round.skyEye()).mul(new Matrix4d(round.mapToBall())).scale(Mth.lerp(ball, 1, picture.size()));
 		viewToBody.set(toBall).mul(new Matrix4f(CapturedRenderingState.INSTANCE.getGbufferModelView()).invert());
 		dayReach = (float) RoundView.radius(picture.shape(), round.body().ceilingRadius() - round.body().halfWidth());
 		dayHere = here;
 
 		// (At the star itself there is none.)
 		if (round.sun().lengthSquared() > 0) {
-			ballSun.set((float) round.sun().x(), (float) round.sun().y(), (float) round.sun().z(), (float) (1 + round.fromAfar()));
+			Vector3d sun = new Vector3d(round.sun()).normalize(ball);
+			ballSun.set((float) sun.x, (float) sun.y, (float) sun.z, (float) (1 + round.fromAfar()));
 		}
 	}
 

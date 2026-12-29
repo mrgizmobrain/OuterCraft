@@ -21,10 +21,11 @@ public final class RoundPicture {
 	private static final double NEAR = 12, NEAR_SHARE = 1.0 / 16;
 
 	private final RoundShape shape;
-	private final Vector3d feet, drawnFeet;
+	private final Vector3d feet, atFeet, drawnFeet;
 	/** The ball's axes to the body's as it is laid, the same with blocks made as big as they are at the feet, and how it all runs at the feet. */
 	private final Matrix3d turn = new Matrix3d(), laid = new Matrix3d(), nearby = new Matrix3d();
 	private final double size, near, amount;
+	private final @Nullable Upright upright;
 	private final RoundShape.Spot spot = new RoundShape.Spot();
 	private final Matrix3d frame = new Matrix3d();
 
@@ -35,17 +36,17 @@ public final class RoundPicture {
 	 * @param amount how much of the ball there is, from 0 (everything where it is) to 1
 	 */
 	public RoundPicture(RoundShape shape, Vector3dc feet, @Nullable CubeFace face, double fade, double amount) {
+		this(shape, feet, feet, face, fade, amount);
+	}
+
+	/** @param atFeet the place that is drawn at the feet: where those are, but for who is down in the ground by an edge ({@link Upright#over}) */
+	RoundPicture(RoundShape shape, Vector3dc feet, Vector3dc atFeet, @Nullable CubeFace face, double fade, double amount) {
 		this.shape = shape;
 		this.feet = new Vector3d(feet);
+		this.atFeet = new Vector3d(atFeet);
 		this.amount = amount;
 
-		if (face == null) {
-			shape.find(feet.x(), feet.y(), feet.z(), spot);
-		} else {
-			shape.findPast(face, feet.x(), feet.y(), feet.z(), spot);
-		}
-
-		this.drawnFeet = new Vector3d(spot.at);
+		this.drawnFeet = new Vector3d(find(face, atFeet.x(), atFeet.y(), atFeet.z()).at);
 		this.size = shape.frame(spot, frame);
 		Vector3d out = new Vector3d(drawnFeet).normalize();
 		// (Away from the ball's middle: but for places that go to where they really are, the way they are laid to.)
@@ -67,7 +68,8 @@ public final class RoundPicture {
 		}
 
 		laid.set(turn).scale(1 / size);
-		this.near = Math.min(Math.min(NEAR, shape.halfWidth() * NEAR_SHARE), shape.clear(spot, feet));
+		this.upright = face == null ? null : Upright.of(shape, spot, atFeet, laid, size);
+		this.near = Math.min(Math.min(NEAR, shape.halfWidth() * NEAR_SHARE), shape.clear(spot, atFeet));
 
 		if (near > 0) {
 			Vector3d[] columns = new Vector3d[3];
@@ -75,12 +77,16 @@ public final class RoundPicture {
 
 			for (int k = 0; k < 3; k++) {
 				double x = k == 0 ? e : 0, y = k == 1 ? e : 0, z = k == 2 ? e : 0;
-				columns[k] = new Vector3d(shape.find(feet.x() + x, feet.y() + y, feet.z() + z, spot).at)
-						.sub(shape.find(feet.x() - x, feet.y() - y, feet.z() - z, spot).at).div(2 * e);
+				columns[k] = new Vector3d(find(face, atFeet.x() + x, atFeet.y() + y, atFeet.z() + z).at).sub(find(face, atFeet.x() - x, atFeet.y() - y, atFeet.z() - z).at).div(2 * e);
 			}
 
 			laid.mul(new Matrix3d(columns[0], columns[1], columns[2]), nearby);
 		}
+	}
+
+	/** Where a place is on the ball: one of a face's map, or any of the body's. */
+	private RoundShape.Spot find(@Nullable CubeFace face, double x, double y, double z) {
+		return face == null ? shape.find(x, y, z, spot) : shape.findPast(face, x, y, z, spot);
 	}
 
 	public RoundShape shape() {
@@ -91,7 +97,12 @@ public final class RoundPicture {
 		return feet;
 	}
 
-	/** Where the feet are on the ball ({@link RoundShape.Spot#at}). */
+	/** The place that is drawn at the feet. */
+	public Vector3dc atFeet() {
+		return atFeet;
+	}
+
+	/** Where that is on the ball ({@link RoundShape.Spot#at}). */
 	public Vector3dc drawnFeet() {
 		return drawnFeet;
 	}
@@ -125,6 +136,11 @@ public final class RoundPicture {
 		return nearby;
 	}
 
+	/** How the column of blocks they are in is drawn upright; null where it is anyway. */
+	public @Nullable Upright upright() {
+		return upright;
+	}
+
 	/** Where the middle of the ball is drawn. */
 	public Vector3d middle(Vector3d out) {
 		return laid.transform(out.set(drawnFeet).negate()).add(feet).mul(amount);
@@ -148,9 +164,24 @@ public final class RoundPicture {
 		return laid(shape.findPast(face, x, y, z, spot), x, y, z, out);
 	}
 
+	/** The same for something that is there, which may stand on a block that does out over the next face. */
+	public Vector3d placeOfThing(double x, double y, double z, Vector3d out) {
+		shape.findThing(x, y, z, spot);
+		return laid(spot, x, y, z, out);
+	}
+
+	/** The same for a block's of one of the faces: where it stands out over the next one, there. */
+	public Vector3d placeOfBlock(CubeFace face, double x, double y, double z, Vector3d out) {
+		return laid(shape.findOfBlock(face, x, y, z, spot), x, y, z, out);
+	}
+
 	private Vector3d laid(RoundShape.Spot spot, double x, double y, double z, Vector3d out) {
 		laid.transform(out.set(spot.at).sub(drawnFeet));
 		double away = Vector3d.distance(x, y, z, feet.x, feet.y, feet.z);
+
+		if (upright != null) {
+			upright.move(spot.deep, away, out);
+		}
 
 		if (away < near) {
 			out.lerp(nearby.transform(new Vector3d(x, y, z).sub(feet)), 1 - RoundShape.smooth((away / near - 1.0 / 3) * 1.5));
@@ -167,7 +198,7 @@ public final class RoundPicture {
 	 * @return how much bigger or smaller than it is it is drawn, as the blocks there are
 	 */
 	public double thing(double x, double y, double z, Quaterniond turned, Vector3d at) {
-		shape.find(x, y, z, spot);
+		shape.findThing(x, y, z, spot);
 		double here = shape.frame(spot, frame);
 		laid(spot, x, y, z, at);
 		turned.setFromNormalized(frame).slerp(new Quaterniond(), spot.high);
@@ -198,48 +229,5 @@ public final class RoundPicture {
 	public Vector3d upAt(double x, double y, double z, Vector3d out) {
 		shape.find(x, y, z, spot);
 		return turn.transform(out.set(spot.way));
-	}
-
-	/**
-	 * The place of the body that is drawn at a place.
-	 *
-	 * @param out where to start looking: near it
-	 * @return whether it was found to within {@code within} blocks
-	 */
-	public boolean back(double x, double y, double z, double within, Vector3d out) {
-		Vector3d at = place(out.x, out.y, out.z, new Vector3d()), a = new Vector3d(), b = new Vector3d(), c = new Vector3d(), step = new Vector3d();
-		Matrix3d slope = new Matrix3d();
-		double off = at.distance(x, y, z), e = 1e-3, most = 4;
-
-		for (int k = 0; k < 24 && off > within; k++) {
-			place(out.x + e, out.y, out.z, a).sub(at).div(e);
-			place(out.x, out.y + e, out.z, b).sub(at).div(e);
-			place(out.x, out.y, out.z + e, c).sub(at).div(e);
-			slope.set(a, b, c);
-
-			if (Math.abs(slope.determinant()) < 1e-6) {
-				return false;
-			}
-
-			slope.invert().transform(step.set(x, y, z).sub(at));
-
-			if (step.length() > most) {
-				step.normalize(most);
-			}
-
-			// (By an edge how it runs changes at once: a step that leads farther off is taken half as far, and so on.)
-			for (int half = 0; half < 8; half++, step.mul(0.5)) {
-				double there = place(out.x + step.x, out.y + step.y, out.z + step.z, a).distance(x, y, z);
-
-				if (there < off || half == 7) {
-					out.add(step);
-					at.set(a);
-					off = there;
-					break;
-				}
-			}
-		}
-
-		return off <= within;
 	}
 }

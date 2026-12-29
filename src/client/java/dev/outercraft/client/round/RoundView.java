@@ -12,13 +12,16 @@ import org.jspecify.annotations.Nullable;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
-import net.minecraft.util.Util;
+import net.minecraft.core.BlockPos;
+import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.phys.Vec3;
 
 import dev.outercraft.WorldMemory;
 import dev.outercraft.client.ClientSystem;
+import dev.outercraft.client.render.AtmosphereSky;
 import dev.outercraft.client.render.PackTargets;
+import dev.outercraft.client.settings.ClientSettings.RoundWorlds;
 import dev.outercraft.environment.DayLayers;
 import dev.outercraft.interact.RoundAim;
 import dev.outercraft.math.CubeFace;
@@ -42,27 +45,17 @@ import dev.outercraft.worldgen.PlanetTerrain;
  * under whoever walks on it.
  */
 public final class RoundView {
-	/** How long it takes to follow a player down (seconds), so that uneven ground overhead does not shake it. */
-	private static final double UNDER_TIME = 0.4;
-
-	/** Whether planets are drawn so ({@link RoundSwitch}), as of this frame. */
-	private static volatile boolean on;
+	/** Where planets are drawn so ({@link RoundSwitch}), as of this frame; and the one the camera is at, if that is not. */
+	private static volatile RoundWorlds where = RoundWorlds.OFF;
+	private static volatile @Nullable BodySpec cube;
 	private static volatile @Nullable RoundView now;
-	/** How far the picture has followed the player down, when it last did, and the ground over them. */
-	private static double under;
-	private static long underAt;
-	private static int underX, underZ, underGround;
-	private static @Nullable Frame underIn;
 	private static int changes;
 
 	static {
 		DayLayers.pictured = RoundView::ticksAt;
-		RoundPlayers.onClient = player -> on && !RoundDeep.is() && player == Minecraft.getInstance().player;
-		RoundAim.onClient = (frame, feet) -> RoundPictures.of(frame, feet, under, 1);
-		WorldMemory.ofClient(() -> {
-			now = null;
-			underIn = null;
-		});
+		RoundPlayers.onClient = player -> player == Minecraft.getInstance().player && goesAbout();
+		RoundAim.onClient = (frame, feet, eyes) -> RoundPictures.of(frame, feet, eyes, where == RoundWorlds.SPACE ? RoundPictures.fromHighUp(frame.body(), feet) : 1);
+		WorldMemory.ofClient(() -> now = null);
 	}
 
 	private final Frame frame;
@@ -97,8 +90,8 @@ public final class RoundView {
 		this.bounds = RoundBounds.of(frame.body(), picture.shape());
 		this.eyeOnBall = picture.onBall(eye);
 		this.horizon = new RoundHorizon(eyeOnBall, solid());
-		this.height = height(picture.shape(), eyeOnBall.length());
-		double amount = picture.amount();
+		double amount = picture.amount(), high = height(picture.shape(), eyeOnBall.length());
+		this.height = amount == 1 ? high : Mth.lerp(amount, AtmosphereSky.heightAbove(frame.body(), eye), high);
 		this.skyEye = new Vector3d(eye).lerp(eyeOnBall, amount);
 		this.skyTurn = amount == 1 ? new Matrix3d(picture.turn()) : new Matrix3d().rotation(new Quaterniond().slerp(new Quaterniond().setFromNormalized(picture.turn()), amount));
 	}
@@ -108,16 +101,38 @@ public final class RoundView {
 		return now;
 	}
 
-	/** Whether planets are drawn as balls. */
+	/** Whether planets are drawn as balls: those in the sky at least. */
 	public static boolean isOn() {
-		return on;
+		return where != RoundWorlds.OFF;
 	}
 
-	/** Called each frame, once it is known where it is seen from. */
-	public static void update(ClientLevel level, Vec3 camera, Entity viewer, float partialTicks) {
-		on = RoundSwitch.isOn();
-		RoundView before = now, seen = on && UniverseDimension.is(level) && !ClientSystem.interstellarAt(camera) ? seen(level, camera, RoundWalk.between(viewer, partialTicks)) : null;
+	/** Whether a body is drawn as a ball now. */
+	public static boolean isBall(BodySpec body) {
+		return isOn() && body != cube;
+	}
+
+	/** Whether the planet the player is on is one to them; from high over it at least, and maybe not from under its ground. */
+	static boolean isUnderfoot() {
+		return where == RoundWorlds.SURFACE || where == RoundWorlds.ALWAYS || where == RoundWorlds.SPACE && now != null;
+	}
+
+	/** Whether they go about on it so now. */
+	static boolean goesAbout() {
+		RoundView view = now;
+		return isUnderfoot() && !RoundDeep.is() && (where != RoundWorlds.SPACE || view != null && view.picture.amount() == 1);
+	}
+
+	/**
+	 * Called each frame, once it is known where it is seen from.
+	 *
+	 * @param eyes how high over the viewer's feet they have their eyes, wherever the camera hangs
+	 */
+	public static void update(ClientLevel level, Vec3 camera, Entity viewer, float partialTicks, double eyes) {
+		where = RoundSwitch.where();
+		Frame frame = isOn() && UniverseDimension.is(level) && !ClientSystem.interstellarAt(camera) ? ClientSystem.current().frameAt(camera.x, camera.y, camera.z) : null;
+		RoundView before = now, seen = frame == null ? null : seen(level, frame, camera, RoundWalk.between(viewer, partialTicks), eyes);
 		now = seen;
+		cube = frame != null && seen == null ? frame.body() : null;
 
 		if (seen != null) {
 			seen.viewer = viewer.getPosition(partialTicks);
@@ -159,48 +174,20 @@ public final class RoundView {
 		return changes;
 	}
 
-	private static @Nullable RoundView seen(ClientLevel level, Vec3 camera, Vec3 feetAt) {
-		Frame frame = ClientSystem.current().frameAt(camera.x, camera.y, camera.z);
-
-		if (frame == null) {
-			return null;
-		}
-
+	private static @Nullable RoundView seen(ClientLevel level, Frame frame, Vec3 camera, Vec3 feetAt, double eyes) {
 		BodySpec body = frame.body();
 		double t = UniverseClock.time(level) + Minecraft.getInstance().getDeltaTracker().getGameTimeDeltaPartialTick(true);
 		// (Space's axes to the map's undone, after the body's turn in space.)
 		Matrix3d mapToBody = frame.fromSpace(t, new Matrix3d()).mul(body.spin().toSpace(t, new Matrix3d())).transpose();
 		Vector3d eye = inBody(frame, t, camera), feet = inBody(frame, t, feetAt);
-		RoundPicture picture = RoundPictures.of(frame, feet, frame.face() == null ? 0 : under(frame, feetAt), RoundDeep.ball());
+		double ball = where == RoundWorlds.SPACE ? RoundPictures.fromHighUp(body, feet) : RoundDeep.ball();
+		RoundPicture picture = RoundPictures.of(frame, feet, eyes, ball);
 		return picture == null ? null : new RoundView(frame, t, picture, mapToBody, eye, camera, SolarTime.sunInBody(ClientSystem.current(), body, t, new Vector3d()));
 	}
 
 	private static Vector3d inBody(Frame frame, double t, Vec3 at) {
 		Vector3d place = new Vector3d(at.x, at.y, at.z);
 		return frame.face() != null ? frame.transform().plotToBody(place, place) : frame.body().spin().toBody(frame.plotToSpace(place, t, place), t, place);
-	}
-
-	/** How far the picture goes by the depth of a player under the ground, 0 to 1. */
-	private static double under(Frame frame, Vec3 feet) {
-		BodySpec body = frame.body();
-		int x = (int) Math.floor(feet.x) - frame.transform().originX(), z = (int) Math.floor(feet.z) - frame.transform().originZ();
-		boolean elsewhere = !frame.equals(underIn);
-
-		if (elsewhere || x != underX || z != underZ) {
-			underGround = body.hasSurface() ? PlanetTerrain.of(body).groundOffset(frame.face(), x, z) : PlanetTerrain.NO_GROUND;
-			underX = x;
-			underZ = z;
-		}
-
-		double there = RoundPictures.under(body, frame.face(), underGround,
-				new Vector3d(feet.x - frame.transform().originX(), feet.y - frame.transform().originY(), feet.z - frame.transform().originZ()));
-		long time = Util.getNanos();
-		// (Over an edge the ground is the same: only from somewhere else altogether is it there at once.)
-		boolean before = underIn != null && underIn.body() == body && underIn.isFace() && time - underAt < 1_000_000_000L;
-		under = before ? under + (there - under) * (1 - Math.exp((underAt - time) / 1e9 / UNDER_TIME)) : there;
-		underAt = time;
-		underIn = frame;
-		return under < 1e-3 ? 0 : under > 1 - 1e-3 ? 1 : under;
 	}
 
 	private static double smooth(double x) {
@@ -232,7 +219,7 @@ public final class RoundView {
 	 * that way, then for each those that face the other way.
 	 */
 	public int sidesSeen(CubeFace face, int x, int y, int z) {
-		if (picture.amount() < 1) {
+		if (picture.amount() < 1 || picture.upright() != null) {
 			return 63;
 		}
 
@@ -286,10 +273,10 @@ public final class RoundView {
 		return new RoundHorizon(at, body().hasSurface() ? Math.min(RoundHorizon.underGround(shape, PlanetTerrain.of(body()).maxDepth()), at.length() - 1) : 0);
 	}
 
-	/** The ball under all of the planet's ground, which hides what is past the horizon; none for a player down in it, or where there is no ground. */
+	/** The ball under all of the planet's ground, which hides what is past the horizon; none while not all of the ball is there, or where there is no ground. */
 	private double solid() {
 		RoundShape shape = picture.shape();
-		return body().hasSurface() && shape.under() == 0 && picture.amount() == 1 ? RoundHorizon.underGround(shape, PlanetTerrain.of(body()).maxDepth()) : 0;
+		return body().hasSurface() && picture.amount() == 1 ? RoundHorizon.underGround(shape, PlanetTerrain.of(body()).maxDepth()) : 0;
 	}
 
 	/** How far from the ball's middle what is so many blocks over the body's half-width is drawn, over the middle of a face. */
@@ -327,12 +314,12 @@ public final class RoundView {
 
 	/** How far, 0 to 1, the planet is lit as those in the sky are, not as its ground is for who stands on it: more the higher up. */
 	public double fromAfar() {
-		return smooth((eyeOnBall.length() / (RoundShape.BALL * body().halfWidth()) - 1.1) / 0.7);
+		return picture.amount() * smooth((eyeOnBall.length() / (RoundShape.BALL * body().halfWidth()) - 1.1) / 0.7);
 	}
 
 	/** Which way up is at a place of the body for the time of day there: out of the ball, and toward the star as gravity's up turns to the middle. */
 	public Vector3d up(CubeFace face, Vector3dc place) {
-		Vector3d up = new Vector3d(picture.shape().find(face, place.x(), place.y(), place.z(), new RoundShape.Spot()).way);
+		Vector3d up = RoundLight.up(picture.shape().find(face, place.x(), place.y(), place.z(), new RoundShape.Spot()).way, picture.amount());
 		double space = GravityField.blend(body(), place.x(), place.y(), place.z());
 		return space == 0 ? up : up.lerp(sun, space).normalize();
 	}
@@ -408,6 +395,21 @@ public final class RoundView {
 	 * over it. Null if it is not at the planet the camera is at, or on something that goes round that.
 	 */
 	public @Nullable Vector3d fromCamera(double x, double y, double z) {
+		return fromCamera(null, x, y, z);
+	}
+
+	/** The face of the planet whose block this is; null for one that is not at the planet the camera is at. */
+	public @Nullable CubeFace faceAt(BlockPos pos) {
+		Frame there = ClientSystem.current().frameAt(pos.getX(), pos.getY(), pos.getZ());
+		return there == null || there.body() != body() ? null : there.face();
+	}
+
+	/** The same for a place that is known to be in the map of a face of the planet (null: it isn't). */
+	@Nullable Vector3d fromCamera(@Nullable CubeFace face, double x, double y, double z) {
+		if (face != null) {
+			return mapToBody.transformTranspose(inBody(body().frame(face), time, new Vec3(x, y, z)).sub(eye));
+		}
+
 		int r = body().halfWidth();
 
 		if (frame.face() == null || Math.abs(x - frame.transform().originX()) > r || Math.abs(z - frame.transform().originZ()) > r) {

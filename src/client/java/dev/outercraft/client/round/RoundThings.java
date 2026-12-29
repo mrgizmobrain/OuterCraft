@@ -15,6 +15,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.phys.Vec3;
 
+import dev.outercraft.math.CubeFace;
 import dev.outercraft.universe.Seams;
 
 /**
@@ -45,10 +46,23 @@ public final class RoundThings {
 		return view.mapToBody().transformTranspose(at.sub(view.eye()));
 	}
 
-	/** Where a place is drawn. */
+	/** Where something that is at a place is drawn. */
 	public static Vector3d place(RoundView view, Vector3dc place) {
 		Vector3d at = toBody(view, place);
-		return toMap(view, view.picture().place(at.x, at.y, at.z, at));
+		return toMap(view, view.picture().placeOfThing(at.x, at.y, at.z, at));
+	}
+
+	/** Where a place on a block of one of the planet's faces is drawn. */
+	private static Vector3d placeOfBlock(RoundView view, CubeFace face, Vector3dc place) {
+		Vector3d at = toBody(view, place);
+		return toMap(view, view.picture().placeOfBlock(face, at.x, at.y, at.z, at));
+	}
+
+	/** The same for one in the maps of its face; null where it is drawn where it is. */
+	public static @Nullable Vector3d drawnOfBlock(CubeFace face, double x, double y, double z) {
+		RoundView view = here();
+		Vector3d place = view == null ? null : view.fromCamera(face, x, y, z);
+		return place == null ? null : placeOfBlock(view, face, place);
 	}
 
 	/** Where a place in the universe's maps is drawn, on whichever face of the planet it is; null if it is drawn where it is. */
@@ -62,7 +76,8 @@ public final class RoundThings {
 	private record Stand(Vector3d at, Quaterniond turned, double size) {
 		static Stand at(RoundView view, Vector3dc place) {
 			if (view.isViewer(place)) {
-				return new Stand(toMap(view, new Vector3d(view.picture().feet())), new Quaterniond(), 1);
+				// (Not at the picture's feet: down in the ground that is laid by the place their eyes are at.)
+				return new Stand(new Vector3d(place), new Quaterniond(), 1);
 			}
 
 			Vector3d at = toBody(view, place);
@@ -139,12 +154,13 @@ public final class RoundThings {
 	public static boolean block(PoseStack poseStack, BlockPos pos) {
 		RoundView view = here();
 		Vector3d middle = view == null ? null : view.fromCamera(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5);
+		CubeFace face = middle == null ? null : view.faceAt(pos);
 
-		if (middle == null) {
+		if (face == null) {
 			return false;
 		}
 
-		block(view, poseStack, middle, view.axesAt(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5));
+		block(view, face, poseStack, middle, view.axesAt(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5));
 		return true;
 	}
 
@@ -154,21 +170,21 @@ public final class RoundThings {
 	}
 
 	/**
-	 * From here on a block is drawn, its corner at 0, as it lies on the ball: squeezed and leaning as that is.
+	 * From here on a block of one of the planet's faces is drawn, its corner at 0, as it lies on the ball: squeezed and leaning as that is.
 	 *
 	 * @param middle the place of its middle, and {@code axes} its own map's axes in the camera's
 	 */
-	public static void block(RoundView view, PoseStack poseStack, Vector3dc middle, Matrix3dc axes) {
+	public static void block(RoundView view, CubeFace face, PoseStack poseStack, Vector3dc middle, Matrix3dc axes) {
 		Vector3d side = new Vector3d();
 		Matrix3f lies = new Matrix3f();
 
 		for (int k = 0; k < 3; k++) {
 			axes.getColumn(k, side).mul(0.5);
-			Vector3d edge = place(view, new Vector3d(middle).add(side)).sub(place(view, new Vector3d(middle).sub(side)));
+			Vector3d edge = placeOfBlock(view, face, new Vector3d(middle).add(side)).sub(placeOfBlock(view, face, new Vector3d(middle).sub(side)));
 			lies.setColumn(k, (float) edge.x, (float) edge.y, (float) edge.z);
 		}
 
-		Vector3d at = place(view, middle);
+		Vector3d at = placeOfBlock(view, face, middle);
 		poseStack.translate(at.x, at.y, at.z);
 		poseStack.mulPose(new Matrix4f(lies));
 		poseStack.translate(-0.5F, -0.5F, -0.5F);

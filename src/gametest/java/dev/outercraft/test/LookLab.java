@@ -489,7 +489,7 @@ final class LookLab {
 			}
 			// flatten: the edge between the home body's top and east faces made flat for 48 blocks
 			case "flatten" -> {
-				OuterCraftClientGameTest.flattenEdge(server, home, CubeFace.POS_Y, CubeFace.POS_X, -24, 24);
+				OuterCraftClientGameTest.flattenEdge(server, home, CubeFace.POS_Y, CubeFace.POS_X, -24, 70);
 				return "ok";
 			}
 			// cross <name> <lx, or r-2 and the like> <up> <lz> <yaw> <pitch> <walk or fly> <ticks>: over the edge from the top face, every frame noted

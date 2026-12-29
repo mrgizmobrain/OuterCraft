@@ -277,7 +277,7 @@ public record BodySpec(int index, String name, int halfWidth, long seed, int ter
 	}
 
 	/** {@link #ceilingRadius()} for a body of this half-width. */
-	public static double ceilingRadius(int halfWidth) {
+	public static double ceilingRadius(double halfWidth) {
 		return Math.sqrt(3) * halfWidth + 32 + Math.clamp(halfWidth, 64, 128);
 	}
 

@@ -173,7 +173,7 @@ public final class PlayerOrientation {
 
 		boolean aligned = Orientation.steer(tilt, targetUp);
 
-		if (aligned && targetUp.y > 0.99999f) {
+		if (aligned && targetUp.y > UPRIGHT) {
 			dropUprightTilt(player);
 		}
 
@@ -182,15 +182,22 @@ public final class PlayerOrientation {
 
 	/**
 	 * Back upright: whatever turn about the vertical is left over goes into the player's yaw, where it belongs,
-	 * and the tilt disappears. The view does not change.
+	 * and the tilt disappears. The view does not change; how it was at the last tick is kept, for drawing in between.
 	 */
 	private static void dropUprightTilt(LocalPlayer player) {
 		if (!(tilt.x == 0 && tilt.y == 0 && tilt.z == 0)) {
-			turnWhole(player, -Orientation.turnAboutVertical(tilt));
+			float turn = Orientation.turnAboutVertical(tilt);
+			turnWhole(player, -turn);
+			previousTilt.rotateY((float) -Math.toRadians(turn)).normalize();
 			tilt.identity();
-			previousTilt.identity();
 		}
 	}
+
+	/**
+	 * How much of a direction points straight up for it to be up: all of it, but for rounding. (It was a quarter of a degree less, and on every
+	 * way down from space the view twitched by that, until 2026-12-28.)
+	 */
+	private static final float UPRIGHT = 0.9999999f;
 
 	/** Turns the player by some degrees about the vertical, as if they had always been turned so. */
 	private static void turnWhole(LocalPlayer player, float turn) {

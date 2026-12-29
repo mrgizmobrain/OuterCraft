@@ -38,7 +38,7 @@ final class GroundSkyline {
 	/** @param pieces all of the far ground that is drawn, round the whole planet; null where nothing is known to be hidden */
 	static @Nullable RoundSkyline now(RoundView round, List<GroundRings.Piece> pieces) {
 		// (From under the ground, or where it is only partly a ball, it is another shape.)
-		if (off || !DrawnSections.KNOWN || !round.body().hasSurface() || round.picture().shape().under() > 0 || round.picture().amount() < 1) {
+		if (off || !DrawnSections.KNOWN || !round.body().hasSurface() || round.picture().amount() < 1 || round.picture().upright() != null) {
 			return null;
 		}
 

@@ -1,6 +1,7 @@
 package dev.outercraft.interact;
 
 import org.joml.Vector3d;
+import org.joml.Vector3dc;
 import org.jspecify.annotations.Nullable;
 
 import net.minecraft.core.BlockPos;
@@ -11,6 +12,7 @@ import net.minecraft.world.phys.Vec3;
 
 import dev.outercraft.math.CubeFace;
 import dev.outercraft.math.FaceTransform;
+import dev.outercraft.round.EdgeHeights;
 import dev.outercraft.round.FlatFaces;
 import dev.outercraft.round.RoundPictures;
 import dev.outercraft.universe.Seams;
@@ -40,8 +42,31 @@ public final class Tethers {
 		CubeFace from = pair.from().face(), to = pair.to().face();
 		Vector3d there = local(pair.from(), holder.position()), here = local(pair.to(), tied.position());
 		FlatFaces faces = RoundPictures.flat(pair.body(), from, there);
-		Vector3d way = faces.over(to, faces.toFlat(there, there), there).sub(faces.from(to).toFlat(here, here));
+		Vector3d way = way(faces, to, there, here);
 		return tied.position().add(way.x, way.y, way.z);
+	}
+
+	/** So far apart, in blocks, two ends are taken to be at the most, if it is only by ground that isn't seen between them: a lead holds that. */
+	static final double UNSEEN = 10;
+
+	/**
+	 * The way to who holds something, in the map of what is on it: along the ground they stand on, as that goes. By a sea, or on ground laid over one,
+	 * a planet drawn as a ball is folded lower, at the bed ({@link EdgeHeights}): so the ends are nearer each other than by their maps, or lie the
+	 * other way round. By that a boat was towed away from who went ahead of it (found on 2026-12-28). It has to come over the edge as its map has it,
+	 * but how much farther that is doesn't break a lead.
+	 *
+	 * @param faces as drawn, from the face of who holds it; {@code there} is they in its map, {@code here} the other end in that of {@code to}
+	 */
+	static Vector3d way(FlatFaces faces, CubeFace to, Vector3dc there, Vector3dc here) {
+		double ground = Math.max(faces.width(), Math.min(there.y(), here.y())), drawn = wayAt(faces, to, there, here).length();
+		Vector3d way = wayAt(new FlatFaces(faces.face(), ground), to, there, here);
+		double most = Math.max(UNSEEN, drawn);
+		return way.length() > most ? way.normalize(most) : way;
+	}
+
+	private static Vector3d wayAt(FlatFaces faces, CubeFace to, Vector3dc there, Vector3dc here) {
+		Vector3d end = faces.over(to, faces.toFlat(there, new Vector3d()), new Vector3d());
+		return end.sub(faces.from(to).toFlat(here, new Vector3d()));
 	}
 
 	private static Vector3d local(FaceTransform map, Vec3 at) {
