@@ -187,7 +187,7 @@ public final class AtmosphereSky {
 		}
 
 		// On a gas giant the ground is its deck of cloud, standing up to its top over the cube.
-		RoundView round = RoundView.now();
+		RoundView round = RoundView.sky();
 		double height = round != null && round.body() == body && p.distanceSquared(round.eye()) < 1 ? round.height() : heightAbove(body, p);
 
 		if (PlanetTraits.is(body, PlanetTraits::giant)) {
@@ -263,7 +263,7 @@ public final class AtmosphereSky {
 		BodySpec body = between ? null : frame.body();
 		double t = UniverseClock.time(level) + minecraft.getDeltaTracker().getGameTimeDeltaPartialTick(true);
 		// (Over a planet drawn as a ball, all of it as seen from there: its own axes are the body's.)
-		RoundView round = between ? null : RoundView.now();
+		RoundView round = between ? null : RoundView.sky();
 		Matrix3d mapToSpace = between ? new Matrix3d() : ClientSky.fromSpace(frame, t).transpose();
 		Matrix3d spaceToBody = between ? new Matrix3d() : body.spin().toSpace(t, new Matrix3d()).transpose();
 		Matrix3d mapToBody = round != null ? round.mapToBall() : new Matrix3d(spaceToBody).mul(mapToSpace);

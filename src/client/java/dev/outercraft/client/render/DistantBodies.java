@@ -755,7 +755,7 @@ public final class DistantBodies {
 		// Where things are is worked out in space's fixed axes; the camera's map turns with its body. (Another system seen
 		// from inside one: its star's space has space's axes, the camera's map those of where the camera really is.)
 		Matrix3d spaceToMap = turn != null ? new Matrix3d(turn) : ClientSky.fromSpace(frame, t);
-		RoundView round = remote ? null : RoundView.now();
+		RoundView round = remote ? null : RoundView.sky();
 		double pixelsPerRadian = pixelsPerRadian(minecraft);
 		List<Draw> draws = placed(universe, frame, camera, t, remote, turn, spaceToMap, pixelsPerRadian);
 		Draw star = draws.stream().filter(d -> d.body() != null && d.body().isStar()).findFirst().orElse(null);
@@ -809,7 +809,7 @@ public final class DistantBodies {
 	 */
 	private static List<Draw> placed(Universe universe, Frame frame, Vec3 camera, double t, boolean remote, @Nullable Matrix3d turn, Matrix3d spaceToMap, double pixelsPerRadian) {
 		FaceTransform map = frame.transform();
-		RoundView round = remote ? null : RoundView.now();
+		RoundView round = remote ? null : RoundView.sky();
 		Vec3 from = round == null ? camera : round.skyCamera();
 		Matrix3d turned = round == null ? turn : round.skyTurn(), there = round == null ? spaceToMap : frame.fromSpace(t, new Matrix3d());
 		// The camera as placed for such a turn: the frame's middle seen from it turned too.
@@ -937,7 +937,7 @@ public final class DistantBodies {
 		Draw star = scene.star();
 		double inFront = star == null || body.isStar() || ground ? 0 : Eclipses.hiddenBy(star.center(), Eclipses.radius(star.body()), draw.center(), Eclipses.radius(body));
 		float nightSide = (float) (NIGHT_SIDE * (1 - 0.9 * inFront)) + (ground ? 0 : SHINE_BACK * closeBy(draw) * (1 - scene.dark()));
-		RoundView round = scene.remote() || !here ? null : RoundView.now();
+		RoundView round = scene.remote() || !here ? null : RoundView.sky();
 		Matrix3d bodyToMap = round != null ? new Matrix3d(round.mapToBody()).transpose() : new Matrix3d(scene.spaceToMap()).mul(body.spin().toSpace(t, new Matrix3d()));
 		return new Shown(draw, mesh, onFace, ground, shadow, bodyToMap, lightFrom,
 				lightFrom == null ? null : body.spin().toBody(lightFrom, t, new Vector3d()), nightSide);
@@ -1079,7 +1079,7 @@ public final class DistantBodies {
 
 	/** What a body's places are moved by to be drawn as a ball, if they are: laid as it is on the one the camera is at. */
 	private static GpuBufferSlice ball(Scene scene, BodySpec body) {
-		return !RoundView.isBall(body) ? RoundUniforms.none() : body == scene.frame().body() && !scene.remote() ? RoundUniforms.ofBody() : RoundUniforms.ofBody(RoundPictures.shape(body));
+		return body == scene.frame().body() && !scene.remote() ? RoundUniforms.ofBody() : RoundView.isBall(body) ? RoundUniforms.ofBody(RoundPictures.shape(body)) : RoundUniforms.none();
 	}
 
 	/** A body's clouds over it, lit as it is; at their true size over the ground of the one the camera is above. */
@@ -1119,7 +1119,7 @@ public final class DistantBodies {
 		}
 
 		FaceBlend.Weights mix = FaceBlend.at(body, own, eye.x, eye.y, eye.z, new FaceBlend.Weights());
-		RoundView round = RoundView.now();
+		RoundView round = RoundView.sky();
 		double camera = 0;
 
 		for (int i = 0; i < mix.count; i++) {
@@ -1233,7 +1233,7 @@ public final class DistantBodies {
 		scene.universe().stateOf(plot, scene.t(), sun, null);
 		sun.negate().normalize();
 		boolean[] left = inside ? rocksInLoadedChunks(scene.level(), plot) : null;
-		Matrix3d toMap = inside && RoundView.now() != null ? scene.frame().fromSpace(scene.t(), new Matrix3d()) : scene.spaceToMap();
+		Matrix3d toMap = inside && RoundView.sky() != null ? scene.frame().fromSpace(scene.t(), new Matrix3d()) : scene.spaceToMap();
 		drawBody(scene.target(), mesh, draw.center(), toMap, sun, new Vector3f(1), NIGHT_SIDE, haze(draw), scene.frame().isFace() ? scene.exposure() : 1, left, 0, false, 0, 0,
 				RoundUniforms.none());
 		return true;

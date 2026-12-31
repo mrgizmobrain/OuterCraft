@@ -82,7 +82,7 @@ public final class ForeignFaceRenderer {
 			Matrix3d hereFromSpace = here.fromSpace(t, new Matrix3d()), turn = new Matrix3d(), thereFromSpace = new Matrix3d();
 			Vector3d position = new Vector3d();
 			Matrix4f rotation = new Matrix4f();
-			RoundView round = RoundView.now();
+			RoundView round = RoundView.now(), sky = RoundView.sky();
 
 			for (Entity entity : level.entitiesForRendering()) {
 				if (entity == minecraft.player) {
@@ -130,12 +130,12 @@ public final class ForeignFaceRenderer {
 				} else {
 					poseStack.pushPose();
 
-					if (round != null) {
+					if (sky != null && there.isPlot()) {
 						// What goes round the planet is seen from the camera's place on the ball, as all in the sky.
-						Vec3 from = round.skyCamera();
-						Matrix3d sky = round.skyTurn();
-						sky.transform(position.add(camera.x - from.x, camera.y - from.y, camera.z - from.z));
-						rotation.set(ClientSky.toFloat(sky.mul(turn)));
+						Vec3 from = sky.skyCamera();
+						Matrix3d turned = sky.skyTurn();
+						turned.transform(position.add(camera.x - from.x, camera.y - from.y, camera.z - from.z));
+						rotation.set(ClientSky.toFloat(turned.mul(turn)));
 					}
 
 					poseStack.translate(position.x, position.y, position.z);

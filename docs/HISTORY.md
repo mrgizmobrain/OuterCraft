@@ -819,6 +819,28 @@ Asked for: advancements for the key aspects of the game, and the recipes of all 
 
 **Checked:** in the game, `digging` with Always too: a level tunnel dug by the crosshair on under the next face, straight down by an edge, and out of a block set where one stands. `round` on ground laid over a sea at an edge: walls stop one within 0.024 blocks of where they are drawn (0.077 before), steps, jumps and drops from both sides, horse and boat, the crosshair on 664 lines that come to a block (none wrong or missed), camera, rain, a cow on a lead and a fishing line; the way into space with each choice, and that the choices build none of the ground again. With Sodium also `faces`, `edges`, `climb`, `space`, `speed`, `seaedges`, `caverns`, `far`, `core`, `planets`, `clouds`, `settings`, `nether`, `moon`, `survival` and `server`, and with Iris `mods`; without Sodium `faces`, `edges`, `digging` and `round`. All unit tests. By eye on a copy of the user's world: the trench and the shore of their screenshots from the same places as before, with BSL too, and a tunnel by an edge with Always. Then the full suite in one go, for rounds 5 and 6 together. Not done yet: two real players.
 
+### Play-test fixes, round 7: caves on the grid, and a smooth way into them (2026-12-30)
+
+**Asked for:** "What options do we have for the round world option for caves because they are still very weird and shift as your y level changes?"
+
+**What was wrong** with Space and Surface: a cave only counted as one from 3 blocks under the ground on, with daylight in it from 10. Until then it was the ball's, whose layers shrink with each block down and whose walls lean by an edge. Then it turned into blocks on their grid in half a second.
+
+**Tried, and taken out again the same day** after two play-tests: only the rock near the player on its grid, and all farther off on the ball.
+- First the ball lay between two faces' ways up by an edge: "it even curves upward and i can see the ground in the sky".
+- Then the land outside stayed as it was, and only rock was straightened, from 14 blocks before a cave on: "when I'm walking around near an edge the world does little movements and crossing an edge is no longer smooth". It went by caves under the feet of who was on the surface, and by whose face they were on.
+
+**Now** (`RoundDeep`), as the user put it: "have the underground be cube based and have a smooth transition from the surface being curved to caves being square."
+- On the surface all is the ball's, whatever lies under it. Under the ground all is on its grid, also what is seen of the outside.
+- A cave is one under a roof of rock from 1.5 blocks down on, however light it is; and so is the floor of a ravine 8 blocks deep. Spots open to the sky on the way change nothing. Who is out in the open for 2 seconds is back on the ball, also where a hill has been dug away.
+- The one turns into the other over 1.6 seconds, slowly at both ends. Within 4 blocks of where one goes over to the next face it takes half a second, to be done by then.
+- The crosshair goes by the world's maps meanwhile.
+- The sky and the daylight stay the ball's (`RoundView.sky`), also down there. They had gone along with the ground: "if it's near evening and you go into a cave the day of the round world turns to night when switching to cube in the cave", as a cube's face has one hour for all of it, up to 3 minutes apart from the ball's near an edge. Now the ground's shaders are told apart how far a place is moved to the ball and how far its light is the ball's.
+- Going over to the next face down there, up is another at once: the sky, laid by that, comes to where it is then in 0.7 seconds.
+
+**Limit:** near an edge the land outside turns to its place on the cube as one goes in, and back as one comes out: with a wide opening that is seen.
+
+**Checked:** in the game, `digging` now also measures how far the sky turns in a tick on the way to the next face under the ground (at most 10 degrees), and that the ball's sky is there down in a shaft. That found a jump of 35 degrees after a slow frame: such changes now go on by at most 0.05 seconds in a frame. `digging` and `round` with Sodium, without it, and with Iris (there `mods` too). By eye on a copy of the user's world, in a cave by an edge: the light at sunset and before sunrise at the start, middle and end of the change, and at sunset with BSL. Then all unit tests and the full suite in one go, with Sodium. Not done yet: two real players.
+
 ## Main risks
 
 | Risk | Mitigation |

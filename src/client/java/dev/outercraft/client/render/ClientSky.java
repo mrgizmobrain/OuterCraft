@@ -87,7 +87,7 @@ public final class ClientSky {
 	 */
 	static Matrix3d fromSpace(Frame frame, double t) {
 		Matrix3d turned = frame.fromSpace(t, new Matrix3d());
-		RoundView round = RoundView.now();
+		RoundView round = RoundView.sky();
 		return round == null ? turned : round.skyTurn().mul(turned);
 	}
 

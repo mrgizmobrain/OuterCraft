@@ -10,12 +10,12 @@ vec4 ocr_map(sampler2D t, float part, vec2 level) {
 vec3 ocr_upThere() {
     vec3 way = vec3(ocr_wayX, ocr_wayY, ocr_wayZ);
 
-    if (ocr_amount.x == 1.0) {
+    if (ocr_body.w == 1.0) {
         return way;
     }
 
     vec3 squared = way * way;
-    return normalize(mix(normalize(squared * squared * squared * way * abs(way)), way, ocr_amount.x));
+    return normalize(mix(normalize(squared * squared * squared * way * abs(way)), way, ocr_body.w));
 }
 
 // The light at the place outercraft_round has just moved: between two of the atlas's lightmaps, which are at even times of day from the

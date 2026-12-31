@@ -116,7 +116,7 @@ public final class FaceLightmaps {
 		Vec3 at = minecraft.gameRenderer.mainCamera().position();
 		Frame frame = level == null || !UniverseDimension.is(level) ? null : ClientSystem.current().frameAt(at.x, at.y, at.z);
 
-		if (RoundView.now() != null && frame != null && !PackTargets.throughPack.getAsBoolean()) {
+		if (RoundView.sky() != null && frame != null && !PackTargets.throughPack.getAsBoolean()) {
 			if (state.needsUpdate || !hoursFilled) {
 				fillHours(state, level, at);
 			}
@@ -136,7 +136,7 @@ public final class FaceLightmaps {
 			atlasFace = null;
 
 			// (On a planet drawn as a ball the pack's own light goes by the place, whatever face that is on: see IrisSky.)
-			if (state.needsUpdate && RoundView.now() == null) {
+			if (state.needsUpdate && RoundView.sky() == null) {
 				foldedMixes(state, level, at, frame.face());
 			}
 
@@ -351,7 +351,7 @@ public final class FaceLightmaps {
 
 	/** The light texture for the terrain being drawn now: its face's atlas, or (with a shader pack) the folded face's own lightmap, or {@code usual}. */
 	public static GpuTextureView forDraw(GpuTextureView usual) {
-		RoundView round = RoundView.now();
+		RoundView round = RoundView.sky();
 
 		if (round != null) {
 			return hoursFilled && round.frame().face() != null ? hoursView : usual;
@@ -381,7 +381,7 @@ public final class FaceLightmaps {
 	 * On a planet drawn as a ball always the one of that, but with a shader pack.
 	 */
 	public static @Nullable GpuTextureView atlas(BodySpec body, CubeFace face) {
-		RoundView round = RoundView.now();
+		RoundView round = RoundView.sky();
 
 		if (round != null) {
 			return hoursFilled && body.equals(round.body()) ? hoursView : null;

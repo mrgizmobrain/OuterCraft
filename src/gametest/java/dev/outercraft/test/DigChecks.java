@@ -4,6 +4,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
+import org.joml.Matrix3d;
+import org.joml.Quaterniond;
 import org.joml.Vector3d;
 import org.joml.Vector3i;
 import org.jspecify.annotations.Nullable;
@@ -92,6 +94,8 @@ final class DigChecks {
 
 	/** What happened to the player on the way. */
 	static final class Trip {
+		/** Going over to another face down in a ball's ground turns up at once, but the sky, which is laid by that, only so many degrees in a tick. */
+		private static final double SKY_TURNS = 30;
 		final Frame from;
 		final List<String> turns = new ArrayList<>();
 		int crossings, inWall, ticks, airborne;
@@ -99,6 +103,9 @@ final class DigChecks {
 		CubeFace last;
 		Vector3d at = new Vector3d();
 		Pose pose = Pose.STANDING;
+		/** How the sky was turned, down in the ground of a ball (null: not there), and how many degrees it has turned within a tick at most. */
+		private @Nullable Quaterniond sky;
+		double skyTurned;
 
 		Trip(Frame from) {
 			this.from = from;
@@ -136,6 +143,14 @@ final class DigChecks {
 				turns.add("tick " + ticks + " " + pose);
 			}
 
+			RoundView over = RoundDeep.is() ? RoundView.sky() : null;
+			Quaterniond turned = over == null ? null : new Quaterniond().setFromNormalized(new Matrix3d(over.mapToBody()).mul(over.mapToBall().transpose()));
+
+			if (sky != null && turned != null) {
+				skyTurned = Math.max(skyTurned, Math.toDegrees(2 * Math.acos(Math.min(1, Math.abs(sky.dot(turned))))));
+			}
+
+			sky = turned;
 			inWall += mc.player.isInWall() ? 1 : 0;
 			airborne += mc.player.onGround() ? 0 : 1;
 		}
@@ -144,14 +159,14 @@ final class DigChecks {
 		void check(String what, int expected, int dug, int has, int missing) {
 			OuterCraft.LOGGER.info("Digging, {}: {}; dug {}, has {}", what, this, dug, has);
 
-			if (crossings != expected || turns.size() != crossings || inWall > 0 || lost > 0 || has < dug - missing) {
+			if (crossings != expected || turns.size() != crossings || inWall > 0 || lost > 0 || has < dug - missing || skyTurned > SKY_TURNS) {
 				throw new AssertionError("digging, " + what + ", should go smoothly, up turning " + expected + " times: " + this + "; dug " + dug + ", has " + has);
 			}
 		}
 
 		@Override
 		public String toString() {
-			return String.format(Locale.ROOT, "%d ticks, %d crossings, in a wall %d, off the ground %d, health lost %.1f, ends on %s at %.1f %.1f %.1f %s; %s", ticks, crossings, inWall, airborne, lost,
+			return String.format(Locale.ROOT, "%d ticks, %d crossings, in a wall %d, off the ground %d, health lost %.1f, the sky turned by %.1f degrees in a tick, ends on %s at %.1f %.1f %.1f %s; %s", ticks, crossings, inWall, airborne, lost, skyTurned,
 					last, at.x, at.y, at.z, pose, turns.size() > 16 ? turns.subList(0, 16) + " and " + (turns.size() - 16) + " more" : turns);
 		}
 	}
@@ -663,12 +678,17 @@ final class DigChecks {
 		context.takeScreenshot("digging-shaft");
 		OuterCraft.LOGGER.info("Digging, a shaft past the boundary{}: {}", ball ? " of a ball" : "", trip);
 
-		if (trip.crossings != 1 || trip.turns.size() != 2 || trip.pose != Pose.SWIMMING || trip.inWall > 0 || trip.lost > 0 || stone(server) < dug[0] - 2) {
+		// (Where a block's item goes is by chance: some come to lie out of reach.)
+		if (trip.crossings != 1 || trip.turns.size() != 2 || trip.pose != Pose.SWIMMING || trip.inWall > 0 || trip.lost > 0 || stone(server) < dug[0] - 3 || trip.skyTurned > Trip.SKY_TURNS) {
 			throw new AssertionError("a shaft should be one to crawl along past the boundary: " + trip + "; dug " + dug[0] + ", has " + stone(server));
 		}
 
 		if (ball && context.computeOnClient(mc -> !RoundDeep.is() || RoundView.now() != null)) {
 			throw new AssertionError("down in a shaft all should be drawn as it is");
+		}
+
+		if (ball && context.computeOnClient(mc -> RoundView.sky() == null || RoundView.sky().picture().amount() < 1)) {
+			throw new AssertionError("over a shaft the sky and the hour should stay the ball's");
 		}
 
 		// Down ladders hung in all of it, and up again.
@@ -703,7 +723,7 @@ final class DigChecks {
 		// (Out in the open a ball is one again.)
 		Vector3d outside = top.transform().bodyToPlot(new Vector3d(x - 1.5, r + 0.1, z + 0.5), new Vector3d());
 		teleport(server, outside.x, outside.y, outside.z, 0, 10);
-		context.waitTicks(30);
+		context.waitTicks(50);
 
 		if (ball && context.computeOnClient(mc -> RoundDeep.is() || RoundView.now() == null || RoundView.now().picture().amount() < 1)) {
 			throw new AssertionError("up on the ground the planet should be a ball again");

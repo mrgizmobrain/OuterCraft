@@ -97,7 +97,7 @@ public final class IrisSky {
 		// FaceBlend): such a pack's day and night (its light, sky and fog) fade over the band round an edge, as without a
 		// pack, where they turned at once as the camera crossed (2026-12-20). The less the nearer space is, where up is the
 		// same over all of them. (On a planet drawn as a ball the sky is turned instead, and up is up.)
-		if (RoundView.now() == null && frame != null && frame.isFace() && frame.body().hasSurface() && FaceBlend.at(camera.x, camera.y, camera.z, upBlend) != null && upBlend.count > 1) {
+		if (RoundView.sky() == null && frame != null && frame.isFace() && frame.body().hasSurface() && FaceBlend.at(camera.x, camera.y, camera.z, upBlend) != null && upBlend.count > 1) {
 			Vector3d sum = new Vector3d();
 
 			for (int i = 0; i < upBlend.count; i++) {
@@ -237,7 +237,7 @@ public final class IrisSky {
 		}
 
 		BodySpec body = frame.body();
-		RoundView round = RoundView.now();
+		RoundView round = RoundView.sky();
 
 		if (round != null && round.body() == body) {
 			lightOnABall(round, frame.isFace() ? Math.max(level.environmentAttributes().getValue(EnvironmentAttributes.SKY_LIGHT_FACTOR, camera), 1e-3f) : 1);
@@ -341,7 +341,7 @@ public final class IrisSky {
 		}
 
 		Vector3d axis = frame.transform().directionToPlot(new Vector3d(Spin.AXIS), new Vector3d());
-		RoundView round = RoundView.now();
+		RoundView round = RoundView.sky();
 
 		if (round != null) {
 			// (As the star is: see ClientSky.starDirection.)

@@ -14,6 +14,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.util.Mth;
+import net.minecraft.util.Util;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.phys.Vec3;
 
@@ -49,13 +50,20 @@ public final class RoundView {
 	private static volatile RoundWorlds where = RoundWorlds.OFF;
 	private static volatile @Nullable BodySpec cube;
 	private static volatile @Nullable RoundView now;
+	/** What is over the ground, and the daylight, go by: the same, but all of the ball also for who is down in a cave, where the ground is a cube ({@link RoundDeep}). */
+	private static volatile @Nullable RoundView sky;
+	/** Down there up turns at once on the way from one face to the next: how the sky was turned against that, how much of the way from there it has come, and as of when (System.nanoTime). */
+	private static final Quaterniond SKY_WAS = new Quaterniond();
+	private static final double SKY_TURNS_IN = 0.7;
+	private static double skyCome = 1;
+	private static long skyAt;
 	private static int changes;
 
 	static {
 		DayLayers.pictured = RoundView::ticksAt;
 		RoundPlayers.onClient = player -> player == Minecraft.getInstance().player && goesAbout();
-		RoundAim.onClient = (frame, feet, eyes) -> RoundPictures.of(frame, feet, eyes, where == RoundWorlds.SPACE ? RoundPictures.fromHighUp(frame.body(), feet) : 1);
-		WorldMemory.ofClient(() -> now = null);
+		RoundAim.onClient = (frame, feet, eyes) -> RoundPictures.of(frame, feet, eyes, where == RoundWorlds.SPACE ? RoundPictures.fromHighUp(frame.body(), feet) : RoundDeep.ball());
+		WorldMemory.ofClient(() -> now = sky = null);
 	}
 
 	private final Frame frame;
@@ -101,6 +109,15 @@ public final class RoundView {
 		return now;
 	}
 
+	/**
+	 * What everything over the ground of the planet the camera is at is seen by, its clouds too, and what its daylight goes by: null where there is
+	 * no ball for that either. Going into a cave the ground becomes a cube, but the hour and the sky stay as they were (asked for on 2026-12-30: near
+	 * evening, "the day of the round world turns to night when switching to cube in the cave").
+	 */
+	public static @Nullable RoundView sky() {
+		return sky;
+	}
+
 	/** Whether planets are drawn as balls: those in the sky at least. */
 	public static boolean isOn() {
 		return where != RoundWorlds.OFF;
@@ -130,8 +147,12 @@ public final class RoundView {
 	public static void update(ClientLevel level, Vec3 camera, Entity viewer, float partialTicks, double eyes) {
 		where = RoundSwitch.where();
 		Frame frame = isOn() && UniverseDimension.is(level) && !ClientSystem.interstellarAt(camera) ? ClientSystem.current().frameAt(camera.x, camera.y, camera.z) : null;
-		RoundView before = now, seen = frame == null ? null : seen(level, frame, camera, RoundWalk.between(viewer, partialTicks), eyes);
+		Vec3 feet = frame == null ? Vec3.ZERO : RoundWalk.between(viewer, partialTicks);
+		RoundView before = now, seen = frame == null ? null : seen(level, frame, camera, feet, eyes, where == RoundWorlds.SURFACE ? RoundDeep.goOn() : Double.NaN);
+		RoundView over = frame != null && where == RoundWorlds.SURFACE && RoundDeep.ball() < 1 ? seen(level, frame, camera, feet, eyes, 1) : seen;
+		turnSky(sky, over);
 		now = seen;
+		sky = over;
 		cube = frame != null && seen == null ? frame.body() : null;
 
 		if (seen != null) {
@@ -148,6 +169,27 @@ public final class RoundView {
 		}
 
 		RoundUniforms.startFrame();
+	}
+
+	/** Down in a cave the camera goes on looking the same way over an edge, and up is another: the sky, laid by that, comes to where it is then little by little. */
+	private static void turnSky(@Nullable RoundView before, @Nullable RoundView now) {
+		long at = Util.getNanos();
+		skyCome = Math.min(skyCome + RoundDeep.seconds(at - skyAt) / SKY_TURNS_IN, 1);
+		skyAt = at;
+
+		if (now == null || !RoundDeep.is()) {
+			skyCome = 1;
+			return;
+		}
+
+		if (before != null && before.body() == now.body() && before.frame.isFace() && now.frame.isFace() && before.frame.face() != now.frame.face()) {
+			SKY_WAS.setFromNormalized(new Matrix3d(before.skyTurn).mul(new Matrix3d(now.skyTurn).transpose()));
+			skyCome = 0;
+		}
+
+		if (skyCome < 1) {
+			now.skyTurn.set(new Matrix3d().rotation(new Quaterniond().slerp(SKY_WAS, 1 - smooth(skyCome))).mul(now.skyTurn));
+		}
 	}
 
 	/**
@@ -174,13 +216,13 @@ public final class RoundView {
 		return changes;
 	}
 
-	private static @Nullable RoundView seen(ClientLevel level, Frame frame, Vec3 camera, Vec3 feetAt, double eyes) {
+	private static @Nullable RoundView seen(ClientLevel level, Frame frame, Vec3 camera, Vec3 feetAt, double eyes, double much) {
 		BodySpec body = frame.body();
 		double t = UniverseClock.time(level) + Minecraft.getInstance().getDeltaTracker().getGameTimeDeltaPartialTick(true);
 		// (Space's axes to the map's undone, after the body's turn in space.)
 		Matrix3d mapToBody = frame.fromSpace(t, new Matrix3d()).mul(body.spin().toSpace(t, new Matrix3d())).transpose();
 		Vector3d eye = inBody(frame, t, camera), feet = inBody(frame, t, feetAt);
-		double ball = where == RoundWorlds.SPACE ? RoundPictures.fromHighUp(body, feet) : RoundDeep.ball();
+		double ball = where == RoundWorlds.SPACE ? RoundPictures.fromHighUp(body, feet) : Double.isNaN(much) ? 1 : much;
 		RoundPicture picture = RoundPictures.of(frame, feet, eyes, ball);
 		return picture == null ? null : new RoundView(frame, t, picture, mapToBody, eye, camera, SolarTime.sunInBody(ClientSystem.current(), body, t, new Vector3d()));
 	}
@@ -326,7 +368,7 @@ public final class RoundView {
 
 	/** What time of day it looks like at a place; none of this one's business (NaN) but on the planet the camera is on. */
 	private static double ticksAt(Vec3 place) {
-		RoundView view = now;
+		RoundView view = sky;
 
 		if (view == null || view.frame.face() == null || view.sun.lengthSquared() == 0) {
 			return Double.NaN;

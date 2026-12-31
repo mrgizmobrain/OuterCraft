@@ -49,7 +49,7 @@ public final class RoundUniforms {
 	private static boolean written;
 	/** This frame's numbers for the blocks of each face, once worked out, then those for its water. */
 	private static final @Nullable GpuBufferSlice[] faces = new GpuBufferSlice[CubeFace.ALL.length * 2];
-	private static @Nullable GpuBufferSlice body;
+	private static @Nullable GpuBufferSlice body, sky;
 	/** Another face than the camera's, being drawn (null: none), and by what. */
 	private static @Nullable CubeFace other;
 	private static Matrix4fc otherDraw = new Matrix4f();
@@ -60,7 +60,7 @@ public final class RoundUniforms {
 	}
 
 	/** The numbers for one draw, in single precision as the graphics card has them. */
-	private record Numbers(RoundShape shape, @Nullable CubeFace face, double sea, Matrix4f toBody, Matrix4f drawn, Matrix4f nearby, Vector3d feet, double near, double amount, Vector3dc light, @Nullable Upright upright, Vector3d next, Vector3d after) implements DynamicGpuDataStorage.DynamicGpuData {
+	private record Numbers(RoundShape shape, @Nullable CubeFace face, double sea, Matrix4f toBody, Matrix4f drawn, Matrix4f nearby, Vector3d feet, double near, double amount, double lit, Vector3dc light, @Nullable Upright upright, Vector3d next, Vector3d after) implements DynamicGpuDataStorage.DynamicGpuData {
 		@Override
 		public void write(ByteBuffer into) {
 			EdgeHeights edges = shape.edges();
@@ -71,7 +71,7 @@ public final class RoundUniforms {
 				}
 			}
 
-			Std140Builder.intoBuffer(into).putVec4((float) shape.halfWidth(), face == null ? 0 : face.sign() * (face.axis() + 1), (float) sea, 0)
+			Std140Builder.intoBuffer(into).putVec4((float) shape.halfWidth(), face == null ? 0 : face.sign() * (face.axis() + 1), (float) sea, (float) lit)
 					.putMat4f(toBody).putMat4f(drawn).putMat4f(nearby).putVec4((float) feet.x, (float) feet.y, (float) feet.z, (float) near)
 					.putVec4((float) amount, (float) light.x(), (float) light.y(), (float) light.z())
 					.putVec4((float) next.x, (float) next.y, (float) next.z, upright == null ? 0 : (float) upright.fromNext())
@@ -83,6 +83,7 @@ public final class RoundUniforms {
 	/** Called at the start of each frame, once it is known what it is drawn by. */
 	static void startFrame() {
 		body = null;
+		sky = null;
 		other = null;
 		water = false;
 		Arrays.fill(faces, null);
@@ -111,8 +112,17 @@ public final class RoundUniforms {
 		return other != null ? ofFace(other, otherDraw) : PackTargets.throughPack.getAsBoolean() ? none() : ofOwnFace();
 	}
 
+	/**
+	 * What the ground is moved by, and lit: down in a cave it is not moved, but lit still as on the ball ({@link RoundView#sky}). (A shader pack
+	 * does that by itself, and is handed nothing then.)
+	 */
+	private static @Nullable RoundView ground() {
+		RoundView now = RoundView.now();
+		return now != null || PackTargets.throughPack.getAsBoolean() ? now : RoundView.sky();
+	}
+
 	private static GpuBufferSlice ofOwnFace() {
-		RoundView view = RoundView.now();
+		RoundView view = ground();
 		return view == null ? none() : ofFace(view.frame().face(), new Matrix4f());
 	}
 
@@ -156,7 +166,7 @@ public final class RoundUniforms {
 	}
 
 	private static GpuBufferSlice ofFace(@Nullable CubeFace face, Matrix4fc draw) {
-		RoundView view = RoundView.now();
+		RoundView view = ground();
 
 		if (view == null || face == null || view.frame().face() == null) {
 			return none();
@@ -166,7 +176,7 @@ public final class RoundUniforms {
 		GpuBufferSlice slice = faces[at];
 
 		if (slice == null) {
-			slice = write(view, face, water ? sea(view.body()) : 0, view.mapToBody(new Matrix4d()).mul(new Matrix4d(draw)));
+			slice = write(view, moved(), face, water ? sea(view.body()) : 0, view.mapToBody(new Matrix4d()).mul(new Matrix4d(draw)));
 			faces[at] = slice;
 		}
 
@@ -180,32 +190,53 @@ public final class RoundUniforms {
 
 	/** The numbers for what is drawn by its places in the body the camera is at ({@link RoundPicture}): in the body's own coordinates still. */
 	public static GpuBufferSlice ofBody() {
-		RoundView view = RoundView.now();
-
 		if (body == null) {
-			body = view == null ? none() : write(view, null, 0, new Matrix4d());
+			RoundView view = ground();
+			body = view == null ? none() : write(view, moved(), null, 0, new Matrix4d());
 		}
 
 		return body;
 	}
 
+	/** The same for what is over its ground, its clouds ({@link RoundView#sky}). */
+	public static GpuBufferSlice ofSky() {
+		if (sky == null) {
+			RoundView view = RoundView.sky();
+			sky = view == null ? none() : write(view, view.picture().amount(), null, 0, new Matrix4d());
+		}
+
+		return sky;
+	}
+
+	/** How much of the way to the ball the ground is moved. */
+	private static double moved() {
+		RoundView now = RoundView.now();
+		return now == null ? 0 : now.picture().amount();
+	}
+
 	/** The numbers for a body seen from somewhere else, by its places in it: as its ball lies, about its middle. (Its light its shaders are told otherwise.) */
 	public static GpuBufferSlice ofBody(RoundShape shape) {
 		Matrix4f same = new Matrix4f();
-		return write(new Numbers(shape, null, 0, same, same, same, new Vector3d(), 0, 1, new Vector3d(), null, new Vector3d(), new Vector3d()));
+		return write(new Numbers(shape, null, 0, same, same, same, new Vector3d(), 0, 1, 1, new Vector3d(), null, new Vector3d(), new Vector3d()));
 	}
 
 	/** For one face's blocks, or any places of the body; {@code toBody} takes places as the draw has them to the body's own coordinates: a turn and a move. */
-	private static GpuBufferSlice write(RoundView view, @Nullable CubeFace face, double sea, Matrix4d toBody) {
+	private static GpuBufferSlice write(RoundView view, double moved, @Nullable CubeFace face, double sea, Matrix4d toBody) {
 		RoundPicture picture = view.picture();
 		Matrix4d fromBody = toBody.invertAffine(new Matrix4d());
 		Vector3dc feet = picture.feet(), drawnFeet = picture.drawnFeet();
 		Upright upright = picture.upright();
 		Matrix4d drawn = new Matrix4d(fromBody).translate(feet).mul(new Matrix4d(picture.laid())).translate(-drawnFeet.x(), -drawnFeet.y(), -drawnFeet.z());
 		Matrix4d nearby = new Matrix4d(fromBody).translate(feet).mul(new Matrix4d(picture.nearby())).translate(-feet.x(), -feet.y(), -feet.z()).mul(toBody);
-		return write(new Numbers(picture.shape(), face, sea, new Matrix4f(toBody), new Matrix4f(drawn), new Matrix4f(nearby), fromBody.transformPosition(new Vector3d(feet)), picture.near(), picture.amount(),
+		return write(new Numbers(picture.shape(), face, sea, new Matrix4f(toBody), new Matrix4f(drawn), new Matrix4f(nearby), fromBody.transformPosition(new Vector3d(feet)), picture.near(), moved, lit(),
 				new Vector3d(view.sun()).mul(1 + view.fromAfar()), upright, upright == null ? new Vector3d() : fromBody.transformDirection(new Vector3d(upright.next())),
 				upright == null ? new Vector3d() : fromBody.transformDirection(new Vector3d(upright.after()))));
+	}
+
+	/** How much of the ball there is for the daylight. */
+	private static double lit() {
+		RoundView over = RoundView.sky();
+		return over == null ? 0 : over.picture().amount();
 	}
 
 	private static GpuBufferSlice write(Numbers numbers) {

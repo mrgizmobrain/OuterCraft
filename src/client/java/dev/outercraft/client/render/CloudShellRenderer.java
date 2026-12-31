@@ -456,7 +456,7 @@ public final class CloudShellRenderer {
 		}
 
 		double planet = frame.body().halfWidth() - UNDERGROUND;
-		RoundView round = RoundView.now();
+		RoundView round = RoundView.sky();
 		// Which cells are round the camera, on a planet drawn as a ball.
 		Vector3d among = round == null ? eye : RoundShape.onCube(RoundPictures.shape(frame.body()).find(eye.x, eye.y, eye.z, new RoundShape.Spot()), CubeFace.height(eye.x, eye.y, eye.z), new Vector3d());
 
@@ -539,7 +539,7 @@ public final class CloudShellRenderer {
 			if (puffs != null) {
 				pass.setPipeline(RenderSystem.getCompiledPipeline(throughPack ? NEAR : PackTargets.pipeline(NEAR, target)));
 				RenderSystem.bindDefaultUniforms(pass);
-				pass.setUniform(RoundUniforms.NAME, RoundUniforms.ofBody());
+				pass.setUniform(RoundUniforms.NAME, RoundUniforms.ofSky());
 				pass.setVertexBuffer(0, puffs.buffer().slice());
 				pass.setIndexBuffer(indices, quadIndices.type());
 
@@ -559,7 +559,7 @@ public final class CloudShellRenderer {
 			for (RenderPipeline pipeline : shell.runs.length == 0 ? new RenderPipeline[0] : throughPack ? new RenderPipeline[] {NEAR} : new RenderPipeline[] {NEAR_DEPTH, NEAR}) {
 				pass.setPipeline(RenderSystem.getCompiledPipeline(throughPack ? pipeline : PackTargets.pipeline(pipeline, target)));
 				RenderSystem.bindDefaultUniforms(pass);
-				pass.setUniform(RoundUniforms.NAME, RoundUniforms.ofBody());
+				pass.setUniform(RoundUniforms.NAME, RoundUniforms.ofSky());
 				pass.setVertexBuffer(0, mesh.boxQuads.slice());
 				pass.setIndexBuffer(indices, quadIndices.type());
 

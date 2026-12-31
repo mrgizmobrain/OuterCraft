@@ -3,7 +3,7 @@
 
 layout(std140) uniform OuterCraftRound {
     vec4 ocr_heights[51];   // the ground along the planet's edges: the height at step s of edge e is number e * 17 + s
-    vec4 ocr_body;          // its half-width (0: nothing is bent), which face's blocks these are (ocr_face; 0: any place of the planet), and ocr_sea
+    vec4 ocr_body;          // its half-width (0: nothing is bent), which face's blocks these are (ocr_face; 0: any place of the planet), ocr_sea, and how much of the ball there is for the daylight
     mat4 ocr_toBody;        // from where the draw has a vertex to its place in the planet
     mat4 ocr_drawn;         // from a place on the ball to where it is drawn, as the draw has it
     mat4 ocr_nearby;        // close to the player's feet: straight from the one to the other
@@ -38,6 +38,12 @@ vec3 outercraft_round(vec3 pos) {
     ocr_start();
     vec3 place = (ocr_toBody * vec4(pos, 1.0)).xyz;
     ocr_find(place.x, place.y, place.z);
+
+    // (Down in a cave all is on its grid, but lit as on the ball.)
+    if (ocr_amount.x <= 0.0) {
+        return pos;
+    }
+
     vec3 at = (ocr_drawn * vec4(ocr_x, ocr_y, ocr_z, 1.0)).xyz;
     float away = distance(pos, ocr_feet.xyz);
 
